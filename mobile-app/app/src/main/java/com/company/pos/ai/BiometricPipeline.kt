@@ -15,7 +15,11 @@ import kotlinx.coroutines.withContext
 
 sealed interface PipelineResult {
     data object NoFaceDetected : PipelineResult
-    data class FaceDetected(val boundingBox: FaceBoundingBox) : PipelineResult
+    data class FaceDetected(
+        val boundingBox: FaceBoundingBox,
+        val frameWidth: Int,
+        val frameHeight: Int
+    ) : PipelineResult
     data class LivenessFailed(val result: LivenessResult) : PipelineResult
     data class Completed(
         val bestShot: BestShotCandidate,
@@ -55,6 +59,8 @@ class BiometricPipeline(context: Context) {
         }
 
         val primaryFace = faces.first()
+        val frameWidth = bitmap.width
+        val frameHeight = bitmap.height
 
         // Offer frame to BestShot selector
         val bestShot = bestShotSelector.offerFrame(
@@ -67,7 +73,7 @@ class BiometricPipeline(context: Context) {
         bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
 
         if (bestShot == null) {
-            return@withContext PipelineResult.FaceDetected(primaryFace)
+            return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
         }
 
         // Run Liveness check on the selected BestShot face crop

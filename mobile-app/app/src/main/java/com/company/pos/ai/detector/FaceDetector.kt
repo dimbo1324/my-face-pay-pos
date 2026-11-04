@@ -7,6 +7,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.FloatBuffer
@@ -96,6 +97,7 @@ class FaceDetector(private val context: Context) {
     }
 
     private fun fallbackHeuristicDetection(bitmap: Bitmap): List<FaceBoundingBox> {
+        if (!BuildConfig.DEMO_MODE) return emptyList()
         // Return centered bounding box for scaffold development & testing
         val width = bitmap.width.toFloat()
         val height = bitmap.height.toFloat()

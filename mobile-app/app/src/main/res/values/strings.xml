@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FacePay POS</string>
+
+    <string name="label_to_pay">К оплате</string>
+
+    <string name="phase_waiting_title">Посмотрите в камеру</string>
+    <string name="phase_waiting_subtitle">Поместите лицо в рамку</string>
+    <string name="phase_aligned_title">Отлично, не двигайтесь</string>
+    <string name="hint_closer">Подойдите ближе</string>
+    <string name="hint_back">Чуть дальше</string>
+    <string name="hint_center">Встаньте по центру</string>
+    <string name="phase_processing_title">Проверяем…</string>
+    <string name="phase_processing_subtitle">Не отводите взгляд</string>
+
+    <string name="phase_success_title">Оплачено</string>
+    <string name="success_subtitle_full">Спасибо, %1$s · карта %2$s</string>
+    <string name="success_subtitle_name">Спасибо, %1$s</string>
+    <string name="success_subtitle_plain">Спасибо за покупку</string>
+
+    <string name="fail_not_recognized_title">Не удалось подтвердить</string>
+    <string name="fail_not_recognized_subtitle">Попробуйте ещё раз или оплатите картой</string>
+    <string name="fail_insufficient_title">Оплата не прошла</string>
+    <string name="fail_insufficient_subtitle">Недостаточно средств на карте</string>
+    <string name="fail_declined_title">Оплата не прошла</string>
+    <string name="fail_declined_subtitle">Попробуйте другую карту</string>
+    <string name="fail_no_connection_title">Нет связи с банком</string>
+    <string name="fail_no_connection_subtitle">Попробуйте ещё раз</string>
+    <string name="fail_unknown_title">Что-то пошло не так</string>
+    <string name="fail_unknown_subtitle">Попробуйте ещё раз или оплатите картой</string>
+
+    <string name="permission_title">Нужен доступ к камере</string>
+    <string name="permission_body">Для оплаты по лицу разрешите терминалу использовать камеру.</string>
+    <string name="permission_button">Разрешить</string>
+
+    <string name="service_title">Служебное меню</string>
+    <string name="service_next">Новый покупатель</string>
+    <string name="service_debug_face">Показать рамку лица</string>
+    <string name="service_close">Закрыть</string>
+
+    <string name="cd_success">Оплата прошла</string>
+    <string name="demo_badge">Демо</string>
+</resources>

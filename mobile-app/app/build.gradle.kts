@@ -21,6 +21,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "DEMO_MODE", "true")
+            buildConfigField(
+                "boolean",
+                "USE_FAKE_BACKEND",
+                (project.findProperty("fakeBackend") ?: "true").toString()
+            )
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -28,6 +36,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            buildConfigField("boolean", "DEMO_MODE", "false")
+            buildConfigField("boolean", "USE_FAKE_BACKEND", "false")
         }
     }
     compileOptions {
@@ -43,13 +53,14 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
     }
     packaging {
         resources {
-            excludes += "/META-DIR/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
 }
@@ -63,6 +74,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.1")
     implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.1")
 
     // Compose Bill of Materials (BOM) & Material3 UI
     val composeBom = platform("androidx.compose:compose-bom:2024.05.00")

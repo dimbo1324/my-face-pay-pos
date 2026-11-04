@@ -8,17 +8,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.SocketTimeoutException
-import java.util.UUID
+
+const val DEFAULT_TERMINAL_ID = "POS-NEW9220-001"
+const val DEFAULT_MERCHANT_ID = "MERCHANT-7789"
 
 /**
  * Repository handling Biometric API calls.
  */
 interface BiometricRepository {
+
     suspend fun verifyFace(
         embedding: FloatArray,
-        amount: Double,
-        terminalId: String = "POS-NEW9220-001",
-        merchantId: String = "MERCHANT-7789"
+        amountMinor: Long,
+        transactionId: String,
+        terminalId: String = DEFAULT_TERMINAL_ID,
+        merchantId: String = DEFAULT_MERCHANT_ID
     ): NetworkResult<VerifyResponse>
 }
 
@@ -28,15 +32,16 @@ class BiometricRepositoryImpl(
 
     override suspend fun verifyFace(
         embedding: FloatArray,
-        amount: Double,
+        amountMinor: Long,
+        transactionId: String,
         terminalId: String,
         merchantId: String
     ): NetworkResult<VerifyResponse> = withContext(Dispatchers.IO) {
         val request = VerifyRequest(
-            requestId = UUID.randomUUID().toString(),
+            requestId = transactionId,
             terminalId = terminalId,
             merchantId = merchantId,
-            amount = amount,
+            amount = amountMinor / 100.0,
             currency = "RUB",
             embedding = embedding.toList()
         )
