@@ -12,7 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.collectAsState
 import com.company.pos.ui.components.CameraPreview
 import com.company.pos.ui.payment.components.PermissionScreen
 import com.company.pos.ui.payment.components.ServiceSheet
@@ -20,7 +20,7 @@ import com.company.pos.ui.payment.components.ServiceSheet
 /** Склеивает ViewModel, разрешение камеры, камеру и служебное меню. */
 @Composable
 fun PaymentRoute(viewModel: PaymentViewModel) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
     var granted by remember {
