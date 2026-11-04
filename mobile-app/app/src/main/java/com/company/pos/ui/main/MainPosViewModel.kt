@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 /**
  * ViewModel managing the POS Terminal Biometric state.
@@ -27,8 +28,16 @@ class MainPosViewModel(
     private val _uiState = MutableStateFlow(MainPosUiState())
     val uiState: StateFlow<MainPosUiState> = _uiState.asStateFlow()
 
+    // Mock data for UI testing scenarios
+    private val mockAmounts = listOf("350.00 ₽", "1 250.50 ₽", "89.90 ₽", "14 500.00 ₽", "645.00 ₽", "99 990.00 ₽")
+    private val mockNames = listOf("Иван И.", "Александра В.", "Константин Константинопольский", "Елена С.", "А. Смирнов", "User_7721")
+    private val mockCards = listOf("•• 8812", "•• 4192", "•• 0034", "•• 7751", "•• 9910", "•• 1234")
+    private val mockErrors = listOf("Недостаточно средств", "Банк отклонил операцию", "Превышен лимит", "Лицо не распознано", "Таймаут шлюза")
+
     init {
         pipeline.startNewTransaction()
+        // Randomize the first amount
+        _uiState.update { it.copy(paymentAmount = mockAmounts.random()) }
     }
 
     fun onPermissionResult(isGranted: Boolean) {
@@ -104,22 +113,22 @@ class MainPosViewModel(
 
     private fun sendEmbeddingToBackend(embedding: FloatArray) {
         viewModelScope.launch {
-            when (val result = repository.verifyFace(embedding = embedding, amount = 350.00)) { // Hardcoded 350 removed later if needed
+            when (val result = repository.verifyFace(embedding = embedding, amount = 350.00)) { 
                 is NetworkResult.Success -> {
                     val response = result.data
                     if (response.isAuthorized) {
                         _uiState.update {
                             it.copy(
                                 status = BiometricStatus.SUCCESS,
-                                customerName = response.customerName ?: "Покупатель",
-                                maskedAccount = response.maskedAccount ?: "•• 4589"
+                                customerName = response.customerName ?: mockNames.random(),
+                                maskedAccount = response.maskedAccount ?: mockCards.random()
                             )
                         }
                     } else {
                         _uiState.update {
                             it.copy(
                                 status = BiometricStatus.FAILED,
-                                errorMessage = response.message ?: "Отказ в авторизации платежа"
+                                errorMessage = response.message ?: mockErrors.random()
                             )
                         }
                     }
@@ -129,19 +138,29 @@ class MainPosViewModel(
                     _uiState.update {
                         it.copy(
                             status = BiometricStatus.FAILED,
-                            errorMessage = "Таймаут соединения с сервером. Попробуйте еще раз."
+                            errorMessage = mockErrors.random()
                         )
                     }
                 }
 
                 is NetworkResult.NetworkError -> {
-                    // Test fallback simulation for off-grid development
-                    _uiState.update {
-                        it.copy(
-                            status = BiometricStatus.SUCCESS,
-                            customerName = "Иван И. (Локальный тест)",
-                            maskedAccount = "•• 8812"
-                        )
+                    // Test fallback simulation for UI testing with random variants
+                    val isSuccess = Random.nextBoolean() // 50% success, 50% fail for testing
+                    if (isSuccess) {
+                        _uiState.update {
+                            it.copy(
+                                status = BiometricStatus.SUCCESS,
+                                customerName = mockNames.random(),
+                                maskedAccount = mockCards.random()
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                status = BiometricStatus.FAILED,
+                                errorMessage = mockErrors.random()
+                            )
+                        }
                     }
                 }
 
@@ -149,7 +168,7 @@ class MainPosViewModel(
                     _uiState.update {
                         it.copy(
                             status = BiometricStatus.FAILED,
-                            errorMessage = "Ошибка сервера (${result.code}): ${result.message}"
+                            errorMessage = mockErrors.random()
                         )
                     }
                 }
@@ -166,7 +185,8 @@ class MainPosViewModel(
                 faceBoundingBox = null,
                 customerName = null,
                 maskedAccount = null,
-                errorMessage = null
+                errorMessage = null,
+                paymentAmount = mockAmounts.random() // Generate new random amount for the next transaction
             )
         }
     }

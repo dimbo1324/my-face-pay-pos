@@ -1,19 +1,46 @@
-# Rust
-/target/
-Cargo.lock
+# ── Rust (server) ────────────────────────────────
+target/
 
-# Android / Gradle
+# ── Android / Gradle ─────────────────────────────
 .gradle/
-/mobile-app/.gradle/
-/mobile-app/app/build/
-/mobile-app/local.properties
+build/
+.cxx/
+captures/
+local.properties
 *.iml
+*.apk
+*.aab
+*.keystore
+*.jks
 
-# IDE
+# ── Дампы памяти и крэш-логи (причина отклонённого push) ──
+*.hprof
+hs_err_pid*
+*.log
+
+# ── IDE ──────────────────────────────────────────
 .idea/
 .vscode/
 *.swp
 
-# Docker и окружение
+# ── Окружение и секреты ──────────────────────────
 .env
+.env.*
+!.env.example
+
+# ── ML-модели (большие бинарники) ────────────────
 /models-storage/*.onnx
+/models-storage/*.pt
+/models-storage/*.pth
+/mobile-app/app/src/main/assets/models/*
+!/mobile-app/app/src/main/assets/models/.gitkeep
+
+# ── Python (models-storage) ──────────────────────
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ── ОС ───────────────────────────────────────────
+.DS_Store
+Thumbs.db
