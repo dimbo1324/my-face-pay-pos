@@ -90,4 +90,9 @@ dependencies {
 
     // ONNX Runtime Android (Optimized Edge AI Inference for ARM Cortex-A53 CPU)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+
+    // Unit Testing
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("io.mockk:mockk:1.13.10")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }
