@@ -86,6 +86,8 @@ fun MainPosScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
                 paymentAmount = uiState.paymentAmount,
                 status = uiState.status,
+                customerName = uiState.customerName,
+                maskedAccount = uiState.maskedAccount,
                 errorMessage = uiState.errorMessage
             )
 

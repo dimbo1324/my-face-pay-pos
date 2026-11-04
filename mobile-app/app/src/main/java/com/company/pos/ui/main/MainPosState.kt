@@ -20,6 +20,7 @@ data class MainPosUiState(
     val faceBoundingBox: RectF? = null,
     val paymentAmount: String = "350.00 ₽",
     val customerName: String? = null,
+    val maskedAccount: String? = null,
     val errorMessage: String? = null,
     val processedFrameCount: Long = 0L
 )

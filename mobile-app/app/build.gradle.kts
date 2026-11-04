@@ -87,4 +87,7 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+
+    // ONNX Runtime Android (Optimized Edge AI Inference for ARM Cortex-A53 CPU)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
 }

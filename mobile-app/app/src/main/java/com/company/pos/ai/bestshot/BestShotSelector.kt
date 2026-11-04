@@ -1,0 +1,137 @@
+package com.company.pos.ai.bestshot
+
+import android.graphics.Bitmap
+import android.graphics.RectF
+import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.ai.model.FrameQuality
+import com.company.pos.utils.ImageUtils
+import kotlin.math.abs
+
+data class BestShotCandidate(
+    val faceBitmap: Bitmap,
+    val boundingBox: FaceBoundingBox,
+    val quality: FrameQuality,
+    val totalScore: Float,
+    val timestamp: Long
+)
+
+/**
+ * Edge AI BestShot Selector module.
+ * Accumulates frame quality metrics across a sequence of video frames to pick the single
+ * highest-quality, sharpest, centered face crop before sending to Liveness & Embedder.
+ */
+class BestShotSelector(
+    private val minSharpnessThreshold: Float = 50f,
+    private val minFaceAreaRatio: Float = 0.08f,
+    private val maxFaceAreaRatio: Float = 0.65f,
+    private val candidateWindowMs: Long = 1200L // 1.2 second selection window
+) {
+    private val candidates = mutableListOf<BestShotCandidate>()
+    private var windowStartTime = 0L
+
+    fun startNewSession() {
+        candidates.clear()
+        windowStartTime = System.currentTimeMillis()
+    }
+
+    /**
+     * Evaluates a frame and adds it to candidate list if quality criteria pass.
+     */
+    fun offerFrame(
+        frameBitmap: Bitmap,
+        face: FaceBoundingBox,
+        frameWidth: Int,
+        frameHeight: Int
+    ): BestShotCandidate? {
+        val currentTime = System.currentTimeMillis()
+        if (windowStartTime == 0L) {
+            windowStartTime = currentTime
+        }
+
+        // 1. Calculate face area ratio relative to full frame
+        val frameArea = (frameWidth * frameHeight).toFloat()
+        val faceArea = face.rect.width() * face.rect.height()
+        val areaRatio = if (frameArea > 0f) faceArea / frameArea else 0f
+
+        if (areaRatio < minFaceAreaRatio || areaRatio > maxFaceAreaRatio) {
+            return null
+        }
+
+        // 2. Crop face region
+        val faceCrop = ImageUtils.cropFaceRegion(frameBitmap, face.rect) ?: return null
+
+        // 3. Calculate sharpness score via Laplacian variance
+        val sharpness = ImageUtils.calculateSharpnessScore(faceCrop)
+        if (sharpness < minSharpnessThreshold) {
+            faceCrop.recycle()
+            return null
+        }
+
+        // 4. Calculate centering score
+        val frameCenterX = frameWidth / 2f
+        val frameCenterY = frameHeight / 2f
+        val faceCenterX = face.rect.centerX()
+        val faceCenterY = face.rect.centerY()
+
+        val dx = abs(faceCenterX - frameCenterX) / frameCenterX
+        val dy = abs(faceCenterY - frameCenterY) / frameCenterY
+        val centeringScore = (1f - (dx + dy) / 2f).coerceIn(0f, 1f)
+
+        // 5. Calculate composite total quality score
+        val totalScore = (sharpness * 0.5f) + (face.score * 300f) + (centeringScore * 100f)
+
+        val quality = FrameQuality(
+            sharpnessScore = sharpness,
+            faceAreaRatio = areaRatio,
+            isCentered = centeringScore > 0.7f
+        )
+
+        val candidate = BestShotCandidate(
+            faceBitmap = faceCrop,
+            boundingBox = face,
+            quality = quality,
+            totalScore = totalScore,
+            timestamp = currentTime
+        )
+
+        candidates.add(candidate)
+
+        // Return best shot if window time expired or top score achieved
+        if (currentTime - windowStartTime >= candidateWindowMs) {
+            return selectAndClearBest()
+        }
+
+        return null
+    }
+
+    /**
+     * Selects candidate with highest total score and recycles unusable bitmaps to save RAM.
+     */
+    fun selectAndClearBest(): BestShotCandidate? {
+        if (candidates.isEmpty()) return null
+
+        candidates.sortByDescending { it.totalScore }
+        val best = candidates.first()
+
+        // Recycle remaining non-selected face bitmaps to prevent memory leaks
+        candidates.drop(1).forEach { candidate ->
+            if (!candidate.faceBitmap.isRecycled) {
+                candidate.faceBitmap.recycle()
+            }
+        }
+
+        candidates.clear()
+        windowStartTime = 0L
+        return best
+    }
+
+    fun reset() {
+        candidates.forEach {
+            if (!it.faceBitmap.isRecycled) {
+                it.faceBitmap.recycle()
+            }
+        }
+        candidates.clear()
+        windowStartTime = 0L
+    }
+}
