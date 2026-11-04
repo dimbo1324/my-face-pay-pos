@@ -2,7 +2,6 @@ package com.company.pos.data.api
 
 import retrofit2.Response
 import retrofit2.http.Body
-import retrofit2.http.Header
 import retrofit2.http.POST
 
 data class VerifyRequest(
@@ -34,7 +33,6 @@ interface BiometricApiService {
 
     @POST("api/v1/biometrics/verify")
     suspend fun verifyFaceEmbedding(
-        @Header("X-Terminal-Token") token: String,
         @Body request: VerifyRequest
     ): Response<VerifyResponse>
 

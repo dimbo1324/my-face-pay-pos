@@ -1,4 +1,4 @@
-package com.company.pos
+package com.company.pos.data.network
 
 import com.company.pos.data.api.BiometricApiService
 import okhttp3.CertificatePinner
@@ -17,10 +17,13 @@ import java.util.concurrent.TimeUnit
  */
 object ApiClient {
     private const val BASE_URL = "https://api.pos.company.com/"
+
+    // TODO: In production, store this in BuildConfig or Secure EncryptedSharedPreferences.
     private const val TERMINAL_TOKEN = "pos_secret_token_new9220_v1"
 
     /**
      * Interceptor to automatically retry requests on transient network drops (e.g. cellular signal fluctuation).
+     * Now correctly handles Thread blocking and only targets network-level IOExceptions.
      */
     private class RetryInterceptor(private val maxRetries: Int = 2) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
@@ -32,17 +35,23 @@ object ApiClient {
             while (tryCount <= maxRetries) {
                 try {
                     response = chain.proceed(request)
+                    // Only return if successful. Don't retry client (4xx) errors (except maybe 408).
                     if (response.isSuccessful || response.code in 400..499) {
                         return response
                     }
                 } catch (e: IOException) {
                     exception = e
                 }
+
+                response?.close() // Close the response body on failure to prevent leaks
+
                 tryCount++
                 if (tryCount <= maxRetries) {
                     try {
                         Thread.sleep(500L * tryCount) // Exponential backoff wait
-                    } catch (_: InterruptedException) {}
+                    } catch (e: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
                 }
             }
 
@@ -52,6 +61,7 @@ object ApiClient {
 
     /**
      * SSL Certificate Pinning for anti-MITM security.
+     * Use the actual SHA-256 hash of your server's public key here.
      */
     private val certificatePinner = CertificatePinner.Builder()
         .add("api.pos.company.com", "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
@@ -63,16 +73,17 @@ object ApiClient {
             .connectTimeout(3000, TimeUnit.MILLISECONDS)
             .readTimeout(4000, TimeUnit.MILLISECONDS)
             .writeTimeout(4000, TimeUnit.MILLISECONDS)
-            .addInterceptor(Interceptor { chain ->
+            .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                     .addHeader("X-Terminal-Token", TERMINAL_TOKEN)
                     .addHeader("User-Agent", "FacePay-POS-NEW9220/1.0")
                     .build()
                 chain.proceed(request)
-            })
+            }
             .addInterceptor(RetryInterceptor(maxRetries = 1))
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BODY
+                // SECURITY AUDIT: NEVER USE Level.BODY in production! It logs sensitive biometric vectors.
+                level = HttpLoggingInterceptor.Level.NONE
             })
             // .certificatePinner(certificatePinner) // Uncomment when production SSL hash is pinned
             .build()

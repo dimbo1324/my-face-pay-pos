@@ -13,7 +13,7 @@ import androidx.camera.core.ImageProxy
  * while delegating heavy ONNX/TFLite inference off the main thread.
  */
 class FrameAnalyzer(
-    private val frameIntervalMs: Long = 150L, // Process 1 frame every ~150ms (~6.6 FPS inference rate)
+    private val frameIntervalMs: Long = 150L,
     private val onFrameAvailable: (imageProxy: ImageProxy) -> Unit
 ) : ImageAnalysis.Analyzer {
 
@@ -31,12 +31,8 @@ class FrameAnalyzer(
 
         lastAnalyzedTimestamp = currentTimestamp
 
-        try {
-            onFrameAvailable(image)
-        } finally {
-            // Note: If onFrameAvailable delegates asynchronously, the caller MUST call image.close()
-            // Otherwise, close immediately here to prevent CameraX buffer exhaustion.
-            image.close()
-        }
+        // Hand over to the ViewModel/Pipeline.
+        // RESPONSIBILITY OF CLOSING IS DELEGATED TO THE CALLER!
+        onFrameAvailable(image)
     }
 }

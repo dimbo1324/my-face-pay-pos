@@ -27,6 +27,8 @@ sealed interface PipelineResult {
 /**
  * High-Level Edge AI Biometric Pipeline.
  * Integrates Face Detection -> BestShot Selection -> Liveness Verification -> Embedding Extraction.
+ *
+ * Uses Dispatchers.Default to ensure all heavy AI inference runs off the main thread.
  */
 class BiometricPipeline(context: Context) {
 
@@ -43,11 +45,12 @@ class BiometricPipeline(context: Context) {
      * Processes an incoming camera frame asynchronously off the main UI thread.
      */
     suspend fun processFrame(imageProxy: ImageProxy): PipelineResult = withContext(Dispatchers.Default) {
-        val bitmap = ImageUtils.imageProxyToBitmap(imageProxy) ?: return@withContext PipelineResult.NoFaceDetected
+        val bitmap = ImageUtils.imageProxyToBitmap(imageProxy)
+            ?: return@withContext PipelineResult.NoFaceDetected
 
         val faces = detector.detectFaces(bitmap)
         if (faces.isEmpty()) {
-            bitmap.recycle()
+            bitmap.recycle() // Prevent OOM
             return@withContext PipelineResult.NoFaceDetected
         }
 
@@ -61,7 +64,7 @@ class BiometricPipeline(context: Context) {
             frameHeight = bitmap.height
         )
 
-        bitmap.recycle()
+        bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
 
         if (bestShot == null) {
             return@withContext PipelineResult.FaceDetected(primaryFace)
