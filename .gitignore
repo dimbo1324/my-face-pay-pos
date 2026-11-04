@@ -1,0 +1,19 @@
+# Rust
+/target/
+Cargo.lock
+
+# Android / Gradle
+.gradle/
+/mobile-app/.gradle/
+/mobile-app/app/build/
+/mobile-app/local.properties
+*.iml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Docker и окружение
+.env
+/models-storage/*.onnx
