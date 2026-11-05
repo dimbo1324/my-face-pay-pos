@@ -43,8 +43,9 @@ android {
 
     buildTypes {
         debug {
+            // Emulators: x86_64 images and the 32-bit x86 images (API 29 and older).
             ndk {
-                abiFilters += "x86_64"
+                abiFilters += listOf("x86_64", "x86")
             }
             buildConfigField("boolean", "DEMO_MODE", "true")
             buildConfigField(
