@@ -26,7 +26,13 @@ class PaymentViewModel(
     private val amounts: AmountProvider,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(PaymentUiState(amount = amounts.current()))
+    private val _state = MutableStateFlow(
+        PaymentUiState(
+            amount = amounts.current(),
+            currency = "₽",
+            language = "ru"
+        )
+    )
     val state: StateFlow<PaymentUiState> = _state.asStateFlow()
 
     private val hintStabilizer = HintStabilizer()
@@ -117,7 +123,20 @@ class PaymentViewModel(
         hintStabilizer.reset()
         pipeline.startNewTransaction()
         transactionId = UUID.randomUUID().toString()
-        _state.value = PaymentUiState(amount = amounts.next())
+        _state.update { it.copy(amount = amounts.next(it.currency)) }
+    }
+
+    fun setLanguage(langCode: String) {
+        _state.update { it.copy(language = langCode) }
+    }
+
+    fun setCurrency(symbol: String) {
+        _state.update {
+            it.copy(
+                currency = symbol,
+                amount = amounts.current(symbol)
+            )
+        }
     }
 
     private fun Phase.isBusyOrFinal(): Boolean =

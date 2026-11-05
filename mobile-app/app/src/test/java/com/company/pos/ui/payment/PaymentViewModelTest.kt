@@ -33,8 +33,8 @@ class PaymentViewModelTest {
     private val repository = mockk<BiometricRepository>()
     private val testDispatcher = StandardTestDispatcher()
     private val amounts = object : AmountProvider {
-        override fun current() = Money(12_345)
-        override fun next() = Money(54_321)
+        override fun current(symbol: String) = Money(12_345, symbol)
+        override fun next(symbol: String) = Money(54_321, symbol)
     }
 
     private lateinit var underTest: PaymentViewModel
@@ -106,7 +106,7 @@ class PaymentViewModelTest {
         testDispatcher.scheduler.runCurrent()
 
         assertEquals(PaymentUiState.Phase.WaitingForFace, underTest.state.value.phase)
-        assertEquals(Money(54_321), underTest.state.value.amount)
+        assertEquals(Money(54_321, "₽"), underTest.state.value.amount)
     }
 
     @Test
