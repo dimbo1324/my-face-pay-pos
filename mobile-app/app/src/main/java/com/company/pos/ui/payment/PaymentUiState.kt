@@ -25,8 +25,6 @@ data class PaymentUiState(
     val amount: Money,
     val phase: Phase = Phase.WaitingForFace,
     val face: FaceTracking? = null,
-    val language: String = "ru",
-    val currency: String = "₽"
 ) {
     sealed interface Phase {
         data object WaitingForFace : Phase

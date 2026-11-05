@@ -31,19 +31,9 @@ fun AmountText(money: Money, modifier: Modifier = Modifier) {
 
     val text = remember(money, colors) {
         buildAnnotatedString {
-            if (money.symbol == "$" || money.symbol == "\$U") {
-                withStyle(SpanStyle(fontSize = 0.55.em, color = colors.textSecondary)) {
-                    append(money.symbol)
-                    if (money.symbol == "\$U") append(" ")
-                }
-            }
             append(money.wholeText)
             withStyle(SpanStyle(fontSize = 0.55.em, color = colors.textSecondary)) {
                 append(money.tailText)
-                if (money.symbol == "₽") {
-                    append("\u00A0")
-                    append(money.symbol)
-                }
             }
         }
     }

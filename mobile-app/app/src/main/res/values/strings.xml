@@ -37,8 +37,6 @@
     <string name="service_next">Новый покупатель</string>
     <string name="service_debug_face">Показать рамку лица</string>
     <string name="service_close">Закрыть</string>
-    <string name="service_language">Язык (Language)</string>
-    <string name="service_currency">Валюта (Currency)</string>
 
     <string name="cd_success">Оплата прошла</string>
     <string name="demo_badge">Демо</string>
