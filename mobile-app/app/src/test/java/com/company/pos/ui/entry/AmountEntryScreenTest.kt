@@ -129,7 +129,7 @@ class AmountEntryScreenTest {
     fun `English and Russian use their own words and number style`() {
         show(125_050, language = AppLanguage.ENGLISH)
 
-        compose.onNodeWithText("AMOUNT TO CHARGE").assertExists()
+        compose.onNodeWithText("AMOUNT DUE").assertExists()
         compose.onNodeWithText("Charge with face").assertExists()
         compose.onNodeWithContentDescription("$ 1,250.50").assertExists()
     }

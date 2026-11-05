@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="entry_label">Amount to charge</string>
+    <string name="entry_label">Amount due</string>
     <string name="entry_hint">Enter the amount on the keypad</string>
     <string name="action_charge">Charge with face</string>
     <string name="cd_backspace">Delete last digit</string>
