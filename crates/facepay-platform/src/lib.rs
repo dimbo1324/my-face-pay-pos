@@ -1,0 +1,25 @@
+//! Shared runtime for every FacePay backend service.
+//!
+//! A service binary does nothing but describe itself and hand control to
+//! [`ServiceRuntime`]; configuration, structured logging into `out/logs`, health
+//! endpoints and graceful shutdown are identical across services by construction.
+
+mod config;
+mod error;
+mod health;
+mod runtime;
+mod shutdown;
+mod telemetry;
+pub mod testing;
+
+pub use config::HealthConfig;
+pub use config::LogConfig;
+pub use config::LogFormat;
+pub use config::PlatformConfig;
+pub use error::PlatformError;
+pub use health::HealthServer;
+pub use runtime::ServiceDescriptor;
+pub use runtime::ServiceRuntime;
+pub use shutdown::ShutdownSignal;
+pub use shutdown::ShutdownTrigger;
+pub use telemetry::Telemetry;

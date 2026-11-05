@@ -1,46 +1,81 @@
-# ── Rust (server) ────────────────────────────────
-target/
+# --- Logs, test reports, gate transcripts: everything a run produces ------------------
+/out/
 
-# ── Android / Gradle ─────────────────────────────
+# --- Rust --------------------------------------------------------------------------------
+/target/
+**/*.rs.bk
+*.pdb
+
+# --- Android / Gradle / Kotlin ----------------------------------------------------------
 .gradle/
+.kotlin/
 build/
 .cxx/
+.externalNativeBuild/
 captures/
 local.properties
 *.iml
 *.apk
 *.aab
+*.ap_
+*.dex
 *.keystore
 *.jks
+google-services.json
 
-# ── Дампы памяти и крэш-логи (причина отклонённого push) ──
-*.hprof
-hs_err_pid*
-*.log
-
-# ── IDE ──────────────────────────────────────────
-.idea/
-.vscode/
-*.swp
-
-# ── Окружение и секреты ──────────────────────────
-.env
-.env.*
-!.env.example
-
-# ── ML-модели (большие бинарники) ────────────────
-/models-storage/*.onnx
-/models-storage/*.pt
-/models-storage/*.pth
+# --- Biometric models: large binaries with their own licences (see models-storage/) -----
+*.onnx
+*.tflite
+*.pt
+*.pth
+*.param
+*.bin
 /mobile-app/app/src/main/assets/models/*
 !/mobile-app/app/src/main/assets/models/.gitkeep
 
-# ── Python (models-storage) ──────────────────────
+# --- Biometric samples and personal data must never reach git ---------------------------
+/datasets/
+/samples/
+*.face.jpg
+*.face.png
+
+# --- Secrets ------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+
+# --- Crash dumps and stray logs outside out/ --------------------------------------------
+*.hprof
+hs_err_pid*
+replay_pid*
+*.log
+
+# --- Python helpers (models-storage) ------------------------------------------------------
 __pycache__/
 *.pyc
 .venv/
 venv/
 
-# ── ОС ───────────────────────────────────────────
+# --- Editors and OS -----------------------------------------------------------------------
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.fleet/
+*.swp
+*~
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# --- Assistant-local state (shared rules live in .ai/, .claude/, .codex/) ---------------
+.claude/settings.local.json
+.claude/worktrees/
+.codex/*.local.toml
+.gemini/settings.local.json

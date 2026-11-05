@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Refuses to push code that fails the quick gate: rule sync, formatting of every
+# language, clippy and buf lint. The full gate (tests, cargo-deny, Android lint) runs in
+# CI and before merging to main.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec cargo xtask gate --quick

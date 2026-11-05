@@ -1,0 +1,29 @@
+[package]
+name = "facepay-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Shared service runtime: configuration, structured logging, health endpoints, shutdown."
+
+[dependencies]
+axum.workspace = true
+figment.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+figment = { workspace = true, features = ["test"] }
+tower.workspace = true
+
+[lints]
+workspace = true

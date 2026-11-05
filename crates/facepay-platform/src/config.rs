@@ -1,0 +1,122 @@
+use crate::PlatformError;
+use figment::Figment;
+use figment::providers::Env;
+use figment::providers::Format;
+use figment::providers::Serialized;
+use figment::providers::Toml;
+use serde::Deserialize;
+use serde::Serialize;
+use std::path::PathBuf;
+
+const ENV_PREFIX: &str = "FACEPAY_";
+const ENV_NESTING: &str = "__";
+const OUT_DIR_ENV: &str = "FACEPAY_OUT_DIR";
+const CONFIG_FILE_ENV: &str = "FACEPAY_CONFIG_FILE";
+
+/// Settings every service shares.
+///
+/// Sources, later ones winning: built-in defaults, the TOML file named by
+/// `FACEPAY_CONFIG_FILE`, then `FACEPAY_*` environment variables with `__` as the nesting
+/// separator (`FACEPAY_LOG__LEVEL=debug`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlatformConfig {
+    pub log: LogConfig,
+    pub health: HealthConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogConfig {
+    pub directory: PathBuf,
+    pub filter: String,
+    pub console_format: LogFormat,
+    pub retained_files: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogFormat {
+    Pretty,
+    Compact,
+    Json,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthConfig {
+    pub bind_address: String,
+}
+
+impl PlatformConfig {
+    pub fn load() -> Result<Self, PlatformError> {
+        let mut figment = Figment::from(Serialized::defaults(Self::default()));
+
+        if let Ok(path) = std::env::var(CONFIG_FILE_ENV) {
+            figment = figment.merge(Toml::file_exact(path));
+        }
+
+        let config = figment
+            .merge(Env::prefixed(ENV_PREFIX).split(ENV_NESTING))
+            .extract()?;
+
+        Ok(config)
+    }
+}
+
+impl LogConfig {
+    pub fn default_directory() -> PathBuf {
+        let out_dir =
+            std::env::var_os(OUT_DIR_ENV).map_or_else(|| PathBuf::from("out"), PathBuf::from);
+
+        out_dir.join("logs")
+    }
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            directory: Self::default_directory(),
+            filter: "info,facepay=debug".to_owned(),
+            console_format: LogFormat::Pretty,
+            retained_files: 14,
+        }
+    }
+}
+
+impl Default for HealthConfig {
+    fn default() -> Self {
+        Self {
+            bind_address: "0.0.0.0:8080".to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_point_logs_into_out_directory() {
+        let config = PlatformConfig::default();
+
+        assert!(config.log.directory.ends_with("logs"));
+        assert_eq!(config.log.console_format, LogFormat::Pretty);
+    }
+
+    #[test]
+    #[expect(
+        clippy::result_large_err,
+        reason = "figment::Jail fixes the closure error type"
+    )]
+    fn environment_overrides_nested_values() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("FACEPAY_LOG__FILTER", "warn");
+            jail.set_env("FACEPAY_HEALTH__BIND_ADDRESS", "127.0.0.1:9000");
+
+            let config = PlatformConfig::load().map_err(|error| error.to_string())?;
+
+            assert_eq!(config.log.filter, "warn");
+            assert_eq!(config.health.bind_address, "127.0.0.1:9000");
+
+            Ok(())
+        });
+    }
+}

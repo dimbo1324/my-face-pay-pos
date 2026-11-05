@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package facepay.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Metadata carried by every message published on NATS between services.
+message Envelope {
+  // Unique id of the originating terminal request; propagated end to end for tracing.
+  string request_id = 1;
+  // Service that produced the message.
+  string producer = 2;
+  // Moment the message was produced, UTC.
+  google.protobuf.Timestamp produced_at = 3;
+  // Schema version of the payload, bumped on any breaking change.
+  uint32 schema_version = 4;
+}
+
+// Outcome classes shared by every service response.
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_OK = 1;
+  OUTCOME_REJECTED = 2;
+  OUTCOME_UNAVAILABLE = 3;
+  OUTCOME_INTERNAL_ERROR = 4;
+}

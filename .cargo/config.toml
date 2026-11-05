@@ -1,0 +1,8 @@
+[alias]
+xtask = "run --package xtask --quiet --"
+
+# Every log, test report and gate transcript lands under `out/` at the repository root,
+# whatever directory cargo was started from. `relative = true` resolves the value against
+# the directory holding this file's parent, i.e. the repository root.
+[env]
+FACEPAY_OUT_DIR = { value = "out", relative = true }

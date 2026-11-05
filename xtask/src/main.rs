@@ -1,0 +1,81 @@
+//! Task runner and quality gate. Run with `cargo xtask <command>`; the command list is
+//! in `.ai/project/11-commands.md`.
+
+#![allow(clippy::print_stdout, clippy::print_stderr)]
+
+mod agents;
+mod android_logs;
+mod commit_message;
+mod doctor;
+mod formatter;
+mod gate;
+mod hooks;
+mod shell;
+mod spacing;
+mod toolchain;
+mod workspace;
+
+use crate::workspace::Workspace;
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+FacePay POS task runner
+
+Usage: cargo xtask <command> [options]
+
+Commands:
+  gate [--quick]          Full quality gate; --quick skips tests, Android lint and cargo-deny
+  fmt [--check]           Format (or verify) Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON
+  fmt --staged            Format only fully staged files and re-stage them (pre-commit hook)
+  lint                    Clippy, buf lint, ktlint and Android lint
+  test                    Rust tests (nextest, JUnit in out/) and Android unit tests
+  deny                    cargo-deny: advisories, licenses, bans, sources
+  sync-agents [--check]   Regenerate AGENTS.md and .codex/ from .ai/ and .claude/
+  install-hooks           Point git at .githooks/ (format on commit, gate on push)
+  commit-msg <file>       Validate a commit message (commit-msg hook)
+  doctor                  Read-only diagnostics of the installed toolchain
+  android-logs            Copy the POS app's logs from the connected device into out/logs/android/
+
+Every command writes a transcript to out/logs/xtask/.
+";
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let Some((command, options)) = arguments.split_first() else {
+        println!("{USAGE}");
+
+        return ExitCode::SUCCESS;
+    };
+    let has = |flag: &str| options.iter().any(|option| option == flag);
+
+    let workspace = match Workspace::open(command) {
+        Ok(workspace) => workspace,
+        Err(error) => {
+            eprintln!("xtask: {error:#}");
+
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let result = match command.as_str() {
+        "gate" => gate::Gate::new(&workspace, has("--quick")).run(),
+        "fmt" if has("--staged") => formatter::Formatter::new(&workspace).format_staged(),
+        "fmt" => formatter::Formatter::new(&workspace).run(has("--check")),
+        "lint" => gate::Gate::new(&workspace, false).lint(),
+        "test" => gate::Gate::new(&workspace, false).test(),
+        "deny" => gate::Gate::new(&workspace, false).deny(),
+        "sync-agents" => agents::AgentSync::new(&workspace).run(has("--check")),
+        "install-hooks" => hooks::Hooks::new(&workspace).install(),
+        "commit-msg" => commit_message::CommitMessage::check_file(options.first()),
+        "doctor" => doctor::Doctor::new(&workspace).run(),
+        "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+
+            Ok(())
+        }
+        unknown => Err(anyhow::anyhow!("unknown command `{unknown}`\n\n{USAGE}")),
+    };
+
+    workspace.finish(result)
+}

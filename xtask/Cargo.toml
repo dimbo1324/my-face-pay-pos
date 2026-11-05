@@ -1,0 +1,25 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Task runner and quality gate for the FacePay POS monorepo."
+
+# Kept small on purpose: the gate must build fast and offline. `syn` + `proc-macro2`
+# parse Rust sources for the item-spacing formatter; `time` stamps the gate transcripts.
+[dependencies]
+anyhow.workspace = true
+proc-macro2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

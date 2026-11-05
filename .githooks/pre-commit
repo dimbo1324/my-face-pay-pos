@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Formats the staged files and re-stages them, so every commit is already formatted.
+# Partially staged files are skipped and named (formatting them would pull the unstaged
+# half into the commit). Logic lives in `cargo xtask fmt --staged`; installed by
+# `cargo xtask install-hooks`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec cargo xtask fmt --staged
