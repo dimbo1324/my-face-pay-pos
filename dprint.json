@@ -29,6 +29,7 @@
     ".codex/agents",
     ".codex/skills",
     "Cargo.lock",
+    "task-checklist.md",
     "docs/__arch__/reference",
     "доп инфо"
   ],
