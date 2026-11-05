@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import com.company.pos.ai.model.LivenessStatus
 import java.nio.FloatBuffer
 import kotlin.math.exp
+import timber.log.Timber
 
 data class LivenessResult(
     val status: LivenessStatus,
@@ -40,7 +41,7 @@ class LivenessDetector(
                 isInitialized = true
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Timber.e(e, "liveness detector model could not be loaded")
             isInitialized = false
         }
     }

@@ -4,7 +4,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.math.max
 
-/** Кадр (после поворота) → координаты View с масштабированием FILL_CENTER и учётом зеркала. */
+/** Maps a box from the rotated analysis frame to view coordinates (FILL_CENTER scaling, optional mirroring). */
 fun FaceBox.toView(
     frame: FrameSpec,
     view: Size,

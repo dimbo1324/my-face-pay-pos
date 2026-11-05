@@ -5,9 +5,18 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kover)
 }
 
 val repositoryRoot: Directory = rootProject.layout.projectDirectory.dir("..")
+
+// Terminal configuration comes from Gradle properties (`-PbackendUrl=...` or
+// ~/.gradle/gradle.properties); the defaults point at a local gateway. No secrets here:
+// terminal authentication is mTLS with a per-device key (ROADMAP S7).
+fun buildValue(
+    name: String,
+    default: String,
+): String = "\"${(findProperty(name) ?: default)}\""
 
 android {
     namespace = "com.company.pos"
@@ -20,13 +29,23 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "BACKEND_URL", buildValue("backendUrl", "https://10.0.2.2:8443/"))
+        buildConfigField("String", "TERMINAL_ID", buildValue("terminalId", "POS-DEV-0001"))
+        buildConfigField("String", "MERCHANT_ID", buildValue("merchantId", "MERCHANT-DEV"))
         vectorDrawables {
             useSupportLibrary = true
+        }
+        // POS terminals are ARM; each extra ABI adds ~30 MB of ONNX Runtime to the APK.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
     buildTypes {
         debug {
+            ndk {
+                abiFilters += "x86_64"
+            }
             buildConfigField("boolean", "DEMO_MODE", "true")
             buildConfigField(
                 "boolean",
@@ -74,6 +93,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -99,6 +119,7 @@ afterEvaluate {
 }
 
 tasks.withType<Test>().configureEach {
+    environment("FACEPAY_OUT_DIR", repositoryRoot.dir("out").asFile.absolutePath)
     testLogging {
         events(
             TestLogEvent.STARTED,
@@ -140,4 +161,44 @@ dependencies {
     testImplementation(libs.junit4)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(libs.turbine)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Coverage of the JVM unit tests (Robolectric included). Classes that only run on a real
+// terminal — camera binding, ONNX inference, YUV conversion, the activity shell, SoundPool —
+// are excluded explicitly; everything else is held to the bounds below.
+kover {
+    reports {
+        filters {
+            excludes {
+                classes(
+                    "com.company.pos.ai.*",
+                    "com.company.pos.utils.ImageUtils*",
+                    "com.company.pos.ui.components.CameraPreview*",
+                    "com.company.pos.MainActivity*",
+                    "com.company.pos.PosApplication*",
+                    "com.company.pos.ui.terminal.TerminalRouteKt*",
+                    "com.company.pos.ui.feedback.SoundPoolFeedbackPlayer*",
+                    "com.company.pos.BuildConfig",
+                    "*ComposableSingletons*",
+                )
+            }
+        }
+        variant("debug") {
+            xml { xmlFile.set(repositoryRoot.file("out/reports/coverage/android/kover.xml")) }
+            html { htmlDir.set(repositoryRoot.dir("out/reports/coverage/android/html")) }
+            verify {
+                rule("line coverage") {
+                    bound { minValue.set(95) }
+                }
+            }
+        }
+    }
 }

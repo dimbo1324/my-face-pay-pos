@@ -16,15 +16,15 @@ object FaceHintResolver {
         val centerX = (box.left + box.right) / 2f
         val offsetRatio = abs(centerX - frame.width / 2f) / frame.width
         return when {
-            widthRatio < MIN_WIDTH_RATIO -> FaceHint.MoveCloser
-            widthRatio > MAX_WIDTH_RATIO -> FaceHint.MoveBack
-            offsetRatio > MAX_CENTER_OFFSET_RATIO -> FaceHint.CenterFace
+            widthRatio < MIN_WIDTH_RATIO -> FaceHint.MOVE_CLOSER
+            widthRatio > MAX_WIDTH_RATIO -> FaceHint.MOVE_BACK
+            offsetRatio > MAX_CENTER_OFFSET_RATIO -> FaceHint.CENTER_FACE
             else -> null
         }
     }
 }
 
-/** Меняет подсказку только если она держится несколько кадров подряд — иначе текст «дрожит». */
+/** Changes the hint only after it holds for several frames in a row, so the text does not flicker. */
 class HintStabilizer(
     private val framesRequired: Int = 3,
 ) {

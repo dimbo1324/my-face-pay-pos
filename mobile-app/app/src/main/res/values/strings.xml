@@ -1,43 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">FacePay POS</string>
-
-    <string name="label_to_pay">К оплате</string>
-
-    <string name="phase_waiting_title">Посмотрите в камеру</string>
-    <string name="phase_waiting_subtitle">Поместите лицо в рамку</string>
-    <string name="phase_aligned_title">Отлично, не двигайтесь</string>
-    <string name="hint_closer">Подойдите ближе</string>
-    <string name="hint_back">Чуть дальше</string>
-    <string name="hint_center">Встаньте по центру</string>
-    <string name="phase_processing_title">Проверяем…</string>
-    <string name="phase_processing_subtitle">Не отводите взгляд</string>
-
-    <string name="phase_success_title">Оплачено</string>
-    <string name="success_subtitle_full">Спасибо, %1$s · карта %2$s</string>
-    <string name="success_subtitle_name">Спасибо, %1$s</string>
-    <string name="success_subtitle_plain">Спасибо за покупку</string>
-
-    <string name="fail_not_recognized_title">Не удалось подтвердить</string>
-    <string name="fail_not_recognized_subtitle">Попробуйте ещё раз или оплатите картой</string>
-    <string name="fail_insufficient_title">Оплата не прошла</string>
-    <string name="fail_insufficient_subtitle">Недостаточно средств на карте</string>
-    <string name="fail_declined_title">Оплата не прошла</string>
-    <string name="fail_declined_subtitle">Попробуйте другую карту</string>
-    <string name="fail_no_connection_title">Нет связи с банком</string>
-    <string name="fail_no_connection_subtitle">Попробуйте ещё раз</string>
-    <string name="fail_unknown_title">Что-то пошло не так</string>
-    <string name="fail_unknown_subtitle">Попробуйте ещё раз или оплатите картой</string>
-
-    <string name="permission_title">Нужен доступ к камере</string>
-    <string name="permission_body">Для оплаты по лицу разрешите терминалу использовать камеру.</string>
-    <string name="permission_button">Разрешить</string>
-
-    <string name="service_title">Служебное меню</string>
-    <string name="service_next">Новый покупатель</string>
-    <string name="service_debug_face">Показать рамку лица</string>
-    <string name="service_close">Закрыть</string>
-
-    <string name="cd_success">Оплата прошла</string>
-    <string name="demo_badge">Демо</string>
+    <string name="app_name" translatable="false">FacePay POS</string>
+    <string name="brand_name" translatable="false">FacePay</string>
+    <string name="entry_label">Monto a cobrar</string>
+    <string name="entry_hint">Ingresá el monto con el teclado</string>
+    <string name="action_charge">Cobrar con rostro</string>
+    <string name="cd_backspace">Borrar último dígito</string>
+    <string name="cd_settings">Ajustes</string>
+    <string name="cd_cancel_checkout">Cancelar cobro</string>
+    <string name="cd_language">Cambiar idioma</string>
+    <string name="label_to_pay">Total a pagar</string>
+    <string name="phase_waiting_title">Mirá a la cámara</string>
+    <string name="phase_waiting_subtitle">Ubicá tu rostro dentro del óvalo</string>
+    <string name="phase_aligned_title">¡Perfecto! Quedate quieto</string>
+    <string name="phase_aligned_subtitle">Estamos capturando tu rostro</string>
+    <string name="hint_closer">Acercate un poco</string>
+    <string name="hint_back">Alejate un poco</string>
+    <string name="hint_center">Centrá tu rostro</string>
+    <string name="hint_subtitle">Mantené el rostro dentro del óvalo</string>
+    <string name="phase_processing_title">Verificando…</string>
+    <string name="phase_processing_subtitle">Esto toma solo un segundo</string>
+    <string name="success_title">Pago aprobado</string>
+    <string name="success_subtitle_full">Gracias, %1$s · tarjeta %2$s</string>
+    <string name="success_subtitle_name">Gracias, %1$s</string>
+    <string name="success_subtitle_plain">Gracias por tu compra</string>
+    <string name="success_closing">Nueva venta en unos segundos</string>
+    <string name="fail_not_recognized_title">No pudimos reconocerte</string>
+    <string name="fail_not_recognized_subtitle">Probá de nuevo o pagá con tarjeta</string>
+    <string name="fail_insufficient_title">Pago rechazado</string>
+    <string name="fail_insufficient_subtitle">Fondos insuficientes</string>
+    <string name="fail_declined_title">Pago rechazado</string>
+    <string name="fail_declined_subtitle">Probá con otro medio de pago</string>
+    <string name="fail_no_connection_title">Sin conexión</string>
+    <string name="fail_no_connection_subtitle">No pudimos contactar al servidor</string>
+    <string name="fail_unknown_title">Algo salió mal</string>
+    <string name="fail_unknown_subtitle">Probá de nuevo o pagá con tarjeta</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="permission_title">Necesitamos acceso a la cámara</string>
+    <string name="permission_body">El terminal usa la cámara solo para verificar tu rostro durante el pago. Las imágenes no se guardan.</string>
+    <string name="permission_button">Permitir cámara</string>
+    <string name="settings_title">Ajustes del terminal</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_currency">Moneda</string>
+    <string name="settings_sound">Sonidos y vibración</string>
+    <string name="settings_camera">Cámara del cliente</string>
+    <string name="camera_front">Frontal</string>
+    <string name="camera_back">Trasera</string>
+    <string name="settings_face_frame">Marco de diagnóstico del rostro</string>
+    <string name="settings_version">Versión %1$s</string>
+    <string name="settings_done">Listo</string>
+    <string name="demo_badge">Demo</string>
+    <string name="secure_footer">Pago biométrico cifrado</string>
+    <string name="cd_failure">Pago no completado</string>
 </resources>

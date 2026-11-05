@@ -1,0 +1,168 @@
+package com.company.pos.ui.terminal
+
+import android.graphics.RectF
+import androidx.camera.core.ImageProxy
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.company.pos.ai.PipelineResult
+import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.domain.AppLanguage
+import com.company.pos.domain.CameraLens
+import com.company.pos.domain.TerminalSettings
+import com.company.pos.testing.InMemorySettingsStore
+import com.company.pos.testing.RecordingFeedbackPlayer
+import com.company.pos.testing.RecordingRepository
+import com.company.pos.testing.ScriptedFrameProcessor
+import com.company.pos.testing.TERMINAL_QUALIFIERS
+import com.company.pos.ui.feedback.Cue
+import com.company.pos.ui.payment.PaymentTiming
+import com.company.pos.ui.payment.PaymentViewModel
+import io.mockk.mockk
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = TERMINAL_QUALIFIERS)
+class TerminalAppTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val store = InMemorySettingsStore()
+    private val processor = ScriptedFrameProcessor()
+    private val repository = RecordingRepository()
+    private val feedback = RecordingFeedbackPlayer()
+    private val terminal = TerminalViewModel(store)
+    private val payment =
+        PaymentViewModel(processor, repository, PaymentTiming(successHoldMs = 300, failureTimeoutMs = 300))
+    private val lenses = mutableListOf<CameraLens>()
+    private var permissionRequests = 0
+
+    private fun show(granted: Boolean = true) {
+        compose.setContent {
+            TerminalApp(
+                terminal = terminal,
+                payment = payment,
+                build = TerminalBuild(versionName = "9.9.9", demo = true),
+                feedbackPlayer = feedback,
+                cameraGranted = granted,
+                onRequestCamera = { permissionRequests++ },
+                camera = { lens -> lenses += lens },
+            )
+        }
+    }
+
+    private fun startCheckout() {
+        listOf("4", "5", "00").forEach { compose.onNodeWithTag("key-$it").performClick() }
+        compose.onNodeWithTag("charge").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("screen-checkout"))
+    }
+
+    @Test
+    fun `without camera permission the explanation screen asks for it`() {
+        show(granted = false)
+
+        compose.onNodeWithText("Necesitamos acceso a la cámara").assertExists()
+        compose.onNodeWithTag("permission-allow").performClick()
+
+        assertEquals(1, permissionRequests)
+    }
+
+    @Test
+    fun `charging opens the checkout with the chosen camera and cancelling returns`() {
+        store.update { it.copy(cameraLens = CameraLens.BACK) }
+        show()
+
+        startCheckout()
+
+        assertTrue(CameraLens.BACK in lenses)
+        assertEquals(
+            4_500L,
+            payment.state.value.amount
+                ?.minor,
+        )
+
+        compose.onNodeWithTag("checkout-cancel").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("screen-entry"))
+
+        assertEquals(4_500L, terminal.state.value.amount.minor)
+    }
+
+    @Test
+    fun `a paid checkout returns to a cleared amount`() {
+        show()
+        startCheckout()
+        processor.enqueue(PipelineResult.Completed(mockk(relaxed = true), mockk(relaxed = true), floatArrayOf(0.3f)))
+
+        payment.onFrame(mockk<ImageProxy>(relaxed = true))
+
+        compose.waitUntilExactlyOneExists(hasTestTag("result-success"), timeoutMillis = 5_000)
+        compose.waitUntilExactlyOneExists(hasTestTag("screen-entry"), timeoutMillis = 5_000)
+
+        assertEquals(0L, terminal.state.value.amount.minor)
+        assertEquals(1, repository.requests.size)
+    }
+
+    @Test
+    fun `face tracking reaches the screen`() {
+        show()
+        startCheckout()
+        processor.enqueue(PipelineResult.FaceDetected(FaceBoundingBox(RectF(200f, 100f, 440f, 400f), 0.9f), 640, 480))
+
+        payment.onFrame(mockk<ImageProxy>(relaxed = true))
+
+        compose.waitUntilExactlyOneExists(hasText("¡Perfecto! Quedate quieto"), timeoutMillis = 5_000)
+    }
+
+    @Test
+    fun `sound follows the setting`() {
+        show()
+
+        compose.onNodeWithTag("key-7").performClick()
+        store.update { it.copy(soundEnabled = false) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("key-8").performClick()
+
+        assertEquals(listOf(Cue.TAP), feedback.played)
+    }
+
+    @Test
+    fun `the settings sheet changes preferences and closes`() {
+        show()
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithText("Español").assertExists()
+        compose.onNodeWithText("English").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Terminal settings"))
+        compose.onNodeWithText("Rear").performClick()
+        compose.onAllNodesWithText("USD")[1].performClick()
+        compose.onNodeWithTag("toggle-sound").performClick()
+        compose.onNodeWithTag("toggle-face-frame").performClick()
+        compose.onNodeWithText("Version 9.9.9").assertExists()
+        compose.onNodeWithTag("settings-done").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("settings-sheet"))
+
+        assertEquals(
+            TerminalSettings(
+                AppLanguage.ENGLISH,
+                com.company.pos.domain.Currency.USD,
+                soundEnabled = false,
+                cameraLens = CameraLens.BACK,
+                showFaceFrame = true,
+            ),
+            store.settings.value,
+        )
+    }
+}

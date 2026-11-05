@@ -1,31 +1,35 @@
-# Task: S0 — repository infrastructure and development environment
+# Task: Android POS app — premium UI, es-UY/en/ru, UYU/USD, tests
 
 ## Preparation
 
-- Inventory installed tools; install the missing stack (JDK 25, Android cmdline-tools/NDK 30/build-tools 37, protoc, buf, NATS server and CLI, dprint, nightly rustfmt, cargo tools); PATH and environment variables
-- Study the owner's reference repositories (codepack, chatradar, CogniBoiler)
+- Commit and push the S0 infrastructure to main (pre-push quick gate green)
+- Study the existing Kotlin app end to end
 
 ## Implementation
 
-- Rust workspace: facepay-platform (config, logging to out/, health, shutdown, test logging), facepay-proto, four service skeletons
-- xtask: gate, fmt (rustfmt nightly + item spacing, ktlint, buf, dprint), lint, test, deny, sync-agents, hooks, commit-msg, doctor, android-logs
-- Formatting and lint configuration: rustfmt.toml, clippy.toml, deny.toml, .editorconfig (ktlint), dprint.json, buf.yaml
-- Git hooks: pre-commit (format staged), commit-msg, pre-push (quick gate)
-- Android: Gradle 9.8.2, AGP 9.5.1, Kotlin 2.4.21, version catalog, ktlint tasks, test reports and lint into out/, Timber file logging, existing Kotlin code reformatted
-- AI rules: .ai/ modules, CLAUDE.md, generated AGENTS.md, GEMINI.md, Copilot instructions, Claude agents and skills, generated Codex mirrors
-- Documents: BLUEPRINT, ROADMAP, open questions, reference materials, overview, invariants, README, SECURITY
-- Docker: service Dockerfile, .dockerignore, docker-compose (NATS, Qdrant, PostgreSQL, services, Prometheus, Grafana), .env.example
-- GitHub: CI, CodeQL, release, Dependabot, PR and issue templates, CODEOWNERS
+- Domain: Currency (UYU default, USD), Money in minor units, MoneyFormatter per language, AppLanguage, AmountInput keypad logic, TerminalSettings
+- Settings persisted in SharedPreferences behind SettingsStore
+- Flow: cashier amount entry → face checkout → result (auto-close on success, retry/cancel on failure)
+- Languages: Uruguayan Spanish (default), English, Russian; live switch without camera restart
+- Design system: night palette with celeste accent, Manrope font, glass panels, rolling amount, animated scan ring, success burst, failure shake, aurora background
+- Sounds (synthesised, reproducible via tools/make_sounds.py) and haptics, mutable in settings
+- Settings sheet: language, currency, camera lens, sound, diagnostic face frame, version
+- Security clean-up: hard-coded token and placeholder certificate pin removed; backend URL and terminal identity from Gradle properties; HTTP bodies never logged
+- ABI filters: APK ships ARM only (x86_64 added in debug for the emulator)
 
 ## Verification
 
-- cargo xtask gate (full) green locally
-- Gateway image builds and answers /health/live
+- 105 JVM tests (Robolectric, Compose UI, MockWebServer): all green
+- Kover line coverage 99 % of testable code, verified at ≥ 95 % in the gate
+- Screenshot test renders every screen into out/screenshots/android/ (reviewed: layout fixed for 360 dp)
+- ktlint, Android lint, cargo xtask gate: green
 
-* CI on GitHub not run yet: the branch is not pushed
+* Not run on a physical terminal or emulator in this session: owner checks in Android Studio
+* Camera, ONNX inference, YUV conversion and SoundPool are excluded from coverage (need a device)
 
 ## Completion
 
-- ROADMAP S0 status line
+- overview.md, ROADMAP.md, THIRD_PARTY_NOTICES updated
+- Committed on branch feat/android-premium-terminal
 
-* Commit and push: waiting for the owner's go-ahead
+* Merge into main and push: waiting for the owner after the Android Studio check

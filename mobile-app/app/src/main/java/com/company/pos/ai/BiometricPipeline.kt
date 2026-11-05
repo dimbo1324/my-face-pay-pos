@@ -33,28 +33,35 @@ sealed interface PipelineResult {
     ) : PipelineResult
 }
 
+/** Turns camera frames into biometric results; the seam that lets the UI be tested. */
+interface FaceFrameProcessor {
+    fun startNewTransaction()
+
+    suspend fun processFrame(imageProxy: ImageProxy): PipelineResult
+
+    fun release()
+}
+
 /**
- * High-Level Edge AI Biometric Pipeline.
- * Integrates Face Detection -> BestShot Selection -> Liveness Verification -> Embedding Extraction.
- *
- * Uses Dispatchers.Default to ensure all heavy AI inference runs off the main thread.
+ * On-device pipeline: face detection -> best shot -> liveness -> embedding. Heavy inference
+ * runs on Dispatchers.Default, never on the main thread.
  */
 class BiometricPipeline(
     context: Context,
-) {
+) : FaceFrameProcessor {
     private val detector = FaceDetector(context)
     private val bestShotSelector = BestShotSelector()
     private val livenessDetector = LivenessDetector(context)
     private val embedder = FaceEmbedder(context)
 
-    fun startNewTransaction() {
+    override fun startNewTransaction() {
         bestShotSelector.startNewSession()
     }
 
     /**
      * Processes an incoming camera frame asynchronously off the main UI thread.
      */
-    suspend fun processFrame(imageProxy: ImageProxy): PipelineResult =
+    override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult =
         withContext(Dispatchers.Default) {
             val bitmap =
                 ImageUtils.imageProxyToBitmap(imageProxy)
@@ -101,7 +108,7 @@ class BiometricPipeline(
             )
         }
 
-    fun release() {
+    override fun release() {
         detector.release()
         bestShotSelector.reset()
         livenessDetector.release()

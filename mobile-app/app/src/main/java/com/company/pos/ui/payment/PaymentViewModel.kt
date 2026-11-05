@@ -2,60 +2,93 @@ package com.company.pos.ui.payment
 
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.company.pos.ai.BiometricPipeline
+import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
 import com.company.pos.data.repository.BiometricRepository
-import com.company.pos.domain.AmountProvider
+import com.company.pos.domain.Money
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
+/** How long results stay on screen before the terminal moves on by itself. */
+data class PaymentTiming(
+    val successHoldMs: Long = 4_500L,
+    val failureTimeoutMs: Long = 20_000L,
+)
+
+/**
+ * One face checkout: frames → alignment hints → best shot → backend decision → result.
+ * The screen is closed through [events]; the terminal decides what comes next.
+ */
 class PaymentViewModel(
-    private val pipeline: BiometricPipeline,
+    private val processor: FaceFrameProcessor,
     private val repository: BiometricRepository,
-    private val amounts: AmountProvider,
+    private val timing: PaymentTiming = PaymentTiming(),
+    private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
-    private val _state = MutableStateFlow(PaymentUiState(amount = amounts.current()))
-    val state: StateFlow<PaymentUiState> = _state.asStateFlow()
-
+    private val mutableState = MutableStateFlow(PaymentUiState())
+    private val mutableEvents = MutableSharedFlow<PaymentEvent>(extraBufferCapacity = 1)
     private val hintStabilizer = HintStabilizer()
     private val inFlight = AtomicBoolean(false)
-    private var transactionId: String = UUID.randomUUID().toString()
-    private var resetJob: Job? = null
+    private var transactionId: String = newTransactionId()
+    private var mirrored = true
+    private var timeoutJob: Job? = null
 
-    init {
-        pipeline.startNewTransaction()
+    val state: StateFlow<PaymentUiState> = mutableState.asStateFlow()
+
+    val events: SharedFlow<PaymentEvent> = mutableEvents.asSharedFlow()
+
+    fun begin(
+        amount: Money,
+        mirrored: Boolean,
+    ) {
+        this.mirrored = mirrored
+        startAttempt(amount)
     }
 
-    /** Точка входа для кадров CameraX. Всегда закрывает кадр. */
+    fun retry() {
+        val amount = mutableState.value.amount ?: return
+
+        Timber.i("checkout retry: request=%s", transactionId)
+        startAttempt(amount)
+    }
+
+    fun cancel() {
+        Timber.i("checkout cancelled: request=%s phase=%s", transactionId, mutableState.value.phase)
+        close(paid = false)
+    }
+
+    /** CameraX entry point. Every frame is closed exactly once, whatever happens. */
     fun onFrame(image: ImageProxy) {
-        // Пока показываем результат или идёт оплата — кадры выбрасываем.
-        if (_state.value.phase.isBusyOrFinal()) {
+        if (mutableState.value.amount == null || !mutableState.value.phase.acceptsFrames ||
+            !inFlight.compareAndSet(false, true)
+        ) {
             image.close()
+
             return
         }
-        // Не запускаем второй расчёт, пока идёт первый.
-        if (!inFlight.compareAndSet(false, true)) {
-            image.close()
-            return
-        }
+
         viewModelScope.launch {
             try {
-                handle(pipeline.processFrame(image))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                finish(Phase.Failure(FailureReason.Unknown), FAILURE_HOLD_MS)
+                handle(processor.processFrame(image))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: RuntimeException) {
+                Timber.e(error, "frame processing failed: request=%s", transactionId)
+                showResult(Phase.Failure(FailureReason.UNKNOWN))
             } finally {
                 inFlight.set(false)
                 image.close()
@@ -64,90 +97,74 @@ class PaymentViewModel(
     }
 
     private suspend fun handle(result: PipelineResult) {
+        if (!mutableState.value.phase.acceptsFrames) {
+            return
+        }
+
         when (result) {
             PipelineResult.NoFaceDetected -> {
                 hintStabilizer.reset()
-                _state.update { it.copy(phase = Phase.WaitingForFace, face = null) }
+                mutableState.update { it.copy(phase = Phase.WaitingForFace, face = null) }
             }
 
             is PipelineResult.FaceDetected -> {
-                val frame =
-                    FrameSpec(
-                        width = result.frameWidth,
-                        height = result.frameHeight,
-                        mirrored = FRONT_CAMERA_MIRRORED,
-                    )
+                val frame = FrameSpec(result.frameWidth, result.frameHeight, mirrored)
                 val rect = result.boundingBox.rect
                 val box = FaceBox(rect.left, rect.top, rect.right, rect.bottom)
                 val hint = hintStabilizer.submit(FaceHintResolver.resolve(box, frame))
-                _state.update {
-                    it.copy(phase = Phase.Aligning(hint), face = FaceTracking(box, frame))
-                }
+
+                mutableState.update { it.copy(phase = Phase.Aligning(hint), face = FaceTracking(box, frame)) }
             }
 
             is PipelineResult.LivenessFailed -> {
-                finish(Phase.Failure(FailureReason.NotRecognized), FAILURE_HOLD_MS)
+                Timber.w("liveness rejected: request=%s", transactionId)
+                showResult(Phase.Failure(FailureReason.NOT_RECOGNIZED))
             }
 
             is PipelineResult.Completed -> {
-                hintStabilizer.reset()
-                _state.update { it.copy(phase = Phase.Processing, face = null) }
-                val response =
-                    repository.verifyFace(
-                        embedding = result.embedding,
-                        amountMinor = _state.value.amount.minor,
-                        transactionId = transactionId,
-                    )
-                val phase = response.toPhase()
-                finish(phase, if (phase is Phase.Success) SUCCESS_HOLD_MS else FAILURE_HOLD_MS)
+                authorize(result.embedding)
             }
         }
     }
 
-    private fun finish(
-        phase: Phase,
-        holdMs: Long,
-    ) {
-        _state.update { it.copy(phase = phase, face = null) }
-        resetJob?.cancel()
-        resetJob =
-            viewModelScope.launch {
-                delay(holdMs)
-                reset()
-            }
-    }
+    private suspend fun authorize(embedding: FloatArray) {
+        val amount = mutableState.value.amount ?: return
 
-    /** Автосброс по таймеру и ручной сброс из служебного меню. */
-    fun reset() {
-        resetJob?.cancel()
         hintStabilizer.reset()
-        pipeline.startNewTransaction()
-        transactionId = UUID.randomUUID().toString()
-        _state.value = PaymentUiState(amount = amounts.next())
+        mutableState.update { it.copy(phase = Phase.Processing, face = null) }
+        Timber.i("best shot accepted, authorising: request=%s", transactionId)
+
+        showResult(PaymentOutcome.toPhase(repository.verifyFace(embedding, amount, transactionId)))
     }
 
-    private fun Phase.isBusyOrFinal(): Boolean =
-        this is Phase.Processing || this is Phase.Success || this is Phase.Failure
+    private fun showResult(phase: Phase) {
+        mutableState.update { it.copy(phase = phase, face = null) }
+        Timber.i("checkout result: request=%s phase=%s", transactionId, phase.javaClass.simpleName)
 
-    private companion object {
-        const val SUCCESS_HOLD_MS = 3_500L
-        const val FAILURE_HOLD_MS = 4_000L
+        val paid = phase is Phase.Success
+        val hold = if (paid) timing.successHoldMs else timing.failureTimeoutMs
 
-        // CameraPreview использует фронтальную камеру; её кадр анализа не зеркалится автоматически.
-        const val FRONT_CAMERA_MIRRORED = true
+        timeoutJob?.cancel()
+        timeoutJob =
+            viewModelScope.launch {
+                delay(hold)
+                close(paid)
+            }
     }
-}
 
-@Suppress("UNCHECKED_CAST")
-class PaymentViewModelFactory(
-    private val pipeline: BiometricPipeline,
-    private val repository: BiometricRepository,
-    private val amounts: AmountProvider,
-) : ViewModelProvider.Factory {
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(PaymentViewModel::class.java)) {
-            return PaymentViewModel(pipeline, repository, amounts) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class")
+    private fun startAttempt(amount: Money) {
+        timeoutJob?.cancel()
+        hintStabilizer.reset()
+        processor.startNewTransaction()
+        transactionId = newTransactionId()
+        mutableState.value = PaymentUiState(amount = amount)
+        Timber.i("checkout started: request=%s amount=%d %s", transactionId, amount.minor, amount.currency.code)
+    }
+
+    private fun close(paid: Boolean) {
+        timeoutJob?.cancel()
+        hintStabilizer.reset()
+        mutableState.value = PaymentUiState()
+        mutableEvents.tryEmit(PaymentEvent.Closed(paid))
     }
 }

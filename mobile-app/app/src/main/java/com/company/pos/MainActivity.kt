@@ -9,38 +9,56 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.company.pos.di.AppModule
-import com.company.pos.ui.designsystem.ClampedFontScale
-import com.company.pos.ui.payment.PaymentRoute
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.company.pos.ui.feedback.FeedbackPlayer
+import com.company.pos.ui.feedback.SoundPoolFeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
-import com.company.pos.ui.payment.PaymentViewModelFactory
-import com.company.pos.ui.theme.PosTheme
+import com.company.pos.ui.terminal.TerminalBuild
+import com.company.pos.ui.terminal.TerminalRoute
+import com.company.pos.ui.terminal.TerminalViewModel
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: PaymentViewModel by viewModels {
-        PaymentViewModelFactory(
-            pipeline = AppModule.provideBiometricPipeline(applicationContext),
-            repository = AppModule.provideBiometricRepository(),
-            amounts = AppModule.provideAmountProvider(),
-        )
+    private val container by lazy { (application as PosApplication).container }
+
+    private val terminalViewModel: TerminalViewModel by viewModels {
+        viewModelFactory { initializer { TerminalViewModel(container.settingsStore) } }
     }
+
+    private val paymentViewModel: PaymentViewModel by viewModels {
+        viewModelFactory { initializer { PaymentViewModel(container.faceProcessor, container.biometricRepository) } }
+    }
+
+    private lateinit var feedbackPlayer: FeedbackPlayer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        enterKioskPresentation()
+        feedbackPlayer = SoundPoolFeedbackPlayer(this, window.decorView)
 
+        val build = TerminalBuild(versionName = container.config.versionName, demo = container.config.useFakeBackend)
+
+        setContent {
+            TerminalRoute(
+                terminal = terminalViewModel,
+                payment = paymentViewModel,
+                build = build,
+                feedbackPlayer = feedbackPlayer,
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        feedbackPlayer.release()
+        super.onDestroy()
+    }
+
+    private fun enterKioskPresentation() {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        setContent {
-            PosTheme {
-                ClampedFontScale {
-                    PaymentRoute(viewModel)
-                }
-            }
-        }
     }
 }

@@ -11,10 +11,11 @@ data class FaceBox(
     val bottom: Float,
 ) {
     val width: Float get() = right - left
+
     val height: Float get() = bottom - top
 }
 
-/** Размер кадра ПОСЛЕ поворота и признак зеркальности фронтальной камеры. */
+/** Size of the analysed frame after rotation, and whether the preview mirrors it. */
 @Immutable
 data class FrameSpec(
     val width: Int,
@@ -28,17 +29,24 @@ data class FaceTracking(
     val frame: FrameSpec,
 )
 
-enum class FaceHint { MoveCloser, MoveBack, CenterFace }
+enum class FaceHint { MOVE_CLOSER, MOVE_BACK, CENTER_FACE }
 
-enum class FailureReason { NotRecognized, Declined, InsufficientFunds, NoConnection, Unknown }
+enum class FailureReason { NOT_RECOGNIZED, DECLINED, INSUFFICIENT_FUNDS, NO_CONNECTION, UNKNOWN }
 
+/** Everything the face-checkout screen shows. */
 @Immutable
 data class PaymentUiState(
-    val amount: Money,
+    val amount: Money? = null,
     val phase: Phase = Phase.WaitingForFace,
     val face: FaceTracking? = null,
 ) {
     sealed interface Phase {
+        val isFinal: Boolean
+            get() = this is Success || this is Failure
+
+        val acceptsFrames: Boolean
+            get() = this is WaitingForFace || this is Aligning
+
         data object WaitingForFace : Phase
 
         data class Aligning(
@@ -56,4 +64,11 @@ data class PaymentUiState(
             val reason: FailureReason,
         ) : Phase
     }
+}
+
+/** One-off signals from the checkout to the terminal. */
+sealed interface PaymentEvent {
+    data class Closed(
+        val paid: Boolean,
+    ) : PaymentEvent
 }

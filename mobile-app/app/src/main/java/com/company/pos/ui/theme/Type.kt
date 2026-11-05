@@ -2,46 +2,75 @@ package com.company.pos.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.company.pos.R
 
-// Единственное место, где задаётся шрифт.
-// Человек позже положит onest_regular.ttf / onest_medium.ttf / onest_semibold.ttf в res/font
-// и заменит значение ниже на FontFamily(Font(R.font.onest_regular, FontWeight.Normal), ...).
-val PosFontFamily: FontFamily = FontFamily.SansSerif
+private val ManropeWeights =
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold)
+
+/** Manrope (SIL Open Font License 1.1, see `mobile-app/licenses/`), one variable file. */
+val Manrope: FontFamily =
+    FontFamily(
+        ManropeWeights.map { weight ->
+            Font(
+                resId = R.font.manrope,
+                weight = weight,
+                variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            )
+        },
+    )
 
 @Immutable
 data class PosTypography(
-    val amount: TextStyle =
+    val display: TextStyle =
         TextStyle(
-            fontFamily = PosFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 56.sp,
-            lineHeight = 60.sp,
-            letterSpacing = (-0.5).sp,
+            fontFamily = Manrope,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 64.sp,
+            lineHeight = 68.sp,
+            letterSpacing = (-1.5).sp,
             fontFeatureSettings = "tnum",
+        ),
+    val headline: TextStyle =
+        TextStyle(
+            fontFamily = Manrope,
+            fontWeight = FontWeight.Bold,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            letterSpacing = (-0.4).sp,
         ),
     val title: TextStyle =
         TextStyle(
-            fontFamily = PosFontFamily,
+            fontFamily = Manrope,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
         ),
     val body: TextStyle =
         TextStyle(
-            fontFamily = PosFontFamily,
-            fontWeight = FontWeight.Normal,
+            fontFamily = Manrope,
+            fontWeight = FontWeight.Medium,
             fontSize = 16.sp,
             lineHeight = 22.sp,
         ),
+    val keypad: TextStyle =
+        TextStyle(
+            fontFamily = Manrope,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 30.sp,
+            lineHeight = 34.sp,
+            fontFeatureSettings = "tnum",
+        ),
     val label: TextStyle =
         TextStyle(
-            fontFamily = PosFontFamily,
-            fontWeight = FontWeight.Medium,
+            fontFamily = Manrope,
+            fontWeight = FontWeight.Bold,
             fontSize = 12.sp,
             lineHeight = 16.sp,
-            letterSpacing = 1.2.sp,
+            letterSpacing = 1.6.sp,
         ),
 )

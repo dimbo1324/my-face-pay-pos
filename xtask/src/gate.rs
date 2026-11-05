@@ -68,7 +68,13 @@ impl<'a> Gate<'a> {
             steps.push(("cargo deny", Box::new(|| self.deny())));
             steps.push((
                 "android unit tests",
-                Box::new(|| self.android(&["testDebugUnitTest"])),
+                Box::new(|| {
+                    self.android(&[
+                        "testDebugUnitTest",
+                        "koverXmlReportDebug",
+                        "koverVerifyDebug",
+                    ])
+                }),
             ));
             steps.push(("android lint", Box::new(|| self.android(&["lintDebug"]))));
         }
@@ -90,7 +96,13 @@ impl<'a> Gate<'a> {
             ("rust tests", Box::new(|| self.rust_tests())),
             (
                 "android unit tests",
-                Box::new(|| self.android(&["testDebugUnitTest"])),
+                Box::new(|| {
+                    self.android(&[
+                        "testDebugUnitTest",
+                        "koverXmlReportDebug",
+                        "koverVerifyDebug",
+                    ])
+                }),
             ),
         ])
     }

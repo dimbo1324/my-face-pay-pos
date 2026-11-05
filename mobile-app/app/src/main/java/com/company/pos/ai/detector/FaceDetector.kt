@@ -11,6 +11,7 @@ import com.company.pos.ai.model.FaceBoundingBox
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.FloatBuffer
+import timber.log.Timber
 
 /**
  * Lightweight INT8 Face Detector utilizing ONNX Runtime (YuNet / UltraFace model).
@@ -38,7 +39,7 @@ class FaceDetector(
                 isInitialized = true
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Timber.e(e, "face detector model could not be loaded")
             isInitialized = false
         }
     }

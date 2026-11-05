@@ -5,7 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 
-/** Ограничивает системный масштаб шрифта, чтобы платёжный экран не ломался. */
+/** Caps the system font scale so the payment screens keep their layout. */
 @Composable
 fun ClampedFontScale(
     max: Float = 1.3f,

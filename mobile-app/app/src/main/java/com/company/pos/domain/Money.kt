@@ -1,34 +1,30 @@
 package com.company.pos.domain
 
 import androidx.compose.runtime.Immutable
-import java.util.Locale
 
-private const val NBSP = '\u00A0'
-
-/** Сумма в минорных единицах (копейки). Double для денег не используется. */
+/**
+ * An amount in minor units (centésimos, cents) of one [Currency]. Money is never a
+ * floating-point number anywhere in the app.
+ */
 @Immutable
 data class Money(
     val minor: Long,
-    val symbol: String = "₽",
+    val currency: Currency,
 ) {
     init {
         require(minor >= 0) { "Money must not be negative" }
     }
 
-    /** Целая часть с неразрывными пробелами между тысячами: «99 990». */
-    val wholeText: String
-        get() =
-            (minor / 100)
-                .toString()
-                .reversed()
-                .chunked(3)
-                .joinToString(NBSP.toString())
-                .reversed()
+    val major: Long
+        get() = minor / currency.minorPerMajor
 
-    /** Дробная часть и знак валюты: «,00 ₽». */
-    val tailText: String
-        get() = String.format(Locale.ROOT, ",%02d", minor % 100) + NBSP + symbol
+    val fraction: Long
+        get() = minor % currency.minorPerMajor
 
-    val fullText: String
-        get() = wholeText + tailText
+    val isZero: Boolean
+        get() = minor == 0L
+
+    companion object {
+        fun zero(currency: Currency): Money = Money(0, currency)
+    }
 }

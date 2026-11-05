@@ -32,7 +32,9 @@ class JsonFileLogTree(
         message: String,
         t: Throwable?,
     ) {
-        val line = encode(priority, tag, message, t)
+        // Timber appends the stack trace to the message; it is stored once, under "error".
+        val text = if (t == null) message else message.lineSequence().first()
+        val line = encode(priority, tag, text, t)
 
         writer.execute { append(line) }
     }

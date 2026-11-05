@@ -2,137 +2,281 @@ package com.company.pos.ui.payment
 
 import android.graphics.RectF
 import androidx.camera.core.ImageProxy
-import com.company.pos.ai.BiometricPipeline
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.cash.turbine.test
 import com.company.pos.ai.PipelineResult
+import com.company.pos.ai.bestshot.BestShotCandidate
 import com.company.pos.ai.liveness.LivenessResult
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.data.api.VerifyResponse
 import com.company.pos.data.network.NetworkResult
-import com.company.pos.data.repository.BiometricRepository
-import com.company.pos.domain.AmountProvider
+import com.company.pos.domain.Currency
 import com.company.pos.domain.Money
-import io.mockk.coEvery
-import io.mockk.coVerify
+import com.company.pos.testing.MainDispatcherRule
+import com.company.pos.testing.RecordingRepository
+import com.company.pos.testing.ScriptedFrameProcessor
+import com.company.pos.ui.payment.PaymentUiState.Phase
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
 class PaymentViewModelTest {
-    private val pipeline = mockk<BiometricPipeline>(relaxed = true)
-    private val repository = mockk<BiometricRepository>()
-    private val testDispatcher = StandardTestDispatcher()
-    private val amounts =
-        object : AmountProvider {
-            override fun current() = Money(12_345)
+    @get:Rule
+    val main = MainDispatcherRule()
 
-            override fun next() = Money(54_321)
+    private val amount = Money(125_050, Currency.UYU)
+    private val timing = PaymentTiming(successHoldMs = 1_000, failureTimeoutMs = 5_000)
+    private var ids = 0
+    private val processor = ScriptedFrameProcessor()
+    private val repository = RecordingRepository()
+    private val viewModel by lazy { PaymentViewModel(processor, repository, timing) { "tx-${++ids}" } }
+
+    private fun frame(): ImageProxy = mockk(relaxed = true)
+
+    private fun face(
+        left: Float = 200f,
+        right: Float = 440f,
+    ) = PipelineResult.FaceDetected(FaceBoundingBox(RectF(left, 100f, right, 400f), 0.9f), 640, 480)
+
+    private fun completed() =
+        PipelineResult.Completed(
+            bestShot = mockk<BestShotCandidate>(relaxed = true),
+            liveness = mockk<LivenessResult>(relaxed = true),
+            embedding = floatArrayOf(0.1f, 0.2f),
+        )
+
+    @Test
+    fun `frames before the checkout begins are closed and ignored`() =
+        runTest(main.dispatcher) {
+            val image = frame()
+
+            viewModel.onFrame(image)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { image.close() }
+            assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
         }
 
-    private lateinit var underTest: PaymentViewModel
+    @Test
+    fun `begin resets the state and starts a pipeline transaction`() {
+        viewModel.begin(amount, mirrored = false)
 
-    @Before
-    fun setup() {
-        Dispatchers.setMain(testDispatcher)
-        underTest = PaymentViewModel(pipeline, repository, amounts)
-    }
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
+        assertEquals(amount, viewModel.state.value.amount)
+        assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
+        assertEquals(1, processor.transactions)
     }
 
     @Test
-    fun `no face gives WaitingForFace and closes the frame`() =
-        runTest {
-            val image = mockk<ImageProxy>(relaxed = true)
-            coEvery { pipeline.processFrame(any()) } returns PipelineResult.NoFaceDetected
+    fun `a centred face is tracked without a hint once stable`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(face(), face(), face())
 
-            underTest.onFrame(image)
-            testDispatcher.scheduler.runCurrent()
+            repeat(3) {
+                viewModel.onFrame(frame())
+                advanceUntilIdle()
+            }
 
-            assertEquals(PaymentUiState.Phase.WaitingForFace, underTest.state.value.phase)
+            val state = viewModel.state.value
+
+            assertEquals(Phase.Aligning(null), state.phase)
+            assertTrue(state.face!!.frame.mirrored)
+        }
+
+    @Test
+    fun `a small face asks the customer to come closer after three frames`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(face(300f, 360f), face(300f, 360f), face(300f, 360f))
+
+            repeat(3) {
+                viewModel.onFrame(frame())
+                advanceUntilIdle()
+            }
+
+            assertEquals(Phase.Aligning(FaceHint.MOVE_CLOSER), viewModel.state.value.phase)
+        }
+
+    @Test
+    fun `losing the face returns to waiting`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(face(), PipelineResult.NoFaceDetected)
+
+            repeat(2) {
+                viewModel.onFrame(frame())
+                advanceUntilIdle()
+            }
+
+            assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
+            assertNull(viewModel.state.value.face)
+        }
+
+    @Test
+    fun `a completed best shot is authorised with the amount and transaction id`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+
+            viewModel.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(listOf(amount to "tx-2"), repository.requests)
+        }
+
+    @Test
+    fun `approval shows success then closes as paid`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+
+            viewModel.events.test {
+                viewModel.onFrame(frame())
+                runCurrent()
+
+                assertEquals(Phase.Success("Martina", "•• 4821"), viewModel.state.value.phase)
+
+                advanceTimeBy(timing.successHoldMs + 1)
+
+                assertEquals(PaymentEvent.Closed(paid = true), awaitItem())
+                assertNull(viewModel.state.value.amount)
+            }
+        }
+
+    @Test
+    fun `a decline shows a failure that times out as unpaid`() =
+        runTest(main.dispatcher) {
+            repository.result = RecordingRepository.declined(VerifyResponse.STATUS_INSUFFICIENT_FUNDS)
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+
+            viewModel.events.test {
+                viewModel.onFrame(frame())
+                runCurrent()
+
+                assertEquals(Phase.Failure(FailureReason.INSUFFICIENT_FUNDS), viewModel.state.value.phase)
+
+                advanceTimeBy(timing.failureTimeoutMs + 1)
+
+                assertEquals(PaymentEvent.Closed(paid = false), awaitItem())
+            }
+        }
+
+    @Test
+    fun `failed liveness is reported as not recognised`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(PipelineResult.LivenessFailed(mockk(relaxed = true)))
+
+            viewModel.onFrame(frame())
+            runCurrent()
+
+            assertEquals(Phase.Failure(FailureReason.NOT_RECOGNIZED), viewModel.state.value.phase)
+            assertTrue(repository.requests.isEmpty())
+        }
+
+    @Test
+    fun `a crashing pipeline fails closed and still closes the frame`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.failure = IllegalStateException("model missing")
+            val image = frame()
+
+            viewModel.onFrame(image)
+            runCurrent()
+
+            assertEquals(Phase.Failure(FailureReason.UNKNOWN), viewModel.state.value.phase)
             verify(exactly = 1) { image.close() }
         }
 
     @Test
-    fun `detected face gives Aligning`() =
-        runTest {
-            val image = mockk<ImageProxy>(relaxed = true)
-            val box = FaceBoundingBox(mockk<RectF>(relaxed = true), 0.9f)
-            coEvery { pipeline.processFrame(any()) } returns PipelineResult.FaceDetected(box, 480, 640)
+    fun `frames are dropped while a decision is on screen`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(PipelineResult.LivenessFailed(mockk(relaxed = true)))
+            viewModel.onFrame(frame())
+            runCurrent()
 
-            underTest.onFrame(image)
-            testDispatcher.scheduler.runCurrent()
+            val late = frame()
 
-            assertTrue(underTest.state.value.phase is PaymentUiState.Phase.Aligning)
-            verify(exactly = 1) { image.close() }
+            viewModel.onFrame(late)
+            runCurrent()
+
+            verify(exactly = 1) { late.close() }
+            assertEquals(Phase.Failure(FailureReason.NOT_RECOGNIZED), viewModel.state.value.phase)
         }
 
     @Test
-    fun `frames are ignored while failure is shown`() =
-        runTest {
-            val first = mockk<ImageProxy>(relaxed = true)
-            val second = mockk<ImageProxy>(relaxed = true)
-            coEvery { pipeline.processFrame(any()) } returns
-                PipelineResult.LivenessFailed(mockk<LivenessResult>(relaxed = true))
+    fun `retry starts a fresh attempt for the same amount`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(PipelineResult.LivenessFailed(mockk(relaxed = true)))
+            viewModel.onFrame(frame())
+            runCurrent()
 
-            underTest.onFrame(first)
-            testDispatcher.scheduler.runCurrent()
-            underTest.onFrame(second)
-            testDispatcher.scheduler.runCurrent()
+            viewModel.retry()
 
-            assertTrue(underTest.state.value.phase is PaymentUiState.Phase.Failure)
-            coVerify(exactly = 1) { pipeline.processFrame(any()) }
-            verify(exactly = 1) { second.close() }
+            assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
+            assertEquals(amount, viewModel.state.value.amount)
+            assertEquals(2, processor.transactions)
+
+            advanceTimeBy(timing.failureTimeoutMs * 2)
+
+            assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
         }
 
     @Test
-    fun `failure resets automatically after four seconds`() =
-        runTest {
-            val image = mockk<ImageProxy>(relaxed = true)
-            coEvery { pipeline.processFrame(any()) } returns
-                PipelineResult.LivenessFailed(mockk<LivenessResult>(relaxed = true))
+    fun `retry without a checkout does nothing`() {
+        viewModel.retry()
 
-            underTest.onFrame(image)
-            testDispatcher.scheduler.runCurrent()
-            assertTrue(underTest.state.value.phase is PaymentUiState.Phase.Failure)
+        assertEquals(0, processor.transactions)
+    }
 
-            testDispatcher.scheduler.advanceTimeBy(4_001)
-            testDispatcher.scheduler.runCurrent()
+    @Test
+    fun `cancel closes the checkout as unpaid`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
 
-            assertEquals(PaymentUiState.Phase.WaitingForFace, underTest.state.value.phase)
-            assertEquals(Money(54_321), underTest.state.value.amount)
+            viewModel.events.test {
+                viewModel.cancel()
+
+                assertEquals(PaymentEvent.Closed(paid = false), awaitItem())
+            }
         }
 
     @Test
-    fun `timeout is shown as no connection and request carries the screen amount`() =
-        runTest {
-            val image = mockk<ImageProxy>(relaxed = true)
-            coEvery { pipeline.processFrame(any()) } returns
-                PipelineResult.Completed(
-                    bestShot = mockk(relaxed = true),
-                    liveness = mockk(relaxed = true),
-                    embedding = floatArrayOf(0.1f),
-                )
-            coEvery { repository.verifyFace(any(), any<Long>(), any(), any(), any()) } returns NetworkResult.Timeout
+    fun `network failures map to no connection`() =
+        runTest(main.dispatcher) {
+            repository.result = NetworkResult.Timeout
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(completed())
 
-            underTest.onFrame(image)
-            testDispatcher.scheduler.runCurrent()
+            viewModel.onFrame(frame())
+            runCurrent()
 
-            assertEquals(
-                PaymentUiState.Phase.Failure(FailureReason.NoConnection),
-                underTest.state.value.phase,
-            )
-            coVerify { repository.verifyFace(any(), 12_345L, any(), any(), any()) }
+            assertEquals(Phase.Failure(FailureReason.NO_CONNECTION), viewModel.state.value.phase)
         }
+
+    @Test
+    fun `phase flags describe which phases take frames and which are final`() {
+        assertTrue(Phase.WaitingForFace.acceptsFrames)
+        assertTrue(Phase.Aligning(null).acceptsFrames)
+        assertTrue(!Phase.Processing.acceptsFrames && !Phase.Processing.isFinal)
+        assertTrue(Phase.Success(null, null).isFinal)
+        assertTrue(Phase.Failure(FailureReason.UNKNOWN).isFinal)
+        assertEquals(240f, FaceBox(200f, 100f, 440f, 400f).width)
+        assertEquals(300f, FaceBox(200f, 100f, 440f, 400f).height)
+    }
 }

@@ -1,0 +1,146 @@
+package com.company.pos.ui.terminal
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.company.pos.domain.CameraLens
+import com.company.pos.ui.designsystem.ClampedFontScale
+import com.company.pos.ui.entry.AmountEntryScreen
+import com.company.pos.ui.feedback.FeedbackPlayer
+import com.company.pos.ui.feedback.LocalFeedback
+import com.company.pos.ui.feedback.SilentFeedbackPlayer
+import com.company.pos.ui.localization.LocalizedContent
+import com.company.pos.ui.payment.CheckoutOptions
+import com.company.pos.ui.payment.PaymentEvent
+import com.company.pos.ui.payment.PaymentScreen
+import com.company.pos.ui.payment.PaymentTiming
+import com.company.pos.ui.payment.PaymentViewModel
+import com.company.pos.ui.settings.SettingsActions
+import com.company.pos.ui.settings.SettingsSheet
+import com.company.pos.ui.theme.PosMotion
+import com.company.pos.ui.theme.PosTheme
+
+/** Build facts the UI needs to show. */
+data class TerminalBuild(
+    val versionName: String,
+    val demo: Boolean,
+    val timing: PaymentTiming = PaymentTiming(),
+)
+
+/**
+ * The whole terminal UI: language, theme, feedback, camera permission, the amount screen,
+ * the checkout and the settings sheet. The camera is a slot so tests can replace it.
+ */
+@Composable
+fun TerminalApp(
+    terminal: TerminalViewModel,
+    payment: PaymentViewModel,
+    build: TerminalBuild,
+    feedbackPlayer: FeedbackPlayer,
+    cameraGranted: Boolean,
+    onRequestCamera: () -> Unit,
+    camera: @Composable (CameraLens) -> Unit,
+) {
+    val state by terminal.state.collectAsState()
+    val checkout by payment.state.collectAsState()
+    var settingsOpen by remember { mutableStateOf(false) }
+    val settings = state.settings
+
+    LaunchedEffect(payment) {
+        payment.events.collect { event ->
+            when (event) {
+                is PaymentEvent.Closed -> terminal.onCheckoutClosed(event.paid)
+            }
+        }
+    }
+
+    LocalizedContent(settings.language) {
+        PosTheme {
+            ClampedFontScale {
+                CompositionLocalProvider(
+                    LocalFeedback provides if (settings.soundEnabled) feedbackPlayer else SilentFeedbackPlayer,
+                ) {
+                    if (!cameraGranted) {
+                        PermissionScreen(onRequest = onRequestCamera)
+                    } else {
+                        AnimatedContent(
+                            targetState = state.screen,
+                            transitionSpec = { screenTransition() },
+                            label = "screen",
+                        ) { screen ->
+                            when (screen) {
+                                TerminalScreen.AmountEntry -> {
+                                    AmountEntryScreen(
+                                        state = state,
+                                        onKey = terminal::onKey,
+                                        onCurrencySelected = terminal::selectCurrency,
+                                        onLanguageSelected = terminal::selectLanguage,
+                                        onSettingsRequested = { settingsOpen = true },
+                                        onCharge = terminal::charge,
+                                    )
+                                }
+
+                                is TerminalScreen.Checkout -> {
+                                    LaunchedEffect(
+                                        screen,
+                                    ) { payment.begin(screen.amount, settings.cameraLens.mirrorsPreview) }
+
+                                    PaymentScreen(
+                                        state = checkout,
+                                        amount = screen.amount,
+                                        options =
+                                            CheckoutOptions(
+                                                settings.language,
+                                                settings.showFaceFrame,
+                                                build.demo,
+                                                build.timing.successHoldMs,
+                                            ),
+                                        onCancel = payment::cancel,
+                                        onRetry = payment::retry,
+                                        onLanguageSelected = terminal::selectLanguage,
+                                        camera = { camera(settings.cameraLens) },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (settingsOpen) {
+                            SettingsSheet(
+                                settings = settings,
+                                versionName = build.versionName,
+                                actions =
+                                    SettingsActions(
+                                        onLanguage = terminal::selectLanguage,
+                                        onCurrency = terminal::selectCurrency,
+                                        onSound = terminal::setSoundEnabled,
+                                        onCameraLens = terminal::selectCameraLens,
+                                        onFaceFrame = terminal::setFaceFrameVisible,
+                                        onDismiss = { settingsOpen = false },
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun screenTransition(): ContentTransform =
+    (
+        fadeIn(tween(PosMotion.MEDIUM)) +
+            scaleIn(tween(PosMotion.LONG, easing = PosMotion.Emphasized), initialScale = 0.97f)
+    ).togetherWith(fadeOut(tween(PosMotion.SHORT)) + scaleOut(targetScale = 1.02f))

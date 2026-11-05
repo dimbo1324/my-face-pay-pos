@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import java.nio.FloatBuffer
 import kotlin.math.sqrt
+import timber.log.Timber
 
 /**
  * MobileFaceNet / SFace INT8 Feature Extractor (Embedder).
@@ -33,7 +34,7 @@ class FaceEmbedder(
                 isInitialized = true
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Timber.e(e, "face embedder model could not be loaded")
             isInitialized = false
         }
     }

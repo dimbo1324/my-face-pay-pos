@@ -2,27 +2,39 @@ package com.company.pos.data.api
 
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.POST
 
+/**
+ * Early demo contract of the terminal API. It is replaced by the OpenAPI contract of the
+ * gateway in ROADMAP stage S1; the amount travels in minor units with an ISO 4217 code.
+ */
 data class VerifyRequest(
     val requestId: String,
     val terminalId: String,
     val merchantId: String,
-    val amount: Double,
-    val currency: String = "RUB",
+    val amountMinor: Long,
+    val currency: String,
     val embedding: List<Float>,
-    val timestamp: Long = System.currentTimeMillis(),
+    val timestamp: Long,
 )
 
 data class VerifyResponse(
-    val status: String, // "AUTHORIZED", "REJECTED", "USER_NOT_FOUND", "INSUFFICIENT_FUNDS"
+    val status: String,
     val isAuthorized: Boolean,
     val transactionId: String?,
     val userId: String?,
     val customerName: String?,
     val maskedAccount: String?,
     val message: String?,
-)
+) {
+    companion object {
+        const val STATUS_AUTHORIZED = "AUTHORIZED"
+        const val STATUS_REJECTED = "REJECTED"
+        const val STATUS_USER_NOT_FOUND = "USER_NOT_FOUND"
+        const val STATUS_INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
+    }
+}
 
 data class HealthCheckResponse(
     val status: String,
@@ -35,6 +47,6 @@ interface BiometricApiService {
         @Body request: VerifyRequest,
     ): Response<VerifyResponse>
 
-    @POST("api/v1/terminal/health")
+    @GET("api/v1/terminal/health")
     suspend fun checkHealth(): Response<HealthCheckResponse>
 }

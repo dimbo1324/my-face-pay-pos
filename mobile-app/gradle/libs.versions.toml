@@ -14,6 +14,11 @@ onnxruntime = "1.31.1"
 timber = "5.0.1"
 junit4 = "4.13.2"
 mockk = "1.14.11"
+robolectric = "4.17"
+androidx-test-core = "1.7.0"
+androidx-test-junit = "1.3.0"
+turbine = "1.2.1"
+kover = "0.9.11"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
@@ -42,8 +47,16 @@ onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android"
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-core = { module = "androidx.test:core-ktx", version.ref = "androidx-test-core" }
+androidx-test-junit = { module = "androidx.test.ext:junit-ktx", version.ref = "androidx-test-junit" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

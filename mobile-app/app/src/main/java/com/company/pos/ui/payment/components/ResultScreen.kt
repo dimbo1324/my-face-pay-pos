@@ -1,0 +1,333 @@
+package com.company.pos.ui.payment.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.company.pos.R
+import com.company.pos.domain.AppLanguage
+import com.company.pos.domain.Money
+import com.company.pos.ui.designsystem.AmountDisplay
+import com.company.pos.ui.designsystem.AuroraBackground
+import com.company.pos.ui.designsystem.PrimaryButton
+import com.company.pos.ui.designsystem.SecondaryButton
+import com.company.pos.ui.payment.FailureReason
+import com.company.pos.ui.payment.PaymentUiState.Phase
+import com.company.pos.ui.theme.PosMotion
+import com.company.pos.ui.theme.PosTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Title and subtitle resources of a failure, testable without Compose. */
+object FailureTexts {
+    fun title(reason: FailureReason): Int =
+        when (reason) {
+            FailureReason.NOT_RECOGNIZED -> R.string.fail_not_recognized_title
+            FailureReason.INSUFFICIENT_FUNDS -> R.string.fail_insufficient_title
+            FailureReason.DECLINED -> R.string.fail_declined_title
+            FailureReason.NO_CONNECTION -> R.string.fail_no_connection_title
+            FailureReason.UNKNOWN -> R.string.fail_unknown_title
+        }
+
+    fun subtitle(reason: FailureReason): Int =
+        when (reason) {
+            FailureReason.NOT_RECOGNIZED -> R.string.fail_not_recognized_subtitle
+            FailureReason.INSUFFICIENT_FUNDS -> R.string.fail_insufficient_subtitle
+            FailureReason.DECLINED -> R.string.fail_declined_subtitle
+            FailureReason.NO_CONNECTION -> R.string.fail_no_connection_subtitle
+            FailureReason.UNKNOWN -> R.string.fail_unknown_subtitle
+        }
+}
+
+/** Full-screen outcome of a checkout. */
+@Composable
+fun ResultScreen(
+    phase: Phase,
+    amount: Money,
+    language: AppLanguage,
+    successHoldMs: Long,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AuroraBackground(modifier) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            when (phase) {
+                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs)
+                is Phase.Failure -> FailureContent(phase, amount, language, onRetry, onCancel)
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuccessContent(
+    success: Phase.Success,
+    amount: Money,
+    language: AppLanguage,
+    holdMs: Long,
+) {
+    val colors = PosTheme.colors
+    val title = stringResource(R.string.success_title)
+    val countdown = remember { Animatable(1f) }
+
+    LaunchedEffect(Unit) {
+        countdown.animateTo(0f, tween(holdMs.toInt(), easing = LinearEasing))
+    }
+
+    Box(
+        Modifier.testTag("result-success").semantics { contentDescription = title },
+        contentAlignment = Alignment.Center,
+    ) {
+        CelebrationBurst(Modifier.size(280.dp))
+        ResultBadge(color = colors.success, drawCheck = true)
+    }
+    Spacer(Modifier.height(24.dp))
+    Text(text = title, style = PosTheme.type.headline, color = colors.success, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(12.dp))
+    AmountDisplay(money = amount, language = language, size = PosTheme.type.display.fontSize * 0.8f)
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = successSubtitle(success.displayName, success.cardMask),
+        style = PosTheme.type.body,
+        color = colors.textSecondary,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(36.dp))
+    LinearProgressIndicator(
+        progress = { countdown.value },
+        color = colors.success,
+        trackColor = colors.surface,
+        strokeCap = StrokeCap.Round,
+        modifier = Modifier.width(180.dp).height(4.dp),
+    )
+    Spacer(Modifier.height(10.dp))
+    Text(text = stringResource(R.string.success_closing), style = PosTheme.type.label, color = colors.textTertiary)
+}
+
+@Composable
+private fun FailureContent(
+    failure: Phase.Failure,
+    amount: Money,
+    language: AppLanguage,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = PosTheme.colors
+    val description = stringResource(R.string.cd_failure)
+    val shake = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        shake.animateTo(
+            0f,
+            keyframes {
+                durationMillis = 520
+                -18f at 60
+                16f at 140
+                -12f at 220
+                8f at 300
+                -4f at 380
+            },
+        )
+    }
+
+    Box(
+        Modifier
+            .graphicsLayer { translationX = shake.value.dp.toPx() }
+            .testTag("result-failure")
+            .semantics { contentDescription = description },
+    ) {
+        ResultBadge(color = colors.danger, drawCheck = false)
+    }
+    Spacer(Modifier.height(24.dp))
+    Text(
+        text = stringResource(FailureTexts.title(failure.reason)),
+        style = PosTheme.type.headline,
+        color = colors.textPrimary,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = stringResource(FailureTexts.subtitle(failure.reason)),
+        style = PosTheme.type.body,
+        color = colors.textSecondary,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(20.dp))
+    AmountDisplay(money = amount, language = language, size = PosTheme.type.display.fontSize * 0.6f)
+    Spacer(Modifier.height(36.dp))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PrimaryButton(
+            text = stringResource(R.string.action_retry),
+            onClick = onRetry,
+            icon = Icons.Rounded.Refresh,
+            modifier = Modifier.fillMaxWidth().testTag("result-retry"),
+        )
+        SecondaryButton(
+            text = stringResource(R.string.action_cancel),
+            onClick = onCancel,
+            modifier = Modifier.fillMaxWidth().testTag("result-cancel"),
+        )
+    }
+}
+
+/** A glowing disc that pops in with a spring, then draws a check mark or a cross. */
+@Composable
+private fun ResultBadge(
+    color: Color,
+    drawCheck: Boolean,
+) {
+    val pop = remember { Animatable(0.4f) }
+    val stroke = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        pop.animateTo(1f, PosMotion.bouncy())
+        stroke.animateTo(1f, tween(PosMotion.LONG, easing = PosMotion.Emphasized))
+    }
+
+    Box(
+        Modifier
+            .size(132.dp)
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            }.clip(CircleShape)
+            .background(Brush.radialGradient(listOf(color.copy(alpha = 0.38f), color.copy(alpha = 0.10f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(72.dp)) {
+            val w = size.width
+            val h = size.height
+            val full =
+                Path().apply {
+                    if (drawCheck) {
+                        moveTo(w * 0.16f, h * 0.54f)
+                        lineTo(w * 0.40f, h * 0.76f)
+                        lineTo(w * 0.86f, h * 0.26f)
+                    } else {
+                        moveTo(w * 0.22f, h * 0.22f)
+                        lineTo(w * 0.78f, h * 0.78f)
+                        moveTo(w * 0.78f, h * 0.22f)
+                        lineTo(w * 0.22f, h * 0.78f)
+                    }
+                }
+            val partial = Path()
+            val measure = PathMeasure().apply { setPath(full, false) }
+
+            if (drawCheck) {
+                measure.getSegment(0f, measure.length * stroke.value, partial, true)
+            }
+
+            drawPath(
+                path = if (drawCheck) partial else full,
+                color = color.copy(alpha = if (drawCheck) 1f else stroke.value),
+                style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+/** Expanding rings and a burst of celeste, gold and green particles behind the badge. */
+@Composable
+private fun CelebrationBurst(modifier: Modifier = Modifier) {
+    val colors = PosTheme.colors
+    val burst = remember { Animatable(0f) }
+    val palette = listOf(colors.accent, colors.gold, colors.success)
+
+    LaunchedEffect(Unit) {
+        burst.animateTo(1f, tween(1_400, easing = PosMotion.EmphasizedDecelerate))
+    }
+
+    Canvas(modifier) {
+        val t = burst.value
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val maxRadius = size.minDimension / 2f
+
+        repeat(RINGS) { ring ->
+            val local = ((t - ring * 0.15f) / 0.85f).coerceIn(0f, 1f)
+
+            if (local > 0f) {
+                drawCircle(
+                    color = colors.success.copy(alpha = (1f - local) * 0.5f),
+                    radius = maxRadius * (0.45f + 0.55f * local),
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+
+        repeat(PARTICLES) { index ->
+            val angle = (2 * PI * index / PARTICLES).toFloat() + index * 0.37f
+            val distance = maxRadius * (0.5f + 0.5f * t) * (0.75f + (index % 4) * 0.08f)
+            val position = center + Offset(cos(angle) * distance, sin(angle) * distance)
+
+            drawCircle(
+                color = palette[index % palette.size].copy(alpha = (1f - t).coerceAtLeast(0f)),
+                radius = (3 + index % 3).dp.toPx(),
+                center = position,
+            )
+        }
+    }
+}
+
+@Composable
+private fun successSubtitle(
+    displayName: String?,
+    cardMask: String?,
+): String =
+    when {
+        displayName != null && cardMask != null -> stringResource(R.string.success_subtitle_full, displayName, cardMask)
+        displayName != null -> stringResource(R.string.success_subtitle_name, displayName)
+        else -> stringResource(R.string.success_subtitle_plain)
+    }
+
+private const val RINGS = 3
+private const val PARTICLES = 24

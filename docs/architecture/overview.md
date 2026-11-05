@@ -22,14 +22,31 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
 
 ## Android app (`mobile-app/`)
 
-- Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM 2026.09.00,
-  CameraX 1.6.2, ONNX Runtime 1.31.1, compileSdk/targetSdk 37, minSdk 29, Java 21 target,
-  version catalog in `gradle/libs.versions.toml`.
-- UI and camera flow exist; face detection, liveness and embedding are still placeholders
-  (see the original specification draft, §16). The network contract is the early demo one.
-- Logging: `PosApplication` installs `PosLogging` — Timber with Logcat (debug) and a
-  JSON-lines file sink on the device (`files/logs/`), uncaught exceptions logged.
-- ktlint (`ktlintCheck`, `ktlintFormat`) runs through Gradle with `ktlint_official`.
+- Toolchain: Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM
+  2026.09.00, CameraX 1.6.2, ONNX Runtime 1.31.1, compileSdk/targetSdk 37, minSdk 29,
+  Java 21; ABIs arm64-v8a and armeabi-v7a (x86_64 in debug for the emulator).
+- Flow: amount entry (cashier keypad, UYU/USD) → face checkout (camera, scan overlay,
+  guidance) → result (approved receipt that closes by itself, or failure with retry/cancel).
+- Layers: `domain/` (Currency, Money, MoneyFormatter, AppLanguage, AmountInput,
+  TerminalSettings), `data/` (Retrofit API, repository, demo repository, SharedPreferences
+  settings store), `ui/` (TerminalViewModel, PaymentViewModel, screens, design system),
+  `di/AppContainer` (manual DI from BuildConfig), `ai/` (on-device pipeline behind the
+  `FaceFrameProcessor` interface).
+- Languages: Uruguayan Spanish (default, voseo), English, Russian — switched live through
+  `LocalizedContent` without restarting the camera. Currencies: Uruguayan peso (default,
+  `$`) and US dollar (`US$`), formatted per language.
+- Design: night palette with celeste accent and gold highlights, Manrope typeface, glass
+  surfaces, rolling-digit amounts, animated scan ring, success burst, failure shake;
+  synthesised sounds and haptics through `SoundPoolFeedbackPlayer` (can be muted).
+- Network: backend URL and terminal identity from Gradle properties (`backendUrl`,
+  `terminalId`, `merchantId`); no secrets in the APK; bodies never logged; retries on
+  transport errors and 5xx only. Debug builds use the demo backend and show a DEMO badge.
+- Still placeholders: face detection, liveness and embedding models (ROADMAP S4–S6); mTLS
+  and certificate pinning (S7).
+- Tests: 105 JVM tests (Robolectric + Compose UI tests, MockWebServer), line coverage 99 %
+  of the testable code, enforced at 95 % by Kover; camera, ONNX, YUV conversion, the
+  activity shell and SoundPool are excluded because they need a real device. The
+  screenshot test writes every screen to `out/screenshots/android/`.
 
 ## Tooling
 
