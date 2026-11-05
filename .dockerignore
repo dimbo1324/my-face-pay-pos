@@ -1,0 +1,17 @@
+# Only the Rust workspace and the Protobuf contracts are needed to build service images.
+.git
+.github
+.ai
+.claude
+.codex
+target
+out
+mobile-app
+models-storage
+docs
+deploy/observability
+доп инфо
+**/*.md
+!crates/**/*.md
+.env
+.env.*

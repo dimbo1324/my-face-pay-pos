@@ -1,0 +1,150 @@
+# The CI runs the same `cargo xtask` gate developers run locally, so a green local gate and
+# a green CI mean the same thing. Every job uploads `out/` (logs, JUnit, lint reports).
+#
+# First-party actions (actions/*, github/*, docker/*, gradle/*) are pinned to a major
+# version; third-party actions are pinned to a full commit SHA.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  BUF_VERSION: "1.75.0"
+  DPRINT_VERSION: "0.64.3"
+
+jobs:
+  gate:
+    name: Quality gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchains
+        run: |
+          rustup toolchain install
+          fmt_toolchain=$(sed -n 's/.*FMT_TOOLCHAIN: &str = "\(.*\)";/\1/p' xtask/src/toolchain.rs)
+          rustup toolchain install "$fmt_toolchain" --profile minimal --component rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: cargo-nextest,cargo-deny
+
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends protobuf-compiler
+
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          version: ${{ env.BUF_VERSION }}
+          setup_only: true
+
+      - name: Install dprint
+        run: |
+          curl -fsSL https://dprint.dev/install.sh | sh -s "$DPRINT_VERSION"
+          echo "$HOME/.dprint/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Toolchain report
+        run: cargo xtask doctor || true
+
+      - name: Full quality gate
+        run: cargo xtask gate
+
+      - name: Protobuf breaking-change check
+        if: github.event_name == 'pull_request'
+        run: |
+          if git cat-file -e origin/${{ github.base_ref }}:proto/buf.yaml 2>/dev/null; then
+            buf breaking proto --against ".git#branch=origin/${{ github.base_ref }},subdir=proto"
+          else
+            echo "base branch has no proto module yet; nothing to compare"
+          fi
+
+      - name: Build debug APK
+        working-directory: mobile-app
+        run: ./gradlew assembleDebug --console=plain
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: out-gate
+          path: out/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-apk
+          path: mobile-app/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+  images:
+    name: Image ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway, identity-service, biometric-worker, audit-service]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/rust-service.Dockerfile
+          build-args: SERVICE=${{ matrix.service }}
+          tags: facepay/${{ matrix.service }}:ci
+          push: false
+          load: true
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Smoke test health endpoint
+        run: |
+          docker run --detach --name probe --publish 18080:8080 facepay/${{ matrix.service }}:ci
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://localhost:18080/health/live; then
+              docker rm --force probe
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs probe
+          exit 1
+
+  compose:
+    name: Compose configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate docker-compose.yml
+        run: docker compose --env-file .env.example --profile app --profile observability config --quiet
