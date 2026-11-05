@@ -1,0 +1,72 @@
+# Command Reference: Per-Layer Commands and Platform Notes
+
+<!-- tier: extended -->
+
+> **Essence.** Lookup material — raw per-layer commands behind xtask, Docker Compose usage, ports, environment variables, Windows quirks and reading a red CI run; the gate and always-apply policies live in `11-commands.md`.
+
+## Rust
+
+```text
+cargo build --workspace
+cargo nextest run --workspace                 # results: out/test-results/nextest/
+cargo nextest run -p facepay-platform health  # one crate, filtered
+cargo clippy --workspace --all-targets -- -D warnings
+cargo +nightly-2026-11-05 fmt --all           # what `cargo xtask fmt` calls first
+cargo run -p gateway                          # a service; logs: out/logs/services/gateway/
+cargo deny check
+```
+
+## Android (from `mobile-app/`)
+
+```text
+gradlew assembleDebug
+gradlew testDebugUnitTest      # results: out/test-results/android/
+gradlew lintDebug              # report: out/reports/android-lint/
+gradlew ktlintCheck | ktlintFormat
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Protobuf
+
+```text
+buf lint proto
+buf format -w proto
+buf breaking proto --against '.git#branch=main,subdir=proto'
+```
+
+## Local infrastructure
+
+```text
+docker compose up -d                          # NATS, Qdrant, PostgreSQL
+docker compose --profile app up -d --build    # + the four services
+docker compose --profile observability up -d  # + Prometheus and Grafana
+docker compose down                           # keeps volumes; add -v to wipe data
+```
+
+Ports: NATS 4222 (monitoring 8222), Qdrant 6333/6334, PostgreSQL 5432, gateway 8080,
+identity 8081, worker 8082, audit 8083, Prometheus 9090, Grafana 3000. Copy
+`.env.example` to `.env` before the first run.
+
+## Environment
+
+| Variable                                        | Meaning                                                |
+| ----------------------------------------------- | ------------------------------------------------------ |
+| `FACEPAY_OUT_DIR`                               | root of `out/`; cargo sets it via `.cargo/config.toml` |
+| `FACEPAY_CONFIG_FILE`                           | optional TOML configuration file for a service         |
+| `FACEPAY_LOG__FILTER`                           | tracing filter, e.g. `info,facepay=debug`              |
+| `FACEPAY_HEALTH__BIND_ADDRESS`                  | health endpoint address                                |
+| `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` | JDK 25 and Android SDK/NDK                             |
+
+## Windows notes
+
+- Run hooks and xtask from Git Bash or PowerShell; both work.
+- If a JVM tool (Gradle, Android CLI) fails with "Unable to establish loopback
+  connection", the temp directory path is unusable for AF_UNIX sockets. Set
+  `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\Users\<you>\.android\tmp`.
+- `sdkmanager` is deprecated: use `android sdk install <package>` from
+  `cmdline-tools/latest/bin`.
+
+## Reading a red CI run
+
+Download the `out-<job>` artifact of the failed job: it holds the xtask transcript, the
+gate summary, JUnit results and lint reports. Start from `out/reports/gate-latest.json`.

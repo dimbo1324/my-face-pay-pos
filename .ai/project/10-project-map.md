@@ -1,0 +1,67 @@
+# Project: FacePay POS
+
+A distributed biometric identification complex for Android POS terminals, modelled on
+the LUNA SDK split: the **terminal** finds the face, picks the best frame and runs a
+light liveness check; the **server** re-recognises the face ("дораспознавание") with a
+reference model, searches the enrolled templates and decides; the **biometric storage**
+holds face vectors. It is sold by a partner company under its own brand, internationally,
+so every component must be open source with a licence that allows closed commercial
+distribution.
+
+**Current scope is biometric identification, not payment.** No money moves. Payment
+integration with the partner's banking system (NATS) and legacy processing (Linux IPC
+queues) is a later, separately agreed stage.
+
+## Architecture (owner decision 2026-11-05)
+
+- `mobile-app` (Kotlin): CameraX, face detection, BestShot, light liveness; sends an
+  aligned 112×112 crop plus quality and liveness scores.
+- `services/gateway` (Rust): terminal-facing HTTPS REST + mTLS, anti-replay (nonce), rate
+  limiting, OpenAPI.
+- `services/biometric-worker` (Rust + ONNX Runtime): reference embedding and heavy
+  liveness; scales independently.
+- `services/identity-service` (Rust): enrollment, 1:N identification, thresholds,
+  `matched` / `not_found` / `ambiguous`.
+- `services/audit-service` (Rust): audit trail of decisions; never stores raw biometrics.
+- Qdrant: face vectors, one collection per model version. PostgreSQL: users, terminals,
+  template metadata, audit. NATS + JetStream: every service-to-service call and event;
+  JetStream KV for nonces and idempotency.
+
+Transport rules: terminal → gateway is HTTPS REST with mTLS; service ↔ service is NATS
+(request-reply and JetStream) with Protobuf payloads from `proto/`. No gRPC of our own.
+The terminal's embedding is never authoritative — the server computes the reference one.
+
+## Repository map
+
+- `mobile-app/` — Android app (Gradle, version catalog `gradle/libs.versions.toml`).
+- `services/<name>/` — one Rust binary per service; `main.rs` only describes the service
+  and hands over to `facepay-platform`.
+- `crates/facepay-platform/` — shared runtime: configuration, structured logging into
+  `out/`, health endpoints, graceful shutdown, test logging.
+- `crates/facepay-proto/` — Rust types generated from `proto/`.
+- `proto/` — Protobuf contracts (buf module). The source of truth for NATS payloads.
+- `xtask/` — the task runner and quality gate (`cargo xtask …`).
+- `deploy/` — Dockerfiles, observability configuration; `docker-compose.yml` at the root.
+- `models-storage/` — model conversion scripts; model binaries are never committed.
+- `docs/` — internal (`docs/__arch__/`, Russian) and external (`docs/architecture/`,
+  English) documents.
+- `.ai/`, `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` — assistant rules.
+- `out/` — git-ignored output of every run: logs, test results, reports.
+
+## Language policy
+
+- **English**: code, identifiers, comments, commit messages, test names, `.ai/`,
+  `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `task-checklist.md`, `README.md`,
+  `docs/architecture/`.
+- **Russian**: internal documents in `docs/__arch__/` and every report to the owner.
+- User-facing strings in the Android app live in `res/values*/strings.xml`, never as
+  literals in Kotlin code.
+
+Do not mix languages inside one file.
+
+## Documentation policy
+
+`docs/__arch__/BLUEPRINT.md` (the specification) changes only by owner agreement.
+`docs/__arch__/reference/` holds the original customer chat and the first specification
+draft: read-only history, superseded wherever later decisions differ. The full map of
+state documents is in the progress-tracking module.

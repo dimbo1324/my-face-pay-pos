@@ -1,0 +1,51 @@
+# Project Commands and Quality Gates
+
+All commands run from the repository root (Windows: PowerShell or Git Bash).
+
+## The xtask runner — the one door
+
+```text
+cargo xtask gate            full quality gate — mandatory before merging to main
+cargo xtask gate --quick    quick gate — what the pre-push hook runs
+cargo xtask fmt             format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON
+cargo xtask fmt --check     verify formatting without writing
+cargo xtask lint            clippy, buf lint, ktlint, Android lint
+cargo xtask test            Rust tests (nextest) and Android unit tests
+cargo xtask deny            cargo-deny: advisories, licences, bans, sources
+cargo xtask sync-agents     regenerate AGENTS.md and .codex/ from .ai/ and .claude/
+cargo xtask install-hooks   once per clone: format on commit, message check, gate on push
+cargo xtask doctor          read-only toolchain diagnostics
+cargo xtask android-logs    copy the app's on-device logs into out/logs/android/
+```
+
+Prefer these over hand-assembled command sequences. Every invocation leaves a transcript
+in `out/logs/xtask/` and the gate leaves `out/reports/gate-latest.json`.
+
+## Formatting
+
+- Never run bare `cargo fmt`: the vertical layout options are unstable and run on the
+  pinned nightly named in `xtask/src/toolchain.rs`. `cargo xtask fmt` does it right.
+- Rust formatting is rustfmt plus an item-spacing pass (exactly one blank line between
+  items); Kotlin is ktlint (`ktlint_official`); Protobuf is `buf format`; config and
+  documentation files are dprint.
+- The pre-commit hook formats staged files; a partially staged file is skipped and
+  named. The pre-push hook refuses an unformatted or lint-failing push.
+
+## Gate policy
+
+- The full gate must be green before merging into `main`; the quick gate is the minimum
+  for any push. Documentation- and configuration-only changes still run it.
+- `sync-agents --check` is part of the gate: drift between `AGENTS.md`/`.codex/` and
+  their sources breaks the build on purpose.
+- A missing optional formatter (`buf`, `dprint`) is a warning locally and an error in CI.
+- CI (`.github/workflows/ci.yml`) runs the same xtask commands. A red CI run is read
+  through the uploaded `out/` artifact before guessing.
+
+## Assistant workspaces — source and mirrors
+
+- `.ai/universal/*.md`, `.ai/project/*.md` → generated `AGENTS.md`.
+- `.claude/agents/*.md` → generated `.codex/agents/*.toml`.
+- `.claude/skills/<name>/SKILL.md` → generated `.codex/skills/<name>/SKILL.md`.
+- Edit only the sources, then run `cargo xtask sync-agents` and commit both sides.
+
+Detailed per-layer commands and platform notes: `16-command-reference.md`.

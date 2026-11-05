@@ -1,0 +1,52 @@
+# Logging and Observability
+
+<!-- tier: extended -->
+
+> **Essence.** Log every step into `out/` (git-ignored): Rust through `tracing` spans with `#[instrument(skip_all, fields(...))]` on every public operation, Kotlin through Timber, every Rust test starts with `TestLogging::install(env!("CARGO_CRATE_NAME"))`; carry the request id; never log images, crops, embeddings, personal data or secrets; never `println!`.
+
+Owner instruction 2026-11-05: this project logs **every step** — business logic, startup
+and shutdown, unit tests, integration and end-to-end tests, build and gate runs. All of
+it lands in `out/` at the repository root (git-ignored), so any run can be reconstructed
+afterwards by a human or an assistant.
+
+## Layout of `out/`
+
+```text
+out/logs/services/<service>/<service>.<date>.jsonl   backend services (JSON lines, daily)
+out/logs/tests/<crate>.jsonl                         Rust tests (one line per event)
+out/logs/android/<device>/pos-<date>.jsonl           POS app, via `cargo xtask android-logs`
+out/logs/xtask/<command>-<UTC stamp>.log             every xtask run, including the gate
+out/logs/docker/                                     service logs when run under compose
+out/test-results/nextest/<profile>/junit.xml         Rust test results
+out/test-results/android/<task>/                     Android unit-test results
+out/reports/                                         gate summary, lint and ktlint reports
+```
+
+## What to log
+
+- **Rust:** every public operation of a service or repository is a `tracing` span —
+  `#[tracing::instrument(skip_all, fields(request_id = %id, …))]` — so its duration is
+  recorded when it closes. Decisions and branch points are `info!`; recoverable problems
+  `warn!`; failures `error!` with the error as a field. Never `println!`.
+- **Kotlin:** `Timber` at the same points: pipeline stage entered/left, decision made,
+  network call started/finished (with duration and status), error with throwable.
+- **Tests:** every Rust test that exercises behaviour starts with
+  `facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"))`; the test
+  name is recorded on every line. Android test output is captured by Gradle.
+- Each log line carries the request id when one exists, so a terminal request can be
+  followed through gateway → NATS → worker → identity → audit.
+
+## What must never be logged
+
+Images, face crops, embeddings, liveness raw scores tied to a person, names, card or
+account data, tokens, keys, certificates, request bodies of biometric endpoints. Log the
+fact and the size (`embedding_dimension = 512`), never the value. `#[instrument]` uses
+`skip_all` and lists safe fields explicitly.
+
+## Levels and configuration
+
+- Services: `FACEPAY_LOG__FILTER` (default `info,facepay=debug`),
+  `FACEPAY_LOG__CONSOLE_FORMAT` (`pretty` | `compact` | `json`),
+  `FACEPAY_LOG__DIRECTORY` (default `$FACEPAY_OUT_DIR/logs`).
+- Files are JSON lines in UTC with RFC 3339 timestamps; they rotate daily and keep 14
+  files per service.
