@@ -1,5 +1,8 @@
 package com.company.pos.ui.payment
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +16,7 @@ import com.company.pos.testing.TERMINAL_QUALIFIERS
 import com.company.pos.testing.TerminalTestHost
 import com.company.pos.ui.feedback.Cue
 import com.company.pos.ui.payment.PaymentUiState.Phase
+import com.company.pos.ui.payment.components.ResultActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,6 +34,7 @@ class PaymentScreenTest {
     private val feedback = RecordingFeedbackPlayer()
     private var cancelled = 0
     private var retried = 0
+    private var newSales = 0
     private val languages = mutableListOf<AppLanguage>()
 
     private fun show(
@@ -44,8 +49,7 @@ class PaymentScreenTest {
                     state = state,
                     amount = amount,
                     options = CheckoutOptions(language, showFaceFrame, demo, successHoldMs = 2_000),
-                    onCancel = { cancelled++ },
-                    onRetry = { retried++ },
+                    actions = ResultActions({ retried++ }, { cancelled++ }, { newSales++ }),
                     onLanguageSelected = { languages += it },
                     camera = {},
                 )
@@ -151,5 +155,72 @@ class PaymentScreenTest {
 
         compose.onNodeWithTag("debug-face-box").assertExists()
         compose.onNodeWithTag("demo-badge").assertExists()
+    }
+
+    @Test
+    fun `waiting shows the large amount card, a face folds it into the capsule`() {
+        show(state(Phase.WaitingForFace))
+
+        compose.onNodeWithTag("amount-card").assertExists()
+        compose.onNodeWithTag("amount-capsule").assertDoesNotExist()
+    }
+
+    @Test
+    fun `while capturing the amount is a capsule with a live status`() {
+        show(state(Phase.Processing))
+
+        compose.onNodeWithTag("amount-capsule").assertExists()
+        compose.onNodeWithText("TOTAL").assertExists()
+    }
+
+    @Test
+    fun `an aligned face shows the capsule in Russian`() {
+        show(state(Phase.Aligning(null)), language = AppLanguage.RUSSIAN)
+
+        compose.onNodeWithText("ИТОГО").assertExists()
+    }
+
+    @Test
+    fun `the cashier can start the next sale from the receipt`() {
+        show(state(Phase.Success("Martina", null)))
+
+        compose.onNodeWithTag("result-new-sale").performClick()
+
+        assertEquals(1, newSales)
+    }
+
+    @Test
+    fun `a face lost for a moment keeps the scanner open`() {
+        var phase by mutableStateOf<Phase>(Phase.Aligning(null))
+
+        compose.setContent {
+            TerminalTestHost(AppLanguage.SPANISH_UY, feedback) {
+                PaymentScreen(
+                    state = state(phase),
+                    amount = amount,
+                    options =
+                        CheckoutOptions(
+                            AppLanguage.SPANISH_UY,
+                            showFaceFrame = false,
+                            demo = false,
+                            successHoldMs = 2_000,
+                        ),
+                    actions = ResultActions({}, {}, {}),
+                    onLanguageSelected = {},
+                    camera = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("amount-capsule").assertExists()
+
+        compose.mainClock.autoAdvance = false
+        phase = Phase.WaitingForFace
+        compose.mainClock.advanceTimeBy(ENGAGEMENT_RELEASE_MS / 2)
+
+        compose.onNodeWithTag("amount-capsule").assertExists()
+
+        compose.mainClock.advanceTimeBy(ENGAGEMENT_RELEASE_MS * 2)
+
+        compose.onNodeWithTag("amount-card").assertExists()
     }
 }

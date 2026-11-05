@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -79,6 +80,13 @@ object FailureTexts {
         }
 }
 
+/** What the cashier and customer can do on the result screen. */
+data class ResultActions(
+    val onRetry: () -> Unit,
+    val onCancel: () -> Unit,
+    val onNewSale: () -> Unit,
+)
+
 /** Full-screen outcome of a checkout. */
 @Composable
 fun ResultScreen(
@@ -86,8 +94,7 @@ fun ResultScreen(
     amount: Money,
     language: AppLanguage,
     successHoldMs: Long,
-    onRetry: () -> Unit,
-    onCancel: () -> Unit,
+    actions: ResultActions,
     modifier: Modifier = Modifier,
 ) {
     AuroraBackground(modifier) {
@@ -100,8 +107,8 @@ fun ResultScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             when (phase) {
-                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs)
-                is Phase.Failure -> FailureContent(phase, amount, language, onRetry, onCancel)
+                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs, actions.onNewSale)
+                is Phase.Failure -> FailureContent(phase, amount, language, actions.onRetry, actions.onCancel)
                 else -> Unit
             }
         }
@@ -114,6 +121,7 @@ private fun SuccessContent(
     amount: Money,
     language: AppLanguage,
     holdMs: Long,
+    onNewSale: () -> Unit,
 ) {
     val colors = PosTheme.colors
     val title = stringResource(R.string.success_title)
@@ -151,6 +159,13 @@ private fun SuccessContent(
     )
     Spacer(Modifier.height(10.dp))
     Text(text = stringResource(R.string.success_closing), style = PosTheme.type.label, color = colors.textTertiary)
+    Spacer(Modifier.height(28.dp))
+    SecondaryButton(
+        text = stringResource(R.string.action_new_sale),
+        onClick = onNewSale,
+        icon = Icons.Rounded.AddShoppingCart,
+        modifier = Modifier.fillMaxWidth().testTag("result-new-sale"),
+    )
 }
 
 @Composable

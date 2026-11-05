@@ -25,8 +25,13 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
 - Toolchain: Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM
   2026.09.00, CameraX 1.6.2, ONNX Runtime 1.31.1, compileSdk/targetSdk 37, minSdk 29,
   Java 21; ABIs arm64-v8a and armeabi-v7a (x86_64 in debug for the emulator).
-- Flow: amount entry (cashier keypad, UYU/USD) → face checkout (camera, scan overlay,
-  guidance) → result (approved receipt that closes by itself, or failure with retry/cancel).
+- Flow: amount entry (cashier keypad, UYU/USD) → face checkout → result (approved receipt
+  that closes by itself or on "New sale", or failure with retry/cancel).
+- Adaptive checkout: while nobody is in frame the amount is a large card and the oval a
+  small breathing invitation; once a face is found the card folds into a 56 dp capsule
+  (shared-bounds morph) and the oval opens into the full scanner (draw-phase animation, no
+  relayout). The scanner stays open 900 ms after the face is lost to avoid flicker. After
+  the checkout closes, frames and late backend answers are ignored.
 - Layers: `domain/` (Currency, Money, MoneyFormatter, AppLanguage, AmountInput,
   TerminalSettings), `data/` (Retrofit API, repository, demo repository, SharedPreferences
   settings store), `ui/` (TerminalViewModel, PaymentViewModel, screens, design system),
@@ -43,7 +48,7 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
   transport errors and 5xx only. Debug builds use the demo backend and show a DEMO badge.
 - Still placeholders: face detection, liveness and embedding models (ROADMAP S4–S6); mTLS
   and certificate pinning (S7).
-- Tests: 105 JVM tests (Robolectric + Compose UI tests, MockWebServer), line coverage 99 %
+- Tests: 114 JVM tests (Robolectric + Compose UI tests, MockWebServer), line coverage 99 %
   of the testable code, enforced at 95 % by Kover; camera, ONNX, YUV conversion, the
   activity shell and SoundPool are excluded because they need a real device. The
   screenshot test writes every screen to `out/screenshots/android/`.

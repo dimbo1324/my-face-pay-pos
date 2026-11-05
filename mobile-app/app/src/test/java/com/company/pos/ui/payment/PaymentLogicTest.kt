@@ -115,6 +115,19 @@ class ScanPresentationTest {
     }
 
     @Test
+    fun `the invitation oval is smaller and lower than the scanner`() {
+        val canvas = Size(720f, 1440f)
+        val invite = ScanGeometry.oval(canvas, expansion = 0f)
+        val full = ScanGeometry.oval(canvas, expansion = 1f)
+        val half = ScanGeometry.oval(canvas, expansion = 0.5f)
+
+        assertTrue(invite.width < full.width && invite.center.y > full.center.y)
+        assertEquals(ScanGeometry.ASPECT, invite.width / invite.height, 0.001f)
+        assertEquals((invite.width + full.width) / 2f, half.width, 0.01f)
+        assertEquals(full, ScanGeometry.oval(canvas, expansion = 7f))
+    }
+
+    @Test
     fun `progress and colour follow the phase`() {
         val c = NightPosColors
 

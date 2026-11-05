@@ -42,11 +42,12 @@ fun AmountDisplay(
     language: AppLanguage,
     modifier: Modifier = Modifier,
     size: TextUnit = 64.sp,
+    contentAlignment: Alignment = Alignment.Center,
 ) {
     val colors = PosTheme.colors
     val formatted = remember(money, language) { MoneyFormatter(language).format(money) }
 
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = contentAlignment) {
         val fitted = AmountSizing.fit(formatted, size.value, maxWidth.value / LocalDensity.current.fontScale).sp
         val digitStyle =
             PosTheme.type.display.copy(

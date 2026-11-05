@@ -17,22 +17,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.company.pos.R
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.Money
-import com.company.pos.ui.designsystem.AmountDisplay
-import com.company.pos.ui.designsystem.GlassPanel
 import com.company.pos.ui.designsystem.IconCircleButton
 import com.company.pos.ui.feedback.PhaseCueEffect
+import com.company.pos.ui.payment.PaymentUiState.Phase
+import com.company.pos.ui.payment.components.AmountHeader
 import com.company.pos.ui.payment.components.DebugFaceBox
+import com.company.pos.ui.payment.components.ResultActions
 import com.company.pos.ui.payment.components.ResultScreen
 import com.company.pos.ui.payment.components.ScanOverlay
 import com.company.pos.ui.payment.components.StatusPanel
@@ -41,6 +45,7 @@ import com.company.pos.ui.terminal.LanguageSwitcher
 import com.company.pos.ui.terminal.SecureFooter
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
+import kotlinx.coroutines.delay
 
 /** Options of the checkout screen that come from the terminal, not from the checkout. */
 data class CheckoutOptions(
@@ -50,30 +55,41 @@ data class CheckoutOptions(
     val successHoldMs: Long,
 )
 
+/** How long the scanner stays open after the face is lost, so a blink does not collapse it. */
+const val ENGAGEMENT_RELEASE_MS = 900L
+
 /**
- * The customer's screen: live camera behind a scan overlay, the amount on top, guidance at
- * the bottom, and a full-screen result when the decision arrives. Pure: state in, events out.
+ * The customer's screen, which reshapes itself around what matters now:
+ *
+ * - nobody in front of the camera: a large amount card and a small breathing oval inviting
+ *   the customer to look at the camera;
+ * - a face is found: the card folds into a slim capsule at the top and the oval opens into
+ *   the full scanner;
+ * - a decision arrives: a full-screen result.
+ *
+ * Pure: state in, events out.
  */
 @Composable
 fun PaymentScreen(
     state: PaymentUiState,
     amount: Money,
     options: CheckoutOptions,
-    onCancel: () -> Unit,
-    onRetry: () -> Unit,
+    actions: ResultActions,
     onLanguageSelected: (AppLanguage) -> Unit,
     modifier: Modifier = Modifier,
     camera: @Composable () -> Unit,
 ) {
     val phase = state.phase
+    val engaged = rememberEngagement(phase)
+    val result = rememberLastResult(phase)
 
     PhaseCueEffect(phase)
 
     Box(modifier.fillMaxSize().background(PosTheme.colors.background).testTag("screen-checkout")) {
         camera()
-        ScanOverlay(phase)
+        ScanOverlay(phase = phase, engaged = engaged)
 
-        if (options.showFaceFrame) {
+        if (options.showFaceFrame && engaged) {
             state.face?.let { DebugFaceBox(it) }
         }
 
@@ -87,7 +103,7 @@ fun PaymentScreen(
                 IconCircleButton(
                     icon = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.cd_cancel_checkout),
-                    onClick = onCancel,
+                    onClick = actions.onCancel,
                     modifier = Modifier.testTag("checkout-cancel"),
                 )
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -98,14 +114,7 @@ fun PaymentScreen(
                 LanguageSwitcher(selected = options.language, onSelect = onLanguageSelected)
             }
             Spacer(Modifier.height(14.dp))
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.label_to_pay).uppercase(options.language.locale),
-                    style = PosTheme.type.label,
-                    color = PosTheme.colors.textSecondary,
-                )
-                AmountDisplay(money = amount, language = options.language, size = 44.sp)
-            }
+            AmountHeader(amount = amount, language = options.language, phase = phase, compact = engaged)
             Spacer(Modifier.weight(1f))
             StatusPanel(phase)
             Spacer(Modifier.height(12.dp))
@@ -115,18 +124,55 @@ fun PaymentScreen(
         AnimatedVisibility(
             visible = phase.isFinal,
             enter =
-                fadeIn(tween(PosMotion.MEDIUM)) +
-                    scaleIn(tween(PosMotion.LONG, easing = PosMotion.Emphasized), initialScale = 1.06f),
+                fadeIn(tween(PosMotion.SHORT)) +
+                    scaleIn(tween(PosMotion.LONG, easing = PosMotion.Emphasized), initialScale = 0.94f),
             exit = fadeOut(tween(PosMotion.MEDIUM)),
         ) {
             ResultScreen(
-                phase = phase,
+                phase = result ?: phase,
                 amount = amount,
                 language = options.language,
                 successHoldMs = options.successHoldMs,
-                onRetry = onRetry,
-                onCancel = onCancel,
+                actions = actions,
             )
         }
     }
+}
+
+/**
+ * True while a face is being captured. Turns on immediately and off only after
+ * [releaseDelayMs] without a face, which keeps the layout calm when detection flickers.
+ */
+@Composable
+fun rememberEngagement(
+    phase: Phase,
+    releaseDelayMs: Long = ENGAGEMENT_RELEASE_MS,
+): Boolean {
+    val wanted = phase is Phase.Aligning || phase == Phase.Processing
+    var engaged by remember { mutableStateOf(wanted) }
+
+    LaunchedEffect(wanted) {
+        if (wanted) {
+            engaged = true
+        } else {
+            delay(releaseDelayMs)
+            engaged = false
+        }
+    }
+
+    return engaged || wanted
+}
+
+/** The latest final phase, kept so the result can fade out without its content vanishing. */
+@Composable
+private fun rememberLastResult(phase: Phase): Phase? {
+    var last by remember { mutableStateOf<Phase?>(null) }
+
+    LaunchedEffect(phase) {
+        if (phase.isFinal) {
+            last = phase
+        }
+    }
+
+    return if (phase.isFinal) phase else last
 }

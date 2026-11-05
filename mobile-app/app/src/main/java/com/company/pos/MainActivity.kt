@@ -49,6 +49,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Dialogs and sheets bring the system bars back; hide them again when focus returns. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+
+        if (hasFocus) {
+            enterKioskPresentation()
+        }
+    }
+
     override fun onDestroy() {
         feedbackPlayer.release()
         super.onDestroy()

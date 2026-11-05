@@ -32,6 +32,7 @@ import com.company.pos.ui.payment.FrameSpec
 import com.company.pos.ui.payment.PaymentScreen
 import com.company.pos.ui.payment.PaymentUiState
 import com.company.pos.ui.payment.PaymentUiState.Phase
+import com.company.pos.ui.payment.components.ResultActions
 import com.company.pos.ui.terminal.PermissionScreen
 import com.company.pos.ui.terminal.TerminalUiState
 import java.io.File
@@ -125,8 +126,7 @@ class ScreenshotTest {
             state = PaymentUiState(amount, phase, face),
             amount = amount,
             options = CheckoutOptions(language, showFaceFrame = face != null, demo = true, successHoldMs = 4_500),
-            onCancel = {},
-            onRetry = {},
+            actions = ResultActions({}, {}, {}),
             onLanguageSelected = {},
             camera = { FakeCameraFeed() },
         )

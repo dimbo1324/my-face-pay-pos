@@ -47,6 +47,9 @@ class PaymentViewModel(
     private var mirrored = true
     private var timeoutJob: Job? = null
 
+    @Volatile
+    private var active = false
+
     val state: StateFlow<PaymentUiState> = mutableState.asStateFlow()
 
     val events: SharedFlow<PaymentEvent> = mutableEvents.asSharedFlow()
@@ -71,9 +74,17 @@ class PaymentViewModel(
         close(paid = false)
     }
 
+    /** Skips the success countdown: the cashier starts the next sale right away. */
+    fun completeSale() {
+        if (active && mutableState.value.phase is Phase.Success) {
+            Timber.i("next sale requested: request=%s", transactionId)
+            close(paid = true)
+        }
+    }
+
     /** CameraX entry point. Every frame is closed exactly once, whatever happens. */
     fun onFrame(image: ImageProxy) {
-        if (mutableState.value.amount == null || !mutableState.value.phase.acceptsFrames ||
+        if (!active || !mutableState.value.phase.acceptsFrames ||
             !inFlight.compareAndSet(false, true)
         ) {
             image.close()
@@ -97,7 +108,7 @@ class PaymentViewModel(
     }
 
     private suspend fun handle(result: PipelineResult) {
-        if (!mutableState.value.phase.acceptsFrames) {
+        if (!active || !mutableState.value.phase.acceptsFrames) {
             return
         }
 
@@ -138,6 +149,16 @@ class PaymentViewModel(
     }
 
     private fun showResult(phase: Phase) {
+        if (!active) {
+            Timber.w(
+                "result after the checkout was closed ignored: request=%s phase=%s",
+                transactionId,
+                phase.javaClass.simpleName,
+            )
+
+            return
+        }
+
         mutableState.update { it.copy(phase = phase, face = null) }
         Timber.i("checkout result: request=%s phase=%s", transactionId, phase.javaClass.simpleName)
 
@@ -158,13 +179,22 @@ class PaymentViewModel(
         processor.startNewTransaction()
         transactionId = newTransactionId()
         mutableState.value = PaymentUiState(amount = amount)
+        active = true
         Timber.i("checkout started: request=%s amount=%d %s", transactionId, amount.minor, amount.currency.code)
     }
 
+    /**
+     * Ends the checkout. The last state stays on screen while the terminal animates back to
+     * amount entry; from now on frames and late backend answers are ignored.
+     */
     private fun close(paid: Boolean) {
+        if (!active) {
+            return
+        }
+
+        active = false
         timeoutJob?.cancel()
         hintStabilizer.reset()
-        mutableState.value = PaymentUiState()
         mutableEvents.tryEmit(PaymentEvent.Closed(paid))
     }
 }

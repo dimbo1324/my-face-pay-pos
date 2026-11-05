@@ -1,8 +1,6 @@
 package com.company.pos.ui.entry
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,8 +16,10 @@ import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -93,14 +93,16 @@ fun AmountEntryScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 AmountDisplay(money = state.amount, language = language, modifier = Modifier.testTag("amount"))
-                AnimatedVisibility(visible = !state.canCharge, enter = fadeIn(), exit = fadeOut()) {
-                    Text(
-                        text = stringResource(R.string.entry_hint),
-                        style = PosTheme.type.body,
-                        color = colors.textTertiary,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
+                // The hint fades instead of collapsing, so the keypad below never jumps.
+                val hintAlpha by animateFloatAsState(if (state.canCharge) 0f else 1f, label = "hintAlpha")
+
+                Text(
+                    text = stringResource(R.string.entry_hint),
+                    style = PosTheme.type.body,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 6.dp).graphicsLayer { alpha = hintAlpha },
+                )
             }
 
             Keypad(onKey = onKey, modifier = Modifier.fillMaxWidth().weight(1f))

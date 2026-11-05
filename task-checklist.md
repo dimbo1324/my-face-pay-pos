@@ -15,11 +15,13 @@
 + Sounds (synthesised, reproducible via tools/make_sounds.py) and haptics, mutable in settings
 + Settings sheet: language, currency, camera lens, sound, diagnostic face frame, version
 + Security clean-up: hard-coded token and placeholder certificate pin removed; backend URL and terminal identity from Gradle properties; HTTP bodies never logged
-+ ABI filters: APK ships ARM only (x86_64 added in debug for the emulator)
++ ABI filters: APK ships ARM only (x86_64 and x86 added in debug for emulators)
++ Adaptive checkout after the emulator test: amount card folds into a capsule when a face is found, invitation oval opens into the scanner, 900 ms hysteresis, "New sale" on success
++ Fixes from the emulator recording: result no longer ghosts over the camera, no flash of the scan screen on close, stable keypad height, kiosk mode restored after dialogs, frames and late answers ignored after close
 
 ## Verification
 
-+ 105 JVM tests (Robolectric, Compose UI, MockWebServer): all green
++ 114 JVM tests (Robolectric, Compose UI, MockWebServer): all green
 + Kover line coverage 99 % of testable code, verified at ≥ 95 % in the gate
 + Screenshot test renders every screen into out/screenshots/android/ (reviewed: layout fixed for 360 dp)
 + ktlint, Android lint, cargo xtask gate: green

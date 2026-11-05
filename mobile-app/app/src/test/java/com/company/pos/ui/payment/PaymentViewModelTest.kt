@@ -10,6 +10,7 @@ import com.company.pos.ai.liveness.LivenessResult
 import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.data.api.VerifyResponse
 import com.company.pos.data.network.NetworkResult
+import com.company.pos.data.repository.BiometricRepository
 import com.company.pos.domain.Currency
 import com.company.pos.domain.Money
 import com.company.pos.testing.MainDispatcherRule
@@ -18,6 +19,7 @@ import com.company.pos.testing.ScriptedFrameProcessor
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -151,7 +153,7 @@ class PaymentViewModelTest {
                 advanceTimeBy(timing.successHoldMs + 1)
 
                 assertEquals(PaymentEvent.Closed(paid = true), awaitItem())
-                assertNull(viewModel.state.value.amount)
+                assertEquals(amount, viewModel.state.value.amount)
             }
         }
 
@@ -279,4 +281,76 @@ class PaymentViewModelTest {
         assertEquals(240f, FaceBox(200f, 100f, 440f, 400f).width)
         assertEquals(300f, FaceBox(200f, 100f, 440f, 400f).height)
     }
+
+    @Test
+    fun `after closing, frames are dropped and late results are ignored`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            viewModel.cancel()
+
+            val late = frame()
+
+            viewModel.onFrame(late)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { late.close() }
+            assertTrue(repository.requests.isEmpty())
+            assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
+        }
+
+    @Test
+    fun `a result arriving after cancel does not reopen the checkout`() =
+        runTest(main.dispatcher) {
+            val answer = CompletableDeferred<NetworkResult<VerifyResponse>>()
+            val slow =
+                object : BiometricRepository {
+                    override suspend fun verifyFace(
+                        embedding: FloatArray,
+                        amount: Money,
+                        transactionId: String,
+                    ): NetworkResult<VerifyResponse> = answer.await()
+                }
+            val checkout = PaymentViewModel(processor, slow, timing) { "tx" }
+
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+
+            checkout.events.test {
+                checkout.onFrame(frame())
+                runCurrent()
+
+                assertEquals(Phase.Processing, checkout.state.value.phase)
+
+                checkout.cancel()
+
+                assertEquals(PaymentEvent.Closed(paid = false), awaitItem())
+
+                answer.complete(RecordingRepository.approved())
+                runCurrent()
+
+                assertEquals(Phase.Processing, checkout.state.value.phase)
+                expectNoEvents()
+            }
+        }
+
+    @Test
+    fun `the cashier can skip the success countdown`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+
+            viewModel.events.test {
+                viewModel.completeSale()
+                viewModel.onFrame(frame())
+                runCurrent()
+                viewModel.completeSale()
+
+                assertEquals(PaymentEvent.Closed(paid = true), awaitItem())
+
+                viewModel.completeSale()
+                advanceTimeBy(timing.successHoldMs * 2)
+                expectNoEvents()
+            }
+        }
 }

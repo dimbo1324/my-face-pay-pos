@@ -28,6 +28,7 @@ import com.company.pos.ui.payment.PaymentEvent
 import com.company.pos.ui.payment.PaymentScreen
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
+import com.company.pos.ui.payment.components.ResultActions
 import com.company.pos.ui.settings.SettingsActions
 import com.company.pos.ui.settings.SettingsSheet
 import com.company.pos.ui.theme.PosMotion
@@ -108,8 +109,7 @@ fun TerminalApp(
                                                 build.demo,
                                                 build.timing.successHoldMs,
                                             ),
-                                        onCancel = payment::cancel,
-                                        onRetry = payment::retry,
+                                        actions = ResultActions(payment::retry, payment::cancel, payment::completeSale),
                                         onLanguageSelected = terminal::selectLanguage,
                                         camera = { camera(settings.cameraLens) },
                                     )

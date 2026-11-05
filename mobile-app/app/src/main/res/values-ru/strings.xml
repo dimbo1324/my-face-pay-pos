@@ -51,4 +51,6 @@
     <string name="demo_badge">Демо</string>
     <string name="secure_footer">Защищённая биометрическая оплата</string>
     <string name="cd_failure">Оплата не завершена</string>
+    <string name="action_new_sale">Новая продажа</string>
+    <string name="label_total_short">Итого</string>
 </resources>

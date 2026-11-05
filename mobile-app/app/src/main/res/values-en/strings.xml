@@ -51,4 +51,6 @@
     <string name="demo_badge">Demo</string>
     <string name="secure_footer">Encrypted biometric payment</string>
     <string name="cd_failure">Payment not completed</string>
+    <string name="action_new_sale">New sale</string>
+    <string name="label_total_short">Total</string>
 </resources>
