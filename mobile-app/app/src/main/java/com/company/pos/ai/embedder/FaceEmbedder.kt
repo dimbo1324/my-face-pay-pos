@@ -1,10 +1,10 @@
 package com.company.pos.ai.embedder
 
-import android.content.Context
-import android.graphics.Bitmap
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.graphics.Bitmap
 import java.nio.FloatBuffer
 import kotlin.math.sqrt
 
@@ -12,8 +12,9 @@ import kotlin.math.sqrt
  * MobileFaceNet / SFace INT8 Feature Extractor (Embedder).
  * Extracts a normalized 128-d or 512-d FloatArray vector from a face crop for backend Qdrant matching.
  */
-class FaceEmbedder(private val context: Context) {
-
+class FaceEmbedder(
+    private val context: Context,
+) {
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
     private var isInitialized = false
@@ -23,10 +24,11 @@ class FaceEmbedder(private val context: Context) {
             val modelBytes = loadModelFromAssets("models/face_embedder_int8.onnx")
             if (modelBytes != null) {
                 ortEnv = OrtEnvironment.getEnvironment()
-                val sessionOptions = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2)
-                    setInterOpNumThreads(2)
-                }
+                val sessionOptions =
+                    OrtSession.SessionOptions().apply {
+                        setIntraOpNumThreads(2)
+                        setInterOpNumThreads(2)
+                    }
                 ortSession = ortEnv?.createSession(modelBytes, sessionOptions)
                 isInitialized = true
             }
@@ -69,11 +71,12 @@ class FaceEmbedder(private val context: Context) {
         }
 
         val inputName = ortSession?.inputNames?.iterator()?.next() ?: "input"
-        val inputTensor = OnnxTensor.createTensor(
-            ortEnv,
-            inputBuffer,
-            longArrayOf(1, 3, inputHeight.toLong(), inputWidth.toLong())
-        )
+        val inputTensor =
+            OnnxTensor.createTensor(
+                ortEnv,
+                inputBuffer,
+                longArrayOf(1, 3, inputHeight.toLong(), inputWidth.toLong()),
+            )
 
         var rawVector = FloatArray(128)
         val results = ortSession?.run(mapOf(inputName to inputTensor))
@@ -110,13 +113,12 @@ class FaceEmbedder(private val context: Context) {
         return l2Normalize(mock)
     }
 
-    private fun loadModelFromAssets(assetPath: String): ByteArray? {
-        return try {
+    private fun loadModelFromAssets(assetPath: String): ByteArray? =
+        try {
             context.assets.open(assetPath).use { it.readBytes() }
         } catch (_: Exception) {
             null
         }
-    }
 
     fun release() {
         ortSession?.close()

@@ -46,18 +46,21 @@ fun FaceMask(
                 val aspect = 0.78f
                 val ovalH = min(zoneHeight * 0.92f, size.width * 0.80f / aspect)
                 val ovalW = ovalH * aspect
-                val oval = Rect(
-                    offset = Offset(
-                        (size.width - ovalW) / 2f,
-                        zoneTop + (zoneHeight - ovalH) / 2f
-                    ),
-                    size = Size(ovalW, ovalH),
-                )
-                val mask = Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addRect(Rect(Offset.Zero, size))
-                    addOval(oval)
-                }
+                val oval =
+                    Rect(
+                        offset =
+                            Offset(
+                                (size.width - ovalW) / 2f,
+                                zoneTop + (zoneHeight - ovalH) / 2f,
+                            ),
+                        size = Size(ovalW, ovalH),
+                    )
+                val mask =
+                    Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(Offset.Zero, size))
+                        addOval(oval)
+                    }
                 val trackStroke = Stroke(width = 2.dp.toPx())
                 val ringStroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
                 onDrawBehind {
@@ -73,35 +76,49 @@ fun FaceMask(
                         style = ringStroke,
                     )
                 }
-            }
+            },
     )
 }
 
 /** Связывает состояние оплаты с цветом и прогрессом контура овала. */
 @Composable
-fun PaymentFaceMask(phase: PaymentUiState.Phase, modifier: Modifier = Modifier) {
+fun PaymentFaceMask(
+    phase: PaymentUiState.Phase,
+    modifier: Modifier = Modifier,
+) {
     val c = PosTheme.colors
-    val targetColor = when (phase) {
-        is PaymentUiState.Phase.Success -> c.success
-        is PaymentUiState.Phase.Failure -> c.danger
-        is PaymentUiState.Phase.Aligning,
-        PaymentUiState.Phase.Processing -> c.accent
-        PaymentUiState.Phase.WaitingForFace -> c.textSecondary
-    }
+    val targetColor =
+        when (phase) {
+            is PaymentUiState.Phase.Success -> c.success
+
+            is PaymentUiState.Phase.Failure -> c.danger
+
+            is PaymentUiState.Phase.Aligning,
+            PaymentUiState.Phase.Processing,
+            -> c.accent
+
+            PaymentUiState.Phase.WaitingForFace -> c.textSecondary
+        }
     val color = animateColorAsState(targetColor, tween(PosMotion.MEDIUM), label = "ringColor")
 
-    val targetProgress = when (phase) {
-        PaymentUiState.Phase.WaitingForFace -> 0f
-        is PaymentUiState.Phase.Aligning -> 0.25f
-        PaymentUiState.Phase.Processing -> 0.75f
-        is PaymentUiState.Phase.Success,
-        is PaymentUiState.Phase.Failure -> 1f
-    }
-    val progress = animateFloatAsState(
-        targetValue = targetProgress,
-        animationSpec = tween(PosMotion.LONG, easing = PosMotion.Emphasized),
-        label = "ringProgress",
-    )
+    val targetProgress =
+        when (phase) {
+            PaymentUiState.Phase.WaitingForFace -> 0f
+
+            is PaymentUiState.Phase.Aligning -> 0.25f
+
+            PaymentUiState.Phase.Processing -> 0.75f
+
+            is PaymentUiState.Phase.Success,
+            is PaymentUiState.Phase.Failure,
+            -> 1f
+        }
+    val progress =
+        animateFloatAsState(
+            targetValue = targetProgress,
+            animationSpec = tween(PosMotion.LONG, easing = PosMotion.Emphasized),
+            label = "ringProgress",
+        )
 
     FaceMask(
         ringColor = { color.value },

@@ -1,13 +1,13 @@
 package com.company.pos.ai.detector
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.RectF
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import com.company.pos.ai.model.FaceBoundingBox
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.RectF
 import com.company.pos.BuildConfig
+import com.company.pos.ai.model.FaceBoundingBox
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.FloatBuffer
@@ -16,8 +16,9 @@ import java.nio.FloatBuffer
  * Lightweight INT8 Face Detector utilizing ONNX Runtime (YuNet / UltraFace model).
  * Configured specifically for 4-core ARM Cortex-A53 CPU execution without NPU.
  */
-class FaceDetector(private val context: Context) {
-
+class FaceDetector(
+    private val context: Context,
+) {
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
     private var isInitialized = false
@@ -27,11 +28,12 @@ class FaceDetector(private val context: Context) {
             val modelBytes = loadModelFromAssets("models/face_detector_int8.onnx")
             if (modelBytes != null) {
                 ortEnv = OrtEnvironment.getEnvironment()
-                val sessionOptions = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2) // 2 threads on Cortex-A53 to prevent CPU contention
-                    setInterOpNumThreads(2)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                }
+                val sessionOptions =
+                    OrtSession.SessionOptions().apply {
+                        setIntraOpNumThreads(2) // 2 threads on Cortex-A53 to prevent CPU contention
+                        setInterOpNumThreads(2)
+                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                    }
                 ortSession = ortEnv?.createSession(modelBytes, sessionOptions)
                 isInitialized = true
             }
@@ -44,7 +46,10 @@ class FaceDetector(private val context: Context) {
     /**
      * Detects faces in an RGB Bitmap image.
      */
-    fun detectFaces(bitmap: Bitmap, minConfidence: Float = 0.65f): List<FaceBoundingBox> {
+    fun detectFaces(
+        bitmap: Bitmap,
+        minConfidence: Float = 0.65f,
+    ): List<FaceBoundingBox> {
         if (!isInitialized || ortSession == null || ortEnv == null) {
             // Fallback heuristic detection for UI testing if ONNX model is not present in assets
             return fallbackHeuristicDetection(bitmap)
@@ -75,11 +80,12 @@ class FaceDetector(private val context: Context) {
         }
 
         val inputName = ortSession?.inputNames?.iterator()?.next() ?: "input"
-        val inputTensor = OnnxTensor.createTensor(
-            ortEnv,
-            inputTensorValues,
-            longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong())
-        )
+        val inputTensor =
+            OnnxTensor.createTensor(
+                ortEnv,
+                inputTensorValues,
+                longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong()),
+            )
 
         val results = ortSession?.run(mapOf(inputName to inputTensor))
         inputTensor.close()
@@ -103,26 +109,26 @@ class FaceDetector(private val context: Context) {
         val height = bitmap.height.toFloat()
         return listOf(
             FaceBoundingBox(
-                rect = RectF(
-                    width * 0.25f,
-                    height * 0.20f,
-                    width * 0.75f,
-                    height * 0.75f
-                ),
-                score = 0.92f
-            )
+                rect =
+                    RectF(
+                        width * 0.25f,
+                        height * 0.20f,
+                        width * 0.75f,
+                        height * 0.75f,
+                    ),
+                score = 0.92f,
+            ),
         )
     }
 
-    private fun loadModelFromAssets(assetPath: String): ByteArray? {
-        return try {
+    private fun loadModelFromAssets(assetPath: String): ByteArray? =
+        try {
             context.assets.open(assetPath).use { inputStream ->
                 inputStream.readBytes()
             }
         } catch (e: Exception) {
             null
         }
-    }
 
     fun release() {
         ortSession?.close()

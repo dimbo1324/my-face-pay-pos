@@ -12,7 +12,7 @@ data class BestShotCandidate(
     val boundingBox: FaceBoundingBox,
     val quality: FrameQuality,
     val totalScore: Float,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 /**
@@ -24,7 +24,7 @@ class BestShotSelector(
     private val minSharpnessThreshold: Float = 50f,
     private val minFaceAreaRatio: Float = 0.08f,
     private val maxFaceAreaRatio: Float = 0.65f,
-    private val candidateWindowMs: Long = 1200L // 1.2 second selection window
+    private val candidateWindowMs: Long = 1_200L,
 ) {
     private val candidates = mutableListOf<BestShotCandidate>()
     private var windowStartTime = 0L
@@ -41,7 +41,7 @@ class BestShotSelector(
         frameBitmap: Bitmap,
         face: FaceBoundingBox,
         frameWidth: Int,
-        frameHeight: Int
+        frameHeight: Int,
     ): BestShotCandidate? {
         val currentTime = System.currentTimeMillis()
         if (windowStartTime == 0L) {
@@ -80,19 +80,21 @@ class BestShotSelector(
         // 5. Calculate composite total quality score
         val totalScore = (sharpness * 0.5f) + (face.score * 300f) + (centeringScore * 100f)
 
-        val quality = FrameQuality(
-            sharpnessScore = sharpness,
-            faceAreaRatio = areaRatio,
-            isCentered = centeringScore > 0.7f
-        )
+        val quality =
+            FrameQuality(
+                sharpnessScore = sharpness,
+                faceAreaRatio = areaRatio,
+                isCentered = centeringScore > 0.7f,
+            )
 
-        val candidate = BestShotCandidate(
-            faceBitmap = faceCrop,
-            boundingBox = face,
-            quality = quality,
-            totalScore = totalScore,
-            timestamp = currentTime
-        )
+        val candidate =
+            BestShotCandidate(
+                faceBitmap = faceCrop,
+                boundingBox = face,
+                quality = quality,
+                totalScore = totalScore,
+                timestamp = currentTime,
+            )
 
         candidates.add(candidate)
 

@@ -18,22 +18,23 @@ import kotlin.math.min
  * Optimized to minimize GC allocation spikes on 1GB RAM devices.
  */
 object ImageUtils {
-
     /**
      * Converts CameraX ImageProxy (YUV_420_888) to a rotated RGB Bitmap.
      */
+    @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
     fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap? {
         val image = imageProxy.image ?: return null
         if (imageProxy.format != ImageFormat.YUV_420_888) return null
 
         val nv21Bytes = yuv420ToNv21(imageProxy)
-        val yuvImage = YuvImage(
-            nv21Bytes,
-            ImageFormat.NV21,
-            imageProxy.width,
-            imageProxy.height,
-            null
-        )
+        val yuvImage =
+            YuvImage(
+                nv21Bytes,
+                ImageFormat.NV21,
+                imageProxy.width,
+                imageProxy.height,
+                null,
+            )
 
         val out = ByteArrayOutputStream()
         yuvImage.compressToJpeg(Rect(0, 0, imageProxy.width, imageProxy.height), 80, out)
@@ -51,7 +52,10 @@ object ImageUtils {
     /**
      * Rotates a Bitmap by degrees.
      */
-    fun rotateBitmap(bitmap: Bitmap, degrees: Float): Bitmap {
+    fun rotateBitmap(
+        bitmap: Bitmap,
+        degrees: Float,
+    ): Bitmap {
         val matrix = Matrix().apply { postRotate(degrees) }
         val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         if (rotated != bitmap) {
@@ -106,7 +110,11 @@ object ImageUtils {
     /**
      * Crops a face bounding box from source Bitmap with percentage margin padding.
      */
-    fun cropFaceRegion(source: Bitmap, rect: RectF, marginPercent: Float = 0.2f): Bitmap? {
+    fun cropFaceRegion(
+        source: Bitmap,
+        rect: RectF,
+        marginPercent: Float = 0.2f,
+    ): Bitmap? {
         val width = source.width
         val height = source.height
 
@@ -144,13 +152,14 @@ object ImageUtils {
         scaled.recycle()
 
         // Gray values
-        val grays = FloatArray(pixels.size) { i ->
-            val color = pixels[i]
-            val r = (color shr 16) and 0xFF
-            val g = (color shr 8) and 0xFF
-            val b = color and 0xFF
-            0.299f * r + 0.587f * g + 0.114f * b
-        }
+        val grays =
+            FloatArray(pixels.size) { i ->
+                val color = pixels[i]
+                val r = (color shr 16) and 0xFF
+                val g = (color shr 8) and 0xFF
+                val b = color and 0xFF
+                0.299f * r + 0.587f * g + 0.114f * b
+            }
 
         // Apply 3x3 Laplacian operator filter
         var sum = 0.0
@@ -161,9 +170,9 @@ object ImageUtils {
             for (x in 1 until scaledWidth - 1) {
                 val idx = y * scaledWidth + x
                 val laplacian = (
-                    -4 * grays[idx]
-                    + grays[idx - 1] + grays[idx + 1]
-                    + grays[idx - scaledWidth] + grays[idx + scaledWidth]
+                    -4 * grays[idx] +
+                        grays[idx - 1] + grays[idx + 1] +
+                        grays[idx - scaledWidth] + grays[idx + scaledWidth]
                 )
                 sum += laplacian
                 sqSum += laplacian * laplacian

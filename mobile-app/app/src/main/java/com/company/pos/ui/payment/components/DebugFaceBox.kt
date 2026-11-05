@@ -12,7 +12,10 @@ import com.company.pos.ui.theme.PosTheme
 
 /** Служебная отладочная рамка. На экране покупателя по умолчанию выключена. */
 @Composable
-fun DebugFaceBox(face: FaceTracking, modifier: Modifier = Modifier) {
+fun DebugFaceBox(
+    face: FaceTracking,
+    modifier: Modifier = Modifier,
+) {
     val color = PosTheme.colors.caution
     Canvas(modifier.fillMaxSize()) {
         val r = face.box.toView(face.frame, size)

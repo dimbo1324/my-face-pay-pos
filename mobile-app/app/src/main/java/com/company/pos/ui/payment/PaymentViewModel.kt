@@ -8,6 +8,9 @@ import com.company.pos.ai.BiometricPipeline
 import com.company.pos.ai.PipelineResult
 import com.company.pos.data.repository.BiometricRepository
 import com.company.pos.domain.AmountProvider
+import com.company.pos.ui.payment.PaymentUiState.Phase
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,16 +19,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
-import com.company.pos.ui.payment.PaymentUiState.Phase
 
 class PaymentViewModel(
     private val pipeline: BiometricPipeline,
     private val repository: BiometricRepository,
     private val amounts: AmountProvider,
 ) : ViewModel() {
-
     private val _state = MutableStateFlow(PaymentUiState(amount = amounts.current()))
     val state: StateFlow<PaymentUiState> = _state.asStateFlow()
 
@@ -72,11 +71,12 @@ class PaymentViewModel(
             }
 
             is PipelineResult.FaceDetected -> {
-                val frame = FrameSpec(
-                    width = result.frameWidth,
-                    height = result.frameHeight,
-                    mirrored = FRONT_CAMERA_MIRRORED
-                )
+                val frame =
+                    FrameSpec(
+                        width = result.frameWidth,
+                        height = result.frameHeight,
+                        mirrored = FRONT_CAMERA_MIRRORED,
+                    )
                 val rect = result.boundingBox.rect
                 val box = FaceBox(rect.left, rect.top, rect.right, rect.bottom)
                 val hint = hintStabilizer.submit(FaceHintResolver.resolve(box, frame))
@@ -85,30 +85,36 @@ class PaymentViewModel(
                 }
             }
 
-            is PipelineResult.LivenessFailed ->
+            is PipelineResult.LivenessFailed -> {
                 finish(Phase.Failure(FailureReason.NotRecognized), FAILURE_HOLD_MS)
+            }
 
             is PipelineResult.Completed -> {
                 hintStabilizer.reset()
                 _state.update { it.copy(phase = Phase.Processing, face = null) }
-                val response = repository.verifyFace(
-                    embedding = result.embedding,
-                    amountMinor = _state.value.amount.minor,
-                    transactionId = transactionId
-                )
+                val response =
+                    repository.verifyFace(
+                        embedding = result.embedding,
+                        amountMinor = _state.value.amount.minor,
+                        transactionId = transactionId,
+                    )
                 val phase = response.toPhase()
                 finish(phase, if (phase is Phase.Success) SUCCESS_HOLD_MS else FAILURE_HOLD_MS)
             }
         }
     }
 
-    private fun finish(phase: Phase, holdMs: Long) {
+    private fun finish(
+        phase: Phase,
+        holdMs: Long,
+    ) {
         _state.update { it.copy(phase = phase, face = null) }
         resetJob?.cancel()
-        resetJob = viewModelScope.launch {
-            delay(holdMs)
-            reset()
-        }
+        resetJob =
+            viewModelScope.launch {
+                delay(holdMs)
+                reset()
+            }
     }
 
     /** Автосброс по таймеру и ручной сброс из служебного меню. */

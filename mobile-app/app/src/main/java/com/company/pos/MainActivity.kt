@@ -17,12 +17,11 @@ import com.company.pos.ui.payment.PaymentViewModelFactory
 import com.company.pos.ui.theme.PosTheme
 
 class MainActivity : ComponentActivity() {
-
     private val viewModel: PaymentViewModel by viewModels {
         PaymentViewModelFactory(
             pipeline = AppModule.provideBiometricPipeline(applicationContext),
             repository = AppModule.provideBiometricRepository(),
-            amounts = AppModule.provideAmountProvider()
+            amounts = AppModule.provideAmountProvider(),
         )
     }
 

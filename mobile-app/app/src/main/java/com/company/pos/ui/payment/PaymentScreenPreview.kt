@@ -1,3 +1,5 @@
+@file:Suppress("ktlint:standard:filename")
+
 package com.company.pos.ui.payment
 
 import androidx.compose.foundation.background
@@ -14,15 +16,16 @@ import com.company.pos.ui.theme.PosTheme
 
 class PaymentStateProvider : PreviewParameterProvider<PaymentUiState> {
     private val amount = Money(9_999_000)
-    override val values = sequenceOf(
-        PaymentUiState(amount, PaymentUiState.Phase.WaitingForFace),
-        PaymentUiState(amount, PaymentUiState.Phase.Aligning(FaceHint.MoveCloser)),
-        PaymentUiState(amount, PaymentUiState.Phase.Aligning(null)),
-        PaymentUiState(amount, PaymentUiState.Phase.Processing),
-        PaymentUiState(amount, PaymentUiState.Phase.Success("Константин", "•• 0034")),
-        PaymentUiState(amount, PaymentUiState.Phase.Failure(FailureReason.InsufficientFunds)),
-        PaymentUiState(amount, PaymentUiState.Phase.Failure(FailureReason.NoConnection)),
-    )
+    override val values =
+        sequenceOf(
+            PaymentUiState(amount, PaymentUiState.Phase.WaitingForFace),
+            PaymentUiState(amount, PaymentUiState.Phase.Aligning(FaceHint.MoveCloser)),
+            PaymentUiState(amount, PaymentUiState.Phase.Aligning(null)),
+            PaymentUiState(amount, PaymentUiState.Phase.Processing),
+            PaymentUiState(amount, PaymentUiState.Phase.Success("Константин", "•• 0034")),
+            PaymentUiState(amount, PaymentUiState.Phase.Failure(FailureReason.InsufficientFunds)),
+            PaymentUiState(amount, PaymentUiState.Phase.Failure(FailureReason.NoConnection)),
+        )
 }
 
 @Preview(widthDp = 360, heightDp = 720)

@@ -14,9 +14,8 @@ import androidx.camera.core.ImageProxy
  */
 class FrameAnalyzer(
     private val frameIntervalMs: Long = 150L,
-    private val onFrameAvailable: (imageProxy: ImageProxy) -> Unit
+    private val onFrameAvailable: (imageProxy: ImageProxy) -> Unit,
 ) : ImageAnalysis.Analyzer {
-
     private var lastAnalyzedTimestamp = 0L
 
     @ExperimentalGetImage

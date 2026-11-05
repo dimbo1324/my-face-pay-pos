@@ -11,7 +11,7 @@ data class VerifyRequest(
     val amount: Double,
     val currency: String = "RUB",
     val embedding: List<Float>,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
 )
 
 data class VerifyResponse(
@@ -21,19 +21,18 @@ data class VerifyResponse(
     val userId: String?,
     val customerName: String?,
     val maskedAccount: String?,
-    val message: String?
+    val message: String?,
 )
 
 data class HealthCheckResponse(
     val status: String,
-    val serverTime: Long
+    val serverTime: Long,
 )
 
 interface BiometricApiService {
-
     @POST("api/v1/biometrics/verify")
     suspend fun verifyFaceEmbedding(
-        @Body request: VerifyRequest
+        @Body request: VerifyRequest,
     ): Response<VerifyResponse>
 
     @POST("api/v1/terminal/health")

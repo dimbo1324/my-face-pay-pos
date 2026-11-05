@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 @Composable
 fun CameraPreview(
     modifier: Modifier = Modifier,
-    onFrameAvailable: (ImageProxy) -> Unit
+    onFrameAvailable: (ImageProxy) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -36,11 +36,12 @@ fun CameraPreview(
     // Dedicated single-thread executor for background image analysis
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    val previewView = remember {
-        PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+    val previewView =
+        remember {
+            PreviewView(context).apply {
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
         }
-    }
 
     DisposableEffect(lifecycleOwner) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -49,36 +50,41 @@ fun CameraPreview(
             val cameraProvider = cameraProviderFuture.get()
 
             // Preferred 640x480 resolution strategy to save RAM & CPU during neural network inference
-            val resolutionSelector = ResolutionSelector.Builder()
-                .setResolutionStrategy(
-                    ResolutionStrategy(
-                        Size(640, 480),
-                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                    )
-                )
-                .build()
+            val resolutionSelector =
+                ResolutionSelector
+                    .Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(640, 480),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        ),
+                    ).build()
 
-            val preview = Preview.Builder()
-                .setResolutionSelector(resolutionSelector)
-                .build()
-                .also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
+            val preview =
+                Preview
+                    .Builder()
+                    .setResolutionSelector(resolutionSelector)
+                    .build()
+                    .also {
+                        it.setSurfaceProvider(previewView.surfaceProvider)
+                    }
 
-            val imageAnalysis = ImageAnalysis.Builder()
-                .setResolutionSelector(resolutionSelector)
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                .build()
-                .also { analysis ->
-                    analysis.setAnalyzer(
-                        analysisExecutor,
-                        FrameAnalyzer(
-                            frameIntervalMs = 150L, // 6-7 FPS analyzer limit
-                            onFrameAvailable = onFrameAvailable
+            val imageAnalysis =
+                ImageAnalysis
+                    .Builder()
+                    .setResolutionSelector(resolutionSelector)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                    .build()
+                    .also { analysis ->
+                        analysis.setAnalyzer(
+                            analysisExecutor,
+                            FrameAnalyzer(
+                                frameIntervalMs = 150L, // 6-7 FPS analyzer limit
+                                onFrameAvailable = onFrameAvailable,
+                            ),
                         )
-                    )
-                }
+                    }
 
             val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
 
@@ -88,7 +94,7 @@ fun CameraPreview(
                     lifecycleOwner,
                     cameraSelector,
                     preview,
-                    imageAnalysis
+                    imageAnalysis,
                 )
             } catch (exc: Exception) {
                 // Fallback to back camera if front camera is unavailable on POS hardware
@@ -97,7 +103,7 @@ fun CameraPreview(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,
-                        imageAnalysis
+                        imageAnalysis,
                     )
                 } catch (fallbackExc: Exception) {
                     fallbackExc.printStackTrace()
@@ -109,13 +115,14 @@ fun CameraPreview(
             try {
                 val cameraProvider = cameraProviderFuture.get()
                 cameraProvider.unbindAll()
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
             analysisExecutor.shutdown()
         }
     }
 
     AndroidView(
         factory = { previewView },
-        modifier = modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize(),
     )
 }

@@ -14,28 +14,32 @@ private val LocalPosSpacing = staticCompositionLocalOf { PosSpacing() }
 
 object PosTheme {
     val colors: PosColors
-        @Composable @ReadOnlyComposable get() = LocalPosColors.current
+        @Composable @ReadOnlyComposable
+        get() = LocalPosColors.current
     val type: PosTypography
-        @Composable @ReadOnlyComposable get() = LocalPosType.current
+        @Composable @ReadOnlyComposable
+        get() = LocalPosType.current
     val spacing: PosSpacing
-        @Composable @ReadOnlyComposable get() = LocalPosSpacing.current
+        @Composable @ReadOnlyComposable
+        get() = LocalPosSpacing.current
 }
 
 @Composable
 fun PosTheme(content: @Composable () -> Unit) {
     val c = DarkPosColors
     val type = PosTypography()
-    val scheme = darkColorScheme(
-        primary = c.accent,
-        onPrimary = c.onAccent,
-        background = c.background,
-        onBackground = c.textPrimary,
-        surface = c.background,
-        onSurface = c.textPrimary,
-        onSurfaceVariant = c.textSecondary,
-        error = c.danger,
-        outline = c.outline,
-    )
+    val scheme =
+        darkColorScheme(
+            primary = c.accent,
+            onPrimary = c.onAccent,
+            background = c.background,
+            onBackground = c.textPrimary,
+            surface = c.background,
+            onSurface = c.textPrimary,
+            onSurfaceVariant = c.textSecondary,
+            error = c.danger,
+            outline = c.outline,
+        )
     CompositionLocalProvider(
         LocalPosColors provides c,
         LocalPosType provides type,

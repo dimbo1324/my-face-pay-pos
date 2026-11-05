@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FaceHintResolverTest {
-
     private val frame = FrameSpec(width = 480, height = 640, mirrored = true)
 
     @Test

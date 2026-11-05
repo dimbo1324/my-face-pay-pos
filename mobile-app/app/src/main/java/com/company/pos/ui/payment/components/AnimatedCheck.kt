@@ -18,7 +18,10 @@ import com.company.pos.ui.theme.PosMotion
 
 /** Галочка, которая «прорисовывается» за 500 мс. */
 @Composable
-fun AnimatedCheck(color: Color, modifier: Modifier = Modifier) {
+fun AnimatedCheck(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         progress.animateTo(1f, tween(PosMotion.LONG, easing = PosMotion.Emphasized))
@@ -26,11 +29,12 @@ fun AnimatedCheck(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val full = Path().apply {
-            moveTo(w * 0.22f, h * 0.52f)
-            lineTo(w * 0.43f, h * 0.72f)
-            lineTo(w * 0.78f, h * 0.30f)
-        }
+        val full =
+            Path().apply {
+                moveTo(w * 0.22f, h * 0.52f)
+                lineTo(w * 0.43f, h * 0.72f)
+                lineTo(w * 0.78f, h * 0.30f)
+            }
         val part = Path()
         val measure = PathMeasure().apply { setPath(full, false) }
         measure.getSegment(0f, measure.length * progress.value, part, true)

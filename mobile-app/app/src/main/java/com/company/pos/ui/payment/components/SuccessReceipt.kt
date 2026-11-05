@@ -35,19 +35,21 @@ fun SuccessReceipt(
     val c = PosTheme.colors
     val description = stringResource(R.string.cd_success)
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(c.background)
-            .statusBarsPadding()
-            .padding(horizontal = PosTheme.spacing.l),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(c.background)
+                .statusBarsPadding()
+                .padding(horizontal = PosTheme.spacing.l),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AnimatedCheck(
             color = c.success,
-            modifier = Modifier
-                .size(96.dp)
-                .semantics { contentDescription = description },
+            modifier =
+                Modifier
+                    .size(96.dp)
+                    .semantics { contentDescription = description },
         )
         Spacer(Modifier.height(PosTheme.spacing.l))
         AmountText(amount)

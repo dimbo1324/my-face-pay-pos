@@ -29,14 +29,15 @@ fun PaymentHeader(
         modifier.padding(
             horizontal = PosTheme.spacing.m,
             vertical = PosTheme.spacing.s,
-        )
+        ),
     ) {
         PosPanel(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(onServiceRequested) {
-                    detectTapGestures(onLongPress = { onServiceRequested() })
-                },
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(onServiceRequested) {
+                        detectTapGestures(onLongPress = { onServiceRequested() })
+                    },
         ) {
             Text(
                 text = stringResource(R.string.label_to_pay).uppercase(),

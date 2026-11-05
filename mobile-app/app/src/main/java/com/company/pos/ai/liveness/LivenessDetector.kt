@@ -1,10 +1,10 @@
 package com.company.pos.ai.liveness
 
-import android.content.Context
-import android.graphics.Bitmap
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.graphics.Bitmap
 import com.company.pos.ai.model.LivenessStatus
 import java.nio.FloatBuffer
 import kotlin.math.exp
@@ -12,15 +12,16 @@ import kotlin.math.exp
 data class LivenessResult(
     val status: LivenessStatus,
     val score: Float, // Softmax probability of real face [0.0, 1.0]
-    val isReal: Boolean
+    val isReal: Boolean,
 )
 
 /**
  * Local Edge Anti-Spoofing Detector utilizing MiniFASNet INT8 model.
  * Evaluates whether a face is a physical living human vs print/screen attack before server call.
  */
-class LivenessDetector(private val context: Context) {
-
+class LivenessDetector(
+    private val context: Context,
+) {
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
     private var isInitialized = false
@@ -30,10 +31,11 @@ class LivenessDetector(private val context: Context) {
             val modelBytes = loadModelFromAssets("models/liveness_minifasnet_int8.onnx")
             if (modelBytes != null) {
                 ortEnv = OrtEnvironment.getEnvironment()
-                val sessionOptions = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2)
-                    setInterOpNumThreads(2)
-                }
+                val sessionOptions =
+                    OrtSession.SessionOptions().apply {
+                        setIntraOpNumThreads(2)
+                        setInterOpNumThreads(2)
+                    }
                 ortSession = ortEnv?.createSession(modelBytes, sessionOptions)
                 isInitialized = true
             }
@@ -46,13 +48,16 @@ class LivenessDetector(private val context: Context) {
     /**
      * Checks liveness of a cropped face bitmap.
      */
-    fun checkLiveness(faceCrop: Bitmap, realThreshold: Float = 0.85f): LivenessResult {
+    fun checkLiveness(
+        faceCrop: Bitmap,
+        realThreshold: Float = 0.85f,
+    ): LivenessResult {
         if (!isInitialized || ortSession == null || ortEnv == null) {
             // Scaffold fallback (Default Real for testing prior to model deployment)
             return LivenessResult(
                 status = LivenessStatus.REAL,
                 score = 0.96f,
-                isReal = true
+                isReal = true,
             )
         }
 
@@ -83,11 +88,12 @@ class LivenessDetector(private val context: Context) {
         }
 
         val inputName = ortSession?.inputNames?.iterator()?.next() ?: "input"
-        val inputTensor = OnnxTensor.createTensor(
-            ortEnv,
-            inputBuffer,
-            longArrayOf(1, 3, inputSize.toLong(), inputSize.toLong())
-        )
+        val inputTensor =
+            OnnxTensor.createTensor(
+                ortEnv,
+                inputBuffer,
+                longArrayOf(1, 3, inputSize.toLong(), inputSize.toLong()),
+            )
 
         var realScore = 0.95f
         val results = ortSession?.run(mapOf(inputName to inputTensor))
@@ -105,7 +111,7 @@ class LivenessDetector(private val context: Context) {
         return LivenessResult(
             status = if (isReal) LivenessStatus.REAL else LivenessStatus.SPOOF,
             score = realScore,
-            isReal = isReal
+            isReal = isReal,
         )
     }
 
@@ -125,13 +131,12 @@ class LivenessDetector(private val context: Context) {
         return exp
     }
 
-    private fun loadModelFromAssets(assetPath: String): ByteArray? {
-        return try {
+    private fun loadModelFromAssets(assetPath: String): ByteArray? =
+        try {
             context.assets.open(assetPath).use { it.readBytes() }
         } catch (_: Exception) {
             null
         }
-    }
 
     fun release() {
         ortSession?.close()

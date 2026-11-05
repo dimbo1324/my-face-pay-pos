@@ -2,6 +2,7 @@ package com.company.pos.domain
 
 interface AmountProvider {
     fun current(): Money
+
     fun next(): Money
 }
 

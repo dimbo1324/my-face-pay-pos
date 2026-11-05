@@ -17,13 +17,17 @@ import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
 @Composable
-fun PermissionScreen(onRequest: () -> Unit, modifier: Modifier = Modifier) {
+fun PermissionScreen(
+    onRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = PosTheme.colors
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(c.background)
-            .padding(PosTheme.spacing.xl),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(c.background)
+                .padding(PosTheme.spacing.xl),
         verticalArrangement = Arrangement.spacedBy(PosTheme.spacing.m, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

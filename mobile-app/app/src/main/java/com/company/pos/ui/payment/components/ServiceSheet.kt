@@ -33,10 +33,11 @@ fun ServiceSheet(
         containerColor = c.background,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(PosTheme.spacing.l),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(PosTheme.spacing.l),
             verticalArrangement = Arrangement.spacedBy(PosTheme.spacing.m),
         ) {
             Text(

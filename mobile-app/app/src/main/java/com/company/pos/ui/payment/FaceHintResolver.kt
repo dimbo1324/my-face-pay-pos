@@ -7,7 +7,10 @@ object FaceHintResolver {
     const val MAX_WIDTH_RATIO = 0.75f
     const val MAX_CENTER_OFFSET_RATIO = 0.20f
 
-    fun resolve(box: FaceBox, frame: FrameSpec): FaceHint? {
+    fun resolve(
+        box: FaceBox,
+        frame: FrameSpec,
+    ): FaceHint? {
         if (frame.width <= 0 || frame.height <= 0) return null
         val widthRatio = box.width / frame.width
         val centerX = (box.left + box.right) / 2f
@@ -22,7 +25,9 @@ object FaceHintResolver {
 }
 
 /** Меняет подсказку только если она держится несколько кадров подряд — иначе текст «дрожит». */
-class HintStabilizer(private val framesRequired: Int = 3) {
+class HintStabilizer(
+    private val framesRequired: Int = 3,
+) {
     private var candidate: FaceHint? = null
     private var count = 0
     private var current: FaceHint? = null

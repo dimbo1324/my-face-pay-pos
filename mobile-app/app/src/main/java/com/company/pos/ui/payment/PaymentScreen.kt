@@ -51,17 +51,19 @@ fun PaymentScreen(
             PaymentHeader(
                 amount = state.amount,
                 onServiceRequested = onServiceRequested,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(ScreenZones.HEADER)
-                    .statusBarsPadding(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(ScreenZones.HEADER)
+                        .statusBarsPadding(),
             )
             Spacer(Modifier.weight(ScreenZones.CAMERA))
             PaymentStatus(
                 phase = phase,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(ScreenZones.HINT),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(ScreenZones.HINT),
             )
         }
 
@@ -80,7 +82,7 @@ fun PaymentScreen(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(PosTheme.spacing.s)
+                    .padding(PosTheme.spacing.s),
             )
         }
     }

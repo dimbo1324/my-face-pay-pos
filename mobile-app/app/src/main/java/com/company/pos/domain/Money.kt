@@ -7,19 +7,23 @@ private const val NBSP = '\u00A0'
 
 /** Сумма в минорных единицах (копейки). Double для денег не используется. */
 @Immutable
-data class Money(val minor: Long, val symbol: String = "₽") {
-
+data class Money(
+    val minor: Long,
+    val symbol: String = "₽",
+) {
     init {
         require(minor >= 0) { "Money must not be negative" }
     }
 
     /** Целая часть с неразрывными пробелами между тысячами: «99 990». */
     val wholeText: String
-        get() = (minor / 100).toString()
-            .reversed()
-            .chunked(3)
-            .joinToString(NBSP.toString())
-            .reversed()
+        get() =
+            (minor / 100)
+                .toString()
+                .reversed()
+                .chunked(3)
+                .joinToString(NBSP.toString())
+                .reversed()
 
     /** Дробная часть и знак валюты: «,00 ₽». */
     val tailText: String

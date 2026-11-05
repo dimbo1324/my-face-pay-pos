@@ -15,18 +15,16 @@ import com.company.pos.domain.DemoAmountProvider
  * Replaces direct instantiations to improve testability and respect Clean Architecture.
  */
 object AppModule {
-
     @Volatile
     private var pipelineInstance: BiometricPipeline? = null
 
     /**
      * Provides a singleton instance of the BiometricPipeline.
      */
-    fun provideBiometricPipeline(context: Context): BiometricPipeline {
-        return pipelineInstance ?: synchronized(this) {
+    fun provideBiometricPipeline(context: Context): BiometricPipeline =
+        pipelineInstance ?: synchronized(this) {
             pipelineInstance ?: BiometricPipeline(context.applicationContext).also { pipelineInstance = it }
         }
-    }
 
     /**
      * Provides the BiometricRepository implementation.

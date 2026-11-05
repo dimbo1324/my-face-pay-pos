@@ -8,7 +8,7 @@ import android.graphics.RectF
 data class FaceBoundingBox(
     val rect: RectF,
     val score: Float,
-    val landmarks: List<Pair<Float, Float>> = emptyList()
+    val landmarks: List<Pair<Float, Float>> = emptyList(),
 )
 
 /**
@@ -19,7 +19,7 @@ enum class LivenessStatus {
     PROCESSING,
     REAL,
     SPOOF,
-    TIMEOUT
+    TIMEOUT,
 }
 
 /**
@@ -31,5 +31,5 @@ data class FrameQuality(
     val isCentered: Boolean,
     val pitch: Float = 0f,
     val yaw: Float = 0f,
-    val roll: Float = 0f
+    val roll: Float = 0f,
 )

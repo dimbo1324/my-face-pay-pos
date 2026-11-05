@@ -13,31 +13,35 @@ val PosFontFamily: FontFamily = FontFamily.SansSerif
 
 @Immutable
 data class PosTypography(
-    val amount: TextStyle = TextStyle(
-        fontFamily = PosFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 56.sp,
-        lineHeight = 60.sp,
-        letterSpacing = (-0.5).sp,
-        fontFeatureSettings = "tnum",
-    ),
-    val title: TextStyle = TextStyle(
-        fontFamily = PosFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-    ),
-    val body: TextStyle = TextStyle(
-        fontFamily = PosFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-    ),
-    val label: TextStyle = TextStyle(
-        fontFamily = PosFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 1.2.sp,
-    ),
+    val amount: TextStyle =
+        TextStyle(
+            fontFamily = PosFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 56.sp,
+            lineHeight = 60.sp,
+            letterSpacing = (-0.5).sp,
+            fontFeatureSettings = "tnum",
+        ),
+    val title: TextStyle =
+        TextStyle(
+            fontFamily = PosFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+        ),
+    val body: TextStyle =
+        TextStyle(
+            fontFamily = PosFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+        ),
+    val label: TextStyle =
+        TextStyle(
+            fontFamily = PosFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 1.2.sp,
+        ),
 )

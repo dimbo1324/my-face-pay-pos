@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MoneyTest {
-
     @Test
     fun `long amount uses non breaking spaces`() {
         assertEquals("99\u00A0990,00\u00A0₽", Money(9_999_000).fullText)

@@ -25,17 +25,17 @@ fun PosPanel(
 ) {
     val c = PosTheme.colors
     Column(
-        modifier = modifier
-            .clip(PosShapes.Panel)
-            .background(c.surface)
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.06f),
-                    0.35f to Color.Transparent,
-                )
-            )
-            .border(1.dp, c.outline, PosShapes.Panel)
-            .padding(horizontal = PosTheme.spacing.l, vertical = PosTheme.spacing.m),
+        modifier =
+            modifier
+                .clip(PosShapes.Panel)
+                .background(c.surface)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.06f),
+                        0.35f to Color.Transparent,
+                    ),
+                ).border(1.dp, c.outline, PosShapes.Panel)
+                .padding(horizontal = PosTheme.spacing.l, vertical = PosTheme.spacing.m),
         verticalArrangement = verticalArrangement,
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,

@@ -15,16 +15,21 @@ import kotlinx.coroutines.withContext
 
 sealed interface PipelineResult {
     data object NoFaceDetected : PipelineResult
+
     data class FaceDetected(
         val boundingBox: FaceBoundingBox,
         val frameWidth: Int,
-        val frameHeight: Int
+        val frameHeight: Int,
     ) : PipelineResult
-    data class LivenessFailed(val result: LivenessResult) : PipelineResult
+
+    data class LivenessFailed(
+        val result: LivenessResult,
+    ) : PipelineResult
+
     data class Completed(
         val bestShot: BestShotCandidate,
         val liveness: LivenessResult,
-        val embedding: FloatArray
+        val embedding: FloatArray,
     ) : PipelineResult
 }
 
@@ -34,8 +39,9 @@ sealed interface PipelineResult {
  *
  * Uses Dispatchers.Default to ensure all heavy AI inference runs off the main thread.
  */
-class BiometricPipeline(context: Context) {
-
+class BiometricPipeline(
+    context: Context,
+) {
     private val detector = FaceDetector(context)
     private val bestShotSelector = BestShotSelector()
     private val livenessDetector = LivenessDetector(context)
@@ -48,49 +54,52 @@ class BiometricPipeline(context: Context) {
     /**
      * Processes an incoming camera frame asynchronously off the main UI thread.
      */
-    suspend fun processFrame(imageProxy: ImageProxy): PipelineResult = withContext(Dispatchers.Default) {
-        val bitmap = ImageUtils.imageProxyToBitmap(imageProxy)
-            ?: return@withContext PipelineResult.NoFaceDetected
+    suspend fun processFrame(imageProxy: ImageProxy): PipelineResult =
+        withContext(Dispatchers.Default) {
+            val bitmap =
+                ImageUtils.imageProxyToBitmap(imageProxy)
+                    ?: return@withContext PipelineResult.NoFaceDetected
 
-        val faces = detector.detectFaces(bitmap)
-        if (faces.isEmpty()) {
-            bitmap.recycle() // Prevent OOM
-            return@withContext PipelineResult.NoFaceDetected
+            val faces = detector.detectFaces(bitmap)
+            if (faces.isEmpty()) {
+                bitmap.recycle() // Prevent OOM
+                return@withContext PipelineResult.NoFaceDetected
+            }
+
+            val primaryFace = faces.first()
+            val frameWidth = bitmap.width
+            val frameHeight = bitmap.height
+
+            // Offer frame to BestShot selector
+            val bestShot =
+                bestShotSelector.offerFrame(
+                    frameBitmap = bitmap,
+                    face = primaryFace,
+                    frameWidth = bitmap.width,
+                    frameHeight = bitmap.height,
+                )
+
+            bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
+
+            if (bestShot == null) {
+                return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+            }
+
+            // Run Liveness check on the selected BestShot face crop
+            val livenessResult = livenessDetector.checkLiveness(bestShot.faceBitmap)
+            if (!livenessResult.isReal) {
+                return@withContext PipelineResult.LivenessFailed(livenessResult)
+            }
+
+            // Extract 128/512-dimensional vector if Liveness passes
+            val vector = embedder.extractEmbedding(bestShot.faceBitmap)
+
+            return@withContext PipelineResult.Completed(
+                bestShot = bestShot,
+                liveness = livenessResult,
+                embedding = vector,
+            )
         }
-
-        val primaryFace = faces.first()
-        val frameWidth = bitmap.width
-        val frameHeight = bitmap.height
-
-        // Offer frame to BestShot selector
-        val bestShot = bestShotSelector.offerFrame(
-            frameBitmap = bitmap,
-            face = primaryFace,
-            frameWidth = bitmap.width,
-            frameHeight = bitmap.height
-        )
-
-        bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
-
-        if (bestShot == null) {
-            return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
-        }
-
-        // Run Liveness check on the selected BestShot face crop
-        val livenessResult = livenessDetector.checkLiveness(bestShot.faceBitmap)
-        if (!livenessResult.isReal) {
-            return@withContext PipelineResult.LivenessFailed(livenessResult)
-        }
-
-        // Extract 128/512-dimensional vector if Liveness passes
-        val vector = embedder.extractEmbedding(bestShot.faceBitmap)
-
-        return@withContext PipelineResult.Completed(
-            bestShot = bestShot,
-            liveness = livenessResult,
-            embedding = vector
-        )
-    }
 
     fun release() {
         detector.release()

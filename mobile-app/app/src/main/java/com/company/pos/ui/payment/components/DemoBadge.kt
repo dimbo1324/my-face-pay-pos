@@ -19,8 +19,9 @@ fun DemoBadge(modifier: Modifier = Modifier) {
         text = stringResource(R.string.demo_badge).uppercase(),
         style = PosTheme.type.label,
         color = c.caution,
-        modifier = modifier
-            .border(1.dp, c.caution, PosShapes.Badge)
-            .padding(horizontal = PosTheme.spacing.s, vertical = PosTheme.spacing.xs),
+        modifier =
+            modifier
+                .border(1.dp, c.caution, PosShapes.Badge)
+                .padding(horizontal = PosTheme.spacing.s, vertical = PosTheme.spacing.xs),
     )
 }

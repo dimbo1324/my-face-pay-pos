@@ -5,7 +5,10 @@ import androidx.compose.ui.geometry.Size
 import kotlin.math.max
 
 /** Кадр (после поворота) → координаты View с масштабированием FILL_CENTER и учётом зеркала. */
-fun FaceBox.toView(frame: FrameSpec, view: Size): Rect {
+fun FaceBox.toView(
+    frame: FrameSpec,
+    view: Size,
+): Rect {
     if (frame.width <= 0 || frame.height <= 0) return Rect.Zero
     val scale = max(view.width / frame.width, view.height / frame.height)
     val dx = (view.width - frame.width * scale) / 2f

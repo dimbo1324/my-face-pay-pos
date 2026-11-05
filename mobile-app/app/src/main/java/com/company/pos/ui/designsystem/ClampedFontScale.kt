@@ -7,7 +7,10 @@ import androidx.compose.ui.unit.Density
 
 /** Ограничивает системный масштаб шрифта, чтобы платёжный экран не ломался. */
 @Composable
-fun ClampedFontScale(max: Float = 1.3f, content: @Composable () -> Unit) {
+fun ClampedFontScale(
+    max: Float = 1.3f,
+    content: @Composable () -> Unit,
+) {
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(max)),

@@ -6,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FaceGeometryTest {
-
     private val frame = FrameSpec(width = 480, height = 640, mirrored = false)
     private val view = Size(360f, 720f)
     private val box = FaceBox(left = 100f, top = 100f, right = 200f, bottom = 300f)

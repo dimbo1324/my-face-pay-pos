@@ -1,6 +1,8 @@
 package com.company.pos.data.network
 
 import com.company.pos.data.api.BiometricApiService
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import okhttp3.CertificatePinner
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -8,8 +10,6 @@ import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /**
  * Production-ready Retrofit & OkHttp client configured for POS terminals.
@@ -25,7 +25,9 @@ object ApiClient {
      * Interceptor to automatically retry requests on transient network drops (e.g. cellular signal fluctuation).
      * Now correctly handles Thread blocking and only targets network-level IOExceptions.
      */
-    private class RetryInterceptor(private val maxRetries: Int = 2) : Interceptor {
+    private class RetryInterceptor(
+        private val maxRetries: Int = 2,
+    ) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             var request = chain.request()
             var response: Response? = null
@@ -63,34 +65,42 @@ object ApiClient {
      * SSL Certificate Pinning for anti-MITM security.
      * Use the actual SHA-256 hash of your server's public key here.
      */
-    private val certificatePinner = CertificatePinner.Builder()
-        .add("api.pos.company.com", "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
-        .build()
+    private val certificatePinner =
+        CertificatePinner
+            .Builder()
+            .add("api.pos.company.com", "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+            .build()
 
     private val okHttpClient by lazy {
-        OkHttpClient.Builder()
+        OkHttpClient
+            .Builder()
             // Strict timeouts so payment transactions don't hang indefinitely
             .connectTimeout(3000, TimeUnit.MILLISECONDS)
             .readTimeout(4000, TimeUnit.MILLISECONDS)
             .writeTimeout(4000, TimeUnit.MILLISECONDS)
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .addHeader("X-Terminal-Token", TERMINAL_TOKEN)
-                    .addHeader("User-Agent", "FacePay-POS-NEW9220/1.0")
-                    .build()
+                val request =
+                    chain
+                        .request()
+                        .newBuilder()
+                        .addHeader("X-Terminal-Token", TERMINAL_TOKEN)
+                        .addHeader("User-Agent", "FacePay-POS-NEW9220/1.0")
+                        .build()
                 chain.proceed(request)
-            }
-            .addInterceptor(RetryInterceptor(maxRetries = 1))
-            .addInterceptor(HttpLoggingInterceptor().apply {
-                // SECURITY AUDIT: NEVER USE Level.BODY in production! It logs sensitive biometric vectors.
-                level = HttpLoggingInterceptor.Level.NONE
-            })
+            }.addInterceptor(RetryInterceptor(maxRetries = 1))
+            .addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    // SECURITY AUDIT: NEVER USE Level.BODY in production! It logs sensitive biometric vectors.
+                    level = HttpLoggingInterceptor.Level.NONE
+                },
+            )
             // .certificatePinner(certificatePinner) // Uncomment when production SSL hash is pinned
             .build()
     }
 
     val biometricApi: BiometricApiService by lazy {
-        Retrofit.Builder()
+        Retrofit
+            .Builder()
             .baseUrl(BASE_URL)
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())

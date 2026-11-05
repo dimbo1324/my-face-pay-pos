@@ -22,32 +22,38 @@ import com.company.pos.ui.theme.PosTheme
 private const val MIN_AMOUNT_SP = 28f
 
 @Composable
-fun AmountText(money: Money, modifier: Modifier = Modifier) {
+fun AmountText(
+    money: Money,
+    modifier: Modifier = Modifier,
+) {
     val colors = PosTheme.colors
     val baseStyle = PosTheme.type.amount
 
     var fontSize by remember(money) { mutableStateOf(baseStyle.fontSize) }
     var readyToDraw by remember(money) { mutableStateOf(false) }
 
-    val text = remember(money, colors) {
-        buildAnnotatedString {
-            append(money.wholeText)
-            withStyle(SpanStyle(fontSize = 0.55.em, color = colors.textSecondary)) {
-                append(money.tailText)
+    val text =
+        remember(money, colors) {
+            buildAnnotatedString {
+                append(money.wholeText)
+                withStyle(SpanStyle(fontSize = 0.55.em, color = colors.textSecondary)) {
+                    append(money.tailText)
+                }
             }
         }
-    }
 
     Text(
         text = text,
-        modifier = modifier
-            .fillMaxWidth()
-            .drawWithContent { if (readyToDraw) drawContent() },
-        style = baseStyle.copy(
-            color = colors.textPrimary,
-            fontSize = fontSize,
-            textAlign = TextAlign.Center,
-        ),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .drawWithContent { if (readyToDraw) drawContent() },
+        style =
+            baseStyle.copy(
+                color = colors.textPrimary,
+                fontSize = fontSize,
+                textAlign = TextAlign.Center,
+            ),
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Clip,

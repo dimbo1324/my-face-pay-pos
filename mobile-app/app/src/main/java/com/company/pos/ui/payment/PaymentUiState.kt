@@ -4,17 +4,29 @@ import androidx.compose.runtime.Immutable
 import com.company.pos.domain.Money
 
 @Immutable
-data class FaceBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+data class FaceBox(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
 }
 
 /** Размер кадра ПОСЛЕ поворота и признак зеркальности фронтальной камеры. */
 @Immutable
-data class FrameSpec(val width: Int, val height: Int, val mirrored: Boolean)
+data class FrameSpec(
+    val width: Int,
+    val height: Int,
+    val mirrored: Boolean,
+)
 
 @Immutable
-data class FaceTracking(val box: FaceBox, val frame: FrameSpec)
+data class FaceTracking(
+    val box: FaceBox,
+    val frame: FrameSpec,
+)
 
 enum class FaceHint { MoveCloser, MoveBack, CenterFace }
 
@@ -28,9 +40,20 @@ data class PaymentUiState(
 ) {
     sealed interface Phase {
         data object WaitingForFace : Phase
-        data class Aligning(val hint: FaceHint?) : Phase
+
+        data class Aligning(
+            val hint: FaceHint?,
+        ) : Phase
+
         data object Processing : Phase
-        data class Success(val displayName: String?, val cardMask: String?) : Phase
-        data class Failure(val reason: FailureReason) : Phase
+
+        data class Success(
+            val displayName: String?,
+            val cardMask: String?,
+        ) : Phase
+
+        data class Failure(
+            val reason: FailureReason,
+        ) : Phase
     }
 }
