@@ -108,6 +108,17 @@ services:
       args:
         SERVICE: biometric-worker
     image: facepay/biometric-worker:dev
+    environment:
+      FACEPAY_BIOMETRIC_WORKER__NATS_URL: nats:4222
+      FACEPAY_BIOMETRIC_WORKER__MODEL_PATH: /models/face_recognition_sface_2021dec.onnx
+      FACEPAY_BIOMETRIC_WORKER__MODEL_SHA256: ${FACEPAY_MODEL_SHA256:?run models-storage/fetch_models.py and set FACEPAY_MODEL_SHA256}
+      FACEPAY_BIOMETRIC_WORKER__MODEL_ID: ${FACEPAY_MODEL_ID}
+      FACEPAY_BIOMETRIC_WORKER__MODEL_VERSION: ${FACEPAY_MODEL_VERSION}
+      FACEPAY_BIOMETRIC_WORKER__DIMENSION: ${FACEPAY_MODEL_DIMENSION}
+      FACEPAY_BIOMETRIC_WORKER__MIN_FACE_CONFIDENCE: ${FACEPAY_MIN_FACE_CONFIDENCE:?set an uncalibrated placeholder until stage S8}
+      FACEPAY_BIOMETRIC_WORKER__MIN_SHARPNESS: ${FACEPAY_MIN_SHARPNESS:?set an uncalibrated placeholder until stage S8}
+    volumes:
+      - ./models-storage/cache:/models:ro
     ports:
       - "8082:8080"
 

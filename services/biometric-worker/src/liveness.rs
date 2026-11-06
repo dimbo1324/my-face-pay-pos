@@ -1,0 +1,46 @@
+use crate::LivenessChecker;
+use crate::ModelError;
+use facepay_proto::facepay::common::v1::FaceCrop;
+use facepay_proto::facepay::common::v1::LivenessResult;
+use facepay_proto::facepay::common::v1::LivenessVerdict;
+
+/// Stands in until a presentation-attack model with a cleared weights licence exists (see
+/// `models-storage/README.md`). It never says `LIVE`, so the chain refuses every attempt
+/// that depends on the server's liveness verdict: fail closed.
+#[derive(Debug, Default)]
+pub struct UndecidedLiveness;
+
+impl UndecidedLiveness {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl LivenessChecker for UndecidedLiveness {
+    fn check(
+        &self,
+        _crop: &FaceCrop,
+    ) -> Result<LivenessResult, ModelError> {
+        Ok(LivenessResult {
+            verdict: LivenessVerdict::Uncertain as i32,
+            score: 0.0,
+            model_id: "none".to_owned(),
+            model_version: "0".to_owned(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::crop;
+
+    #[test]
+    fn it_never_confirms_liveness() {
+        let result = UndecidedLiveness::new()
+            .check(&crop(1))
+            .expect("no failure");
+
+        assert_eq!(result.verdict, LivenessVerdict::Uncertain as i32);
+    }
+}

@@ -2,24 +2,29 @@
 
 ## Preparation
 
-[ ] Orientation: ROADMAP S4, biometric-worker traits, owner decisions (Uruguay, terminals late)
-[ ] Licence audit of candidate weights (YuNet, SFace, AuraFace, MiniFASNet) recorded in models-storage/README.md
-[ ] Checksum-verifying fetch script; model binaries stay git-ignored
++ Orientation: ROADMAP S4, biometric-worker traits, owner decisions (Uruguay, terminals late)
++ Licence audit recorded in models-storage/README.md (YuNet MIT, SFace Apache-2.0 with caveat)
+- AuraFace: licence read (Apache-2.0) but the 261 MB weights could not be downloaded; no checksum, dimension unknown
+- MiniFASNet: weights licence not found, marked not usable
++ Checksum-verifying fetch script (models-storage/fetch_models.py); binaries stay git-ignored
 
 ## Implementation
 
-[ ] OnnxEmbedder (SFace, 112x112 RGB, 128-dim) behind the Embedder trait
-[ ] Liveness: a licence-cleared model only; otherwise the worker stays fail-closed
-[ ] Worker main.rs loads models from configuration, refuses to start if missing or checksum differs
-[ ] Identity-service model settings consistent with the worker (id, version, dimension)
++ SfaceEmbedder (SFace, 112x112 RGB, 128 values) on tract-onnx behind the Embedder trait
+- Server liveness model: none cleared; UndecidedLiveness answers UNCERTAIN, so extraction is refused (fail closed)
++ Worker loads the model from configuration; refuses to start on a missing file, wrong checksum or wrong dimension
++ Compose environment and models volume for the worker; identity-service keeps the shared FACEPAY_MODEL_* values
+- .env.example not updated (access denied by a rule); the owner must add FACEPAY_MODEL_SHA256, FACEPAY_MIN_FACE_CONFIDENCE, FACEPAY_MIN_SHARPNESS
 
 ## Verification
 
-[ ] Tests with the real model (same vs different face sanity), skipped loudly when the file is absent
-[ ] Latency and memory measured on the server
-[ ] cargo xtask gate green
++ Tests with the real model: dimension 128, finite, repeatable, different inputs differ, checksum and dimension refusals
+- Same-person vs different-person quality is NOT verified: needs real face photos (S8); an assertion on synthetic patterns was removed because it was invalid, not weakened
++ Latency measured (release, CPU of the dev PC): about 84 ms per embedding; memory not measured
++ cargo xtask gate green (agents, format, clippy, buf, 69 s of Rust tests, deny, Android tests and lint)
 
 ## Completion
 
-[ ] Docs: ROADMAP S4 status, overview, open-questions (Uruguay, terminals late, licence decisions)
-[ ] Committed on feat/s4-models; merge and push wait for the owner
++ Docs: ROADMAP S4 status (partial), overview, open-questions (Uruguay, terminals late, S4 licence decision)
++ Committed on feat/s4-models
+- Merge into main and push: waiting for the owner

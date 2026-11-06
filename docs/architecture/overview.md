@@ -41,8 +41,13 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - `services/gateway` — terminal API: client-certificate identity, replay guard (nonce +
   60 s window), per-terminal rate limit, validation, problem+json errors, audit events.
 - `services/biometric-worker` — crop validation, server liveness, reference embedding, behind
-  `Embedder` and `LivenessChecker`. **No model yet (stage S4)**: the binary refuses to start;
-  the `testing` feature offers a deterministic stand-in used only by tests.
+  `Embedder` and `LivenessChecker`. `SfaceEmbedder` runs SFace (OpenCV Zoo, `tract-onnx`,
+  128 values) after verifying the weights' SHA-256; the binary refuses to start without
+  the file, with a wrong checksum or a wrong dimension. Server liveness has no cleared
+  model: `UndecidedLiveness` answers `UNCERTAIN`, so every extraction is refused until one
+  exists. The `testing` feature offers a deterministic stand-in used only by tests.
+  Settings: `FACEPAY_BIOMETRIC_WORKER__{NATS_URL,MODEL_PATH,MODEL_SHA256,MODEL_ID,
+  MODEL_VERSION,DIMENSION,MIN_FACE_CONFIDENCE,MIN_SHARPNESS}`.
 - `services/identity-service` — identify (match, not found, ambiguous), enroll (with
   duplicate detection), revoke, erase; thresholds and model come from configuration only.
 - `services/audit-service` — JetStream consumer writing the append-only `audit_events`.

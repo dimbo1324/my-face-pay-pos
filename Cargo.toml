@@ -62,6 +62,7 @@ tower-http = { version = "0.7.1", features = ["request-id", "trace", "util"] }
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json", "time"] }
+tract-onnx = "0.23.10"
 uuid = { version = "1.29.0", features = ["serde", "v4"] }
 
 [workspace.lints.rust]
