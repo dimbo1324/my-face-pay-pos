@@ -10,6 +10,16 @@ plugins {
 
 val repositoryRoot: Directory = rootProject.layout.projectDirectory.dir("..")
 
+apply(from = "../gradle/models.gradle.kts")
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(tasks.named("packageModels")) { task ->
+            task.property("outputDir") as DirectoryProperty
+        }
+    }
+}
+
 // Terminal configuration comes from Gradle properties (`-PbackendUrl=...` or
 // ~/.gradle/gradle.properties); the defaults point at a local gateway. No secrets here:
 // terminal authentication is mTLS with a per-device key (ROADMAP S7).
