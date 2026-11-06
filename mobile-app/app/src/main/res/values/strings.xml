@@ -2,8 +2,6 @@
 <resources>
     <string name="app_name" translatable="false">FacePay POS</string>
     <string name="brand_name" translatable="false">FacePay</string>
-    <string name="entry_label">Monto a cobrar</string>
-    <string name="entry_hint">Ingresá el monto con el teclado</string>
     <string name="action_charge">Cobrar con rostro</string>
     <string name="cd_backspace">Borrar último dígito</string>
     <string name="cd_settings">Ajustes</string>
@@ -24,7 +22,6 @@
     <string name="success_subtitle_full">Gracias, %1$s · tarjeta %2$s</string>
     <string name="success_subtitle_name">Gracias, %1$s</string>
     <string name="success_subtitle_plain">Gracias por tu compra</string>
-    <string name="success_closing">Nueva venta en unos segundos</string>
     <string name="fail_not_recognized_title">No pudimos reconocerte</string>
     <string name="fail_not_recognized_subtitle">Probá de nuevo o pagá con tarjeta</string>
     <string name="fail_insufficient_title">Pago rechazado</string>
@@ -51,7 +48,6 @@
     <string name="settings_version">Versión %1$s</string>
     <string name="settings_done">Listo</string>
     <string name="demo_badge">Demo</string>
-    <string name="secure_footer">Pago biométrico cifrado</string>
     <string name="cd_failure">Pago no completado</string>
     <string name="action_new_sale">Nueva venta</string>
     <string name="label_total_short">Total</string>

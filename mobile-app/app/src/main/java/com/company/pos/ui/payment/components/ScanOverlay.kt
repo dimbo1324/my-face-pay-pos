@@ -39,9 +39,9 @@ import com.company.pos.ui.theme.PosTheme
 /** Where the face oval sits on the screen; shared by the overlay and its tests. */
 object ScanGeometry {
     const val ASPECT = 0.78f
-    private const val FULL_WIDTH_RATIO = 0.66f
-    private const val FULL_MAX_HEIGHT_RATIO = 0.50f
-    private const val FULL_CENTER_Y_RATIO = 0.50f
+    private const val FULL_WIDTH_RATIO = 0.72f
+    private const val FULL_MAX_HEIGHT_RATIO = 0.54f
+    private const val FULL_CENTER_Y_RATIO = 0.48f
     private const val INVITE_WIDTH_RATIO = 0.40f
     private const val INVITE_MAX_HEIGHT_RATIO = 0.26f
     private const val INVITE_CENTER_Y_RATIO = 0.58f

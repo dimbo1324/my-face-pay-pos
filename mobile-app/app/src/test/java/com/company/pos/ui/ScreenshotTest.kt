@@ -107,8 +107,6 @@ class ScreenshotTest {
                 TerminalSettings(language = language, currency = currency),
                 AmountInput(minor),
             ),
-            {
-            },
             {},
             {},
             {},

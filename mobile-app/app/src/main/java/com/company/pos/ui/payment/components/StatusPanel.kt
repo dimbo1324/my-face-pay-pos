@@ -8,7 +8,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,7 +84,10 @@ fun StatusPanel(
     val status = ScanStatus.of(phase)
     val icon = phase.icon()
 
-    GlassPanel(modifier.fillMaxWidth().testTag("status-panel")) {
+    GlassPanel(
+        modifier.fillMaxWidth().testTag("status-panel"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+    ) {
         AnimatedContent(
             targetState = status to icon,
             transitionSpec = {
@@ -108,20 +111,14 @@ fun StatusPanel(
                 } else {
                     Icon(currentIcon, contentDescription = null, tint = color, modifier = Modifier.size(32.dp))
                 }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Text(
-                        text = stringResource(current.title),
-                        style = PosTheme.type.headline,
-                        color = PosTheme.colors.textPrimary,
-                        textAlign = TextAlign.Start,
-                    )
-                    Text(
-                        text = stringResource(current.subtitle),
-                        style = PosTheme.type.body,
-                        color = PosTheme.colors.textSecondary,
-                    )
-                }
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = stringResource(current.title),
+                    style = PosTheme.type.headline,
+                    color = PosTheme.colors.textPrimary,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
     }

@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="entry_label">Сумма к оплате</string>
-    <string name="entry_hint">Введите сумму на клавиатуре</string>
     <string name="action_charge">Оплатить лицом</string>
     <string name="cd_backspace">Удалить последнюю цифру</string>
     <string name="cd_settings">Настройки</string>
@@ -22,7 +20,6 @@
     <string name="success_subtitle_full">Спасибо, %1$s · карта %2$s</string>
     <string name="success_subtitle_name">Спасибо, %1$s</string>
     <string name="success_subtitle_plain">Спасибо за покупку</string>
-    <string name="success_closing">Новая продажа через несколько секунд</string>
     <string name="fail_not_recognized_title">Не удалось распознать</string>
     <string name="fail_not_recognized_subtitle">Попробуйте ещё раз или оплатите картой</string>
     <string name="fail_insufficient_title">Оплата отклонена</string>
@@ -49,7 +46,6 @@
     <string name="settings_version">Версия %1$s</string>
     <string name="settings_done">Готово</string>
     <string name="demo_badge">Демо</string>
-    <string name="secure_footer">Защищённая биометрическая оплата</string>
     <string name="cd_failure">Оплата не завершена</string>
     <string name="action_new_sale">Новая продажа</string>
     <string name="label_total_short">Итого</string>

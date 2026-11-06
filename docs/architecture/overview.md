@@ -40,6 +40,7 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
 - Languages: Uruguayan Spanish (default, voseo), English, Russian — switched live through
   `LocalizedContent` without restarting the camera. Currencies: Uruguayan peso (default,
   `$`) and US dollar (`US$`), formatted per language.
+- Layout targets 360×640 dp (NEW9220): amount entry shows only brand, settings, amount with a currency chip, keypad and charge; checkout shows cancel, language, amount, the oval and a one-line status; results pin their buttons to the bottom ("New sale" fills as the auto-close approaches).
 - Design: night palette with celeste accent and gold highlights, Manrope typeface, glass
   surfaces, rolling-digit amounts, animated scan ring, success burst, failure shake;
   synthesised sounds and haptics through `SoundPoolFeedbackPlayer` (can be muted).

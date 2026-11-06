@@ -10,7 +10,7 @@ import com.company.pos.ui.localization.LocalizedContent
 import com.company.pos.ui.theme.PosTheme
 
 /** Screen size of the NEW9220 terminal in portrait, used by every UI test. */
-const val TERMINAL_QUALIFIERS = "w360dp-h720dp-xhdpi"
+const val TERMINAL_QUALIFIERS = "w360dp-h640dp-xhdpi"
 
 /** Wraps screen content the way the app does: language, theme and a feedback player. */
 @Composable

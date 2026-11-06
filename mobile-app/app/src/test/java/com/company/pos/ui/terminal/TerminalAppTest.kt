@@ -6,7 +6,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -147,7 +146,7 @@ class TerminalAppTest {
         compose.onNodeWithText("English").performClick()
         compose.waitUntilExactlyOneExists(hasText("Terminal settings"))
         compose.onNodeWithText("Rear").performClick()
-        compose.onAllNodesWithText("USD")[1].performClick()
+        compose.onNodeWithText("USD").performClick()
         compose.onNodeWithTag("toggle-sound").performClick()
         compose.onNodeWithTag("toggle-face-frame").performClick()
         compose.onNodeWithText("Version 9.9.9").assertExists()

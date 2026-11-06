@@ -42,6 +42,7 @@ data class SettingsActions(
 fun SettingsSheet(
     settings: TerminalSettings,
     versionName: String,
+    diagnostics: Boolean,
     actions: SettingsActions,
 ) {
     val colors = PosTheme.colors
@@ -96,12 +97,14 @@ fun SettingsSheet(
                 )
             }
             ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
-            ToggleRow(
-                stringResource(R.string.settings_face_frame),
-                settings.showFaceFrame,
-                actions.onFaceFrame,
-                "toggle-face-frame",
-            )
+            if (diagnostics) {
+                ToggleRow(
+                    stringResource(R.string.settings_face_frame),
+                    settings.showFaceFrame,
+                    actions.onFaceFrame,
+                    "toggle-face-frame",
+                )
+            }
             Text(
                 text = stringResource(R.string.settings_version, versionName),
                 style = PosTheme.type.label,

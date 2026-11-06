@@ -73,7 +73,6 @@ class PaymentScreenTest {
         show(state(Phase.Aligning(FaceHint.MOVE_CLOSER)), language = AppLanguage.ENGLISH)
 
         compose.onNodeWithText("Move a little closer").assertExists()
-        compose.onNodeWithText("Keep your face inside the oval").assertExists()
     }
 
     @Test

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,18 +76,6 @@ fun LanguageSwitcher(
                 .semantics { contentDescription = description }
                 .testTag("language-switcher"),
     )
-}
-
-/** Trust line under the main action. */
-@Composable
-fun SecureFooter(modifier: Modifier = Modifier) {
-    val colors = PosTheme.colors
-
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Lock, contentDescription = null, tint = colors.textTertiary, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text = stringResource(R.string.secure_footer), style = PosTheme.type.label, color = colors.textTertiary)
-    }
 }
 
 /** Unmistakable marker of a demo build; demo results are not real payments. */

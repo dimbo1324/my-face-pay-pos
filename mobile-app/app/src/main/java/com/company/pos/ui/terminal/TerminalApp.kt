@@ -88,7 +88,6 @@ fun TerminalApp(
                                         state = state,
                                         onKey = terminal::onKey,
                                         onCurrencySelected = terminal::selectCurrency,
-                                        onLanguageSelected = terminal::selectLanguage,
                                         onSettingsRequested = { settingsOpen = true },
                                         onCharge = terminal::charge,
                                     )
@@ -121,6 +120,7 @@ fun TerminalApp(
                             SettingsSheet(
                                 settings = settings,
                                 versionName = build.versionName,
+                                diagnostics = build.demo,
                                 actions =
                                     SettingsActions(
                                         onLanguage = terminal::selectLanguage,

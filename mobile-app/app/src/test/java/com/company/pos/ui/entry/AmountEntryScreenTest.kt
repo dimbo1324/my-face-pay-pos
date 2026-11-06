@@ -35,7 +35,6 @@ class AmountEntryScreenTest {
 
     private val keys = mutableListOf<KeypadKey>()
     private val currencies = mutableListOf<Currency>()
-    private val languages = mutableListOf<AppLanguage>()
     private var settingsOpened = 0
     private var charged = 0
     private val feedback = RecordingFeedbackPlayer()
@@ -55,7 +54,6 @@ class AmountEntryScreenTest {
                         ),
                     onKey = { keys += it },
                     onCurrencySelected = { currencies += it },
-                    onLanguageSelected = { languages += it },
                     onSettingsRequested = { settingsOpened++ },
                     onCharge = { charged++ },
                 )
@@ -67,8 +65,7 @@ class AmountEntryScreenTest {
     fun `shows the Spanish screen with a disabled charge button at zero`() {
         show(0)
 
-        compose.onNodeWithText("MONTO A COBRAR").assertExists()
-        compose.onNodeWithText("Ingresá el monto con el teclado").assertExists()
+        compose.onNodeWithText("Cobrar con rostro").assertExists()
         compose.onNodeWithContentDescription("$ 0,00").assertExists()
         compose.onNodeWithTag("charge").assertIsNotEnabled()
     }
@@ -113,15 +110,22 @@ class AmountEntryScreenTest {
     }
 
     @Test
-    fun `currency, language and settings controls report the choice`() {
+    fun `the currency chip toggles back from dollars`() {
+        show(100, currency = Currency.USD)
+
+        compose.onNodeWithTag("currency-switcher").performClick()
+
+        assertEquals(listOf(Currency.UYU), currencies)
+    }
+
+    @Test
+    fun `the currency chip toggles and settings open`() {
         show(100)
 
-        compose.onNodeWithText("USD").performClick()
-        compose.onNodeWithText("EN").performClick()
+        compose.onNodeWithTag("currency-switcher").performClick()
         compose.onNodeWithTag("open-settings").performClick()
 
         assertEquals(listOf(Currency.USD), currencies)
-        assertEquals(listOf(AppLanguage.ENGLISH), languages)
         assertEquals(1, settingsOpened)
     }
 
@@ -129,7 +133,6 @@ class AmountEntryScreenTest {
     fun `English and Russian use their own words and number style`() {
         show(125_050, language = AppLanguage.ENGLISH)
 
-        compose.onNodeWithText("AMOUNT DUE").assertExists()
         compose.onNodeWithText("Charge with face").assertExists()
         compose.onNodeWithContentDescription("$ 1,250.50").assertExists()
     }
@@ -138,7 +141,6 @@ class AmountEntryScreenTest {
     fun `Russian labels are shown when Russian is selected`() {
         show(0, language = AppLanguage.RUSSIAN)
 
-        compose.onNodeWithText("СУММА К ОПЛАТЕ").assertExists()
         compose.onNodeWithText("Оплатить лицом").assertExists()
     }
 }

@@ -42,7 +42,6 @@ import com.company.pos.ui.payment.components.ScanOverlay
 import com.company.pos.ui.payment.components.StatusPanel
 import com.company.pos.ui.terminal.DemoBadge
 import com.company.pos.ui.terminal.LanguageSwitcher
-import com.company.pos.ui.terminal.SecureFooter
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
 import kotlinx.coroutines.delay
@@ -97,7 +96,7 @@ fun PaymentScreen(
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconCircleButton(
@@ -117,8 +116,6 @@ fun PaymentScreen(
             AmountHeader(amount = amount, language = options.language, phase = phase, compact = engaged)
             Spacer(Modifier.weight(1f))
             StatusPanel(phase)
-            Spacer(Modifier.height(12.dp))
-            SecureFooter(Modifier.align(Alignment.CenterHorizontally))
         }
 
         AnimatedVisibility(
