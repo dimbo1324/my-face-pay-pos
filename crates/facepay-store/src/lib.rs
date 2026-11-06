@@ -1,14 +1,21 @@
-//! Persistence behind two traits: [`Directory`] (PostgreSQL: terminals, users, template
-//! metadata, audit) and [`VectorIndex`] (Qdrant: face vectors). Both have in-memory
-//! implementations for unit tests of the services that use them.
+//! Persistence behind three traits: [`Directory`] (PostgreSQL: terminals, users, template
+//! metadata, audit), [`VectorIndex`] (Qdrant: face vectors) and [`CustomerRegistry`] (the
+//! bank's customer references and their consent). All have in-memory implementations for
+//! unit tests of the services that use them.
 
+mod customers;
 mod directory;
 mod error;
 mod index;
 mod memory;
 mod postgres;
+mod postgres_customers;
 mod qdrant;
 
+pub use customers::Consent;
+pub use customers::CustomerRecord;
+pub use customers::CustomerRegistry;
+pub use customers::InMemoryCustomerRegistry;
 pub use directory::AuditRecord;
 pub use directory::Directory;
 pub use directory::NewTemplate;
