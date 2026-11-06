@@ -124,7 +124,7 @@ class ScreenshotTest {
             state = PaymentUiState(amount, phase, face),
             amount = amount,
             options = CheckoutOptions(language, showFaceFrame = face != null, demo = true, successHoldMs = 4_500),
-            actions = ResultActions({}, {}, {}),
+            actions = ResultActions({}, {}, {}, {}),
             onLanguageSelected = {},
             camera = { FakeCameraFeed() },
         )
@@ -152,9 +152,9 @@ class ScreenshotTest {
 
     @Test
     fun `checkout results`() {
-        checkout("success", Phase.Success("Martina", "•• 4821"))
-        checkout("failure-funds", Phase.Failure(FailureReason.INSUFFICIENT_FUNDS))
-        checkout("failure-connection", Phase.Failure(FailureReason.NO_CONNECTION), AppLanguage.ENGLISH)
+        checkout("success", Phase.Success("Martina", "1f9c2b7a"))
+        checkout("failure-not-found", Phase.Failure(FailureReason.NOT_FOUND))
+        checkout("failure-unavailable", Phase.Failure(FailureReason.UNAVAILABLE), AppLanguage.ENGLISH)
     }
 
     @Test

@@ -31,7 +31,17 @@ data class FaceTracking(
 
 enum class FaceHint { MOVE_CLOSER, MOVE_BACK, CENTER_FACE }
 
-enum class FailureReason { NOT_RECOGNIZED, DECLINED, INSUFFICIENT_FUNDS, NO_CONNECTION, UNKNOWN }
+/** Why a checkout did not confirm the customer; none of these is ever shown as success. */
+enum class FailureReason {
+    NOT_FOUND,
+    AMBIGUOUS,
+    QUALITY,
+    LIVENESS,
+    RATE_LIMITED,
+    REPLAYED,
+    UNAVAILABLE,
+    UNKNOWN,
+}
 
 /** Everything the face-checkout screen shows. */
 @Immutable
@@ -57,7 +67,7 @@ data class PaymentUiState(
 
         data class Success(
             val displayName: String?,
-            val cardMask: String?,
+            val reference: String,
         ) : Phase
 
         data class Failure(
@@ -71,4 +81,7 @@ sealed interface PaymentEvent {
     data class Closed(
         val paid: Boolean,
     ) : PaymentEvent
+
+    /** The customer or cashier left the face flow for the classic payment methods. */
+    data object ClassicPaymentRequested : PaymentEvent
 }

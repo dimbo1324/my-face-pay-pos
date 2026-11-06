@@ -12,17 +12,6 @@ data class FaceBoundingBox(
 )
 
 /**
- * Result of the local anti-spoofing check.
- */
-enum class LivenessStatus {
-    IDLE,
-    PROCESSING,
-    REAL,
-    SPOOF,
-    TIMEOUT,
-}
-
-/**
  * Evaluated quality metrics for BestShot selection on client edge.
  */
 data class FrameQuality(

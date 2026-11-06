@@ -22,7 +22,9 @@ androidComponents {
 
 // Terminal configuration comes from Gradle properties (`-PbackendUrl=...` or
 // ~/.gradle/gradle.properties); the defaults point at a local gateway. No secrets here:
-// terminal authentication is mTLS with a per-device key (ROADMAP S7).
+// terminal authentication is mTLS with a per-device key (ROADMAP S7). `certificatePins` is a
+// comma-separated list of `sha256/<base64>` pins of the gateway certificate; a release build
+// refuses to start without them. The timeouts are uncalibrated defaults until ROADMAP S8.
 fun buildValue(
     name: String,
     default: String,
@@ -40,8 +42,9 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BACKEND_URL", buildValue("backendUrl", "https://10.0.2.2:8443/"))
-        buildConfigField("String", "TERMINAL_ID", buildValue("terminalId", "POS-DEV-0001"))
-        buildConfigField("String", "MERCHANT_ID", buildValue("merchantId", "MERCHANT-DEV"))
+        buildConfigField("String", "CERTIFICATE_PINS", buildValue("certificatePins", ""))
+        buildConfigField("long", "CONNECT_TIMEOUT_MS", "${findProperty("connectTimeoutMs") ?: "3000"}L")
+        buildConfigField("long", "CALL_TIMEOUT_MS", "${findProperty("callTimeoutMs") ?: "8000"}L")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -57,12 +60,6 @@ android {
             ndk {
                 abiFilters += listOf("x86_64", "x86")
             }
-            buildConfigField("boolean", "DEMO_MODE", "true")
-            buildConfigField(
-                "boolean",
-                "USE_FAKE_BACKEND",
-                (project.findProperty("fakeBackend") ?: "true").toString(),
-            )
         }
 
         release {
@@ -72,8 +69,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            buildConfigField("boolean", "DEMO_MODE", "false")
-            buildConfigField("boolean", "USE_FAKE_BACKEND", "false")
         }
     }
 

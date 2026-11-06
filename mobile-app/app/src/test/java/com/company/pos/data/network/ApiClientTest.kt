@@ -1,14 +1,12 @@
 package com.company.pos.data.network
 
-import com.company.pos.data.api.VerifyRequest
-import io.mockk.every
-import io.mockk.mockk
-import java.io.IOException
+import com.company.pos.data.api.FaceCropDto
+import com.company.pos.data.api.IdentificationRequestDto
+import com.company.pos.data.api.LivenessDto
+import com.company.pos.data.api.QualityDto
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import okhttp3.Interceptor
-import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,75 +26,65 @@ class ApiClientTest {
         server.close()
     }
 
-    private fun client(retries: Int = 1) =
-        ApiClient(server.url("/").toString(), "FacePay-POS/test", maxRetries = retries, retryDelayMs = 1)
+    private fun client() =
+        ApiClient(
+            ApiConfig(
+                baseUrl = server.url("/").toString(),
+                userAgent = "FacePay-POS/test",
+                connectTimeoutMs = 1_000,
+                callTimeoutMs = 2_000,
+                certificatePins = emptyList(),
+            ),
+        )
 
-    private val request = VerifyRequest("tx", "POS", "M", 100, "UYU", listOf(0.1f), 1L)
+    private val request =
+        IdentificationRequestDto(
+            crop = FaceCropDto("rgb24", 112, 112, "AAAA"),
+            quality = QualityDto(0.9f, 120f, 0.4f),
+            liveness = LivenessDto("uncertain", 0f, "none", "0"),
+        )
+
+    private suspend fun call() = client().terminalApi.identify("req-1", "nonce-1", "2026-11-06T10:00:00Z", request)
 
     @Test
-    fun `posts the verify request with identification headers`() =
+    fun `posts the identification with the contract headers`() =
         runTest {
             server.enqueue(
                 MockResponse
                     .Builder()
                     .code(200)
-                    .body("""{"status":"AUTHORIZED","isAuthorized":true}""")
+                    .body("""{"requestId":"req-1","decision":"not_found"}""")
                     .build(),
             )
 
-            val response = client().biometricApi.verifyFaceEmbedding(request)
+            val response = call()
             val recorded = server.takeRequest()
 
             assertTrue(response.isSuccessful)
-            assertEquals("AUTHORIZED", response.body()?.status)
-            assertEquals("/api/v1/biometrics/verify", recorded.url.encodedPath)
+            assertEquals("not_found", response.body()?.decision)
+            assertEquals("/api/v1/identifications", recorded.url.encodedPath)
+            assertEquals("req-1", recorded.headers["X-Request-Id"])
+            assertEquals("nonce-1", recorded.headers["X-Nonce"])
+            assertEquals("2026-11-06T10:00:00Z", recorded.headers["X-Timestamp"])
             assertEquals("FacePay-POS/test", recorded.headers["User-Agent"])
             assertEquals("application/json", recorded.headers["Accept"])
         }
 
     @Test
-    fun `server errors are retried, the last answer is returned`() =
+    fun `server errors are never retried because the nonce is single use`() =
         runTest {
             server.enqueue(MockResponse.Builder().code(503).build())
-            server.enqueue(
-                MockResponse
-                    .Builder()
-                    .code(200)
-                    .body("""{"status":"ok","serverTime":5}""")
-                    .build(),
-            )
 
-            val response = client().biometricApi.checkHealth()
-
-            assertEquals(200, response.code())
-            assertEquals(2, server.requestCount)
-        }
-
-    @Test
-    fun `client errors are not retried`() =
-        runTest {
-            server.enqueue(MockResponse.Builder().code(400).build())
-
-            assertEquals(400, client().biometricApi.checkHealth().code())
+            assertEquals(503, call().code())
             assertEquals(1, server.requestCount)
         }
 
     @Test
-    fun `persistent server errors give up after the retry budget`() =
+    fun `client errors are returned as they are`() =
         runTest {
-            repeat(2) { server.enqueue(MockResponse.Builder().code(500).build()) }
+            server.enqueue(MockResponse.Builder().code(409).build())
 
-            assertEquals(500, client(retries = 1).biometricApi.checkHealth().code())
-            assertEquals(2, server.requestCount)
+            assertEquals(409, call().code())
+            assertEquals(1, server.requestCount)
         }
-
-    @Test(expected = IOException::class)
-    fun `transport failures are retried and then rethrown`() {
-        val chain = mockk<Interceptor.Chain>()
-
-        every { chain.request() } returns Request.Builder().url("https://terminal.test/x").build()
-        every { chain.proceed(any()) } throws IOException("reset")
-
-        ApiClient.RetryInterceptor(maxRetries = 1, retryDelayMs = 1).intercept(chain)
-    }
 }

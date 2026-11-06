@@ -5,7 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
-import com.company.pos.data.repository.BiometricRepository
+import com.company.pos.data.repository.IdentificationRepository
+import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.Money
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import java.util.UUID
@@ -30,12 +31,12 @@ data class PaymentTiming(
 )
 
 /**
- * One face checkout: frames → alignment hints → best shot → backend decision → result.
+ * One face checkout: frames → alignment hints → best shot → server decision → result.
  * The screen is closed through [events]; the terminal decides what comes next.
  */
 class PaymentViewModel(
     private val processor: FaceFrameProcessor,
-    private val repository: BiometricRepository,
+    private val repository: IdentificationRepository,
     private val timing: PaymentTiming = PaymentTiming(),
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
@@ -71,14 +72,20 @@ class PaymentViewModel(
 
     fun cancel() {
         Timber.i("checkout cancelled: request=%s phase=%s", transactionId, mutableState.value.phase)
-        close(paid = false)
+        close(PaymentEvent.Closed(paid = false))
+    }
+
+    /** The customer or cashier chooses card, phone or QR instead of the face. */
+    fun payAnotherWay() {
+        Timber.i("pay another way requested: request=%s phase=%s", transactionId, mutableState.value.phase)
+        close(PaymentEvent.ClassicPaymentRequested)
     }
 
     /** Skips the success countdown: the cashier starts the next sale right away. */
     fun completeSale() {
         if (active && mutableState.value.phase is Phase.Success) {
             Timber.i("next sale requested: request=%s", transactionId)
-            close(paid = true)
+            close(PaymentEvent.Closed(paid = true))
         }
     }
 
@@ -127,25 +134,18 @@ class PaymentViewModel(
                 mutableState.update { it.copy(phase = Phase.Aligning(hint), face = FaceTracking(box, frame)) }
             }
 
-            is PipelineResult.LivenessFailed -> {
-                Timber.w("liveness rejected: request=%s", transactionId)
-                showResult(Phase.Failure(FailureReason.NOT_RECOGNIZED))
-            }
-
             is PipelineResult.Completed -> {
-                authorize(result.embedding)
+                identify(result.capture)
             }
         }
     }
 
-    private suspend fun authorize(embedding: FloatArray) {
-        val amount = mutableState.value.amount ?: return
-
+    private suspend fun identify(capture: FaceCapture) {
         hintStabilizer.reset()
         mutableState.update { it.copy(phase = Phase.Processing, face = null) }
-        Timber.i("best shot accepted, authorising: request=%s", transactionId)
+        Timber.i("best shot accepted, identifying: request=%s", transactionId)
 
-        showResult(PaymentOutcome.toPhase(repository.verifyFace(embedding, amount, transactionId)))
+        showResult(PaymentOutcome.toPhase(repository.identify(capture, transactionId)))
     }
 
     private fun showResult(phase: Phase) {
@@ -169,7 +169,7 @@ class PaymentViewModel(
         timeoutJob =
             viewModelScope.launch {
                 delay(hold)
-                close(paid)
+                close(PaymentEvent.Closed(paid))
             }
     }
 
@@ -187,7 +187,7 @@ class PaymentViewModel(
      * Ends the checkout. The last state stays on screen while the terminal animates back to
      * amount entry; from now on frames and late backend answers are ignored.
      */
-    private fun close(paid: Boolean) {
+    private fun close(event: PaymentEvent) {
         if (!active) {
             return
         }
@@ -195,6 +195,6 @@ class PaymentViewModel(
         active = false
         timeoutJob?.cancel()
         hintStabilizer.reset()
-        mutableEvents.tryEmit(PaymentEvent.Closed(paid))
+        mutableEvents.tryEmit(event)
     }
 }

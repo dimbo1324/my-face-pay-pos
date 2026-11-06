@@ -20,6 +20,7 @@ import com.company.pos.testing.RecordingFeedbackPlayer
 import com.company.pos.testing.RecordingRepository
 import com.company.pos.testing.ScriptedFrameProcessor
 import com.company.pos.testing.TERMINAL_QUALIFIERS
+import com.company.pos.testing.testCapture
 import com.company.pos.ui.feedback.Cue
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
@@ -102,7 +103,7 @@ class TerminalAppTest {
     fun `a paid checkout returns to a cleared amount`() {
         show()
         startCheckout()
-        processor.enqueue(PipelineResult.Completed(mockk(relaxed = true), mockk(relaxed = true), floatArrayOf(0.3f)))
+        processor.enqueue(PipelineResult.Completed(testCapture()))
 
         payment.onFrame(mockk<ImageProxy>(relaxed = true))
 

@@ -7,9 +7,11 @@ import com.company.pos.data.settings.SettingsStore
 import com.company.pos.domain.AmountInput
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
+import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
+import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.domain.TerminalSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +26,11 @@ sealed interface TerminalScreen {
     data object AmountEntry : TerminalScreen
 
     data class Checkout(
+        val amount: Money,
+    ) : TerminalScreen
+
+    /** The customer chose card, phone or QR: the terminal's standard payment flow continues. */
+    data class ClassicPayment(
         val amount: Money,
     ) : TerminalScreen
 }
@@ -44,6 +51,7 @@ data class TerminalUiState(
 /** The cashier side of the terminal: amount entry, preferences and screen flow. */
 class TerminalViewModel(
     private val settingsStore: SettingsStore,
+    private val classicPayment: ClassicPaymentHook = StandardFlowPayment(),
 ) : ViewModel() {
     private val input = MutableStateFlow(AmountInput())
     private val screen = MutableStateFlow<TerminalScreen>(TerminalScreen.AmountEntry)
@@ -96,6 +104,20 @@ class TerminalViewModel(
             input.value = AmountInput()
         }
 
+        screen.value = TerminalScreen.AmountEntry
+    }
+
+    /** Leaves the face checkout for the classic payment methods; the amount is kept. */
+    fun onPayAnotherWay() {
+        val checkout = screen.value as? TerminalScreen.Checkout ?: return
+
+        Timber.i("classic payment chosen: amount=%d %s", checkout.amount.minor, checkout.amount.currency.code)
+        classicPayment.onClassicPaymentRequested(checkout.amount)
+        screen.value = TerminalScreen.ClassicPayment(checkout.amount)
+    }
+
+    /** Back to amount entry from the classic payment notice. */
+    fun onClassicPaymentDismissed() {
         screen.value = TerminalScreen.AmountEntry
     }
 }
