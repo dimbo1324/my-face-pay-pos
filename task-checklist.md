@@ -1,30 +1,23 @@
-# Task: S4 — server-side face models
+# Task: S5 — real face detection and aligned crop on the terminal
 
 ## Preparation
 
-+ Orientation: ROADMAP S4, biometric-worker traits, owner decisions (Uruguay, terminals late)
-+ Licence audit recorded in models-storage/README.md (YuNet MIT, SFace Apache-2.0 with caveat)
-- AuraFace: licence read (Apache-2.0) but the 261 MB weights could not be downloaded; no checksum, dimension unknown
-- MiniFASNet: weights licence not found, marked not usable
-+ Checksum-verifying fetch script (models-storage/fetch_models.py); binaries stay git-ignored
+[ ] Orientation: ROADMAP S5, YuNet 2023mar output layout (fixed 640x640, strides 8/16/32)
 
 ## Implementation
 
-+ SfaceEmbedder (SFace, 112x112 RGB, 128 values) on tract-onnx behind the Embedder trait
-- Server liveness model: none cleared; UndecidedLiveness answers UNCERTAIN, so extraction is refused (fail closed)
-+ Worker loads the model from configuration; refuses to start on a missing file, wrong checksum or wrong dimension
-+ Compose environment and models volume for the worker; identity-service keeps the shared FACEPAY_MODEL_* values
-- .env.example not updated (access denied by a rule); the owner must add FACEPAY_MODEL_SHA256, FACEPAY_MIN_FACE_CONFIDENCE, FACEPAY_MIN_SHARPNESS
+[ ] YuNetDecoder: priors, box and 5 landmarks, score, NMS (pure Kotlin)
+[ ] Letterbox mapping between the camera frame and the 640x640 input
+[ ] FaceDetector runs YuNet through ONNX Runtime with the model preprocessing (BGR, raw 0..255); the fake centred-face fallback is removed
+[ ] FaceAligner: similarity transform from 5 landmarks to the 112x112 template
+[ ] BestShotSelector produces the aligned 112x112 crop
 
 ## Verification
 
-+ Tests with the real model: dimension 128, finite, repeatable, different inputs differ, checksum and dimension refusals
-- Same-person vs different-person quality is NOT verified: needs real face photos (S8); an assertion on synthetic patterns was removed because it was invalid, not weakened
-+ Latency measured (release, CPU of the dev PC): about 84 ms per embedding; memory not measured
-+ cargo xtask gate green (agents, format, clippy, buf, 69 s of Rust tests, deny, Android tests and lint)
+[ ] JVM unit tests for the decoder, letterbox, alignment transform and selector
+[ ] cargo xtask gate green (Android tests, lint, ktlint, coverage bound)
 
 ## Completion
 
-+ Docs: ROADMAP S4 status (partial), overview, open-questions (Uruguay, terminals late, S4 licence decision)
-+ Committed on feat/s4-models
-- Merge into main and push: waiting for the owner
+[ ] Docs: ROADMAP S5 status, overview, open-questions
+[ ] Committed on feat/s5-real-detection; merge into main and push after the owner's request (given)
