@@ -16,6 +16,7 @@ facepay-platform.workspace = true
 facepay-proto.workspace = true
 facepay-store.workspace = true
 futures.workspace = true
+image.workspace = true
 prost.workspace = true
 serde.workspace = true
 sha2.workspace = true

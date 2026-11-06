@@ -28,6 +28,8 @@ pub struct JetStreamStream {
 impl Subject {
     pub const EXTRACT: Self = Self::request("facepay.biometrics.v1.extract");
 
+    pub const EXTRACT_PHOTO: Self = Self::request("facepay.biometrics.v1.extract_photo");
+
     pub const IDENTIFY: Self = Self::request("facepay.identity.v1.identify");
 
     pub const ENROLL: Self = Self::request("facepay.identity.v1.enroll");
@@ -38,8 +40,9 @@ impl Subject {
 
     pub const AUDIT_EVENT: Self = Self::event("facepay.audit.v1.event");
 
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::EXTRACT,
+        Self::EXTRACT_PHOTO,
         Self::IDENTIFY,
         Self::ENROLL,
         Self::REVOKE,
@@ -119,6 +122,7 @@ mod tests {
     #[test]
     fn biometric_calls_wait_for_an_answer_and_audit_does_not() {
         assert!(Subject::EXTRACT.is_request_reply());
+        assert!(Subject::EXTRACT_PHOTO.is_request_reply());
         assert!(Subject::IDENTIFY.is_request_reply());
         assert!(!Subject::AUDIT_EVENT.is_request_reply());
     }

@@ -1,8 +1,14 @@
 use crate::Embedder;
+use crate::FaceNormalizer;
 use crate::LivenessChecker;
+use crate::NormalizeError;
 use crate::SERVICE;
+use facepay_proto::facepay::biometrics::v1::ExtractPhotoRequest;
+use facepay_proto::facepay::biometrics::v1::ExtractPhotoResponse;
 use facepay_proto::facepay::biometrics::v1::ExtractRequest;
 use facepay_proto::facepay::biometrics::v1::ExtractResponse;
+use facepay_proto::facepay::biometrics::v1::FaceSelection;
+use facepay_proto::facepay::biometrics::v1::PhotoFormat;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Envelope;
 use facepay_proto::facepay::common::v1::FaceCrop;
@@ -10,6 +16,7 @@ use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
 use std::sync::Arc;
+use tokio::sync::Semaphore;
 
 const CROP_SIDE: u32 = 112;
 const CROP_BYTES: usize = 112 * 112 * 3;
@@ -22,11 +29,19 @@ pub struct QualityLimits {
     pub min_sharpness: f32,
 }
 
+/// Turns photos into crops; absent on a worker that was not given a face detector.
+struct PhotoPipeline {
+    normalizer: Arc<dyn FaceNormalizer>,
+    /// Decoding and detection hold large buffers, so only a few run at once.
+    permits: Arc<Semaphore>,
+}
+
 /// Validates the crop, re-checks liveness, then computes the reference embedding.
 pub struct WorkerEngine {
     embedder: Arc<dyn Embedder>,
     liveness: Arc<dyn LivenessChecker>,
     limits: QualityLimits,
+    photos: Option<PhotoPipeline>,
 }
 
 impl std::fmt::Debug for WorkerEngine {
@@ -51,6 +66,102 @@ impl WorkerEngine {
             embedder,
             liveness,
             limits,
+            photos: None,
+        }
+    }
+
+    /// Enables [`WorkerEngine::extract_photo`]; at most `concurrency` photos are processed at
+    /// the same time (at least one).
+    #[must_use]
+    pub fn with_normalizer(
+        mut self,
+        normalizer: Arc<dyn FaceNormalizer>,
+        concurrency: usize,
+    ) -> Self {
+        self.photos = Some(PhotoPipeline {
+            normalizer,
+            permits: Arc::new(Semaphore::new(concurrency.max(1))),
+        });
+
+        self
+    }
+
+    /// Detects and aligns the face of a photo, then continues through [`WorkerEngine::extract`]
+    /// so liveness, quality limits and the embedding follow the same rules as for a crop.
+    #[tracing::instrument(skip_all, fields(request_id = request.envelope.as_ref().map_or("", |e| e.request_id.as_str()), photo_bytes = request.data.len()))]
+    pub async fn extract_photo(
+        &self,
+        request: ExtractPhotoRequest,
+    ) -> ExtractPhotoResponse {
+        let request_id = request
+            .envelope
+            .as_ref()
+            .map_or("", |e| e.request_id.as_str())
+            .to_owned();
+        let envelope = Envelope::new(&request_id, SERVICE);
+        let answer = |outcome: Outcome| ExtractPhotoResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            ..ExtractPhotoResponse::default()
+        };
+
+        let Some(pipeline) = &self.photos else {
+            tracing::error!("photo extraction requested but no face detector is configured");
+
+            return answer(Outcome::Unavailable);
+        };
+        let Ok(permit) = Arc::clone(&pipeline.permits).acquire_owned().await else {
+            return answer(Outcome::InternalError);
+        };
+        let normalizer = Arc::clone(&pipeline.normalizer);
+        let format = PhotoFormat::try_from(request.format).unwrap_or(PhotoFormat::Unspecified);
+        let selection =
+            FaceSelection::try_from(request.selection).unwrap_or(FaceSelection::Unspecified);
+        let processing = tokio::task::spawn_blocking(move || {
+            let result = normalizer.normalize(&request.data, format, selection);
+
+            drop(permit);
+
+            result
+        })
+        .await;
+
+        let face = match processing {
+            Ok(Ok(face)) => face,
+            Ok(Err(NormalizeError::Refused {
+                reason,
+                faces_found,
+            })) => {
+                return ExtractPhotoResponse {
+                    photo_refusal: reason as i32,
+                    faces_found,
+                    ..answer(Outcome::Rejected)
+                };
+            }
+            Ok(Err(NormalizeError::Failed(error))) => {
+                tracing::error!(%error, "face detection failed");
+
+                return answer(Outcome::InternalError);
+            }
+            Err(error) => {
+                tracing::error!(%error, "photo processing stopped unexpectedly");
+
+                return answer(Outcome::InternalError);
+            }
+        };
+        let extraction = self
+            .extract(ExtractRequest {
+                envelope: Some(envelope.clone()),
+                crop: Some(face.crop),
+                terminal_quality: Some(face.quality),
+                terminal_liveness: None,
+            })
+            .await;
+
+        ExtractPhotoResponse {
+            faces_found: face.faces_found,
+            extraction: Some(extraction.clone()),
+            ..answer(Outcome::try_from(extraction.outcome).unwrap_or(Outcome::InternalError))
         }
     }
 
