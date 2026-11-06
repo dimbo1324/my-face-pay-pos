@@ -311,9 +311,9 @@ holds face vectors. It is sold by a partner company under its own brand, interna
 so every component must be open source with a licence that allows closed commercial
 distribution.
 
-**Current scope is biometric identification, not payment.** No money moves. Payment
-integration with the partner's banking system (NATS) and legacy processing (Linux IPC
-queues) is a later, separately agreed stage.
+**Identification now; face payment is stage S10** (customer, 2026-11-06): demos show a
+full payment on the customer's processing stand over NATS. Always online; enrollment
+happens in the bank's channel, not at the till.
 
 ## Architecture (owner decision 2026-11-05)
 
