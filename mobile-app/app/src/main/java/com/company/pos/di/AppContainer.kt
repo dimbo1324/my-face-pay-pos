@@ -6,6 +6,7 @@ import com.company.pos.ai.BiometricPipeline
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.data.network.ApiClient
 import com.company.pos.data.network.ApiConfig
+import com.company.pos.data.network.CertificatePins
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.repository.GatewayIdentificationRepository
@@ -26,6 +27,7 @@ data class AppConfig(
 ) {
     init {
         require(isDebug || backendUrl.startsWith("https://")) { "A release build talks to the gateway over HTTPS only" }
+        CertificatePins.requireValid(certificatePins)
         require(isDebug || certificatePins.isNotEmpty()) { "A release build needs the gateway certificate pins" }
     }
 
@@ -66,6 +68,7 @@ class AppContainer(
                     connectTimeoutMs = config.connectTimeoutMs,
                     callTimeoutMs = config.callTimeoutMs,
                     certificatePins = config.certificatePins,
+                    requireClientCertificate = !config.isDebug,
                 ),
             ).terminalApi
 

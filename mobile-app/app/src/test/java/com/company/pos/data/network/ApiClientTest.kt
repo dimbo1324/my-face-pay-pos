@@ -34,6 +34,7 @@ class ApiClientTest {
                 connectTimeoutMs = 1_000,
                 callTimeoutMs = 2_000,
                 certificatePins = emptyList(),
+                requireClientCertificate = false,
             ),
         )
 

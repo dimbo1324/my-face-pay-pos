@@ -78,6 +78,10 @@ class LivenessDetector(
             Timber.e(e, "liveness inference failed")
 
             return LivenessHint.UNAVAILABLE
+        } catch (e: RuntimeException) {
+            Timber.e(e, "liveness model output is unusable")
+
+            return LivenessHint.UNAVAILABLE
         } finally {
             if (resized != faceCrop) resized.recycle()
         }
