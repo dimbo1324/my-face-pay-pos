@@ -139,13 +139,7 @@ impl IdentityEngine {
         }
 
         let hits = match self
-            .index
-            .search(
-                &self.config.collection(),
-                tenant_id,
-                &request.embedding,
-                self.config.search_limit,
-            )
+            .active_hits(tenant_id, &request.embedding, self.config.search_limit)
             .await
         {
             Ok(hits) => hits,
@@ -281,11 +275,10 @@ impl IdentityEngine {
 
         let existing = parse(&request.user_id);
         let hits = self
-            .index
-            .search(&collection, tenant_id, &request.embedding, 1)
+            .active_hits(tenant_id, &request.embedding, self.config.search_limit)
             .await?;
 
-        if let Some(top) = hits.first().filter(|hit| {
+        if let Some(top) = hits.iter().find(|hit| {
             hit.score >= self.config.duplicate_threshold && Some(hit.user_id) != existing
         }) {
             return Ok(Err(Some(Match {
@@ -366,7 +359,7 @@ impl IdentityEngine {
             },
         };
 
-        match self.remove_vectors(revoked).await {
+        match self.remove_vectors(tenant_id, revoked).await {
             Ok(count) => outcome(Outcome::Ok, count),
             Err(error) => {
                 tracing::error!(%error, "revocation failed");
@@ -393,7 +386,10 @@ impl IdentityEngine {
         };
 
         match self
-            .remove_vectors(self.directory.erase_user(tenant_id, user_id).await)
+            .remove_vectors(
+                tenant_id,
+                self.directory.erase_user(tenant_id, user_id).await,
+            )
             .await
         {
             Ok(count) => outcome(Outcome::Ok, count),
@@ -405,9 +401,12 @@ impl IdentityEngine {
         }
     }
 
-    /// Deletes the vectors of already-revoked templates; returns how many there were.
+    /// Deletes the vectors of revoked templates whose removal is not yet confirmed, then
+    /// confirms it; returns how many there were. Deleting a vector twice is harmless, so a
+    /// retry after a partial failure completes the job.
     async fn remove_vectors(
         &self,
+        tenant_id: Uuid,
         revoked: Result<Vec<TemplateRecord>, StoreError>,
     ) -> Result<usize, StoreError> {
         let revoked = revoked?;
@@ -418,6 +417,38 @@ impl IdentityEngine {
                 .await?;
         }
 
+        let ids: Vec<Uuid> = revoked.iter().map(|template| template.id).collect();
+
+        if !ids.is_empty() {
+            self.directory.mark_vectors_removed(tenant_id, &ids).await?;
+        }
+
         Ok(revoked.len())
+    }
+
+    /// The nearest vectors whose template is still active in the directory. A vector left
+    /// behind by a removal that has not finished yet is never a candidate.
+    async fn active_hits(
+        &self,
+        tenant_id: Uuid,
+        embedding: &[f32],
+        limit: u64,
+    ) -> Result<Vec<VectorHit>, StoreError> {
+        let hits = self
+            .index
+            .search(&self.config.collection(), tenant_id, embedding, limit)
+            .await?;
+
+        if hits.is_empty() {
+            return Ok(hits);
+        }
+
+        let ids: Vec<Uuid> = hits.iter().map(|hit| hit.template_id).collect();
+        let active = self.directory.active_templates(tenant_id, &ids).await?;
+
+        Ok(hits
+            .into_iter()
+            .filter(|hit| active.contains(&hit.template_id))
+            .collect())
     }
 }

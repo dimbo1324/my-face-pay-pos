@@ -21,9 +21,10 @@ impl CustomerRegistry for PostgresDirectory {
         customer_ref: &str,
     ) -> Result<Option<CustomerRecord>, StoreError> {
         let row = sqlx::query(
-            "SELECT c.user_id, c.created_at, k.version, k.granted_at \
+            "SELECT c.user_id, c.created_at, (u.status = 'erased') AS user_erased, \
+                    k.version, k.granted_at \
              FROM bank_customers c \
-             JOIN users u ON u.id = c.user_id AND u.status = 'active' \
+             JOIN users u ON u.id = c.user_id \
              JOIN LATERAL ( \
                  SELECT version, granted_at FROM consents \
                  WHERE user_id = c.user_id ORDER BY recorded_at DESC LIMIT 1 \
@@ -46,6 +47,7 @@ impl CustomerRegistry for PostgresDirectory {
                     version: row.try_get("version")?,
                     granted_at_unix: granted_at.unix_timestamp(),
                 },
+                user_erased: row.try_get("user_erased")?,
             })
         })
         .transpose()

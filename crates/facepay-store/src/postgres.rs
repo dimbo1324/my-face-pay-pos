@@ -47,6 +47,37 @@ fn template_records(rows: Vec<sqlx::postgres::PgRow>) -> Result<Vec<TemplateReco
         .collect()
 }
 
+impl PostgresDirectory {
+    /// Revokes the user's active templates, then lists every revoked template of the user
+    /// whose vector is not yet confirmed removed.
+    async fn revoke_and_list(
+        transaction: &mut sqlx::PgTransaction<'_>,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<TemplateRecord>, StoreError> {
+        sqlx::query(
+            "UPDATE templates SET status = 'revoked', revoked_at = now() \
+             WHERE user_id = $1 AND tenant_id = $2 AND status = 'active'",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .execute(&mut **transaction)
+        .await?;
+
+        let rows = sqlx::query(
+            "SELECT id, qdrant_collection FROM templates \
+             WHERE user_id = $1 AND tenant_id = $2 AND status = 'revoked' \
+               AND vector_removed_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .fetch_all(&mut **transaction)
+        .await?;
+
+        template_records(rows)
+    }
+}
+
 #[async_trait]
 impl Directory for PostgresDirectory {
     async fn terminal_by_fingerprint(
@@ -167,14 +198,27 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         template_id: Uuid,
     ) -> Result<Option<TemplateRecord>, StoreError> {
-        let rows = sqlx::query(
+        let mut transaction = self.pool.begin().await?;
+
+        sqlx::query(
             "UPDATE templates SET status = 'revoked', revoked_at = now() \
-             WHERE id = $1 AND tenant_id = $2 AND status = 'active' RETURNING id, qdrant_collection",
+             WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
         )
         .bind(template_id)
         .bind(tenant_id)
-        .fetch_all(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+
+        let rows = sqlx::query(
+            "SELECT id, qdrant_collection FROM templates \
+             WHERE id = $1 AND tenant_id = $2 AND status = 'revoked' AND vector_removed_at IS NULL",
+        )
+        .bind(template_id)
+        .bind(tenant_id)
+        .fetch_all(&mut *transaction)
+        .await?;
+
+        transaction.commit().await?;
 
         Ok(template_records(rows)?.into_iter().next())
     }
@@ -184,16 +228,12 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError> {
-        let rows = sqlx::query(
-            "UPDATE templates SET status = 'revoked', revoked_at = now() \
-             WHERE user_id = $1 AND tenant_id = $2 AND status = 'active' RETURNING id, qdrant_collection",
-        )
-        .bind(user_id)
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let mut transaction = self.pool.begin().await?;
+        let pending = Self::revoke_and_list(&mut transaction, tenant_id, user_id).await?;
 
-        template_records(rows)
+        transaction.commit().await?;
+
+        Ok(pending)
     }
 
     async fn erase_user(
@@ -202,14 +242,7 @@ impl Directory for PostgresDirectory {
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError> {
         let mut transaction = self.pool.begin().await?;
-        let rows = sqlx::query(
-            "UPDATE templates SET status = 'revoked', revoked_at = now() \
-             WHERE user_id = $1 AND tenant_id = $2 AND status = 'active' RETURNING id, qdrant_collection",
-        )
-        .bind(user_id)
-        .bind(tenant_id)
-        .fetch_all(&mut *transaction)
-        .await?;
+        let pending = Self::revoke_and_list(&mut transaction, tenant_id, user_id).await?;
 
         sqlx::query(
             "UPDATE users SET status = 'erased', display_name = NULL, erased_at = now() \
@@ -221,7 +254,40 @@ impl Directory for PostgresDirectory {
         .await?;
         transaction.commit().await?;
 
-        template_records(rows)
+        Ok(pending)
+    }
+
+    async fn active_templates(
+        &self,
+        tenant_id: Uuid,
+        template_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT id FROM templates WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active'",
+        )
+        .bind(tenant_id)
+        .bind(template_ids)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(|row| Ok(row.try_get("id")?)).collect()
+    }
+
+    async fn mark_vectors_removed(
+        &self,
+        tenant_id: Uuid,
+        template_ids: &[Uuid],
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE templates SET vector_removed_at = now() \
+             WHERE tenant_id = $1 AND id = ANY($2) AND status = 'revoked' AND vector_removed_at IS NULL",
+        )
+        .bind(tenant_id)
+        .bind(template_ids)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
     }
 
     async fn record_audit(
