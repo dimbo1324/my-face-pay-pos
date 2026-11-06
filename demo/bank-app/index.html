@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Demo Bank - Face enrollment</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        line-height: 1.4;
+        color: #1b1f24;
+        background: #f3f5f7;
+      }
+
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+
+      .banner {
+        padding: 12px 16px;
+        font-weight: 600;
+        text-align: center;
+        color: #5c3b00;
+        background: #ffe8a3;
+        border-bottom: 2px solid #c98a00;
+      }
+
+      section {
+        margin: 16px 0;
+        padding: 16px;
+        background: #fff;
+        border: 1px solid #d5dae0;
+        border-radius: 6px;
+      }
+
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 1.05rem;
+        margin: 0 0 12px;
+      }
+
+      label {
+        display: block;
+        margin-bottom: 4px;
+        font-weight: 600;
+      }
+
+      input[type="text"],
+      input[type="password"] {
+        width: 100%;
+        padding: 8px;
+        margin-bottom: 12px;
+        font: inherit;
+        border: 1px solid #8a939e;
+        border-radius: 4px;
+      }
+
+      .consent {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        font-weight: 400;
+      }
+
+      .consent input {
+        margin-top: 4px;
+      }
+
+      .stage {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        background: #11151a;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+
+      .stage video,
+      .stage canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      button {
+        padding: 10px 16px;
+        font: inherit;
+        color: #fff;
+        background: #0b5cad;
+        border: 0;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+
+      button.secondary {
+        color: #0b5cad;
+        background: #fff;
+        border: 1px solid #0b5cad;
+      }
+
+      button.danger {
+        background: #a61b1b;
+      }
+
+      button:disabled {
+        color: #6b7480;
+        background: #d5dae0;
+        border-color: #d5dae0;
+        cursor: not-allowed;
+      }
+
+      :focus-visible {
+        outline: 3px solid #1a73e8;
+        outline-offset: 2px;
+      }
+
+      #status {
+        min-height: 3rem;
+        padding: 12px;
+        border-left: 6px solid #8a939e;
+        background: #eef1f4;
+        border-radius: 4px;
+      }
+
+      #status.ok {
+        border-color: #1b7f3b;
+        background: #e3f4e8;
+      }
+
+      #status.error {
+        border-color: #a61b1b;
+        background: #fbe7e7;
+      }
+
+      #status.busy {
+        border-color: #0b5cad;
+        background: #e4eefa;
+      }
+
+      .hint {
+        margin: 4px 0 0;
+        font-size: 0.9rem;
+        color: #4a525c;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="banner" role="note">
+      DEMO ONLY - this is not a real bank. No money moves. Do not use real customer data.
+    </div>
+    <main>
+      <h1>Face enrollment</h1>
+
+      <section aria-labelledby="setup-title">
+        <h2 id="setup-title">Customer and partner access</h2>
+        <label for="customer-ref">Customer reference</label>
+        <input id="customer-ref" type="text" autocomplete="off" maxlength="128" spellcheck="false" />
+        <label for="partner-key">Partner key</label>
+        <input id="partner-key" type="password" autocomplete="off" spellcheck="false" />
+        <p class="hint">The key stays in this page's memory only and is cleared on reload.</p>
+      </section>
+
+      <section aria-labelledby="photo-title">
+        <h2 id="photo-title">Photo</h2>
+        <div class="stage">
+          <video id="preview" playsinline muted autoplay hidden></video>
+          <canvas id="still" hidden></canvas>
+        </div>
+        <div class="row">
+          <button type="button" id="start-camera">Start camera</button>
+          <button type="button" id="capture" disabled>Capture</button>
+          <button type="button" id="retake" class="secondary" hidden>Retake</button>
+        </div>
+        <p class="hint">
+          The camera needs an HTTPS or localhost origin. The photo is kept in memory only.
+        </p>
+      </section>
+
+      <section aria-labelledby="consent-title">
+        <h2 id="consent-title">Consent</h2>
+        <label class="consent" for="consent">
+          <input id="consent" type="checkbox" />
+          <span id="consent-text"></span>
+        </label>
+        <div class="row">
+          <button type="button" id="enroll" disabled>Enroll</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="manage-title">
+        <h2 id="manage-title">Existing enrollment</h2>
+        <div class="row">
+          <button type="button" id="check" class="secondary">Check status</button>
+          <button type="button" id="delete" class="danger">Delete enrollment</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="result-title">
+        <h2 id="result-title">Result</h2>
+        <div id="status" role="status" aria-live="polite" tabindex="-1">Waiting for input.</div>
+      </section>
+    </main>
+
+    <script>
+      "use strict";
+
+      const CONSENT_VERSION = "demo-2026-11-v1";
+      const CONSENT_TEXT =
+        "I agree that my face image is processed to create a biometric template for " +
+        "identification, that the template is stored until I withdraw consent or " +
+        "request deletion, and that I may delete it at any time. (Consent text version " +
+        CONSENT_VERSION +
+        ")";
+      const MAX_SIDE = 1280;
+      const JPEG_QUALITY = 0.9;
+      const REQUEST_TIMEOUT_MS = 30000;
+
+      const MESSAGES_BY_CODE = {
+        no_face: "No face was found in the photo. Face the camera in good light and retake it.",
+        several_faces: "More than one face was found. Make sure only one person is in the photo.",
+        quality:
+          "The photo quality is too low. Use even lighting, look straight at the camera and retake it.",
+        liveness:
+          "The liveness check was not passed. Use a live camera view, not a picture or a screen.",
+        duplicate: "This customer reference is already enrolled.",
+        unauthorized: "The partner key was not accepted.",
+        rate_limited: "Too many requests. Wait a moment and try again.",
+      };
+
+      class ApiResult {
+        constructor(status, body) {
+          this.status = status;
+          this.body = body;
+        }
+
+        get code() {
+          return this.body && typeof this.body.code === "string" ? this.body.code : null;
+        }
+
+        get title() {
+          return this.body && typeof this.body.title === "string" ? this.body.title : null;
+        }
+
+        get requestId() {
+          return this.body && typeof this.body.requestId === "string" ? this.body.requestId : null;
+        }
+      }
+
+      class BankApi {
+        constructor(partnerKeyProvider) {
+          this.partnerKeyProvider = partnerKeyProvider;
+        }
+
+        enroll(customerRef, photoBase64) {
+          return this.send("POST", "/bank/v1/enrollments", {
+            "Idempotency-Key": crypto.randomUUID(),
+            "Content-Type": "application/json",
+          }, JSON.stringify({
+            customerRef: customerRef,
+            consent: {
+              granted: true,
+              version: CONSENT_VERSION,
+              grantedAt: new Date().toISOString(),
+            },
+            photo: { format: "jpeg", dataBase64: photoBase64 },
+          }));
+        }
+
+        status(customerRef) {
+          return this.send("GET", this.enrollmentPath(customerRef), {}, null);
+        }
+
+        remove(customerRef) {
+          return this.send("DELETE", this.enrollmentPath(customerRef), {}, null);
+        }
+
+        enrollmentPath(customerRef) {
+          return "/bank/v1/enrollments/" + encodeURIComponent(customerRef);
+        }
+
+        async send(method, path, extraHeaders, body) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+          try {
+            const response = await fetch(path, {
+              method: method,
+              headers: Object.assign({ "X-Partner-Key": this.partnerKeyProvider() }, extraHeaders),
+              body: body,
+              cache: "no-store",
+              credentials: "omit",
+              referrerPolicy: "no-referrer",
+              signal: controller.signal,
+            });
+            let parsed = null;
+            try {
+              parsed = await response.json();
+            } catch (ignored) {
+              parsed = null;
+            }
+            return new ApiResult(response.status, parsed);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+      }
+
+      class Camera {
+        constructor(video, canvas) {
+          this.video = video;
+          this.canvas = canvas;
+          this.stream = null;
+          this.generation = 0;
+        }
+
+        get running() {
+          return this.stream !== null;
+        }
+
+        async start() {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new DOMException("Camera API unavailable", "NotSupportedError");
+          }
+          this.stop();
+          const generation = ++this.generation;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user" },
+            audio: false,
+          });
+          if (generation !== this.generation) {
+            stream.getTracks().forEach((track) => track.stop());
+            throw new DOMException("Camera start cancelled", "AbortError");
+          }
+          this.stream = stream;
+          this.video.srcObject = stream;
+          this.video.hidden = false;
+          await this.video.play();
+        }
+
+        stop() {
+          this.generation++;
+          if (this.stream) {
+            this.stream.getTracks().forEach((track) => track.stop());
+            this.stream = null;
+          }
+          this.video.pause();
+          this.video.srcObject = null;
+          this.video.hidden = true;
+        }
+
+        capture() {
+          const width = this.video.videoWidth;
+          const height = this.video.videoHeight;
+          if (!width || !height) {
+            return null;
+          }
+          const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
+          this.canvas.width = Math.round(width * scale);
+          this.canvas.height = Math.round(height * scale);
+          this.canvas.getContext("2d").drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+          const dataUrl = this.canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+          const separator = dataUrl.indexOf(",");
+          if (!dataUrl.startsWith("data:image/jpeg") || separator < 0) {
+            return null;
+          }
+          this.canvas.hidden = false;
+          return dataUrl.slice(separator + 1);
+        }
+
+        clearStill() {
+          this.canvas.hidden = true;
+          this.canvas.getContext("2d").clearRect(0, 0, this.canvas.width, this.canvas.height);
+          this.canvas.width = 0;
+          this.canvas.height = 0;
+        }
+      }
+
+      class StatusArea {
+        constructor(element) {
+          this.element = element;
+        }
+
+        show(kind, text) {
+          this.element.className = kind;
+          this.element.textContent = text;
+        }
+      }
+
+      class DemoPage {
+        constructor() {
+          this.customerRef = document.getElementById("customer-ref");
+          this.partnerKey = document.getElementById("partner-key");
+          this.consent = document.getElementById("consent");
+          this.startButton = document.getElementById("start-camera");
+          this.captureButton = document.getElementById("capture");
+          this.retakeButton = document.getElementById("retake");
+          this.enrollButton = document.getElementById("enroll");
+          this.checkButton = document.getElementById("check");
+          this.deleteButton = document.getElementById("delete");
+          this.status = new StatusArea(document.getElementById("status"));
+          this.camera = new Camera(
+            document.getElementById("preview"),
+            document.getElementById("still"),
+          );
+          this.api = new BankApi(() => this.partnerKey.value.trim());
+          this.photoBase64 = null;
+          this.busy = false;
+          document.getElementById("consent-text").textContent = CONSENT_TEXT;
+        }
+
+        bind() {
+          this.startButton.addEventListener("click", () => this.startCamera());
+          this.captureButton.addEventListener("click", () => this.capturePhoto());
+          this.retakeButton.addEventListener("click", () => this.retake());
+          this.enrollButton.addEventListener("click", () => this.enroll());
+          this.checkButton.addEventListener("click", () => this.checkStatus());
+          this.deleteButton.addEventListener("click", () => this.deleteEnrollment());
+          [this.customerRef, this.partnerKey, this.consent].forEach((field) => {
+            field.addEventListener("input", () => this.refresh());
+            field.addEventListener("change", () => this.refresh());
+          });
+          window.addEventListener("pagehide", () => this.camera.stop());
+          this.refresh();
+        }
+
+        refresh() {
+          const hasPhoto = this.photoBase64 !== null;
+          const ready =
+            this.consent.checked &&
+            hasPhoto &&
+            this.customerRef.value.trim() !== "" &&
+            this.partnerKey.value.trim() !== "";
+          this.enrollButton.disabled = this.busy || !ready;
+          this.captureButton.disabled = this.busy || !this.camera.running;
+          this.startButton.disabled = this.busy || this.camera.running || hasPhoto;
+          this.retakeButton.hidden = !hasPhoto;
+          this.checkButton.disabled = this.busy;
+          this.deleteButton.disabled = this.busy;
+        }
+
+        async startCamera() {
+          this.status.show("busy", "Starting the camera...");
+          try {
+            await this.camera.start();
+            this.status.show("", "Camera is on. Press Capture when the face is in the frame.");
+            this.refresh();
+            this.captureButton.focus();
+          } catch (error) {
+            if (error && error.name === "AbortError") {
+              return;
+            }
+            this.camera.stop();
+            this.status.show("error", this.cameraErrorMessage(error));
+            this.refresh();
+          }
+        }
+
+        cameraErrorMessage(error) {
+          switch (error && error.name) {
+            case "NotAllowedError":
+            case "SecurityError":
+              return "Camera access was denied. Allow the camera for this page and try again.";
+            case "NotFoundError":
+            case "OverconstrainedError":
+              return "No camera was found on this device.";
+            case "NotReadableError":
+              return "The camera is busy or unavailable. Close other apps that use it.";
+            case "NotSupportedError":
+              return "The camera is not available here. Open this page over HTTPS or on localhost.";
+            default:
+              return "The camera could not be started.";
+          }
+        }
+
+        capturePhoto() {
+          const photo = this.camera.capture();
+          if (photo === null) {
+            this.status.show("error", "The camera frame is not ready yet. Wait a second and retry.");
+            return;
+          }
+          this.photoBase64 = photo;
+          this.camera.stop();
+          this.status.show("", "Photo captured. Tick the consent box, then press Enroll, or retake.");
+          this.refresh();
+          this.retakeButton.focus();
+        }
+
+        retake() {
+          this.photoBase64 = null;
+          this.camera.clearStill();
+          this.status.show("", "Photo discarded.");
+          this.refresh();
+          this.startCamera();
+        }
+
+        discardPhoto() {
+          this.photoBase64 = null;
+          this.camera.clearStill();
+        }
+
+        requireCustomerRef() {
+          const value = this.customerRef.value.trim();
+          if (value === "") {
+            this.status.show("error", "Enter the customer reference first.");
+            this.customerRef.focus();
+            return null;
+          }
+          return value;
+        }
+
+        requirePartnerKey() {
+          if (this.partnerKey.value.trim() === "") {
+            this.status.show("error", "Enter the partner key first.");
+            this.partnerKey.focus();
+            return false;
+          }
+          return true;
+        }
+
+        async run(action) {
+          if (this.busy) {
+            return;
+          }
+          this.busy = true;
+          this.refresh();
+          this.status.show("busy", "Working...");
+          try {
+            await action();
+          } catch (error) {
+            const timedOut = error && error.name === "AbortError";
+            this.status.show(
+              "error",
+              timedOut
+                ? "The server did not answer in time. Nothing was confirmed; try again."
+                : "The server could not be reached. Nothing was confirmed; try again.",
+            );
+          } finally {
+            this.busy = false;
+            this.refresh();
+            document.getElementById("status").focus();
+          }
+        }
+
+        describeFailure(result) {
+          if (result.status === 401 || result.status === 403) {
+            return MESSAGES_BY_CODE.unauthorized;
+          }
+          if (result.status === 429) {
+            return MESSAGES_BY_CODE.rate_limited;
+          }
+          if (result.status === 409) {
+            return MESSAGES_BY_CODE.duplicate;
+          }
+          const known = result.code !== null ? MESSAGES_BY_CODE[result.code] : undefined;
+          if (known !== undefined) {
+            return known;
+          }
+          const title = result.title !== null ? result.title : "Request failed (HTTP " + result.status + ")";
+          const requestId = result.requestId !== null ? result.requestId : "none";
+          return title + ". Request id: " + requestId;
+        }
+
+        enroll() {
+          if (!this.consent.checked) {
+            this.status.show("error", "Consent is required.");
+            return Promise.resolve();
+          }
+          const customerRef = this.requireCustomerRef();
+          if (customerRef === null || !this.requirePartnerKey() || this.photoBase64 === null) {
+            return Promise.resolve();
+          }
+          return this.run(async () => {
+            const result = await this.api.enroll(customerRef, this.photoBase64);
+            if (
+              result.status === 201 &&
+              result.body &&
+              typeof result.body.userId === "string" &&
+              result.body.status === "enrolled"
+            ) {
+              this.discardPhoto();
+              this.status.show("ok", "Enrolled. The customer can now be identified by face.");
+              return;
+            }
+            this.status.show("error", this.describeFailure(result));
+          });
+        }
+
+        checkStatus() {
+          const customerRef = this.requireCustomerRef();
+          if (customerRef === null || !this.requirePartnerKey()) {
+            return Promise.resolve();
+          }
+          return this.run(async () => {
+            const result = await this.api.status(customerRef);
+            if (result.status === 200 && result.body && typeof result.body.status === "string") {
+              this.status.show("ok", "Enrollment status: " + result.body.status + ".");
+            } else if (result.status === 404) {
+              this.status.show("", "This customer reference is not enrolled.");
+            } else {
+              this.status.show("error", this.describeFailure(result));
+            }
+          });
+        }
+
+        deleteEnrollment() {
+          const customerRef = this.requireCustomerRef();
+          if (customerRef === null || !this.requirePartnerKey()) {
+            return Promise.resolve();
+          }
+          const confirmed = window.confirm(
+            "Delete the face enrollment for this customer? This removes the stored template.",
+          );
+          if (!confirmed) {
+            this.status.show("", "Deletion cancelled.");
+            return Promise.resolve();
+          }
+          return this.run(async () => {
+            const result = await this.api.remove(customerRef);
+            if (result.status === 204) {
+              this.status.show("ok", "The enrollment was deleted.");
+            } else if (result.status === 404) {
+              this.status.show("", "Nothing to delete: this customer reference is not enrolled.");
+            } else {
+              this.status.show("error", this.describeFailure(result));
+            }
+          });
+        }
+      }
+
+      new DemoPage().bind();
+    </script>
+  </body>
+</html>
