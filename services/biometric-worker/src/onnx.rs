@@ -63,16 +63,7 @@ impl SfaceEmbedder {
         expected_sha256: &str,
         model: ModelRef,
     ) -> Result<Self, LoadError> {
-        let bytes = std::fs::read(path)?;
-        let actual = hex(&Sha256::digest(&bytes));
-
-        if !actual.eq_ignore_ascii_case(expected_sha256) {
-            return Err(LoadError::ChecksumMismatch {
-                expected: expected_sha256.to_owned(),
-                actual,
-            });
-        }
-
+        let bytes = verified_model_bytes(path, expected_sha256)?;
         let plan = Self::prepare(&bytes).map_err(|error| LoadError::Invalid(error.to_string()))?;
         let embedder = Self { plan, model };
         let probe = embedder.run(&vec![128.0; SIDE * SIDE * 3])?;
@@ -136,6 +127,24 @@ impl Embedder for SfaceEmbedder {
         self.run(&planar)
             .map_err(|error| ModelError::Inference(error.to_string()))
     }
+}
+
+/// Reads a model file and returns its bytes only if their SHA-256 equals `expected_sha256`.
+pub(crate) fn verified_model_bytes(
+    path: &Path,
+    expected_sha256: &str,
+) -> Result<Vec<u8>, LoadError> {
+    let bytes = std::fs::read(path)?;
+    let actual = hex(&Sha256::digest(&bytes));
+
+    if !actual.eq_ignore_ascii_case(expected_sha256) {
+        return Err(LoadError::ChecksumMismatch {
+            expected: expected_sha256.to_owned(),
+            actual,
+        });
+    }
+
+    Ok(bytes)
 }
 
 fn hex(bytes: &[u8]) -> String {

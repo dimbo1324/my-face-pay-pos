@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package facepay.biometrics.v1;
+
+import "facepay/biometrics/v1/extract.proto";
+import "facepay/common/v1/envelope.proto";
+
+enum PhotoFormat {
+  PHOTO_FORMAT_UNSPECIFIED = 0;
+  PHOTO_FORMAT_JPEG = 1;
+  PHOTO_FORMAT_PNG = 2;
+}
+
+// How many faces of the photo the caller accepts. UNSPECIFIED is treated as EXACTLY_ONE:
+// a caller that says nothing never gets a silent guess between several people.
+enum FaceSelection {
+  FACE_SELECTION_UNSPECIFIED = 0;
+  // Zero faces or several faces are refused.
+  FACE_SELECTION_EXACTLY_ONE = 1;
+  // The face with the largest box is used; zero faces are still refused.
+  FACE_SELECTION_LARGEST = 2;
+}
+
+// Why a photo was refused before the extraction path ran.
+enum PhotoRefusal {
+  PHOTO_REFUSAL_UNSPECIFIED = 0;
+  // Not a decodable JPEG/PNG, too many bytes, too many pixels, or a format that does not
+  // match the declared one.
+  PHOTO_REFUSAL_IMAGE_INVALID = 1;
+  PHOTO_REFUSAL_NO_FACE = 2;
+  PHOTO_REFUSAL_SEVERAL_FACES = 3;
+  // A face was found but is too small, too blurred or too uncertain to enrol.
+  PHOTO_REFUSAL_QUALITY = 4;
+}
+
+// Gateway to biometric-worker: a whole photo instead of an aligned crop. The worker decodes
+// it, detects and aligns the face, then continues through the same path as `extract`.
+// Request-reply on `facepay.biometrics.v1.extract_photo`. The photo lives in memory for the
+// span of one request; it is never stored or logged.
+message ExtractPhotoRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  PhotoFormat format = 2;
+  bytes data = 3;
+  FaceSelection selection = 4;
+}
+
+message ExtractPhotoResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  // OK only when a face was found and `extraction` holds the result of the extraction
+  // path; REJECTED with `photo_refusal` or with the refusal inside `extraction`;
+  // UNAVAILABLE or INTERNAL_ERROR when the worker could not decide.
+  facepay.common.v1.Outcome outcome = 2;
+  PhotoRefusal photo_refusal = 3;
+  // Faces the detector found, whatever the selection decided.
+  uint32 faces_found = 4;
+  // Set once a face was aligned and sent through the extraction path.
+  ExtractResponse extraction = 5;
+}

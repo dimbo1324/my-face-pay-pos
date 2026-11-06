@@ -27,6 +27,7 @@ facepay-proto = { path = "crates/facepay-proto" }
 facepay-store = { path = "crates/facepay-store" }
 figment = { version = "0.10.19", features = ["env", "toml"] }
 futures = "0.3.34"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 prost = "0.14.4"
 prost-build = "0.14.4"
