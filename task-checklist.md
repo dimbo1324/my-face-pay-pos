@@ -1,31 +1,35 @@
-# Task: S5 — real face detection and aligned crop on the terminal
+# Task: S6 slice — terminal sends the crop, result screens, model packaging, bank enrollment
+
+Business logic only; tests are written in a later pass (owner instruction 2026-11-06).
+Work is split among agents on separate branches; the lead reviews and merges.
 
 ## Preparation
 
-+ Orientation: ROADMAP S5, YuNet 2023mar output layout read from the model (fixed 640x640, strides 8/16/32)
+[ ] Integration branch feat/s6-terminal-enrollment from docs/customer-answers
+[ ] Agent briefs with disjoint file ownership
 
-## Implementation
+## Implementation — agent android (items 1, 2, 3)
 
-+ YuNetDecoder: box, 5 landmarks, score, NMS (pure Kotlin)
-+ Letterbox mapping between the camera frame and the 640x640 input
-+ FaceDetector runs YuNet through ONNX Runtime (BGR, raw 0..255); the fake centred-face fallback is removed
-+ FaceAligner: similarity transform from 5 landmarks to the 112x112 ArcFace template
-+ BestShotSelector produces the aligned 112x112 crop
+[ ] On-device embedding removed; terminal sends the aligned 112x112 crop plus quality scores
+[ ] Network client moved to the S1 terminal contract (nonce, timestamp, request id); old demo API and mock success paths removed
+[ ] Result screens: matched, not found, ambiguous, refused; always a visible "pay another way" path
 
-## Verification
+## Implementation — agent models (item 5)
 
-+ JVM unit tests: decoder, letterbox, transform (identity, scale, rotation, degenerate), crop size
-- Not verified: detection on a real camera or device; pixel content after the warp (Robolectric canvas does not apply the matrix, so that assertion was dropped); speed on the A53
-- No tests for FaceDetector itself and BestShotSelector (ONNX and Bitmap code, excluded from coverage as before)
-+ Android tests, ktlint, lint green; full gate result below in the final report
+[ ] YuNet model packaged into the APK by a Gradle step that verifies SHA-256
 
-## Debt recorded
+## Implementation — agent backend (item 9, server side)
 
-- YuNet asset must be copied to mobile-app/app/src/main/assets/models/ by hand; no automatic step yet
-- On-device embedder and liveness stubs and ImageUtils.cropFaceRegion are still present (S6)
-- DEMO_MODE build field is now unused by the detector
+[ ] Server-side photo detection and alignment in biometric-worker
+[ ] Bank-channel enrollment API (enroll, status, erase) with consent record, gated by a partner key
+[ ] Demo-only static hosting of the bank page
 
-## Completion
+## Implementation — agent demo page (item 9, page)
 
-+ Docs: ROADMAP S5 status
-+ Committed on feat/s5-real-detection
+[ ] Static "bank app" page that captures a photo and enrolls through the bank API
+
+## Review and integration
+
+[ ] Lead review of each branch against rules and security
+[ ] Merge into the integration branch; cargo xtask gate
+[ ] Merge into main and push: waiting for the owner
