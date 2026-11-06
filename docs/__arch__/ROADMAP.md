@@ -8,7 +8,7 @@
 | Этап | Название                                                                          | Статус               |
 | ---- | --------------------------------------------------------------------------------- | -------------------- |
 | S0   | Инфраструктура репозитория и окружения                                            | готово               |
-| S1   | Контракты: proto, OpenAPI терминала, схема БД и коллекций                         | —                    |
+| S1   | Контракты: proto, OpenAPI терминала, схема БД и коллекций                         | готово               |
 | S2   | Паспорт терминалов (ADB) и выбор камеры                                           | —                    |
 | S3   | Backend без камеры: gateway + identity + Qdrant + PostgreSQL на тестовых векторах | —                    |
 | S4   | biometric-worker: эталонный embedding и liveness на сервере                       | —                    |
@@ -33,6 +33,8 @@ docker-compose (NATS, Qdrant, PostgreSQL, сервисы, Prometheus, Grafana), 
 (CI, CodeQL, релиз), Dependabot.
 
 ## S1. Контракты
+
+**Статус.** Готово 2026-11-06: Protobuf (`common`, `biometrics`, `identity`, `audit`), имена NATS-subjects и JetStream-стримов в `facepay-proto`, OpenAPI 3.1 терминального API, миграция PostgreSQL (применяется, откатывается, неизменяемый аудит), шаблон коллекции Qdrant, `docs/architecture/contracts.md`. Android-клиент на новый контракт переходит в S5–S6.
 
 Proto-сообщения для NATS (идентификация, регистрация, аудит), OpenAPI для терминала,
 миграции PostgreSQL, схема коллекций Qdrant, единый формат ошибок. Без бизнес-логики.

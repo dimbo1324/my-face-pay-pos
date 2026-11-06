@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package facepay.identity.v1;
+
+import "facepay/common/v1/biometrics.proto";
+import "facepay/common/v1/envelope.proto";
+
+// A candidate the search returned.
+message Match {
+  string user_id = 1;
+  string template_id = 2;
+  // Cosine similarity, -1..1; meaningful only together with the model reference.
+  float score = 3;
+}
+
+// Gateway to identity-service: who is this embedding? Request-reply on
+// `facepay.identity.v1.identify`.
+message IdentifyRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  string terminal_id = 3;
+  repeated float embedding = 4;
+  facepay.common.v1.ModelRef model = 5;
+  facepay.common.v1.LivenessResult liveness = 6;
+}
+
+message IdentifyResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  facepay.common.v1.Decision decision = 3;
+  // Present only when the decision is MATCHED.
+  Match match = 4;
+  // Best score even when below the threshold; for calibration and audit only.
+  float best_score = 5;
+  // Name to show to the customer, when the tenant allows it.
+  string display_name = 6;
+}
+
+// Register a face for a (new or existing) user. Request-reply on `facepay.identity.v1.enroll`.
+message EnrollRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  string terminal_id = 3;
+  // Existing user to add a template to; empty creates a new user.
+  string user_id = 4;
+  string display_name = 5;
+  repeated float embedding = 6;
+  facepay.common.v1.ModelRef model = 7;
+  facepay.common.v1.LivenessResult liveness = 8;
+  facepay.common.v1.QualityReport quality = 9;
+}
+
+message EnrollResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  facepay.common.v1.Decision refusal = 3;
+  string user_id = 4;
+  string template_id = 5;
+  // Set when the face already belongs to someone else (duplicate enrollment).
+  Match duplicate_of = 6;
+}
+
+// Revoke one template, or every template of a user. Request-reply on
+// `facepay.identity.v1.revoke`.
+message RevokeRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  oneof target {
+    string template_id = 3;
+    string user_id = 4;
+  }
+}
+
+message RevokeResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  uint32 revoked_templates = 3;
+}
+
+// Erase a user and every template, in PostgreSQL and in Qdrant. Request-reply on
+// `facepay.identity.v1.erase`.
+message EraseRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  string user_id = 3;
+}
+
+message EraseResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  uint32 erased_templates = 3;
+}

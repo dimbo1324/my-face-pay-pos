@@ -1,0 +1,411 @@
+openapi: 3.1.0
+info:
+  title: FacePay Terminal API
+  version: 1.0.0
+  summary: HTTPS API between a POS terminal and the gateway.
+  description: |
+    Every request is authenticated by the terminal's **client certificate** (mTLS); the
+    certificate subject is the terminal id. On top of that each request carries a unique
+    `X-Request-Id`, a single-use `X-Nonce` and an `X-Timestamp`; the gateway rejects reuse
+    of a nonce and timestamps outside a short window (replay protection).
+
+    Biometric payloads (a face crop) travel only inside this TLS channel, are never stored
+    and never logged. Every refusal is a normal 200 answer with a `decision` other than
+    `matched`; the terminal must treat anything but `matched` — and any transport error —
+    as "not confirmed".
+
+    This contract replaces the early demo contract of the Android app (`/api/v1/biometrics/verify`).
+    Payment is out of scope: a match identifies a person, it does not move money.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://gateway.facepay.example
+    description: Placeholder; real hosts come from deployment configuration.
+security:
+  - mutualTls: []
+tags:
+  - name: Identification
+  - name: Enrollment
+  - name: Diagnostics
+paths:
+  /api/v1/identifications:
+    post:
+      tags: [Identification]
+      operationId: identify
+      summary: Identify the person in front of the terminal (1:N).
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentificationRequest"
+      responses:
+        "200":
+          description: A decision was reached (possibly a refusal).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentificationResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Replayed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/enrollments:
+    post:
+      tags: [Enrollment]
+      operationId: enroll
+      summary: Register a face for a new or existing user.
+      description: Requires a terminal with the `enroll` permission.
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentRequest"
+      responses:
+        "200":
+          description: Enrollment was accepted or refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Replayed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/users/{userId}:
+    delete:
+      tags: [Enrollment]
+      operationId: eraseUser
+      summary: Erase a user and every face template.
+      description: Requires the `enroll` permission. Idempotent.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      responses:
+        "204":
+          description: The user no longer exists.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Replayed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/health:
+    get:
+      tags: [Diagnostics]
+      operationId: health
+      summary: Connectivity and version check, no biometric data.
+      responses:
+        "200":
+          description: The gateway is reachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  securitySchemes:
+    mutualTls:
+      type: mutualTLS
+      description: >-
+        Client certificate issued per device. The subject common name is the terminal id.
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: true
+      description: Unique id of this request (UUID v4); echoed in the response and in every log line.
+      schema:
+        type: string
+        format: uuid
+    Nonce:
+      name: X-Nonce
+      in: header
+      required: true
+      description: Single-use random value, at least 16 bytes, base64url. Reuse is refused with 409.
+      schema:
+        type: string
+        minLength: 22
+        maxLength: 64
+        pattern: "^[A-Za-z0-9_-]+$"
+    Timestamp:
+      name: X-Timestamp
+      in: header
+      required: true
+      description: Terminal clock, RFC 3339 UTC. Rejected when more than 60 seconds from the gateway clock.
+      schema:
+        type: string
+        format: date-time
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Stable per operation; a retry with the same key returns the first result.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Decision:
+      type: string
+      description: |
+        The only value that confirms a person is `matched`. All others are refusals.
+      enum:
+        - matched
+        - not_found
+        - ambiguous
+        - liveness_failed
+        - quality_rejected
+        - model_incompatible
+    LivenessVerdict:
+      type: string
+      enum: [live, spoof, uncertain]
+    FaceCrop:
+      type: object
+      description: Aligned face, tightly packed 8-bit RGB.
+      required: [format, width, height, data]
+      properties:
+        format:
+          type: string
+          const: rgb24
+        width:
+          type: integer
+          const: 112
+        height:
+          type: integer
+          const: 112
+        data:
+          type: string
+          contentEncoding: base64
+          description: 37 632 bytes (112 x 112 x 3), base64.
+          minLength: 50176
+          maxLength: 50176
+    Quality:
+      type: object
+      description: Measured on the terminal; advisory.
+      required: [faceConfidence, sharpness]
+      properties:
+        faceConfidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        sharpness:
+          type: number
+          minimum: 0
+        yaw:
+          type: number
+        pitch:
+          type: number
+        roll:
+          type: number
+        faceWidthRatio:
+          type: number
+          minimum: 0
+          maximum: 1
+    Liveness:
+      type: object
+      required: [verdict, score, modelId, modelVersion]
+      properties:
+        verdict:
+          $ref: "#/components/schemas/LivenessVerdict"
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+        modelId:
+          type: string
+        modelVersion:
+          type: string
+    IdentificationRequest:
+      type: object
+      required: [crop, quality, liveness]
+      properties:
+        crop:
+          $ref: "#/components/schemas/FaceCrop"
+        quality:
+          $ref: "#/components/schemas/Quality"
+        liveness:
+          $ref: "#/components/schemas/Liveness"
+    IdentificationResponse:
+      type: object
+      required: [requestId, decision]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        decision:
+          $ref: "#/components/schemas/Decision"
+        person:
+          type: object
+          description: Present only when the decision is `matched`.
+          required: [userId]
+          properties:
+            userId:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+              description: Shown to the customer; omitted when the tenant forbids it.
+    EnrollmentRequest:
+      type: object
+      required: [crop, quality, liveness]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Add a template to this user; omit to create a new user.
+        displayName:
+          type: string
+          maxLength: 80
+        crop:
+          $ref: "#/components/schemas/FaceCrop"
+        quality:
+          $ref: "#/components/schemas/Quality"
+        liveness:
+          $ref: "#/components/schemas/Liveness"
+    EnrollmentResponse:
+      type: object
+      required: [requestId, accepted]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        accepted:
+          type: boolean
+        refusal:
+          $ref: "#/components/schemas/Decision"
+        userId:
+          type: string
+          format: uuid
+        templateId:
+          type: string
+          format: uuid
+        duplicateOfUserId:
+          type: string
+          format: uuid
+          description: The face already belongs to this other user.
+    Health:
+      type: object
+      required: [status, version, serverTime]
+      properties:
+        status:
+          type: string
+          enum: [up]
+        version:
+          type: string
+        serverTime:
+          type: string
+          format: date-time
+    Problem:
+      type: object
+      description: RFC 9457 problem details. Never contains stack traces, SQL or biometric values.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          description: Stable machine-readable code.
+          enum:
+            - invalid_request
+            - terminal_unauthorized
+            - terminal_forbidden
+            - request_replayed
+            - payload_too_large
+            - rate_limited
+            - temporarily_unavailable
+        requestId:
+          type: string
+          format: uuid
+        retryAfterSeconds:
+          type: integer
+  responses:
+    InvalidRequest:
+      description: Malformed body or headers (`invalid_request`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Unknown, revoked or expired terminal certificate (`terminal_unauthorized`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: The terminal lacks the permission (`terminal_forbidden`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Replayed:
+      description: The nonce was used before, or the timestamp is out of range (`request_replayed`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: Body larger than 128 KiB (`payload_too_large`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: Too many requests from this terminal (`rate_limited`); see `Retry-After`.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unavailable:
+      description: A dependency is down; retry later (`temporarily_unavailable`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

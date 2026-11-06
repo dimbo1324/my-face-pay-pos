@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package facepay.common.v1;
+
+// The decision of one identification attempt. Anything that is not MATCHED is a refusal:
+// the terminal never treats an error as a confirmation.
+enum Decision {
+  DECISION_UNSPECIFIED = 0;
+  DECISION_MATCHED = 1;
+  DECISION_NOT_FOUND = 2;
+  // Several enrolled people are too close to tell apart.
+  DECISION_AMBIGUOUS = 3;
+  DECISION_LIVENESS_FAILED = 4;
+  DECISION_QUALITY_REJECTED = 5;
+  // The terminal and the server disagree on the model or preprocessing.
+  DECISION_MODEL_INCOMPATIBLE = 6;
+}
+
+// Result of a liveness (presentation attack detection) check.
+enum LivenessVerdict {
+  LIVENESS_VERDICT_UNSPECIFIED = 0;
+  LIVENESS_VERDICT_LIVE = 1;
+  LIVENESS_VERDICT_SPOOF = 2;
+  // Could not decide; treated as a refusal.
+  LIVENESS_VERDICT_UNCERTAIN = 3;
+}
+
+// Identifies the model and preprocessing that produced an embedding. Embeddings are only
+// comparable when the whole reference is equal.
+message ModelRef {
+  // Stable name, for example "sface".
+  string model_id = 1;
+  // Exact version of the weights, for example "2021dec".
+  string model_version = 2;
+  // Length of the embedding vector.
+  uint32 dimension = 3;
+}
+
+// Image quality measured on the terminal. Advisory: the server re-measures what it can.
+message QualityReport {
+  // Detector confidence, 0..1.
+  float face_confidence = 1;
+  // Variance of the Laplacian of the crop; larger is sharper.
+  float sharpness = 2;
+  // Head pose in degrees.
+  float yaw = 3;
+  float pitch = 4;
+  float roll = 5;
+  // Face width divided by frame width, 0..1.
+  float face_width_ratio = 6;
+}
+
+// An aligned face crop. Raw pixels live only in memory and on the wire; they are never
+// stored or logged.
+message FaceCrop {
+  enum PixelFormat {
+    PIXEL_FORMAT_UNSPECIFIED = 0;
+    // Tightly packed 8-bit R, G, B.
+    PIXEL_FORMAT_RGB24 = 1;
+  }
+
+  PixelFormat format = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  bytes data = 4;
+}
+
+// Liveness verdict with the model that gave it.
+message LivenessResult {
+  LivenessVerdict verdict = 1;
+  // Probability that the face is live, 0..1.
+  float score = 2;
+  string model_id = 3;
+  string model_version = 4;
+}

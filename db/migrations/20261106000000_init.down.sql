@@ -1,0 +1,13 @@
+DROP TRIGGER audit_events_no_update ON audit_events;
+DROP FUNCTION audit_events_are_append_only();
+DROP TABLE audit_events;
+DROP TABLE templates;
+DROP TABLE users;
+DROP TABLE terminals;
+DROP TABLE tenants;
+DROP TYPE liveness_verdict;
+DROP TYPE audit_kind;
+DROP TYPE decision;
+DROP TYPE template_status;
+DROP TYPE user_status;
+DROP TYPE terminal_status;

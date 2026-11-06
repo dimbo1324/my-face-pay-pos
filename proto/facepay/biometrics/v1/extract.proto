@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package facepay.biometrics.v1;
+
+import "facepay/common/v1/biometrics.proto";
+import "facepay/common/v1/envelope.proto";
+
+// Gateway to biometric-worker: turn a crop into a reference embedding and re-check liveness.
+// Request-reply on `facepay.biometrics.v1.extract`.
+message ExtractRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.FaceCrop crop = 2;
+  facepay.common.v1.QualityReport terminal_quality = 3;
+  // What the terminal's own light liveness said; the worker does not rely on it.
+  facepay.common.v1.LivenessResult terminal_liveness = 4;
+}
+
+message ExtractResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  // Set when the worker decided before any search: liveness or quality refusals.
+  facepay.common.v1.Decision refusal = 3;
+  facepay.common.v1.LivenessResult liveness = 4;
+  facepay.common.v1.QualityReport quality = 5;
+  // Reference embedding, L2-normalised. Empty when the request was refused.
+  repeated float embedding = 6;
+  facepay.common.v1.ModelRef model = 7;
+}

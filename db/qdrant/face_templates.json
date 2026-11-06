@@ -1,0 +1,35 @@
+{
+  "_comment": "Template of one Qdrant collection. Create one per model version; replace {dimension} with the model's embedding length. Name: face_templates__<model_id>__<model_version> (lower-case, [a-z0-9_]).",
+  "vectors": {
+    "size": "{dimension}",
+    "distance": "Cosine",
+    "on_disk": false
+  },
+  "hnsw_config": {
+    "m": 16,
+    "ef_construct": 128
+  },
+  "optimizers_config": {
+    "default_segment_number": 2
+  },
+  "payload_indexes": [
+    {
+      "field_name": "tenant_id",
+      "field_schema": { "type": "keyword", "is_tenant": true }
+    },
+    {
+      "field_name": "status",
+      "field_schema": "keyword"
+    },
+    {
+      "field_name": "user_id",
+      "field_schema": "keyword"
+    }
+  ],
+  "payload": {
+    "tenant_id": "uuid, required",
+    "user_id": "uuid, required",
+    "status": "active | revoked, required",
+    "template_id": "uuid, equals the point id"
+  }
+}

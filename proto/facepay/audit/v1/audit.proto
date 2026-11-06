@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package facepay.audit.v1;
+
+import "facepay/common/v1/biometrics.proto";
+import "facepay/common/v1/envelope.proto";
+import "google/protobuf/timestamp.proto";
+
+enum EventKind {
+  EVENT_KIND_UNSPECIFIED = 0;
+  EVENT_KIND_IDENTIFICATION = 1;
+  EVENT_KIND_ENROLLMENT = 2;
+  EVENT_KIND_REVOCATION = 3;
+  EVENT_KIND_ERASURE = 4;
+  // Rejected before reaching a service: unknown terminal, replayed nonce, rate limit.
+  EVENT_KIND_ACCESS_DENIED = 5;
+}
+
+// One audited event, published to the JetStream stream `AUDIT` on `facepay.audit.v1.event`.
+// By design it carries no image, crop or embedding.
+message AuditEvent {
+  facepay.common.v1.Envelope envelope = 1;
+  EventKind kind = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+  string tenant_id = 4;
+  string terminal_id = 5;
+  string user_id = 6;
+  string template_id = 7;
+  facepay.common.v1.Decision decision = 8;
+  // Machine-readable reason, for example "TERMINAL_UNAUTHORIZED" or "REQUEST_REPLAYED".
+  string reason = 9;
+  facepay.common.v1.ModelRef model = 10;
+  float score = 11;
+  facepay.common.v1.LivenessVerdict liveness = 12;
+  // End-to-end latency measured by the gateway.
+  uint32 latency_ms = 13;
+}

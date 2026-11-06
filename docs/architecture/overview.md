@@ -20,6 +20,17 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
   each boots through `ServiceRuntime`, serves health endpoints and stops gracefully. No
   business logic yet.
 
+## Contracts (stage S1)
+
+- `proto/` — Protobuf for NATS: common types (`Decision`, `ModelRef`, `FaceCrop`,
+  `Quality`, `Liveness`), `biometrics.v1` (extract), `identity.v1` (identify, enroll,
+  revoke, erase), `audit.v1` (event). `crates/facepay-proto` compiles them and defines the
+  subject and stream names.
+- `contracts/openapi/terminal-v1.yaml` — the terminal API (identifications, enrollments,
+  user erasure, health, problem documents).
+- `db/migrations/` — PostgreSQL schema; `db/qdrant/face_templates.json` — collection template.
+- No service implements them yet (stage S3). Full description: `docs/architecture/contracts.md`.
+
 ## Android app (`mobile-app/`)
 
 - Toolchain: Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM
