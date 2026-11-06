@@ -6,6 +6,8 @@
 mod agents;
 mod android_logs;
 mod commit_message;
+mod database;
+mod device_report;
 mod doctor;
 mod formatter;
 mod gate;
@@ -34,6 +36,8 @@ Commands:
   install-hooks           Point git at .githooks/ (format on commit, gate on push)
   commit-msg <file>       Validate a commit message (commit-msg hook)
   doctor                  Read-only diagnostics of the installed toolchain
+  device-report [--serial id]  Collect the device passport (S2) through adb into out/reports/devices/
+  db-migrate [--revert]  Apply (or revert the last) PostgreSQL migration from db/migrations
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
 
 Every command writes a transcript to out/logs/xtask/.
@@ -68,6 +72,8 @@ fn main() -> ExitCode {
         "install-hooks" => hooks::Hooks::new(&workspace).install(),
         "commit-msg" => commit_message::CommitMessage::check_file(options.first()),
         "doctor" => doctor::Doctor::new(&workspace).run(),
+        "device-report" => device_report::DeviceReport::new(&workspace).run(options),
+        "db-migrate" => database::Database::new(&workspace).migrate(has("--revert")),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");

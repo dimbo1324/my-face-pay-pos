@@ -21,6 +21,7 @@ pub(crate) struct Invocation {
     program: String,
     arguments: Vec<String>,
     directory: Option<PathBuf>,
+    environment: Vec<(String, String)>,
 }
 
 impl<'a> Shell<'a> {
@@ -41,6 +42,12 @@ impl<'a> Shell<'a> {
 
         let mut child = Command::new(&invocation.program)
             .args(&invocation.arguments)
+            .envs(
+                invocation
+                    .environment
+                    .iter()
+                    .map(|(key, value)| (key, value)),
+            )
             .current_dir(&directory)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -121,6 +128,7 @@ impl Invocation {
             program: program.to_owned(),
             arguments: Vec::new(),
             directory: None,
+            environment: Vec::new(),
         }
     }
 
@@ -147,6 +155,16 @@ impl Invocation {
     ) -> Self {
         self.arguments
             .extend(paths.iter().map(|path| path.display().to_string()));
+
+        self
+    }
+
+    pub(crate) fn env(
+        mut self,
+        key: &str,
+        value: &str,
+    ) -> Self {
+        self.environment.push((key.to_owned(), value.to_owned()));
 
         self
     }
