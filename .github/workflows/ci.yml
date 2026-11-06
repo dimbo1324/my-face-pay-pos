@@ -68,10 +68,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      - name: Fetch face models
+        run: python3 -I models-storage/fetch_models.py
+
       - name: Toolchain report
         run: cargo xtask doctor || true
 
       - name: Full quality gate
+        env:
+          FACEPAY_REQUIRE_MODELS: "1"
         run: cargo xtask gate
 
       - name: Protobuf breaking-change check

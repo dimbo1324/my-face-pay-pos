@@ -343,7 +343,8 @@ The terminal's embedding is never authoritative — the server computes the refe
   Qdrant behind traits), `facepay-e2e` (whole-stack tests).
 - `proto/` — Protobuf contracts (buf module); `contracts/` — OpenAPI; `db/` — migrations.
 - `xtask/` — the task runner and quality gate (`cargo xtask …`).
-- `deploy/` — Dockerfiles, observability; `docker-compose.yml` at the root.
+- `deploy/` — Dockerfiles, NATS config, observability; `docker-compose.yml` at the root.
+- `demo/` — demo-only assets, never in a release build.
 - `models-storage/` — model conversion scripts; model binaries are never committed.
 - `docs/` — internal (`docs/__arch__/`, Russian) and external (`docs/architecture/`,
   English) documents.

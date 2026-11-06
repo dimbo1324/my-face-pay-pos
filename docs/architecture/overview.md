@@ -16,9 +16,8 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
   - `testing::TestLogging`: test logs in `out/logs/tests/<crate>.jsonl`.
 - `crates/facepay-proto` — prost types generated from `proto/` at build time (needs
   `protoc`). Contains `facepay.common.v1.Envelope` and `Outcome`.
-- `services/gateway`, `identity-service`, `biometric-worker`, `audit-service` — skeletons:
-  each boots through `ServiceRuntime`, serves health endpoints and stops gracefully. No
-  business logic yet.
+- `services/gateway`, `identity-service`, `biometric-worker`, `audit-service` — see the
+  service list below; each boots through `ServiceRuntime`.
 
 ## Contracts (stage S1)
 
@@ -86,12 +85,21 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - Design: night palette with celeste accent and gold highlights, Manrope typeface, glass
   surfaces, rolling-digit amounts, animated scan ring, success burst, failure shake;
   synthesised sounds and haptics through `SoundPoolFeedbackPlayer` (can be muted).
-- Network: backend URL and terminal identity from Gradle properties (`backendUrl`,
-  `terminalId`, `merchantId`); no secrets in the APK; bodies never logged; retries on
-  transport errors and 5xx only. Debug builds use the demo backend and show a DEMO badge.
-- Still placeholders: face detection, liveness and embedding models (ROADMAP S4–S6); mTLS
-  and certificate pinning (S7).
-- Tests: 114 JVM tests (Robolectric + Compose UI tests, MockWebServer), line coverage 99 %
+- Network: `POST /api/v1/identifications` of `contracts/openapi/terminal-v1.yaml`; the
+  terminal sends the aligned 112x112 crop, quality scores and a light liveness hint, never
+  an embedding. Only an explicit `matched` answer for the same request id confirms a
+  customer; every error, timeout or other decision is a refusal. Every non-success screen
+  offers "pay another way" (a hook, `ClassicPaymentHook`; the real flow is stage S10).
+  Base URL, timeouts and certificate pins come from Gradle properties; a release build
+  refuses to start without https and pins. Terminal identity is the mTLS certificate
+  (key provisioning is stage S7).
+- Detection: YuNet through ONNX Runtime (`YuNetDecoder`, `Letterbox`), alignment to the
+  ArcFace template (`FaceAligner`), BestShot on the aligned crop. The YuNet model is put
+  into the APK by the Gradle task `packageModels` from `models-storage/models.json`
+  (SHA-256 verified; needs Python and network on a cold cache).
+- Still missing: a cleared liveness model (the hint is always `uncertain`, ROADMAP S6),
+  mTLS issuance and pinning values (S7).
+- Tests: 122 JVM tests (Robolectric + Compose UI tests, MockWebServer), line coverage about 95 %
   of the testable code, enforced at 95 % by Kover; camera, ONNX, YUV conversion, the
   activity shell and SoundPool are excluded because they need a real device. The
   screenshot test writes every screen to `out/screenshots/android/`.
@@ -107,3 +115,22 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - GitHub Actions: CI (full gate, image builds with health smoke test, compose
   validation), CodeQL (Rust, Kotlin, Actions), release (GHCR images with provenance,
   draft release with APK), Dependabot.
+
+## Bank channel (stage S6 slice)
+
+Customers are enrolled by the bank (app, branch or state system), not at the till.
+
+- `services/gateway` serves `/bank/v1` (`contracts/openapi/bank-v1.yaml`) on its own
+  listener, separate from the terminal API: enroll with consent and an idempotency key,
+  status, erase. Partner authentication is an API key (digest compared in constant time),
+  not mTLS, until S7. The channel is off unless the `bank` config block is present.
+- The bank sends a photo. `biometric-worker` detects exactly one face (YuNet, `tract`),
+  aligns it to 112x112 (`extract_photo` subject) and continues through the normal
+  extraction path; the photo exists in memory for one request only.
+- `facepay-store` keeps the link `customerRef` -> pseudonymous `user_id` and the consent
+  record (version and timestamps) in PostgreSQL; Qdrant payloads never see the reference.
+  Enrollment idempotency is a JetStream key-value entry (24 h) for this channel.
+- `demo/bank-app/index.html` is a demo-only page served by the gateway at `/demo/bank`
+  under the `demo` cargo feature, which does not compile in release.
+- Every enrollment is refused with `liveness` until a cleared server liveness model
+  exists; this is deliberate (fail closed).

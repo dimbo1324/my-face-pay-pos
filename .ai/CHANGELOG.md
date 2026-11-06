@@ -4,6 +4,8 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-06
 
+- Project map repository list gains `demo/` and `deploy/nats`. Why: stage S6 added them.
+  Decided by: owner (stage order).
 - Project map scope: face payment is now in plan as stage S10; the terminal works only
   online; enrollment happens in the bank's channel. Why: customer answers relayed by
   the owner. Decided by: customer, via the owner.

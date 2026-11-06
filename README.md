@@ -20,7 +20,7 @@ invariants: [docs/architecture/invariants.md](docs/architecture/invariants.md).
 
 | Path              | Contents                                                                          |
 | ----------------- | --------------------------------------------------------------------------------- |
-| `mobile-app/`     | Android app: CameraX, on-device detection and liveness, Compose UI                |
+| `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI        |
 | `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service` |
 | `crates/`         | Shared Rust crates: `facepay-platform` (runtime, logging), `facepay-proto`        |
 | `proto/`          | Protobuf contracts for service-to-service messages (buf module)                   |
@@ -57,7 +57,9 @@ Copy `.env.example` to `.env` and adjust it before running the stand for real. H
 endpoints: `http://localhost:8080/health/live` (gateway), ports 8081–8083 for the other
 services.
 
-Android app (from `mobile-app/`): `./gradlew assembleDebug`, then install
+Android app (from `mobile-app/`): the build fetches and checks the YuNet model itself, so a cold
+cache needs Python 3 and network access (or run `python -I models-storage/fetch_models.py`
+first); then `./gradlew assembleDebug`, then install
 `app/build/outputs/apk/debug/app-debug.apk` with `adb install -r`.
 
 ## Everyday commands

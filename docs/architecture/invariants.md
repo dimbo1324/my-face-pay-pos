@@ -24,3 +24,7 @@ Changing an entry here requires the owner's explicit approval (see
 10. **Contracts are versioned.** A breaking change moves to a new `vN` subject, path or
     collection; payloads and migrations that shipped are never edited in place.
 11. **Generated files match their sources** (`AGENTS.md`, `.codex/`), enforced by the gate.
+12. **The bank channel is a separate listener and route group;** a terminal cannot reach
+    it and the partner key cannot call the terminal API.
+13. **A photo exists only in memory for the duration of one request,** is never logged,
+    audited or given a `Debug` representation.
