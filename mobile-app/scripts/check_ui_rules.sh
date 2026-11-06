@@ -15,9 +15,9 @@ echo "== RectF в ui/payment =="
 out=$(grep -rn "RectF" ui/payment --include=*.kt || true)
 [ -n "$out" ] && { echo "$out"; fail=1; }
 
-echo "== Кириллица в строковых литералах (кроме превью и фейка) =="
+echo "== Кириллица в строковых литералах (кроме превью) =="
 out=$(grep -rnP '"[^"]*[А-Яа-яЁё][^"]*"' . --include=*.kt \
-  | grep -v "Preview" | grep -v "FakeBiometricRepository" \
+  | grep -v "Preview" \
   | grep -vE '^\S+:[0-9]+:\s*(//|\*|/\*)' || true)
 [ -n "$out" ] && { echo "$out"; fail=1; }
 

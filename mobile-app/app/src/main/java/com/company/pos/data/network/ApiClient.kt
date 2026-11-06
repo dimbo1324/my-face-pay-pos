@@ -27,7 +27,25 @@ data class ApiConfig(
     val connectTimeoutMs: Long,
     val callTimeoutMs: Long,
     val certificatePins: List<String>,
-)
+    val requireClientCertificate: Boolean,
+) {
+    init {
+        CertificatePins.requireValid(certificatePins)
+    }
+}
+
+/** Shape and plausibility check of configured `sha256/<base64>` pins; a placeholder is refused. */
+object CertificatePins {
+    private val SHAPE = Regex("^sha256/[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
+    private const val MIN_DISTINCT_CHARACTERS = 12
+
+    fun isValid(pin: String): Boolean =
+        SHAPE.matches(pin) && pin.removePrefix("sha256/").toSet().size >= MIN_DISTINCT_CHARACTERS
+
+    fun requireValid(pins: List<String>) {
+        pins.forEach { require(isValid(it)) { "Certificate pin is not a plausible SHA-256 pin" } }
+    }
+}
 
 /**
  * Builds the HTTP client of the terminal API.
@@ -71,7 +89,12 @@ class ApiClient(
             builder.certificatePinner(pinner.build())
         }
 
-        DeviceTls.create()?.let { builder.sslSocketFactory(it.first, it.second) }
+        val tls = DeviceTls.create()
+
+        check(tls != null || !config.requireClientCertificate) {
+            "The device TLS identity is unavailable; refusing to build a client without a client certificate"
+        }
+        tls?.let { builder.sslSocketFactory(it.first, it.second) }
 
         return builder.build()
     }
