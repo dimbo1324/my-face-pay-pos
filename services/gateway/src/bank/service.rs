@@ -1,5 +1,7 @@
 use crate::SERVICE;
 use crate::bank::auth::ApiKeyAuth;
+use crate::bank::auth::Failure;
+use crate::bank::auth::FailureThrottle;
 use crate::bank::error::BankError;
 use crate::bank::error::BankErrorKind;
 use crate::bank::json::EnrolledJson;
@@ -32,19 +34,50 @@ use facepay_proto::facepay::identity::v1::EraseRequest;
 use facepay_proto::facepay::identity::v1::EraseResponse;
 use facepay_store::CustomerRecord;
 use facepay_store::CustomerRegistry;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 /// Who may call the bank channel and how often.
 #[derive(Debug)]
 pub struct BankAccess {
-    pub auth: ApiKeyAuth,
-    /// Requests per window across the partner's valid calls.
-    pub limiter: RateLimiter,
-    /// Failed key attempts per window; beyond it further failures answer `rate_limited`
-    /// instead of `api_key_invalid` and are no longer audited.
-    pub failures: RateLimiter,
+    auth: ApiKeyAuth,
+    limiter: RateLimiter,
+    throttle: FailureThrottle,
+}
+
+impl BankAccess {
+    /// `limiter` counts the partner's valid requests; `throttle` locks a peer out after too
+    /// many wrong keys, before the key is even compared.
+    pub fn new(
+        auth: ApiKeyAuth,
+        limiter: RateLimiter,
+        throttle: FailureThrottle,
+    ) -> Self {
+        Self {
+            auth,
+            limiter,
+            throttle,
+        }
+    }
+}
+
+/// Where the bank channel keeps its state.
+pub struct BankStores {
+    pub registry: Arc<dyn CustomerRegistry>,
+    pub idempotency: Arc<dyn IdempotencyStore>,
+}
+
+impl std::fmt::Debug for BankStores {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter.write_str("BankStores")
+    }
 }
 
 /// Deployment settings of the bank channel.
@@ -53,13 +86,8 @@ pub struct BankSettings {
     /// The tenant every bank customer belongs to.
     pub tenant_id: Uuid,
     pub max_photo_bytes: usize,
-}
-
-/// Where the bank channel keeps its state.
-#[allow(missing_debug_implementations)]
-pub struct BankStores {
-    pub registry: Arc<dyn CustomerRegistry>,
-    pub idempotency: Arc<dyn IdempotencyStore>,
+    /// Requests handled at the same time; more are refused with `rate_limited`.
+    pub max_concurrent_requests: usize,
 }
 
 /// The result of an enrollment: the pseudonymous user id, and whether it is an earlier
@@ -79,6 +107,7 @@ pub struct BankService {
     idempotency: Arc<dyn IdempotencyStore>,
     bus: Bus,
     clock: Clock,
+    permits: Arc<Semaphore>,
 }
 
 impl std::fmt::Debug for BankService {
@@ -106,6 +135,7 @@ impl BankService {
         clock: Clock,
     ) -> Self {
         Self {
+            permits: Arc::new(Semaphore::new(settings.max_concurrent_requests.max(1))),
             settings,
             access,
             registry: stores.registry,
@@ -119,7 +149,77 @@ impl BankService {
         self.settings.max_photo_bytes
     }
 
-    /// Enrolls the customer from a photo.
+    /// Takes one of the concurrent-request slots, or refuses at once.
+    pub(crate) fn acquire(
+        &self,
+        request_id: &str,
+    ) -> Result<OwnedSemaphorePermit, BankError> {
+        Arc::clone(&self.permits).try_acquire_owned().map_err(|_| {
+            tracing::warn!("bank channel is busy; request refused");
+
+            BankError::new(BankErrorKind::RateLimited)
+                .for_request(request_id)
+                .retry_after(1)
+        })
+    }
+
+    /// Checks the API key and the rate limit; the router calls it once per request, before
+    /// the body is read. A peer that used up its failure budget is refused BEFORE its key is
+    /// compared. Refused keys are audited while the budget lasts and counted afterwards.
+    #[tracing::instrument(skip_all, fields(request_id = %request_id))]
+    pub(crate) async fn admit(
+        &self,
+        request_id: Uuid,
+        headers: &HeaderMap,
+        peer: Option<IpAddr>,
+    ) -> Result<(), BankError> {
+        let id = request_id.to_string();
+        let now = Instant::now();
+
+        if let Some(wait) = self.access.throttle.locked_for(peer, now) {
+            let refused = self.access.throttle.note_refused();
+
+            if refused.is_power_of_two() {
+                tracing::warn!(refused, "peer is locked out after wrong API keys");
+            }
+
+            return Err(BankError::new(BankErrorKind::RateLimited)
+                .for_request(&id)
+                .retry_after(wait));
+        }
+
+        if !self
+            .access
+            .auth
+            .accepts(header(headers, "x-api-key").unwrap_or_default())
+        {
+            tracing::warn!("bank API key refused");
+
+            let reason = match self.access.throttle.record_failure(peer, now) {
+                Failure::Counted => "BANK_API_KEY_INVALID",
+                Failure::LockoutStarted => "BANK_API_KEY_LOCKOUT",
+            };
+
+            self.deny(&id, reason).await;
+
+            return Err(BankError::new(BankErrorKind::ApiKeyInvalid).for_request(&id));
+        }
+
+        if let Err(error) = self
+            .access
+            .limiter
+            .check(self.settings.tenant_id, Instant::now())
+        {
+            tracing::warn!("bank rate limit reached");
+            self.deny(&id, "BANK_RATE_LIMITED").await;
+
+            return Err(Self::limited(&error, &id));
+        }
+
+        Ok(())
+    }
+
+    /// Enrolls the customer from a photo. The caller has already admitted the request.
     #[tracing::instrument(skip_all, fields(request_id = %request_id))]
     pub(crate) async fn enroll(
         &self,
@@ -129,9 +229,6 @@ impl BankService {
     ) -> Result<Enrolled, BankError> {
         let started = Instant::now();
         let id = request_id.to_string();
-
-        self.admit(&id, headers).await?;
-
         let result = self.enroll_admitted(&id, headers, body).await;
         let mut event = self.event(&id, EventKind::Enrollment, "BANK_ENROLLMENT");
 
@@ -156,93 +253,66 @@ impl BankService {
     pub(crate) async fn status(
         &self,
         request_id: Uuid,
-        headers: &HeaderMap,
         customer_ref: &str,
     ) -> Result<EnrollmentStatusJson, BankError> {
         let id = request_id.to_string();
-
-        self.admit(&id, headers).await?;
-
+        let fail = |kind: BankErrorKind| BankError::new(kind).for_request(&id);
         let record = self
             .lookup(customer_ref)
             .await
-            .map_err(|kind| BankError::new(kind).for_request(&id))?
-            .ok_or_else(|| BankError::new(BankErrorKind::EnrollmentNotFound).for_request(&id))?;
+            .map_err(fail)?
+            .filter(|record| !record.user_erased)
+            .ok_or_else(|| fail(BankErrorKind::EnrollmentNotFound))?;
 
-        Ok(EnrollmentStatusJson::new(customer_ref, &record))
+        EnrollmentStatusJson::new(customer_ref, &record).map_err(fail)
     }
 
     /// Erases every template of the customer and removes the link; the customer can be
-    /// enrolled again later.
+    /// enrolled again later. The link is found whatever the state of its user, and the erase
+    /// is idempotent, so a call that failed half way can simply be repeated.
     #[tracing::instrument(skip_all, fields(request_id = %request_id))]
     pub(crate) async fn erase(
         &self,
         request_id: Uuid,
-        headers: &HeaderMap,
         customer_ref: &str,
     ) -> Result<(), BankError> {
         let started = Instant::now();
         let id = request_id.to_string();
         let fail = |kind: BankErrorKind| BankError::new(kind).for_request(&id);
-
-        self.admit(&id, headers).await?;
-
         let record = self
             .lookup(customer_ref)
             .await
             .map_err(fail)?
             .ok_or_else(|| fail(BankErrorKind::EnrollmentNotFound))?;
+        let event_for = |reason: &str| {
+            let mut event = self.event(&id, EventKind::Erasure, reason);
 
-        self.erase_user(&id, record.user_id).await.map_err(fail)?;
-        self.registry
-            .unbind(self.settings.tenant_id, customer_ref)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "customer link could not be removed");
+            event.user_id = record.user_id.to_string();
 
-                fail(BankErrorKind::TemporarilyUnavailable)
-            })?;
+            event
+        };
 
-        let mut event = self.event(&id, EventKind::Erasure, "BANK_ERASURE");
+        if let Err(kind) = self.erase_user(&id, record.user_id).await {
+            self.publish(event_for("BANK_ERASURE_FAILED"), started)
+                .await;
 
-        event.user_id = record.user_id.to_string();
-        self.publish(event, started).await;
-
-        Ok(())
-    }
-
-    /// Checks the API key and the rate limits. A refused key is audited as `ACCESS_DENIED`
-    /// while the failure budget lasts.
-    async fn admit(
-        &self,
-        request_id: &str,
-        headers: &HeaderMap,
-    ) -> Result<(), BankError> {
-        let fail = |kind: BankErrorKind| BankError::new(kind).for_request(request_id);
-
-        if !self
-            .access
-            .auth
-            .accepts(header(headers, "x-api-key").unwrap_or_default())
-        {
-            if let Err(error) = self.access.failures.check(Uuid::nil(), Instant::now()) {
-                return Err(Self::limited(&error, request_id));
-            }
-
-            self.deny(request_id, "BANK_API_KEY_INVALID").await;
-
-            return Err(fail(BankErrorKind::ApiKeyInvalid));
+            return Err(fail(kind));
         }
 
         if let Err(error) = self
-            .access
-            .limiter
-            .check(self.settings.tenant_id, Instant::now())
+            .registry
+            .unbind(self.settings.tenant_id, customer_ref)
+            .await
         {
-            self.deny(request_id, "BANK_RATE_LIMITED").await;
+            tracing::error!(%error, user_id = %record.user_id, "customer link could not be removed");
+            self.publish(event_for("BANK_ERASURE_UNLINK_FAILED"), started)
+                .await;
 
-            return Err(Self::limited(&error, request_id));
+            return Err(fail(BankErrorKind::TemporarilyUnavailable));
         }
+
+        tracing::info!(user_id = %record.user_id, "bank customer erased");
+        self.publish(event_for("BANK_ERASURE"), started).await;
 
         Ok(())
     }
@@ -274,32 +344,46 @@ impl BankService {
             .ok_or(BankErrorKind::InvalidRequest)?;
         let request: EnrollmentRequestJson =
             serde_json::from_slice(body).map_err(|_| BankErrorKind::InvalidRequest)?;
-        let ValidEnrollment {
-            customer_ref,
-            consent,
-            format,
-            photo,
-        } = request.validate(self.settings.max_photo_bytes, (self.clock)())?;
+        let enrollment = request.validate(self.settings.max_photo_bytes, (self.clock)())?;
+        let digest = enrollment.digest();
         let cache_key = format!("{}.{key}", self.settings.tenant_id);
 
         if let Some(stored) = self.recall(&cache_key).await? {
-            return if stored.customer_ref == customer_ref {
-                Ok(Enrolled {
+            if stored.request_digest != digest {
+                return Err(BankErrorKind::IdempotencyKeyReused);
+            }
+
+            let current = self.lookup(&enrollment.customer_ref).await?;
+
+            if current.is_some_and(|record| {
+                !record.user_erased && record.user_id.to_string() == stored.user_id
+            }) {
+                return Ok(Enrolled {
                     body: EnrolledJson {
                         user_id: stored.user_id,
                         status: "enrolled",
                     },
                     replayed: true,
-                })
-            } else {
-                Err(BankErrorKind::IdempotencyKeyReused)
-            };
+                });
+            }
+
+            tracing::info!("idempotent answer is stale; the request is processed afresh");
         }
 
-        if self.lookup(&customer_ref).await?.is_some() {
+        if self
+            .lookup(&enrollment.customer_ref)
+            .await?
+            .is_some_and(|record| !record.user_erased)
+        {
             return Err(BankErrorKind::CustomerAlreadyEnrolled);
         }
 
+        let ValidEnrollment {
+            customer_ref,
+            consent,
+            format,
+            photo,
+        } = enrollment;
         let extraction = self.extract_face(request_id, photo, format as i32).await?;
         let user_id = self.enroll_template(request_id, extraction).await?;
 
@@ -315,7 +399,9 @@ impl BankService {
                 return Err(BankErrorKind::CustomerAlreadyEnrolled);
             }
             Err(error) => {
-                tracing::error!(%error, "customer link could not be stored");
+                tracing::error!(%error, %user_id, "customer link may or may not be stored");
+                self.audit_for_user(request_id, "BANK_ENROLLMENT_BIND_UNCERTAIN", user_id)
+                    .await;
                 self.discard(request_id, user_id).await;
 
                 return Err(BankErrorKind::TemporarilyUnavailable);
@@ -325,6 +411,7 @@ impl BankService {
         let stored = StoredEnrollment {
             customer_ref,
             user_id: user_id.to_string(),
+            request_digest: digest,
         };
 
         if let Ok(value) = serde_json::to_vec(&stored)
@@ -365,6 +452,7 @@ impl BankService {
             .transpose()
     }
 
+    /// The link of a customer reference, whatever the state of its user.
     async fn lookup(
         &self,
         customer_ref: &str,
@@ -408,7 +496,6 @@ impl BankService {
 
                 BankErrorKind::TemporarilyUnavailable
             })?;
-
         let usable = response.outcome == Outcome::Ok as i32
             && response.extraction.as_ref().is_some_and(|extraction| {
                 extraction.outcome == Outcome::Ok as i32
@@ -517,27 +604,33 @@ impl BankService {
     }
 
     /// Removes a template that could not be linked to a customer, so no template exists
-    /// without an owner the bank can revoke.
+    /// without an owner the bank can revoke. A failure here leaves an unlinked template: it
+    /// is reported loudly and audited so a reconciliation can find it by user id.
     async fn discard(
         &self,
         request_id: &str,
         user_id: Uuid,
     ) {
-        match self.erase_user(request_id, user_id).await {
-            Ok(()) => {
-                let mut event = self.event(
-                    request_id,
-                    EventKind::Erasure,
-                    "BANK_ENROLLMENT_ROLLED_BACK",
-                );
-
-                event.user_id = user_id.to_string();
-                self.publish(event, Instant::now()).await;
-            }
-            Err(_) => {
-                tracing::error!(%user_id, "an unlinked template could not be erased");
-            }
+        if self.erase_user(request_id, user_id).await.is_ok() {
+            self.audit_for_user(request_id, "BANK_ENROLLMENT_ROLLED_BACK", user_id)
+                .await;
+        } else {
+            tracing::error!(%user_id, "an unlinked template could not be erased; reconciliation needed");
+            self.audit_for_user(request_id, "BANK_ENROLLMENT_ROLLBACK_FAILED", user_id)
+                .await;
         }
+    }
+
+    async fn audit_for_user(
+        &self,
+        request_id: &str,
+        reason: &str,
+        user_id: Uuid,
+    ) {
+        let mut event = self.event(request_id, EventKind::Erasure, reason);
+
+        event.user_id = user_id.to_string();
+        self.publish(event, Instant::now()).await;
     }
 
     fn decision_of(kind: BankErrorKind) -> Decision {

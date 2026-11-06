@@ -1,0 +1,83 @@
+use crate::BankConfig;
+use crate::bank::auth::ApiKeyAuth;
+use crate::bank::auth::FailureThrottle;
+use crate::bank::router::bank_router;
+use crate::bank::service::BankAccess;
+use crate::bank::service::BankService;
+use crate::bank::service::BankSettings;
+use crate::bank::service::BankStores;
+use crate::guard::RateLimiter;
+use crate::service::Clock;
+use facepay_messaging::Bus;
+use facepay_platform::ShutdownSignal;
+use facepay_store::CustomerRegistry;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a retried enrollment is recognised by its idempotency key.
+const IDEMPOTENCY_TTL_SECONDS: u64 = 24 * 60 * 60;
+
+/// The bank channel, ready to serve: the service is built and its listener is bound.
+#[derive(Debug)]
+pub struct BankChannel {
+    listener: tokio::net::TcpListener,
+    service: Arc<BankService>,
+}
+
+impl BankChannel {
+    /// Builds the service from an already validated `config` and binds its listener.
+    pub async fn start(
+        config: BankConfig,
+        registry: Arc<dyn CustomerRegistry>,
+        client: async_nats::Client,
+        clock: Clock,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let window = Duration::from_secs(60);
+        let access = BankAccess::new(
+            ApiKeyAuth::new(&config.api_key)?,
+            RateLimiter::new(config.rate_limit_per_minute, window),
+            FailureThrottle::new(config.rate_limit_per_minute, window),
+        );
+        let idempotency = facepay_messaging::KvIdempotencyStore::open(
+            client.clone(),
+            Duration::from_secs(IDEMPOTENCY_TTL_SECONDS),
+        )
+        .await?;
+        let service = BankService::new(
+            BankSettings {
+                tenant_id: config.tenant_id,
+                max_photo_bytes: config.max_photo_bytes,
+                max_concurrent_requests: config.max_concurrent_requests,
+            },
+            access,
+            BankStores {
+                registry,
+                idempotency: Arc::new(idempotency),
+            },
+            Bus::new(Arc::new(facepay_messaging::NatsTransport::new(client))),
+            clock,
+        );
+        let listener = tokio::net::TcpListener::bind(&config.bind_address).await?;
+
+        tracing::info!(address = %config.bind_address, "bank channel is serving");
+
+        Ok(Self {
+            listener,
+            service: Arc::new(service),
+        })
+    }
+
+    /// Serves until `shutdown`. Peer addresses are passed on for the failure lockout.
+    pub async fn serve(
+        self,
+        shutdown: ShutdownSignal,
+    ) -> Result<(), std::io::Error> {
+        axum::serve(
+            self.listener,
+            bank_router(self.service).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown.wait())
+        .await
+    }
+}

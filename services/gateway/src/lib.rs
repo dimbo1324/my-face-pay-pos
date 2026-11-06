@@ -14,13 +14,19 @@ mod router;
 mod service;
 
 pub use bank::ApiKeyAuth;
+pub use bank::ApiKeyError;
 pub use bank::BankAccess;
+pub use bank::BankChannel;
 pub use bank::BankConfig;
+pub use bank::BankConfigError;
 pub use bank::BankError;
 pub use bank::BankErrorKind;
 pub use bank::BankService;
 pub use bank::BankSettings;
 pub use bank::BankStores;
+pub use bank::FailureThrottle;
+pub use bank::ListenAddress;
+pub use bank::ListenError;
 pub use bank::bank_router;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
@@ -36,14 +42,13 @@ pub use service::GatewayService;
 
 pub const SERVICE: &str = "gateway";
 
-/// How long a retried enrollment is recognised by its idempotency key.
-const IDEMPOTENCY_TTL_SECONDS: u64 = 24 * 60 * 60;
-
 /// Everything the service needs from its environment (`FACEPAY_GATEWAY__*`).
 #[derive(Debug, serde::Deserialize)]
 pub struct ServiceConfig {
     pub nats_url: String,
     pub database_url: facepay_platform::Secret,
+    /// The terminal listener. It serves plain HTTP until stage S7, so it must be a loopback
+    /// address unless `allow_plaintext_http` is set.
     pub bind_address: String,
     pub rate_limit_per_minute: u32,
     pub timestamp_window_seconds: i64,
@@ -52,13 +57,17 @@ pub struct ServiceConfig {
     /// the gateway refuses to start.
     #[serde(default)]
     pub dev_fingerprint: Option<String>,
+    /// Explicit permission to serve plain HTTP on a non-loopback address, for deployments
+    /// where TLS is terminated in front of the gateway.
+    #[serde(default)]
+    pub allow_plaintext_http: bool,
     /// The bank channel; absent means the channel is off.
     #[serde(default)]
     pub bank: Option<BankConfig>,
 }
 
 /// Connects the dependencies and serves the terminal API, and the bank channel when it is
-/// configured, until `shutdown`.
+/// configured, until `shutdown`. Configuration is checked before anything is connected.
 pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
@@ -76,11 +85,26 @@ pub async fn run(
         );
     }
 
+    ListenAddress::check(
+        "terminal API",
+        &config.bind_address,
+        config.allow_plaintext_http,
+    )?;
+
+    if let Some(bank) = &config.bank {
+        bank.validate()?;
+    }
+
     tracing::warn!(
         "DEVELOPMENT MODE: every connection is treated as one fixed terminal certificate"
     );
 
     let client = facepay_messaging::connect(&config.nats_url).await?;
+
+    if let Some(bank) = &config.bank {
+        bank.check_nats_payload(client.server_info().max_payload)?;
+    }
+
     let nonces = facepay_messaging::KvNonceStore::open(
         client.clone(),
         Duration::from_secs(u64::try_from(config.timestamp_window_seconds.max(1) * 2)?),
@@ -88,9 +112,6 @@ pub async fn run(
     .await?;
     let directory =
         Arc::new(facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?);
-    let bus = facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
-        client.clone(),
-    )));
     let clock: Clock = Arc::new(|| {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -98,11 +119,17 @@ pub async fn run(
     });
     let service = GatewayService::new(
         directory.clone(),
-        bus.clone(),
+        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+            client.clone(),
+        ))),
         ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
         clock.clone(),
     );
+    let bank = match config.bank {
+        Some(bank) => Some(BankChannel::start(bank, directory, client, clock).await?),
+        None => None,
+    };
     let app = with_fingerprint(router(Arc::new(service)), fingerprint);
     let listener = tokio::net::TcpListener::bind(&config.bind_address).await?;
 
@@ -110,43 +137,15 @@ pub async fn run(
 
     let terminal_api = axum::serve(listener, app).with_graceful_shutdown(shutdown.clone().wait());
 
-    let Some(bank) = config.bank else {
-        terminal_api.await?;
+    match bank {
+        Some(bank) => {
+            let (terminal, bank) = tokio::join!(terminal_api, bank.serve(shutdown));
 
-        return Ok(());
-    };
-    let auth =
-        ApiKeyAuth::new(&bank.api_key).ok_or("the bank API key must be at least 32 characters")?;
-    let idempotency = facepay_messaging::KvIdempotencyStore::open(
-        client,
-        Duration::from_secs(IDEMPOTENCY_TTL_SECONDS),
-    )
-    .await?;
-    let bank_service = BankService::new(
-        BankSettings {
-            tenant_id: bank.tenant_id,
-            max_photo_bytes: bank.max_photo_bytes,
-        },
-        BankAccess {
-            auth,
-            limiter: RateLimiter::new(bank.rate_limit_per_minute, Duration::from_secs(60)),
-            failures: RateLimiter::new(bank.rate_limit_per_minute, Duration::from_secs(60)),
-        },
-        BankStores {
-            registry: directory,
-            idempotency: Arc::new(idempotency),
-        },
-        bus,
-        clock,
-    );
-    let bank_listener = tokio::net::TcpListener::bind(&bank.bind_address).await?;
-
-    tracing::info!(address = %bank.bind_address, "bank channel is serving");
-
-    let bank_api = axum::serve(bank_listener, bank_router(Arc::new(bank_service)))
-        .with_graceful_shutdown(shutdown.wait());
-
-    tokio::try_join!(terminal_api, bank_api)?;
+            terminal?;
+            bank?;
+        }
+        None => terminal_api.await?,
+    }
 
     Ok(())
 }

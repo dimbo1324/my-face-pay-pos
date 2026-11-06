@@ -1,9 +1,11 @@
 use crate::bank::error::BankError;
 use crate::bank::error::BankErrorKind;
 use crate::bank::service::BankService;
+use axum::Extension;
 use axum::Json;
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -14,6 +16,8 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
+use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -22,9 +26,13 @@ const ENVELOPE_BYTES: usize = 8 * 1024;
 
 type Shared = State<Arc<BankService>>;
 
+/// The peer address, when the listener provides it (`into_make_service_with_connect_info`).
+type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
+
 /// The bank channel, on its own router: it shares no route with the terminal API, so a
 /// terminal cannot reach it and the bank cannot reach the terminal routes. Authentication is
-/// the partner API key inside [`BankService`].
+/// the partner API key inside [`BankService`], checked before any body is read; the number of
+/// requests in flight is capped by the service.
 pub fn bank_router(service: Arc<BankService>) -> Router {
     let router = Router::new()
         .route("/bank/v1/enrollments", post(enroll))
@@ -74,8 +82,32 @@ fn rejected(error: BankError) -> Response {
     answer(id, error.for_request(&id.to_string()).into_response())
 }
 
+fn peer_ip(peer: &Peer) -> Option<IpAddr> {
+    peer.as_ref().map(|connection| connection.0.0.ip())
+}
+
+/// Reads the body, refusing early on a declared length over `limit` and stopping at `limit`
+/// bytes when the declaration was missing or false.
+async fn read_body(
+    headers: &HeaderMap,
+    body: Body,
+    limit: usize,
+) -> Option<axum::body::Bytes> {
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|text| text.parse::<usize>().ok());
+
+    if declared.is_some_and(|length| length > limit) {
+        return None;
+    }
+
+    axum::body::to_bytes(body, limit).await.ok()
+}
+
 async fn enroll(
     State(service): Shared,
+    peer: Peer,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
@@ -83,10 +115,24 @@ async fn enroll(
         Ok(id) => id,
         Err(error) => return rejected(error),
     };
-    let limit = service.max_photo_bytes().div_ceil(3) * 4 + ENVELOPE_BYTES;
-    let outcome = match axum::body::to_bytes(body, limit).await {
-        Ok(bytes) => service.enroll(id, &headers, &bytes).await,
-        Err(_) => Err(BankError::new(BankErrorKind::PayloadTooLarge).for_request(&id.to_string())),
+    let text = id.to_string();
+
+    if let Err(error) = service.admit(id, &headers, peer_ip(&peer)).await {
+        return answer(id, error.into_response());
+    }
+
+    let _slot = match service.acquire(&text) {
+        Ok(slot) => slot,
+        Err(error) => return answer(id, error.into_response()),
+    };
+    let limit = service
+        .max_photo_bytes()
+        .div_ceil(3)
+        .saturating_mul(4)
+        .saturating_add(ENVELOPE_BYTES);
+    let outcome = match read_body(&headers, body, limit).await {
+        Some(bytes) => service.enroll(id, &headers, &bytes).await,
+        None => Err(BankError::new(BankErrorKind::PayloadTooLarge).for_request(&text)),
     };
 
     answer(
@@ -110,6 +156,7 @@ async fn enroll(
 
 async fn status(
     State(service): Shared,
+    peer: Peer,
     headers: HeaderMap,
     Path(customer_ref): Path<String>,
 ) -> Response {
@@ -118,9 +165,18 @@ async fn status(
         Err(error) => return rejected(error),
     };
 
+    if let Err(error) = service.admit(id, &headers, peer_ip(&peer)).await {
+        return answer(id, error.into_response());
+    }
+
+    let _slot = match service.acquire(&id.to_string()) {
+        Ok(slot) => slot,
+        Err(error) => return answer(id, error.into_response()),
+    };
+
     answer(
         id,
-        match service.status(id, &headers, &customer_ref).await {
+        match service.status(id, &customer_ref).await {
             Ok(found) => Json(found).into_response(),
             Err(error) => error.into_response(),
         },
@@ -129,6 +185,7 @@ async fn status(
 
 async fn erase(
     State(service): Shared,
+    peer: Peer,
     headers: HeaderMap,
     Path(customer_ref): Path<String>,
 ) -> Response {
@@ -137,9 +194,18 @@ async fn erase(
         Err(error) => return rejected(error),
     };
 
+    if let Err(error) = service.admit(id, &headers, peer_ip(&peer)).await {
+        return answer(id, error.into_response());
+    }
+
+    let _slot = match service.acquire(&id.to_string()) {
+        Ok(slot) => slot,
+        Err(error) => return answer(id, error.into_response()),
+    };
+
     answer(
         id,
-        match service.erase(id, &headers, &customer_ref).await {
+        match service.erase(id, &customer_ref).await {
             Ok(()) => StatusCode::NO_CONTENT.into_response(),
             Err(error) => error.into_response(),
         },

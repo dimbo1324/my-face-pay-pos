@@ -76,6 +76,17 @@ services:
       args:
         SERVICE: gateway
     image: facepay/gateway:dev
+    # The bank enrollment channel is off unless these are set. It serves plain HTTP, so keep
+    # the bind address on loopback or put TLS in front and set ALLOW_PLAINTEXT_HTTP.
+    # environment:
+    #   FACEPAY_GATEWAY__BANK__BIND_ADDRESS: 127.0.0.1:8090
+    #   FACEPAY_GATEWAY__BANK__TENANT_ID: <uuid of an existing tenant>
+    #   FACEPAY_GATEWAY__BANK__API_KEY: <256 random bits: 43 base64url or 64 hex characters>
+    #   FACEPAY_GATEWAY__BANK__RATE_LIMIT_PER_MINUTE: 60
+    #   FACEPAY_GATEWAY__BANK__MAX_PHOTO_BYTES: 5242880
+    #   FACEPAY_GATEWAY__BANK__WORKER_MAX_PHOTO_BYTES: 5242880
+    #   FACEPAY_GATEWAY__BANK__MAX_CONCURRENT_REQUESTS: 8
+    #   FACEPAY_GATEWAY__BANK__ALLOW_PLAINTEXT_HTTP: "false"
     ports:
       - "8080:8080"
 

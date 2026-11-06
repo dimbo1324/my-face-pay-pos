@@ -3,17 +3,24 @@
 //! its own listener; nothing of the terminal API is reachable through it.
 
 mod auth;
+mod channel;
 #[cfg(feature = "demo")]
 mod demo;
 mod error;
 mod json;
+mod listen;
 mod router;
 mod service;
 
 pub use auth::ApiKeyAuth;
+pub use auth::ApiKeyError;
+pub use auth::FailureThrottle;
+pub use channel::BankChannel;
 pub use error::BankError;
 pub use error::BankErrorKind;
 use facepay_platform::Secret;
+pub use listen::ListenAddress;
+pub use listen::ListenError;
 pub use router::bank_router;
 pub use service::BankAccess;
 pub use service::BankService;
@@ -23,14 +30,93 @@ pub use service::BankStores;
 /// The bank channel's settings (`FACEPAY_GATEWAY__BANK__*`). Without them the channel is off.
 #[derive(Debug, serde::Deserialize)]
 pub struct BankConfig {
-    /// Where the bank channel listens: a listener of its own, never the terminal one.
+    /// Where the bank channel listens: a listener of its own, never the terminal one. It
+    /// serves plain HTTP, so it must be a loopback address unless `allow_plaintext_http` is
+    /// set.
     pub bind_address: String,
     /// The tenant all bank customers belong to; it must exist in the database.
     pub tenant_id: uuid::Uuid,
-    /// The partner API key, at least 32 characters.
+    /// The partner API key: 256 random bits, as 43 base64url or 64 hex characters.
     pub api_key: Secret,
-    /// Valid requests per minute, and failed key attempts per minute.
+    /// Valid requests per minute, and wrong-key attempts per minute before a lockout.
     pub rate_limit_per_minute: u32,
-    /// Largest accepted photo before base64. The NATS `max_payload` must exceed it.
+    /// Largest accepted photo before base64, in bytes. It must not exceed the worker's own
+    /// limit nor half of the NATS `max_payload`.
     pub max_photo_bytes: usize,
+    /// The worker's `MAX_PHOTO_BYTES`; the gateway refuses to start with a larger photo limit.
+    pub worker_max_photo_bytes: usize,
+    /// Requests handled at the same time; more are refused with `rate_limited`.
+    pub max_concurrent_requests: usize,
+    /// Explicit permission to serve plain HTTP on a non-loopback address, for deployments
+    /// where TLS is terminated in front of the gateway.
+    #[serde(default)]
+    pub allow_plaintext_http: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BankConfigError {
+    #[error(transparent)]
+    ApiKey(#[from] ApiKeyError),
+    #[error(transparent)]
+    Listener(#[from] ListenError),
+    #[error("bank setting {0} is out of range")]
+    Setting(&'static str),
+    #[error(
+        "max_photo_bytes {photo} exceeds the limit of {ceiling} bytes (the smaller of the worker's limit and half of the NATS max_payload)"
+    )]
+    PhotoLimit { photo: usize, ceiling: usize },
+}
+
+impl BankConfig {
+    /// Checks everything that needs no network: the key, the listener, the numeric limits.
+    /// Call it before any connection is opened.
+    pub fn validate(&self) -> Result<(), BankConfigError> {
+        ApiKeyAuth::new(&self.api_key)?;
+        ListenAddress::check(
+            "bank channel",
+            &self.bind_address,
+            self.allow_plaintext_http,
+        )?;
+
+        if self.rate_limit_per_minute == 0 {
+            return Err(BankConfigError::Setting("rate_limit_per_minute"));
+        }
+
+        if self.max_concurrent_requests == 0 {
+            return Err(BankConfigError::Setting("max_concurrent_requests"));
+        }
+
+        if self.max_photo_bytes == 0 {
+            return Err(BankConfigError::Setting("max_photo_bytes"));
+        }
+
+        if self.max_photo_bytes > self.worker_max_photo_bytes {
+            return Err(BankConfigError::PhotoLimit {
+                photo: self.max_photo_bytes,
+                ceiling: self.worker_max_photo_bytes,
+            });
+        }
+
+        Ok(())
+    }
+
+    /// Checks the photo limit against the NATS server's `max_payload`, known once connected.
+    pub fn check_nats_payload(
+        &self,
+        max_payload: usize,
+    ) -> Result<(), BankConfigError> {
+        let ceiling = max_payload
+            .checked_div(2)
+            .ok_or(BankConfigError::Setting("max_payload"))?
+            .min(self.worker_max_photo_bytes);
+
+        if self.max_photo_bytes > ceiling {
+            return Err(BankConfigError::PhotoLimit {
+                photo: self.max_photo_bytes,
+                ceiling,
+            });
+        }
+
+        Ok(())
+    }
 }

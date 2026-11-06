@@ -1,7 +1,6 @@
 [package]
 name = "gateway"
 version.workspace = true
-build = "build.rs"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -10,6 +9,7 @@ rust-version.workspace = true
 description = ""
 
 [dependencies]
+async-nats.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 base64.workspace = true
