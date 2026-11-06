@@ -6,6 +6,7 @@ Every boundary of the system has exactly one source of truth. Change a contract 
 | Boundary                           | Source of truth                        | Checked by                          |
 | ---------------------------------- | -------------------------------------- | ----------------------------------- |
 | Terminal ⇄ gateway (HTTPS + mTLS)  | `contracts/openapi/terminal-v1.yaml`   | `openapi-spec-validator`            |
+| Bank ⇄ gateway (HTTPS + API key)   | `contracts/openapi/bank-v1.yaml`       | `openapi-spec-validator`            |
 | Service ⇄ service (NATS, Protobuf) | `proto/**/*.proto`                     | `buf lint`, `buf breaking`, `cargo` |
 | NATS subject and stream names      | `crates/facepay-proto/src/subjects.rs` | unit tests                          |
 | Relational data (PostgreSQL)       | `db/migrations/*.sql`                  | applied/reverted on a clean DB      |
@@ -47,16 +48,55 @@ Rules that follow from the invariants:
   biometric values.
 - Payload limit: 128 KiB. A crop is 37 632 bytes (50 176 base64 characters).
 
+## Bank API
+
+Enrollment of customers does not happen at the till: the partner bank enrols them from its
+own app or branch. The bank channel (`contracts/openapi/bank-v1.yaml`) is a separate route
+group, `/bank/v1`, on a separate listener (`FACEPAY_GATEWAY__BANK__BIND_ADDRESS`); a terminal
+cannot reach it and the bank cannot reach `/api/v1`.
+
+```text
+bank ──POST /bank/v1/enrollments (customerRef, consent, photo jpeg|png)──▶ gateway
+gateway ── checks the partner API key (constant time), rate limit, idempotency key
+gateway ──[request-reply facepay.biometrics.v1.extract_photo]──▶ biometric-worker
+            decode (size and pixel limits) → YuNet detection → exactly one face required
+            → 5-point alignment to 112×112 → the same path as `extract` (liveness, quality,
+            SFace embedding)
+gateway ──[request-reply facepay.identity.v1.enroll]──▶ identity-service
+gateway ── links customerRef → userId and records the consent (PostgreSQL only)
+gateway ──[JetStream facepay.audit.v1.event]──▶ audit-service
+gateway ──▶ bank: 201 { userId, status: "enrolled" }
+```
+
+- Authentication: the `X-Api-Key` header against a configured secret (at least 32 characters,
+  `Secret` type, only a digest is kept, compared in constant time, never logged); wrong keys
+  are throttled. No nonce: the channel is not a terminal channel.
+- Errors are RFC 9457 problems. `409`: `customer_already_enrolled`, `face_already_enrolled`
+  (never names the other customer), `idempotency_key_reused`. `422`: `consent_required`,
+  `invalid_image`, `no_face`, `several_faces`, `quality`, `liveness`.
+- Idempotency: `Idempotency-Key` is required on enrollment; the first success is stored in the
+  JetStream key-value bucket `FACEPAY_IDEMPOTENCY` for 24 hours.
+- The photo exists in memory for one request. It is never stored, logged or audited; the
+  worker bounds bytes and pixels, and NATS needs `max_payload` above the photo size
+  (`deploy/nats/nats.conf` sets 8 MB).
+- `DELETE /bank/v1/enrollments/{customerRef}` runs the existing erase flow (templates removed
+  from Qdrant and PostgreSQL), then removes the link; the consent record stays as evidence.
+- Fail closed: the server liveness model is not cleared yet, so every enrollment is refused
+  with `422 liveness` until one exists.
+- The `demo` feature of the gateway (debug builds only, never in an image) serves the bank
+  demo page at `GET /demo/bank` on the same origin, without CORS.
+
 ## NATS
 
-| Subject                         | Kind          | Request → response                          |
-| ------------------------------- | ------------- | ------------------------------------------- |
-| `facepay.biometrics.v1.extract` | request-reply | `ExtractRequest` → `ExtractResponse`        |
-| `facepay.identity.v1.identify`  | request-reply | `IdentifyRequest` → `IdentifyResponse`      |
-| `facepay.identity.v1.enroll`    | request-reply | `EnrollRequest` → `EnrollResponse`          |
-| `facepay.identity.v1.revoke`    | request-reply | `RevokeRequest` → `RevokeResponse`          |
-| `facepay.identity.v1.erase`     | request-reply | `EraseRequest` → `EraseResponse`            |
-| `facepay.audit.v1.event`        | JetStream     | `AuditEvent` into stream `AUDIT` (365 days) |
+| Subject                               | Kind          | Request → response                             |
+| ------------------------------------- | ------------- | ---------------------------------------------- |
+| `facepay.biometrics.v1.extract`       | request-reply | `ExtractRequest` → `ExtractResponse`           |
+| `facepay.biometrics.v1.extract_photo` | request-reply | `ExtractPhotoRequest` → `ExtractPhotoResponse` |
+| `facepay.identity.v1.identify`        | request-reply | `IdentifyRequest` → `IdentifyResponse`         |
+| `facepay.identity.v1.enroll`          | request-reply | `EnrollRequest` → `EnrollResponse`             |
+| `facepay.identity.v1.revoke`          | request-reply | `RevokeRequest` → `RevokeResponse`             |
+| `facepay.identity.v1.erase`           | request-reply | `EraseRequest` → `EraseResponse`               |
+| `facepay.audit.v1.event`              | JetStream     | `AuditEvent` into stream `AUDIT` (365 days)    |
 
 Every message starts with an `Envelope` (request id, producer, time, schema version). A
 breaking change gets a new version segment (`v2`) and a new subject, never an in-place edit.
@@ -70,6 +110,10 @@ breaking change gets a new version segment (`v2`) and a new subject, never an in
   `face_templates__<model_id>__<model_version>`, cosine distance, tenant-aware payload
   index. The point id equals `templates.id`. Payload holds only `tenant_id`, `user_id`,
   `status` and `template_id`: no name, no image.
+- `bank_customers` links the bank's `customerRef` to the pseudonymous `users.id` (unique per
+  tenant and reference); `consents` records the policy version and the moment the customer
+  agreed. Neither can hold an image or an embedding, and Qdrant payloads stay free of the
+  reference. Removing a customer deletes the link and keeps the consent.
 - Applying migrations: `sqlx migrate run --source db/migrations` with `DATABASE_URL` set.
 
 ## Behaviour worth knowing

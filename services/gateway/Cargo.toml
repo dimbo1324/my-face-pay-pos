@@ -1,6 +1,7 @@
 [package]
 name = "gateway"
 version.workspace = true
+build = "build.rs"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -21,6 +22,7 @@ futures.workspace = true
 prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
@@ -32,3 +34,8 @@ tower.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Serves the bank demo page at `GET /demo/bank`. Debug builds only (a release build with this
+# feature does not compile); never enabled in a Docker image or a release.
+demo = []

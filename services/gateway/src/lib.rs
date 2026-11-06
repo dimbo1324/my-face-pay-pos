@@ -1,12 +1,27 @@
-//! The only service terminals talk to: authenticates the terminal, guards against replay and
-//! flooding, validates the request, calls the other services over NATS and audits the result.
+//! Terminals and partner banks talk to this service: it authenticates them, guards against
+//! replay and flooding, validates the request, calls the other services over NATS and audits
+//! the result. The terminal API and the bank channel are separate route groups on separate
+//! listeners.
+
+#[cfg(all(feature = "demo", not(debug_assertions)))]
+compile_error!("the `demo` feature serves a demo page and is allowed in debug builds only");
 
 mod api;
+mod bank;
 mod guard;
 mod problem;
 mod router;
 mod service;
 
+pub use bank::ApiKeyAuth;
+pub use bank::BankAccess;
+pub use bank::BankConfig;
+pub use bank::BankError;
+pub use bank::BankErrorKind;
+pub use bank::BankService;
+pub use bank::BankSettings;
+pub use bank::BankStores;
+pub use bank::bank_router;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
 pub use problem::ApiError;
@@ -21,6 +36,9 @@ pub use service::GatewayService;
 
 pub const SERVICE: &str = "gateway";
 
+/// How long a retried enrollment is recognised by its idempotency key.
+const IDEMPOTENCY_TTL_SECONDS: u64 = 24 * 60 * 60;
+
 /// Everything the service needs from its environment (`FACEPAY_GATEWAY__*`).
 #[derive(Debug, serde::Deserialize)]
 pub struct ServiceConfig {
@@ -34,9 +52,13 @@ pub struct ServiceConfig {
     /// the gateway refuses to start.
     #[serde(default)]
     pub dev_fingerprint: Option<String>,
+    /// The bank channel; absent means the channel is off.
+    #[serde(default)]
+    pub bank: Option<BankConfig>,
 }
 
-/// Connects the dependencies and serves the terminal API until `shutdown`.
+/// Connects the dependencies and serves the terminal API, and the bank channel when it is
+/// configured, until `shutdown`.
 pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
@@ -64,25 +86,67 @@ pub async fn run(
         Duration::from_secs(u64::try_from(config.timestamp_window_seconds.max(1) * 2)?),
     )
     .await?;
-    let directory = facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?;
+    let directory =
+        Arc::new(facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?);
+    let bus = facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+        client.clone(),
+    )));
+    let clock: Clock = Arc::new(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
+    });
     let service = GatewayService::new(
-        Arc::new(directory),
-        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(client))),
+        directory.clone(),
+        bus.clone(),
         ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
-        Arc::new(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
-        }),
+        clock.clone(),
     );
     let app = with_fingerprint(router(Arc::new(service)), fingerprint);
     let listener = tokio::net::TcpListener::bind(&config.bind_address).await?;
 
     tracing::info!(address = %config.bind_address, "gateway is serving");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown.wait())
-        .await?;
+
+    let terminal_api = axum::serve(listener, app).with_graceful_shutdown(shutdown.clone().wait());
+
+    let Some(bank) = config.bank else {
+        terminal_api.await?;
+
+        return Ok(());
+    };
+    let auth =
+        ApiKeyAuth::new(&bank.api_key).ok_or("the bank API key must be at least 32 characters")?;
+    let idempotency = facepay_messaging::KvIdempotencyStore::open(
+        client,
+        Duration::from_secs(IDEMPOTENCY_TTL_SECONDS),
+    )
+    .await?;
+    let bank_service = BankService::new(
+        BankSettings {
+            tenant_id: bank.tenant_id,
+            max_photo_bytes: bank.max_photo_bytes,
+        },
+        BankAccess {
+            auth,
+            limiter: RateLimiter::new(bank.rate_limit_per_minute, Duration::from_secs(60)),
+            failures: RateLimiter::new(bank.rate_limit_per_minute, Duration::from_secs(60)),
+        },
+        BankStores {
+            registry: directory,
+            idempotency: Arc::new(idempotency),
+        },
+        bus,
+        clock,
+    );
+    let bank_listener = tokio::net::TcpListener::bind(&bank.bind_address).await?;
+
+    tracing::info!(address = %bank.bind_address, "bank channel is serving");
+
+    let bank_api = axum::serve(bank_listener, bank_router(Arc::new(bank_service)))
+        .with_graceful_shutdown(shutdown.wait());
+
+    tokio::try_join!(terminal_api, bank_api)?;
 
     Ok(())
 }

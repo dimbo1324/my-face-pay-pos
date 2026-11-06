@@ -1,0 +1,395 @@
+openapi: 3.1.0
+info:
+  title: FacePay Bank API
+  version: 1.0.0
+  summary: HTTPS API between a partner bank and the gateway, for enrolling and revoking customers.
+  description: |
+    The bank enrols its own customers from a **photo** taken in its app or branch; enrollment
+    does not happen at the till. The server finds the face, aligns it, re-checks liveness and
+    stores the template. The bank refers to a customer by its own pseudonymous `customerRef`;
+    the service answers with its own pseudonymous `userId`. No name, no account number and
+    no other personal data is sent or stored.
+
+    This is a separate route group on a separate listener from the terminal API: terminals
+    cannot reach `/bank/v1`, and the bank cannot reach `/api/v1`.
+
+    **Authentication.** Every request carries the partner API key in `X-Api-Key`. The key is
+    a secret issued out of band (at least 32 characters); the gateway compares it in constant
+    time and never logs it. Requests are rate limited per partner; repeated wrong keys are
+    throttled too. Transport security (TLS) is required in production; until stage S7 the
+    gateway itself serves plain HTTP in development builds only.
+
+    **Request id.** An optional `X-Request-Id` (UUID) is echoed back; the gateway generates
+    one when it is absent. Every response carries `X-Request-Id`, and it is propagated to the
+    audit trail.
+
+    **Photo handling.** The photo lives in memory for one request: it is never stored, logged
+    or put in an audit event. Limits are configuration of the deployment; the default stand
+    accepts at most 5 MiB and 16 megapixels per photo. Exactly one face must be visible.
+
+    **Fail closed.** The server's liveness check has no cleared model yet and answers
+    "uncertain" to everything, so until one exists every enrollment is refused with
+    `422 liveness`. There is no bypass.
+
+    Every error is an RFC 9457 problem document with a stable `code`; none carries a stack
+    trace, SQL or biometric value.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://bank-gateway.facepay.example
+    description: Placeholder; real hosts come from deployment configuration.
+security:
+  - apiKey: []
+tags:
+  - name: Enrollment
+paths:
+  /bank/v1/enrollments:
+    post:
+      tags: [Enrollment]
+      operationId: enrollCustomer
+      summary: Enrol a customer from a photo.
+      description: |
+        Retrying with the same `Idempotency-Key` and the same `customerRef` returns the first
+        answer again (with `Idempotent-Replayed: true`); the same key with another
+        `customerRef` is refused. Keys are remembered for 24 hours. Only successful
+        enrollments are remembered: after a refusal, send the corrected request with a new key.
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentRequest"
+      responses:
+        "201":
+          description: The customer is enrolled.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Idempotent-Replayed:
+              description: Present with `true` when this is the first answer repeated.
+              schema:
+                type: string
+                enum: ["true"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrolled"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Refused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /bank/v1/enrollments/{customerRef}:
+    get:
+      tags: [Enrollment]
+      operationId: getEnrollment
+      summary: The enrollment of one customer.
+      parameters:
+        - $ref: "#/components/parameters/CustomerRef"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The customer is enrolled.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollmentStatus"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    delete:
+      tags: [Enrollment]
+      operationId: revokeEnrollment
+      summary: Revoke the enrollment and erase every face template.
+      description: |
+        Erases the templates in the vector store and the database through the same flow as
+        the terminal API's erasure, then removes the link between `customerRef` and
+        `userId`. The recorded consent stays as evidence of what was agreed. The customer can
+        be enrolled again afterwards. A repeated call answers `404`.
+      parameters:
+        - $ref: "#/components/parameters/CustomerRef"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "204":
+          description: Every template of the customer is erased.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Partner API key issued out of band.
+  headers:
+    RequestId:
+      description: The request id, echoed or generated.
+      schema:
+        type: string
+        format: uuid
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Optional UUID chosen by the bank for tracing; generated when absent.
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A UUID that makes a retry safe.
+      schema:
+        type: string
+        format: uuid
+    CustomerRef:
+      name: customerRef
+      in: path
+      required: true
+      description: The bank's pseudonymous customer reference.
+      schema:
+        $ref: "#/components/schemas/CustomerRef"
+  schemas:
+    CustomerRef:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: "^[A-Za-z0-9._:-]+$"
+      description: |
+        Chosen by the bank. Use an opaque identifier: never a name, a document number or an
+        account number.
+    EnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required: [customerRef, consent, photo]
+      properties:
+        customerRef:
+          $ref: "#/components/schemas/CustomerRef"
+        consent:
+          $ref: "#/components/schemas/Consent"
+        photo:
+          $ref: "#/components/schemas/Photo"
+    Consent:
+      type: object
+      additionalProperties: false
+      required: [granted, version, grantedAt]
+      description: The customer's agreement to biometric processing, as the bank recorded it.
+      properties:
+        granted:
+          type: boolean
+          description: Must be `true`; `false` is refused with `consent_required`.
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._:-]+$"
+          description: Version of the consent text the customer accepted.
+        grantedAt:
+          type: string
+          format: date-time
+          description: When the customer agreed. A moment in the future is refused.
+    Photo:
+      type: object
+      additionalProperties: false
+      required: [format, dataBase64]
+      properties:
+        format:
+          type: string
+          enum: [jpeg, png]
+        dataBase64:
+          type: string
+          contentEncoding: base64
+          description: |
+            The photo file, standard base64. EXIF orientation is applied. Exactly one face
+            must be visible; the server detects and aligns it.
+    Enrolled:
+      type: object
+      required: [userId, status]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Pseudonymous id of the enrolled customer.
+        status:
+          type: string
+          enum: [enrolled]
+    EnrollmentStatus:
+      type: object
+      required: [customerRef, userId, status, enrolledAt, consent]
+      properties:
+        customerRef:
+          $ref: "#/components/schemas/CustomerRef"
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [enrolled]
+        enrolledAt:
+          type: string
+          format: date-time
+        consent:
+          type: object
+          required: [version, grantedAt]
+          properties:
+            version:
+              type: string
+            grantedAt:
+              type: string
+              format: date-time
+    Problem:
+      type: object
+      description: RFC 9457 problem details. Never contains stack traces, SQL or biometric values.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          description: Stable machine-readable code.
+          enum:
+            - invalid_request
+            - api_key_invalid
+            - enrollment_not_found
+            - customer_already_enrolled
+            - face_already_enrolled
+            - idempotency_key_reused
+            - payload_too_large
+            - consent_required
+            - invalid_image
+            - no_face
+            - several_faces
+            - quality
+            - liveness
+            - rate_limited
+            - temporarily_unavailable
+        requestId:
+          type: string
+          format: uuid
+        retryAfterSeconds:
+          type: integer
+  responses:
+    InvalidRequest:
+      description: Malformed body, header or path (`invalid_request`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: The API key is missing or wrong (`api_key_invalid`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: No active enrollment for this `customerRef` (`enrollment_not_found`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: |
+        `customer_already_enrolled`: the reference already has an enrollment.
+        `face_already_enrolled`: the face belongs to another customer (who is not named).
+        `idempotency_key_reused`: the key was used for another `customerRef`.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: The photo or the body exceeds the limit (`payload_too_large`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Refused:
+      description: |
+        The request is well formed but the enrollment was refused, with a machine code:
+        `consent_required` (consent not granted), `invalid_image` (undecodable, wrong format,
+        too many bytes or pixels), `no_face`, `several_faces`, `quality` (face too small, too
+        blurred or too uncertain), `liveness` (not confirmed live; always the case until the
+        server has a cleared liveness model).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: Too many requests or wrong keys (`rate_limited`); see `Retry-After`.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unavailable:
+      description: A dependency is down; retry later (`temporarily_unavailable`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

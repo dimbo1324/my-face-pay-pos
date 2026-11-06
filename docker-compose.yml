@@ -31,12 +31,13 @@ x-facepay-service: &facepay-service
 services:
   nats:
     image: nats:2.15.2-alpine
-    command: ["--jetstream", "--store_dir=/data", "--http_port=8222", "--server_name=facepay-dev"]
+    command: ["--config=/etc/nats/nats.conf"]
     ports:
       - "4222:4222"
       - "8222:8222"
     volumes:
       - nats-data:/data
+      - ./deploy/nats/nats.conf:/etc/nats/nats.conf:ro
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:8222/healthz"]
       interval: 5s
@@ -117,6 +118,14 @@ services:
       FACEPAY_BIOMETRIC_WORKER__DIMENSION: ${FACEPAY_MODEL_DIMENSION}
       FACEPAY_BIOMETRIC_WORKER__MIN_FACE_CONFIDENCE: ${FACEPAY_MIN_FACE_CONFIDENCE:?set an uncalibrated placeholder until stage S8}
       FACEPAY_BIOMETRIC_WORKER__MIN_SHARPNESS: ${FACEPAY_MIN_SHARPNESS:?set an uncalibrated placeholder until stage S8}
+      FACEPAY_BIOMETRIC_WORKER__DETECTOR_MODEL_PATH: /models/face_detection_yunet_2023mar.onnx
+      FACEPAY_BIOMETRIC_WORKER__DETECTOR_MODEL_SHA256: ${FACEPAY_DETECTOR_MODEL_SHA256:?run models-storage/fetch_models.py and set FACEPAY_DETECTOR_MODEL_SHA256}
+      FACEPAY_BIOMETRIC_WORKER__DETECTOR_SCORE_THRESHOLD: ${FACEPAY_DETECTOR_SCORE_THRESHOLD:?set an uncalibrated placeholder until stage S8}
+      FACEPAY_BIOMETRIC_WORKER__DETECTOR_NMS_THRESHOLD: ${FACEPAY_DETECTOR_NMS_THRESHOLD:?set an uncalibrated placeholder until stage S8}
+      FACEPAY_BIOMETRIC_WORKER__MIN_FACE_SIDE: ${FACEPAY_MIN_FACE_SIDE:?set an uncalibrated placeholder until stage S8}
+      FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_BYTES: 5242880
+      FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_PIXELS: 16000000
+      FACEPAY_BIOMETRIC_WORKER__PHOTO_CONCURRENCY: 2
     volumes:
       - ./models-storage/cache:/models:ro
     ports:
