@@ -5,135 +5,140 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.RectF
-import com.company.pos.BuildConfig
 import com.company.pos.ai.model.FaceBoundingBox
-import java.io.File
-import java.io.FileOutputStream
 import java.nio.FloatBuffer
 import timber.log.Timber
 
 /**
- * Lightweight INT8 Face Detector utilizing ONNX Runtime (YuNet / UltraFace model).
- * Configured specifically for 4-core ARM Cortex-A53 CPU execution without NPU.
+ * Face detector: YuNet 2023mar through ONNX Runtime on 2 threads (4-core Cortex-A53, no NPU).
+ * Without the model file or after any inference error it reports no face: there is no
+ * stand-in detection, so a missing model can never look like a recognised customer.
  */
 class FaceDetector(
-    private val context: Context,
+    context: Context,
+    scoreThreshold: Float = DEFAULT_SCORE_THRESHOLD,
+    nmsThreshold: Float = DEFAULT_NMS_THRESHOLD,
 ) {
-    private var ortEnv: OrtEnvironment? = null
-    private var ortSession: OrtSession? = null
-    private var isInitialized = false
+    private val decoder = YuNetDecoder(scoreThreshold = scoreThreshold, nmsThreshold = nmsThreshold)
+    private val environment: OrtEnvironment?
+    private val session: OrtSession?
 
     init {
+        var loadedEnvironment: OrtEnvironment? = null
+        var loadedSession: OrtSession? = null
+
         try {
-            val modelBytes = loadModelFromAssets("models/face_detector_int8.onnx")
-            if (modelBytes != null) {
-                ortEnv = OrtEnvironment.getEnvironment()
-                val sessionOptions =
+            val modelBytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+            loadedEnvironment = OrtEnvironment.getEnvironment()
+            loadedSession =
+                loadedEnvironment.createSession(
+                    modelBytes,
                     OrtSession.SessionOptions().apply {
-                        setIntraOpNumThreads(2) // 2 threads on Cortex-A53 to prevent CPU contention
-                        setInterOpNumThreads(2)
+                        setIntraOpNumThreads(2)
+                        setInterOpNumThreads(1)
                         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                    },
+                )
+        } catch (error: Exception) {
+            Timber.e(error, "face detector model could not be loaded: %s", MODEL_ASSET)
+        }
+
+        environment = loadedEnvironment
+        session = loadedSession
+    }
+
+    /** Faces in [bitmap] coordinates, best first. Empty when none is found or the model is absent. */
+    fun detectFaces(bitmap: Bitmap): List<FaceBoundingBox> {
+        val activeSession = session ?: return emptyList()
+        val activeEnvironment = environment ?: return emptyList()
+        val letterbox = Letterbox(bitmap.width, bitmap.height)
+
+        return try {
+            val input = bgrPlanes(bitmap, letterbox)
+
+            OnnxTensor
+                .createTensor(
+                    activeEnvironment,
+                    input,
+                    longArrayOf(1, 3, YuNetDecoder.INPUT_SIZE.toLong(), YuNetDecoder.INPUT_SIZE.toLong()),
+                ).use { tensor ->
+                    activeSession.run(mapOf(activeSession.inputNames.first() to tensor)).use { result ->
+                        val heads =
+                            result.associate { (name, value) ->
+                                val buffer = (value as OnnxTensor).floatBuffer
+                                name to FloatArray(buffer.remaining()).also { buffer.get(it) }
+                            }
+
+                        decoder.decode(heads).map { toBoundingBox(it, letterbox) }
                     }
-                ortSession = ortEnv?.createSession(modelBytes, sessionOptions)
-                isInitialized = true
-            }
-        } catch (e: Exception) {
-            Timber.e(e, "face detector model could not be loaded")
-            isInitialized = false
+                }
+        } catch (error: Exception) {
+            Timber.e(error, "face detection failed")
+            emptyList()
         }
     }
 
-    /**
-     * Detects faces in an RGB Bitmap image.
-     */
-    fun detectFaces(
-        bitmap: Bitmap,
-        minConfidence: Float = 0.65f,
-    ): List<FaceBoundingBox> {
-        if (!isInitialized || ortSession == null || ortEnv == null) {
-            // Fallback heuristic detection for UI testing if ONNX model is not present in assets
-            return fallbackHeuristicDetection(bitmap)
-        }
-
-        val targetWidth = 320
-        val targetHeight = 240
-        val resized = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-
-        val inputTensorValues = FloatBuffer.allocate(1 * 3 * targetHeight * targetWidth)
-        val pixels = IntArray(targetWidth * targetHeight)
-        resized.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
-
-        // Preprocessing: Normalize pixels [0, 255] -> [-1, 1] (or standard YuNet normalization)
-        var count = 0
-        for (y in 0 until targetHeight) {
-            for (x in 0 until targetWidth) {
-                val pixel = pixels[y * targetWidth + x]
-                val r = (((pixel shr 16) and 0xFF) - 127.5f) / 128.0f
-                val g = (((pixel shr 8) and 0xFF) - 127.5f) / 128.0f
-                val b = ((pixel and 0xFF) - 127.5f) / 128.0f
-
-                inputTensorValues.put(count, r)
-                inputTensorValues.put(count + (targetWidth * targetHeight), g)
-                inputTensorValues.put(count + (2 * targetWidth * targetHeight), b)
-                count++
-            }
-        }
-
-        val inputName = ortSession?.inputNames?.iterator()?.next() ?: "input"
-        val inputTensor =
-            OnnxTensor.createTensor(
-                ortEnv,
-                inputTensorValues,
-                longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong()),
-            )
-
-        val results = ortSession?.run(mapOf(inputName to inputTensor))
-        inputTensor.close()
-
-        // Decode BoundingBoxes from ONNX tensor output
-        val detections = mutableListOf<FaceBoundingBox>()
-        results?.use { output ->
-            // Post-processing logic for YuNet / UltraFace ONNX output tensors
-            // (Converts normalized coordinates to original bitmap dimensions)
-            // Stubs/Parsing
-        }
-
-        if (resized != bitmap) resized.recycle()
-        return detections.ifEmpty { fallbackHeuristicDetection(bitmap) }
-    }
-
-    private fun fallbackHeuristicDetection(bitmap: Bitmap): List<FaceBoundingBox> {
-        if (!BuildConfig.DEMO_MODE) return emptyList()
-        // Return centered bounding box for scaffold development & testing
-        val width = bitmap.width.toFloat()
-        val height = bitmap.height.toFloat()
-        return listOf(
-            FaceBoundingBox(
-                rect =
-                    RectF(
-                        width * 0.25f,
-                        height * 0.20f,
-                        width * 0.75f,
-                        height * 0.75f,
-                    ),
-                score = 0.92f,
-            ),
+    private fun toBoundingBox(
+        face: FaceDetection,
+        letterbox: Letterbox,
+    ): FaceBoundingBox =
+        FaceBoundingBox(
+            rect =
+                RectF(
+                    letterbox.toSource(face.left).coerceAtLeast(0f),
+                    letterbox.toSource(face.top).coerceAtLeast(0f),
+                    letterbox.toSource(face.right).coerceAtMost(letterbox.sourceWidth.toFloat()),
+                    letterbox.toSource(face.bottom).coerceAtMost(letterbox.sourceHeight.toFloat()),
+                ),
+            score = face.score,
+            landmarks = FloatArray(face.landmarks.size) { letterbox.toSource(face.landmarks[it]) },
         )
-    }
 
-    private fun loadModelFromAssets(assetPath: String): ByteArray? =
-        try {
-            context.assets.open(assetPath).use { inputStream ->
-                inputStream.readBytes()
-            }
-        } catch (e: Exception) {
-            null
+    /** YuNet expects BGR planes of raw 0..255 values; the frame is scaled in at the top-left. */
+    private fun bgrPlanes(
+        bitmap: Bitmap,
+        letterbox: Letterbox,
+    ): FloatBuffer {
+        val size = YuNetDecoder.INPUT_SIZE
+        val canvasBitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+
+        Canvas(canvasBitmap).apply {
+            drawColor(Color.BLACK)
+            drawBitmap(
+                Bitmap.createScaledBitmap(bitmap, letterbox.scaledWidth, letterbox.scaledHeight, true),
+                0f,
+                0f,
+                Paint(Paint.FILTER_BITMAP_FLAG),
+            )
         }
+        canvasBitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        canvasBitmap.recycle()
+
+        val planes = FloatBuffer.allocate(3 * size * size)
+
+        for (index in pixels.indices) {
+            val pixel = pixels[index]
+
+            planes.put(index, (pixel and 0xFF).toFloat())
+            planes.put(size * size + index, ((pixel shr 8) and 0xFF).toFloat())
+            planes.put(2 * size * size + index, ((pixel shr 16) and 0xFF).toFloat())
+        }
+
+        return planes
+    }
 
     fun release() {
-        ortSession?.close()
-        ortEnv?.close()
-        isInitialized = false
+        session?.close()
+    }
+
+    companion object {
+        const val MODEL_ASSET = "models/face_detection_yunet_2023mar.onnx"
+        const val DEFAULT_SCORE_THRESHOLD = 0.6f
+        const val DEFAULT_NMS_THRESHOLD = 0.3f
     }
 }

@@ -8,7 +8,7 @@ import android.graphics.RectF
 data class FaceBoundingBox(
     val rect: RectF,
     val score: Float,
-    val landmarks: List<Pair<Float, Float>> = emptyList(),
+    val landmarks: FloatArray = FloatArray(0),
 )
 
 /**

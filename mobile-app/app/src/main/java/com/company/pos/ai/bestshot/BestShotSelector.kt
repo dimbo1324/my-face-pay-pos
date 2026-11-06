@@ -2,6 +2,7 @@ package com.company.pos.ai.bestshot
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.company.pos.ai.align.FaceAligner
 import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.ai.model.FrameQuality
 import com.company.pos.utils.ImageUtils
@@ -57,8 +58,8 @@ class BestShotSelector(
             return null
         }
 
-        // 2. Crop face region
-        val faceCrop = ImageUtils.cropFaceRegion(frameBitmap, face.rect) ?: return null
+        // 2. Align the face to the 112x112 template from its landmarks
+        val faceCrop = FaceAligner.align(frameBitmap, face.landmarks) ?: return null
 
         // 3. Calculate sharpness score via Laplacian variance
         val sharpness = ImageUtils.calculateSharpnessScore(faceCrop)
