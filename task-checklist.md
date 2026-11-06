@@ -1,29 +1,45 @@
-# Task: S1 — contracts (proto, terminal OpenAPI, PostgreSQL schema, Qdrant collection)
+# Task: S2 (what can be done without terminals) and S3 (backend on test vectors)
 
 ## Preparation
 
-+ Orientation: ROADMAP S1, open-questions (crop to the server is allowed, owner 2026-11-06)
++ Orientation: ROADMAP S2/S3, contracts from S1, owner decision on the crop (2026-11-06)
 
-## Implementation
+## Implementation — S2
 
-+ Protobuf: common types (decision, model reference, quality), biometrics (extract), identity (identify, enroll, revoke, delete), audit event
-+ NATS subjects and JetStream streams as typed constants in facepay-proto, with tests
-+ OpenAPI 3.1 of the terminal API (identify, enroll, health, error format), mTLS and anti-replay headers
-+ PostgreSQL migrations (tenants, terminals, users, templates, audit events), reversible
-+ Qdrant collection schema and naming per model version
-+ docs/architecture/contracts.md, overview, invariants, ROADMAP status, open questions
++ cargo xtask device-report: adb collection, tested parsers, raw dumps kept next to the report
++ docs/architecture/device-passport.md: what to collect, what the owner provides, camera/resolution/runtime/Keystore criteria
+
+## Implementation — S3
+
++ facepay-messaging: Transport (NATS, in-memory), typed Bus, typed_handler, JetStream nonce store
++ facepay-store: Directory (PostgreSQL) and VectorIndex (Qdrant) with in-memory twins
++ facepay-platform: Secret type, per-service config loader, ServiceRuntime::run_with
++ biometric-worker: crop validation, server liveness, embedding behind traits; binary fails closed without a model
++ identity-service: identify, enroll with duplicate detection, revoke, erase; thresholds only from configuration
++ audit-service: JetStream consumer into the append-only table, ack after store
++ gateway: terminal API, replay guard, rate limit, validation, problem+json, audit events
++ facepay-e2e: same scenarios on in-memory parts and on NATS + PostgreSQL + Qdrant containers
++ cargo xtask db-migrate; compose environment for identity and audit; docs, ROADMAP, decisions log
 
 ## Verification
 
-+ buf lint, buf breaking against main, cargo build and tests
-+ OpenAPI validated by a spec validator
-+ Migrations applied, reverted and re-applied on a clean PostgreSQL in Docker
-+ Qdrant collection created from the schema in Docker
++ cargo clippy --workspace --all-targets --all-features -D warnings: clean
++ unit tests of every new crate and service; e2e in-memory and on real infrastructure (found and fixed a real mismatch: model dimension vs the schema CHECK)
++ cargo deny: licences, bans, sources ok; one recorded advisory exception (dev-only, unmaintained)
 + cargo xtask gate green
 
-- Android client not migrated to the new contract: it cannot produce a real crop yet, so it moves in S5-S6 (named in contracts.md)
-- Qdrant payload indexes were created but not read back (asynchronous); verify in S3 with real points
+- Not verified: device-report against a real terminal (none connected); the parsers are tested on sample text only
+- Not verified: images of identity/audit built and run in compose (only the compose file is validated)
+
+## Debt recorded, not hidden
+
+- Gateway has no TLS acceptor (mTLS, S7); it starts only in debug builds with dev_fingerprint
+- Enrollment idempotency is cached per gateway process (shared bucket, S7)
+- Face and liveness models do not exist yet (S4); thresholds are uncalibrated (S8)
+- Audit publish is fire-and-forget (core NATS into the AUDIT stream), no publish ack
+- PostgreSQL connections are not yet TLS-protected
 
 ## Completion
 
-+ Commit on feat/s1-contracts; merge into main only on the owner's go-ahead
++ Committed on feat/s2-s3-backend
+- Merge into main and push: waiting for the owner's go-ahead

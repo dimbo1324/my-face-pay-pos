@@ -16,6 +16,8 @@ cargo xtask sync-agents     regenerate AGENTS.md and .codex/ from .ai/ and .clau
 cargo xtask install-hooks   once per clone: format on commit, message check, gate on push
 cargo xtask doctor          read-only toolchain diagnostics
 cargo xtask android-logs    copy the app's on-device logs into out/logs/android/
+cargo xtask device-report   collect a terminal's passport through adb (stage S2)
+cargo xtask db-migrate      apply db/migrations (--revert undoes the last one)
 ```
 
 Prefer these over hand-assembled command sequences. Every invocation leaves a transcript

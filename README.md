@@ -62,13 +62,15 @@ Android app (from `mobile-app/`): `./gradlew assembleDebug`, then install
 
 ## Everyday commands
 
-| Command                    | What it does                                               |
-| -------------------------- | ---------------------------------------------------------- |
-| `cargo xtask fmt`          | format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON  |
-| `cargo xtask gate`         | full quality gate (format, lint, tests, licences, Android) |
-| `cargo xtask gate --quick` | what the pre-push hook runs                                |
-| `cargo xtask test`         | Rust and Android tests; results in `out/test-results/`     |
-| `cargo xtask android-logs` | pull the app's logs from a connected terminal into `out/`  |
+| Command                     | What it does                                                       |
+| --------------------------- | ------------------------------------------------------------------ |
+| `cargo xtask fmt`           | format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON          |
+| `cargo xtask gate`          | full quality gate (format, lint, tests, licences, Android)         |
+| `cargo xtask gate --quick`  | what the pre-push hook runs                                        |
+| `cargo xtask test`          | Rust and Android tests; results in `out/test-results/`             |
+| `cargo xtask db-migrate`    | apply the PostgreSQL schema (`--revert` undoes the last migration) |
+| `cargo xtask device-report` | collect a connected terminal's passport through adb                |
+| `cargo xtask android-logs`  | pull the app's logs from a connected terminal into `out/`          |
 
 ## Working with AI assistants
 

@@ -72,6 +72,16 @@ breaking change gets a new version segment (`v2`) and a new subject, never an in
   `status` and `template_id`: no name, no image.
 - Applying migrations: `sqlx migrate run --source db/migrations` with `DATABASE_URL` set.
 
+## Behaviour worth knowing
+
+- A duplicate enrollment (the face already belongs to another person) is refused with
+  `accepted: false`, `refusal: ambiguous` and `duplicateOfUserId`.
+- Enrollment is idempotent per terminal and `Idempotency-Key`. In this version the first
+  result is cached in the gateway process; a shared store arrives with stage S7.
+- Services answer a request that is not valid protobuf with a refusal, never silence.
+- Audit events are published fire-and-forget into the `AUDIT` stream; the audit service
+  acknowledges a message only after its row is stored.
+
 ## Not in this version
 
 Payment (amount, currency, merchant) is deliberately absent: identification does not move

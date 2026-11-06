@@ -26,10 +26,36 @@ the intended product is in `docs/__arch__/BLUEPRINT.md`.
   `Quality`, `Liveness`), `biometrics.v1` (extract), `identity.v1` (identify, enroll,
   revoke, erase), `audit.v1` (event). `crates/facepay-proto` compiles them and defines the
   subject and stream names.
-- `contracts/openapi/terminal-v1.yaml` — the terminal API (identifications, enrollments,
-  user erasure, health, problem documents).
+- `contracts/openapi/terminal-v1.yaml` — the terminal API.
 - `db/migrations/` — PostgreSQL schema; `db/qdrant/face_templates.json` — collection template.
-- No service implements them yet (stage S3). Full description: `docs/architecture/contracts.md`.
+- Full description: `docs/architecture/contracts.md`.
+
+## Backend (stage S3)
+
+Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL and Qdrant.
+
+- `crates/facepay-messaging` — `Transport` (NATS or in-memory), typed `Bus`, `typed_handler`,
+  nonce storage on a JetStream key-value bucket.
+- `crates/facepay-store` — `Directory` (PostgreSQL) and `VectorIndex` (Qdrant) behind traits,
+  with in-memory twins for unit tests.
+- `services/gateway` — terminal API: client-certificate identity, replay guard (nonce +
+  60 s window), per-terminal rate limit, validation, problem+json errors, audit events.
+- `services/biometric-worker` — crop validation, server liveness, reference embedding, behind
+  `Embedder` and `LivenessChecker`. **No model yet (stage S4)**: the binary refuses to start;
+  the `testing` feature offers a deterministic stand-in used only by tests.
+- `services/identity-service` — identify (match, not found, ambiguous), enroll (with
+  duplicate detection), revoke, erase; thresholds and model come from configuration only.
+- `services/audit-service` — JetStream consumer writing the append-only `audit_events`.
+- `crates/facepay-e2e` — the whole stack in one process: scenarios run on in-memory parts
+  and, unchanged, on containers (`tests/infrastructure.rs`, needs Docker).
+- Known limits: the gateway has no TLS acceptor, so it starts only in debug builds with
+  `dev_fingerprint` (mTLS is stage S7); enrollment idempotency is cached per gateway
+  instance (shared bucket in S7); the face models and calibrated thresholds are S4 and S8.
+
+## Device passport (stage S2)
+
+`cargo xtask device-report` collects a terminal's facts through `adb`; see
+`docs/architecture/device-passport.md`. Waiting for the physical terminals.
 
 ## Android app (`mobile-app/`)
 

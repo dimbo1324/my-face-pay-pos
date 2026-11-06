@@ -34,14 +34,13 @@ The terminal's embedding is never authoritative — the server computes the refe
 ## Repository map
 
 - `mobile-app/` — Android app (Gradle, version catalog `gradle/libs.versions.toml`).
-- `services/<name>/` — one Rust binary per service; `main.rs` only describes the service
-  and hands over to `facepay-platform`.
-- `crates/facepay-platform/` — shared runtime: configuration, structured logging into
-  `out/`, health endpoints, graceful shutdown, test logging.
-- `crates/facepay-proto/` — Rust types generated from `proto/`.
-- `proto/` — Protobuf contracts (buf module). The source of truth for NATS payloads.
+- `services/<name>/` — one Rust binary per service (thin `main.rs`, logic in `lib.rs`).
+- `crates/` — `facepay-platform` (runtime, logging into `out/`), `facepay-proto` (generated
+  types, NATS subjects), `facepay-messaging` (typed bus), `facepay-store` (PostgreSQL and
+  Qdrant behind traits), `facepay-e2e` (whole-stack tests).
+- `proto/` — Protobuf contracts (buf module); `contracts/` — OpenAPI; `db/` — migrations.
 - `xtask/` — the task runner and quality gate (`cargo xtask …`).
-- `deploy/` — Dockerfiles, observability configuration; `docker-compose.yml` at the root.
+- `deploy/` — Dockerfiles, observability; `docker-compose.yml` at the root.
 - `models-storage/` — model conversion scripts; model binaries are never committed.
 - `docs/` — internal (`docs/__arch__/`, Russian) and external (`docs/architecture/`,
   English) documents.

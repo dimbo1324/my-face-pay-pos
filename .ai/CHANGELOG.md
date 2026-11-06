@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-06
+
+- Commands module lists `device-report` and `db-migrate`; project map lists the new crates
+  (`facepay-messaging`, `facepay-store`, `facepay-e2e`). Why: stages S2 and S3 added them.
+  Decided by: owner (stage order).
+
 ## 2026-11-05
 
 - Created the rule system for FacePay POS: universal modules 01–09 (adapted from the
