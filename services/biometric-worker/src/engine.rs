@@ -1,0 +1,261 @@
+use crate::Embedder;
+use crate::LivenessChecker;
+use crate::SERVICE;
+use facepay_proto::facepay::biometrics::v1::ExtractRequest;
+use facepay_proto::facepay::biometrics::v1::ExtractResponse;
+use facepay_proto::facepay::common::v1::Decision;
+use facepay_proto::facepay::common::v1::Envelope;
+use facepay_proto::facepay::common::v1::FaceCrop;
+use facepay_proto::facepay::common::v1::LivenessVerdict;
+use facepay_proto::facepay::common::v1::Outcome;
+use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
+use std::sync::Arc;
+
+const CROP_SIDE: u32 = 112;
+const CROP_BYTES: usize = 112 * 112 * 3;
+
+/// Minimum quality the terminal's report must reach before the worker spends CPU on a crop.
+/// Calibrated values come from configuration (stage S8); there are no built-in defaults.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QualityLimits {
+    pub min_face_confidence: f32,
+    pub min_sharpness: f32,
+}
+
+/// Validates the crop, re-checks liveness, then computes the reference embedding.
+pub struct WorkerEngine {
+    embedder: Arc<dyn Embedder>,
+    liveness: Arc<dyn LivenessChecker>,
+    limits: QualityLimits,
+}
+
+impl std::fmt::Debug for WorkerEngine {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorkerEngine")
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
+    }
+}
+
+impl WorkerEngine {
+    pub fn new(
+        embedder: Arc<dyn Embedder>,
+        liveness: Arc<dyn LivenessChecker>,
+        limits: QualityLimits,
+    ) -> Self {
+        Self {
+            embedder,
+            liveness,
+            limits,
+        }
+    }
+
+    #[tracing::instrument(skip_all, fields(request_id = request.envelope.as_ref().map_or("", |e| e.request_id.as_str())))]
+    pub async fn extract(
+        &self,
+        request: ExtractRequest,
+    ) -> ExtractResponse {
+        let request_id = request
+            .envelope
+            .as_ref()
+            .map_or("", |e| e.request_id.as_str())
+            .to_owned();
+        let envelope = Envelope::new(&request_id, SERVICE);
+        let refuse = |decision: Decision, reason: &str| {
+            tracing::info!(decision = ?decision, reason, "extraction refused");
+
+            ExtractResponse {
+                envelope: Some(envelope.clone()),
+                outcome: Outcome::Rejected as i32,
+                refusal: decision as i32,
+                ..ExtractResponse::default()
+            }
+        };
+
+        let Some(crop) = request.crop.as_ref().filter(|crop| Self::is_valid(crop)) else {
+            return refuse(Decision::QualityRejected, "crop is not 112x112 RGB");
+        };
+
+        let Some(quality) = request.terminal_quality else {
+            return refuse(Decision::QualityRejected, "no quality report");
+        };
+
+        if quality.face_confidence < self.limits.min_face_confidence
+            || quality.sharpness < self.limits.min_sharpness
+        {
+            return refuse(Decision::QualityRejected, "quality below the limits");
+        }
+
+        let liveness = match self.liveness.check(crop) {
+            Ok(result) => result,
+            Err(error) => {
+                tracing::error!(%error, "liveness check failed");
+
+                return ExtractResponse {
+                    envelope: Some(envelope),
+                    outcome: Outcome::InternalError as i32,
+                    ..ExtractResponse::default()
+                };
+            }
+        };
+
+        if liveness.verdict != LivenessVerdict::Live as i32 {
+            return ExtractResponse {
+                liveness: Some(liveness),
+                ..refuse(Decision::LivenessFailed, "not live")
+            };
+        }
+
+        let embedder = Arc::clone(&self.embedder);
+        let crop = crop.clone();
+        let embedding = tokio::task::spawn_blocking(move || embedder.embed(&crop)).await;
+        let vector = match embedding {
+            Ok(Ok(vector)) if !vector.is_empty() && vector.iter().all(|v| v.is_finite()) => {
+                Self::normalise(vector)
+            }
+            Ok(Ok(_)) => return Self::failed(envelope, "model produced an invalid vector"),
+            Ok(Err(error)) => return Self::failed(envelope, &error.to_string()),
+            Err(error) => return Self::failed(envelope, &error.to_string()),
+        };
+
+        tracing::info!(dimension = vector.len(), "embedding computed");
+
+        ExtractResponse {
+            envelope: Some(envelope),
+            outcome: Outcome::Ok as i32,
+            refusal: Decision::Unspecified as i32,
+            liveness: Some(liveness),
+            quality: Some(quality),
+            embedding: vector,
+            model: Some(self.embedder.model()),
+        }
+    }
+
+    fn is_valid(crop: &FaceCrop) -> bool {
+        crop.format == PixelFormat::Rgb24 as i32
+            && crop.width == CROP_SIDE
+            && crop.height == CROP_SIDE
+            && crop.data.len() == CROP_BYTES
+    }
+
+    fn failed(
+        envelope: Envelope,
+        reason: &str,
+    ) -> ExtractResponse {
+        tracing::error!(reason, "extraction failed");
+
+        ExtractResponse {
+            envelope: Some(envelope),
+            outcome: Outcome::InternalError as i32,
+            ..ExtractResponse::default()
+        }
+    }
+
+    fn normalise(mut vector: Vec<f32>) -> Vec<f32> {
+        let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+
+        if norm > 0.0 {
+            for value in &mut vector {
+                *value /= norm;
+            }
+        }
+
+        vector
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::DeterministicEmbedder;
+    use crate::testing::ScriptedLiveness;
+    use crate::testing::crop;
+    use facepay_proto::facepay::common::v1::QualityReport;
+
+    fn engine(verdict: LivenessVerdict) -> WorkerEngine {
+        WorkerEngine::new(
+            Arc::new(DeterministicEmbedder::new()),
+            Arc::new(ScriptedLiveness::new(verdict)),
+            QualityLimits {
+                min_face_confidence: 0.5,
+                min_sharpness: 20.0,
+            },
+        )
+    }
+
+    fn request(
+        crop: Option<FaceCrop>,
+        face_confidence: f32,
+    ) -> ExtractRequest {
+        ExtractRequest {
+            envelope: Some(Envelope::new("r1", "gateway")),
+            crop,
+            terminal_quality: Some(QualityReport {
+                face_confidence,
+                sharpness: 100.0,
+                ..QualityReport::default()
+            }),
+            terminal_liveness: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_good_live_crop_yields_a_unit_embedding_and_the_model() {
+        let response = engine(LivenessVerdict::Live)
+            .extract(request(Some(crop(1)), 0.9))
+            .await;
+
+        assert_eq!(response.outcome, Outcome::Ok as i32);
+        assert_eq!(
+            response.model.unwrap().dimension as usize,
+            response.embedding.len()
+        );
+
+        let norm: f32 = response.embedding.iter().map(|v| v * v).sum::<f32>().sqrt();
+
+        assert!((norm - 1.0).abs() < 1e-4);
+    }
+
+    #[tokio::test]
+    async fn bad_crops_and_low_quality_are_refused_before_any_model_runs() {
+        let engine = engine(LivenessVerdict::Live);
+        let mut small = crop(1);
+
+        small.width = 64;
+
+        for refused in [
+            engine.extract(request(None, 0.9)).await,
+            engine.extract(request(Some(small), 0.9)).await,
+            engine.extract(request(Some(crop(1)), 0.1)).await,
+        ] {
+            assert_eq!(refused.refusal, Decision::QualityRejected as i32);
+            assert_eq!(refused.embedding, Vec::<f32>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn spoof_and_uncertain_liveness_are_refusals() {
+        for verdict in [LivenessVerdict::Spoof, LivenessVerdict::Uncertain] {
+            let response = engine(verdict).extract(request(Some(crop(1)), 0.9)).await;
+
+            assert_eq!(response.refusal, Decision::LivenessFailed as i32);
+            assert_eq!(response.embedding, Vec::<f32>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_quality_report_is_a_refusal() {
+        let mut missing = request(Some(crop(1)), 0.9);
+
+        missing.terminal_quality = None;
+
+        assert_eq!(
+            engine(LivenessVerdict::Live).extract(missing).await.refusal,
+            Decision::QualityRejected as i32
+        );
+    }
+}

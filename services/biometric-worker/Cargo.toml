@@ -6,11 +6,26 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Server-side face embedding and liveness inference (ONNX Runtime)."
+description = ""
 
 [dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+facepay-messaging.workspace = true
 facepay-platform.workspace = true
+facepay-proto.workspace = true
+facepay-store.workspace = true
+futures.workspace = true
+prost.workspace = true
+serde.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# A deterministic stand-in for the face model, for tests only. Never enabled in a release.
+testing = []

@@ -1,0 +1,423 @@
+use crate::SERVICE;
+use facepay_proto::facepay::common::v1::Decision;
+use facepay_proto::facepay::common::v1::Envelope;
+use facepay_proto::facepay::common::v1::LivenessVerdict;
+use facepay_proto::facepay::common::v1::ModelRef;
+use facepay_proto::facepay::common::v1::Outcome;
+use facepay_proto::facepay::identity::v1::EnrollRequest;
+use facepay_proto::facepay::identity::v1::EnrollResponse;
+use facepay_proto::facepay::identity::v1::EraseRequest;
+use facepay_proto::facepay::identity::v1::EraseResponse;
+use facepay_proto::facepay::identity::v1::IdentifyRequest;
+use facepay_proto::facepay::identity::v1::IdentifyResponse;
+use facepay_proto::facepay::identity::v1::Match;
+use facepay_proto::facepay::identity::v1::RevokeRequest;
+use facepay_proto::facepay::identity::v1::RevokeResponse;
+use facepay_proto::facepay::identity::v1::revoke_request::Target;
+use facepay_store::Directory;
+use facepay_store::IndexedPoint;
+use facepay_store::NewTemplate;
+use facepay_store::StoreError;
+use facepay_store::TemplateRecord;
+use facepay_store::VectorHit;
+use facepay_store::VectorIndex;
+use facepay_store::collection_name;
+use serde::Deserialize;
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// The model this deployment accepts, and the decision thresholds. Thresholds come from a
+/// measured calibration (stage S8); there are no built-in defaults.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct IdentityConfig {
+    pub model_id: String,
+    pub model_version: String,
+    pub dimension: u32,
+    /// Minimum cosine similarity for a match.
+    pub match_threshold: f32,
+    /// A runner-up (another person) within this distance of the best score makes the
+    /// result ambiguous.
+    pub ambiguity_margin: f32,
+    /// Similarity at which a new enrollment counts as a duplicate of an existing person.
+    pub duplicate_threshold: f32,
+    pub search_limit: u64,
+}
+
+impl IdentityConfig {
+    fn accepts(
+        &self,
+        model: Option<&ModelRef>,
+        vector_length: usize,
+    ) -> bool {
+        model.is_some_and(|model| {
+            model.model_id == self.model_id
+                && model.model_version == self.model_version
+                && model.dimension == self.dimension
+        }) && vector_length == self.dimension as usize
+    }
+
+    fn collection(&self) -> String {
+        collection_name(&self.model_id, &self.model_version)
+    }
+}
+
+/// Identification, enrollment, revocation and erasure over a [`Directory`] and a
+/// [`VectorIndex`]. Every store failure is reported as `Unavailable`, never as a decision.
+pub struct IdentityEngine {
+    directory: Arc<dyn Directory>,
+    index: Arc<dyn VectorIndex>,
+    config: IdentityConfig,
+}
+
+impl std::fmt::Debug for IdentityEngine {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter
+            .debug_struct("IdentityEngine")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+fn parse(id: &str) -> Option<Uuid> {
+    Uuid::parse_str(id).ok()
+}
+
+fn request_id(envelope: Option<&Envelope>) -> String {
+    envelope.map_or_else(String::new, |e| e.request_id.clone())
+}
+
+impl IdentityEngine {
+    pub fn new(
+        directory: Arc<dyn Directory>,
+        index: Arc<dyn VectorIndex>,
+        config: IdentityConfig,
+    ) -> Self {
+        Self {
+            directory,
+            index,
+            config,
+        }
+    }
+
+    /// Creates the collection of the accepted model, so searches never meet a missing one.
+    pub async fn prepare(&self) -> Result<(), StoreError> {
+        self.index
+            .ensure_collection(&self.config.collection(), self.config.dimension)
+            .await
+    }
+
+    #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
+    pub async fn identify(
+        &self,
+        request: IdentifyRequest,
+    ) -> IdentifyResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let answer = |outcome: Outcome, decision: Decision| IdentifyResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            decision: decision as i32,
+            ..IdentifyResponse::default()
+        };
+
+        let Some(tenant_id) = parse(&request.tenant_id) else {
+            return answer(Outcome::Rejected, Decision::Unspecified);
+        };
+
+        if !self
+            .config
+            .accepts(request.model.as_ref(), request.embedding.len())
+            || request.embedding.iter().any(|v| !v.is_finite())
+        {
+            return answer(Outcome::Rejected, Decision::ModelIncompatible);
+        }
+
+        if request.liveness.as_ref().map(|l| l.verdict) != Some(LivenessVerdict::Live as i32) {
+            return answer(Outcome::Rejected, Decision::LivenessFailed);
+        }
+
+        let hits = match self
+            .index
+            .search(
+                &self.config.collection(),
+                tenant_id,
+                &request.embedding,
+                self.config.search_limit,
+            )
+            .await
+        {
+            Ok(hits) => hits,
+            Err(error) => {
+                tracing::error!(%error, "search failed");
+
+                return answer(Outcome::Unavailable, Decision::Unspecified);
+            }
+        };
+
+        let (decision, best) = self.decide(&hits);
+
+        tracing::info!(decision = ?decision, best_score = best.map_or(0.0, |hit| hit.score), candidates = hits.len(), "identification decided");
+
+        let mut response = IdentifyResponse {
+            best_score: best.map_or(0.0, |hit| hit.score),
+            ..answer(Outcome::Ok, decision)
+        };
+
+        if let (Decision::Matched, Some(hit)) = (decision, best) {
+            response.r#match = Some(Match {
+                user_id: hit.user_id.to_string(),
+                template_id: hit.template_id.to_string(),
+                score: hit.score,
+            });
+            response.display_name = self.name_to_show(tenant_id, hit.user_id).await;
+        }
+
+        response
+    }
+
+    /// Match, no match, or ambiguity, from hits ordered best first.
+    fn decide<'a>(
+        &self,
+        hits: &'a [VectorHit],
+    ) -> (Decision, Option<&'a VectorHit>) {
+        let Some(best) = hits.first() else {
+            return (Decision::NotFound, None);
+        };
+
+        if best.score < self.config.match_threshold {
+            return (Decision::NotFound, Some(best));
+        }
+
+        let runner_up = hits.iter().find(|hit| hit.user_id != best.user_id);
+
+        match runner_up {
+            Some(other)
+                if other.score >= self.config.match_threshold
+                    && best.score - other.score < self.config.ambiguity_margin =>
+            {
+                (Decision::Ambiguous, Some(best))
+            }
+            _ => (Decision::Matched, Some(best)),
+        }
+    }
+
+    async fn name_to_show(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> String {
+        match self.directory.tenant(tenant_id).await {
+            Ok(Some(tenant)) if tenant.show_display_name => self
+                .directory
+                .display_name(tenant_id, user_id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
+    pub async fn enroll(
+        &self,
+        request: EnrollRequest,
+    ) -> EnrollResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let answer = |outcome: Outcome, refusal: Decision| EnrollResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            refusal: refusal as i32,
+            ..EnrollResponse::default()
+        };
+
+        let Some(tenant_id) = parse(&request.tenant_id) else {
+            return answer(Outcome::Rejected, Decision::Unspecified);
+        };
+
+        if !self
+            .config
+            .accepts(request.model.as_ref(), request.embedding.len())
+            || request.embedding.iter().any(|v| !v.is_finite())
+        {
+            return answer(Outcome::Rejected, Decision::ModelIncompatible);
+        }
+
+        if request.liveness.as_ref().map(|l| l.verdict) != Some(LivenessVerdict::Live as i32) {
+            return answer(Outcome::Rejected, Decision::LivenessFailed);
+        }
+
+        match self.enroll_checked(tenant_id, &request).await {
+            Ok(Ok((user_id, template_id))) => EnrollResponse {
+                user_id: user_id.to_string(),
+                template_id: template_id.to_string(),
+                ..answer(Outcome::Ok, Decision::Unspecified)
+            },
+            Ok(Err(duplicate)) => EnrollResponse {
+                duplicate_of: duplicate,
+                ..answer(Outcome::Rejected, Decision::Ambiguous)
+            },
+            Err(error) => {
+                tracing::error!(%error, "enrollment failed");
+
+                answer(Outcome::Unavailable, Decision::Unspecified)
+            }
+        }
+    }
+
+    /// `Ok(Ok(ids))` on success, `Ok(Err(duplicate))` when the face is already someone else's.
+    async fn enroll_checked(
+        &self,
+        tenant_id: Uuid,
+        request: &EnrollRequest,
+    ) -> Result<Result<(Uuid, Uuid), Option<Match>>, StoreError> {
+        let collection = self.config.collection();
+
+        self.index
+            .ensure_collection(&collection, self.config.dimension)
+            .await?;
+
+        let existing = parse(&request.user_id);
+        let hits = self
+            .index
+            .search(&collection, tenant_id, &request.embedding, 1)
+            .await?;
+
+        if let Some(top) = hits.first().filter(|hit| {
+            hit.score >= self.config.duplicate_threshold && Some(hit.user_id) != existing
+        }) {
+            return Ok(Err(Some(Match {
+                user_id: top.user_id.to_string(),
+                template_id: top.template_id.to_string(),
+                score: top.score,
+            })));
+        }
+
+        let name = (!request.display_name.is_empty()).then_some(request.display_name.as_str());
+        let user_id = match existing {
+            Some(user) if self.directory.user_exists(tenant_id, user).await? => user,
+            Some(_) => return Err(StoreError::NotFound("user")),
+            None => self.directory.create_user(tenant_id, name).await?,
+        };
+        let template_id = Uuid::new_v4();
+
+        self.directory
+            .create_template(&NewTemplate {
+                id: template_id,
+                user_id,
+                tenant_id,
+                model_id: self.config.model_id.clone(),
+                model_version: self.config.model_version.clone(),
+                dimension: self.config.dimension,
+                collection: collection.clone(),
+                quality_score: request.quality.as_ref().map(|q| q.face_confidence),
+            })
+            .await?;
+
+        let point = IndexedPoint {
+            template_id,
+            user_id,
+            tenant_id,
+            vector: request.embedding.clone(),
+        };
+
+        if let Err(error) = self.index.upsert(&collection, &point).await {
+            self.directory
+                .revoke_template(tenant_id, template_id)
+                .await?;
+
+            return Err(error);
+        }
+
+        tracing::info!(%user_id, %template_id, "template enrolled");
+
+        Ok(Ok((user_id, template_id)))
+    }
+
+    #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
+    pub async fn revoke(
+        &self,
+        request: RevokeRequest,
+    ) -> RevokeResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let outcome = |outcome: Outcome, count: usize| RevokeResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            revoked_templates: u32::try_from(count).unwrap_or(u32::MAX),
+        };
+        let (Some(tenant_id), Some(target)) = (parse(&request.tenant_id), request.target) else {
+            return outcome(Outcome::Rejected, 0);
+        };
+
+        let revoked = match target {
+            Target::TemplateId(id) => match parse(&id) {
+                Some(id) => self
+                    .directory
+                    .revoke_template(tenant_id, id)
+                    .await
+                    .map(|found| found.into_iter().collect()),
+                None => return outcome(Outcome::Rejected, 0),
+            },
+            Target::UserId(id) => match parse(&id) {
+                Some(id) => self.directory.revoke_user_templates(tenant_id, id).await,
+                None => return outcome(Outcome::Rejected, 0),
+            },
+        };
+
+        match self.remove_vectors(revoked).await {
+            Ok(count) => outcome(Outcome::Ok, count),
+            Err(error) => {
+                tracing::error!(%error, "revocation failed");
+
+                outcome(Outcome::Unavailable, 0)
+            }
+        }
+    }
+
+    #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
+    pub async fn erase(
+        &self,
+        request: EraseRequest,
+    ) -> EraseResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let outcome = |outcome: Outcome, count: usize| EraseResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            erased_templates: u32::try_from(count).unwrap_or(u32::MAX),
+        };
+        let (Some(tenant_id), Some(user_id)) = (parse(&request.tenant_id), parse(&request.user_id))
+        else {
+            return outcome(Outcome::Rejected, 0);
+        };
+
+        match self
+            .remove_vectors(self.directory.erase_user(tenant_id, user_id).await)
+            .await
+        {
+            Ok(count) => outcome(Outcome::Ok, count),
+            Err(error) => {
+                tracing::error!(%error, "erasure failed");
+
+                outcome(Outcome::Unavailable, 0)
+            }
+        }
+    }
+
+    /// Deletes the vectors of already-revoked templates; returns how many there were.
+    async fn remove_vectors(
+        &self,
+        revoked: Result<Vec<TemplateRecord>, StoreError>,
+    ) -> Result<usize, StoreError> {
+        let revoked = revoked?;
+
+        for template in &revoked {
+            self.index
+                .remove(&template.collection, &[template.id])
+                .await?;
+        }
+
+        Ok(revoked.len())
+    }
+}

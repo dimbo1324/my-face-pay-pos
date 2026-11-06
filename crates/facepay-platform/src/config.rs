@@ -70,6 +70,30 @@ impl LogConfig {
     }
 }
 
+/// Service-specific settings from `FACEPAY_<SERVICE>__*` environment variables (and the
+/// `FACEPAY_CONFIG_FILE`, section named after the service). Nothing has a default: a
+/// service refuses to start with a missing setting rather than guess.
+pub fn load_service_config<T: serde::de::DeserializeOwned>(
+    service: &str
+) -> Result<T, PlatformError> {
+    let mut figment = Figment::new();
+
+    if let Ok(path) = std::env::var(CONFIG_FILE_ENV) {
+        figment = figment
+            .merge(Toml::file_exact(path).nested())
+            .select(service.to_lowercase());
+    }
+
+    let prefix = format!(
+        "{ENV_PREFIX}{}{ENV_NESTING}",
+        service.to_uppercase().replace('-', "_")
+    );
+
+    Ok(figment
+        .merge(Env::prefixed(&prefix).split(ENV_NESTING))
+        .extract()?)
+}
+
 impl Default for LogConfig {
     fn default() -> Self {
         Self {

@@ -1,0 +1,260 @@
+use crate::AuditRecord;
+use crate::Directory;
+use crate::NewTemplate;
+use crate::StoreError;
+use crate::TemplateRecord;
+use crate::TenantRecord;
+use crate::TerminalRecord;
+use async_trait::async_trait;
+use sqlx::PgPool;
+use sqlx::Row;
+use sqlx::postgres::PgPoolOptions;
+use uuid::Uuid;
+
+/// [`Directory`] on PostgreSQL. The schema comes from `db/migrations`.
+#[derive(Debug, Clone)]
+pub struct PostgresDirectory {
+    pool: PgPool,
+}
+
+impl PostgresDirectory {
+    pub async fn connect(url: &str) -> Result<Self, StoreError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(10)
+            .connect(url)
+            .await?;
+
+        Ok(Self { pool })
+    }
+
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+}
+
+fn template_records(rows: Vec<sqlx::postgres::PgRow>) -> Result<Vec<TemplateRecord>, StoreError> {
+    rows.into_iter()
+        .map(|row| {
+            Ok(TemplateRecord {
+                id: row.try_get("id")?,
+                collection: row.try_get("qdrant_collection")?,
+            })
+        })
+        .collect()
+}
+
+#[async_trait]
+impl Directory for PostgresDirectory {
+    async fn terminal_by_fingerprint(
+        &self,
+        fingerprint: &str,
+    ) -> Result<Option<TerminalRecord>, StoreError> {
+        let row = sqlx::query(
+            "SELECT id, tenant_id, can_enroll FROM terminals \
+             WHERE certificate_fingerprint = $1 AND status = 'active'",
+        )
+        .bind(fingerprint)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(|row| {
+            Ok(TerminalRecord {
+                id: row.try_get("id")?,
+                tenant_id: row.try_get("tenant_id")?,
+                can_enroll: row.try_get("can_enroll")?,
+            })
+        })
+        .transpose()
+    }
+
+    async fn tenant(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<TenantRecord>, StoreError> {
+        let row = sqlx::query("SELECT id, show_display_name FROM tenants WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+        row.map(|row| {
+            Ok(TenantRecord {
+                id: row.try_get("id")?,
+                show_display_name: row.try_get("show_display_name")?,
+            })
+        })
+        .transpose()
+    }
+
+    async fn display_name(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<String>, StoreError> {
+        let row = sqlx::query(
+            "SELECT display_name FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row
+            .map(|row| row.try_get("display_name"))
+            .transpose()?
+            .flatten())
+    }
+
+    async fn user_exists(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        let row = sqlx::query(
+            "SELECT 1 AS present FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.is_some())
+    }
+
+    async fn create_user(
+        &self,
+        tenant_id: Uuid,
+        display_name: Option<&str>,
+    ) -> Result<Uuid, StoreError> {
+        let row =
+            sqlx::query("INSERT INTO users (tenant_id, display_name) VALUES ($1, $2) RETURNING id")
+                .bind(tenant_id)
+                .bind(display_name)
+                .fetch_one(&self.pool)
+                .await?;
+
+        Ok(row.try_get("id")?)
+    }
+
+    async fn create_template(
+        &self,
+        template: &NewTemplate,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO templates \
+             (id, user_id, tenant_id, model_id, model_version, dimension, qdrant_collection, quality_score) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(template.id)
+        .bind(template.user_id)
+        .bind(template.tenant_id)
+        .bind(&template.model_id)
+        .bind(&template.model_version)
+        .bind(i32::try_from(template.dimension).unwrap_or(i32::MAX))
+        .bind(&template.collection)
+        .bind(template.quality_score)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
+    async fn revoke_template(
+        &self,
+        tenant_id: Uuid,
+        template_id: Uuid,
+    ) -> Result<Option<TemplateRecord>, StoreError> {
+        let rows = sqlx::query(
+            "UPDATE templates SET status = 'revoked', revoked_at = now() \
+             WHERE id = $1 AND tenant_id = $2 AND status = 'active' RETURNING id, qdrant_collection",
+        )
+        .bind(template_id)
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(template_records(rows)?.into_iter().next())
+    }
+
+    async fn revoke_user_templates(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<TemplateRecord>, StoreError> {
+        let rows = sqlx::query(
+            "UPDATE templates SET status = 'revoked', revoked_at = now() \
+             WHERE user_id = $1 AND tenant_id = $2 AND status = 'active' RETURNING id, qdrant_collection",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        template_records(rows)
+    }
+
+    async fn erase_user(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<TemplateRecord>, StoreError> {
+        let mut transaction = self.pool.begin().await?;
+        let rows = sqlx::query(
+            "UPDATE templates SET status = 'revoked', revoked_at = now() \
+             WHERE user_id = $1 AND tenant_id = $2 AND status = 'active' RETURNING id, qdrant_collection",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .fetch_all(&mut *transaction)
+        .await?;
+
+        sqlx::query(
+            "UPDATE users SET status = 'erased', display_name = NULL, erased_at = now() \
+             WHERE id = $1 AND tenant_id = $2 AND status <> 'erased'",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+
+        template_records(rows)
+    }
+
+    async fn record_audit(
+        &self,
+        record: &AuditRecord,
+    ) -> Result<(), StoreError> {
+        let occurred_at = time::OffsetDateTime::from_unix_timestamp(record.occurred_at_unix)
+            .map_err(|error| StoreError::Database(error.to_string()))?;
+
+        sqlx::query(
+            "INSERT INTO audit_events \
+             (occurred_at, request_id, kind, tenant_id, terminal_id, user_id, template_id, decision, \
+              reason, model_id, model_version, score, liveness, latency_ms) \
+             VALUES ($1, $2, $3::audit_kind, $4, $5, $6, $7, $8::decision, $9, $10, $11, $12, \
+                     $13::liveness_verdict, $14)",
+        )
+        .bind(occurred_at)
+        .bind(record.request_id)
+        .bind(&record.kind)
+        .bind(record.tenant_id)
+        .bind(record.terminal_id)
+        .bind(record.user_id)
+        .bind(record.template_id)
+        .bind(&record.decision)
+        .bind(&record.reason)
+        .bind(&record.model_id)
+        .bind(&record.model_version)
+        .bind(record.score)
+        .bind(&record.liveness)
+        .bind(record.latency_ms)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+}

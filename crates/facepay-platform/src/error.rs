@@ -29,6 +29,9 @@ pub enum PlatformError {
         source: std::io::Error,
     },
 
+    #[error("service stopped with an error: {0}")]
+    Service(String),
+
     #[error("health endpoint stopped unexpectedly: {0}")]
     HealthServe(std::io::Error),
 }

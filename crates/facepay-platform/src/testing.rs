@@ -15,7 +15,7 @@ use tracing_subscriber::fmt::time::UtcTime;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-const TEST_FILTER: &str = "debug";
+const TEST_FILTER: &str = "info,facepay_platform=debug,facepay_messaging=debug,facepay_store=debug,facepay_e2e=debug,gateway=debug,identity_service=debug,biometric_worker=debug,audit_service=debug";
 static INSTALLED: OnceLock<()> = OnceLock::new();
 
 #[derive(Debug)]

@@ -4,7 +4,9 @@
 #   docker compose --profile app up -d --build    + the four FacePay services
 #   docker compose --profile observability up -d  + Prometheus and Grafana
 #
-# Copy .env.example to .env first. Service logs are written to ./out/logs/docker/.
+# Copy .env.example to .env first. Apply the database schema once with
+# `cargo xtask db-migrate`. The gateway and the biometric worker are built but exit on start
+# by design: the gateway needs mTLS (stage S7) and the worker a face model (stage S4). Service logs are written to ./out/logs/docker/.
 
 name: facepay
 
@@ -84,6 +86,17 @@ services:
       args:
         SERVICE: identity-service
     image: facepay/identity-service:dev
+    environment:
+      FACEPAY_IDENTITY_SERVICE__NATS_URL: nats:4222
+      FACEPAY_IDENTITY_SERVICE__DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      FACEPAY_IDENTITY_SERVICE__QDRANT_URL: http://qdrant:6334
+      FACEPAY_IDENTITY_SERVICE__MODEL_ID: ${FACEPAY_MODEL_ID}
+      FACEPAY_IDENTITY_SERVICE__MODEL_VERSION: ${FACEPAY_MODEL_VERSION}
+      FACEPAY_IDENTITY_SERVICE__DIMENSION: ${FACEPAY_MODEL_DIMENSION}
+      FACEPAY_IDENTITY_SERVICE__MATCH_THRESHOLD: ${FACEPAY_MATCH_THRESHOLD}
+      FACEPAY_IDENTITY_SERVICE__AMBIGUITY_MARGIN: ${FACEPAY_AMBIGUITY_MARGIN}
+      FACEPAY_IDENTITY_SERVICE__DUPLICATE_THRESHOLD: ${FACEPAY_DUPLICATE_THRESHOLD}
+      FACEPAY_IDENTITY_SERVICE__SEARCH_LIMIT: 5
     ports:
       - "8081:8080"
 
@@ -106,6 +119,9 @@ services:
       args:
         SERVICE: audit-service
     image: facepay/audit-service:dev
+    environment:
+      FACEPAY_AUDIT_SERVICE__NATS_URL: nats:4222
+      FACEPAY_AUDIT_SERVICE__DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     ports:
       - "8083:8080"
 

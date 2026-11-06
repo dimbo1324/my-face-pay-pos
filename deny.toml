@@ -9,7 +9,10 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+# Every exception names its reason and when to look at it again. Owner decision needed to add one.
+ignore = [
+    { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is pulled in only by testcontainers (dev-dependency of facepay-e2e); it is unmaintained, not vulnerable, and ships in no service or image. Revisit when testcontainers moves to a maintained tar crate (check again 2027-02-01)." },
+]
 
 [licenses]
 version = 2

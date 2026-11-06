@@ -6,8 +6,24 @@
 
 mod subjects;
 
+pub use prost_types::Timestamp;
 pub use subjects::JetStreamStream;
 pub use subjects::Subject;
+
+impl facepay::common::v1::Envelope {
+    /// An envelope stamped with the current time, for a message produced by `producer`.
+    pub fn new(
+        request_id: &str,
+        producer: &str,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_owned(),
+            producer: producer.to_owned(),
+            produced_at: Some(std::time::SystemTime::now().into()),
+            schema_version: 1,
+        }
+    }
+}
 
 pub mod facepay {
     pub mod common {

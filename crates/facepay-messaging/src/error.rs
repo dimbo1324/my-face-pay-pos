@@ -1,0 +1,20 @@
+#[derive(Debug, thiserror::Error)]
+pub enum MessagingError {
+    #[error("cannot connect to NATS at {url}: {reason}")]
+    Connect { url: String, reason: String },
+
+    #[error("request on {subject} failed: {reason}")]
+    Request { subject: String, reason: String },
+
+    #[error("publish on {subject} failed: {reason}")]
+    Publish { subject: String, reason: String },
+
+    #[error("nobody serves {subject}")]
+    NoResponders { subject: String },
+
+    #[error("message on {subject} is not valid protobuf: {reason}")]
+    Decode { subject: String, reason: String },
+
+    #[error("JetStream setup failed: {0}")]
+    JetStream(String),
+}

@@ -1,0 +1,101 @@
+use crate::GatewayService;
+use crate::api::HealthJson;
+use crate::problem::ApiError;
+use crate::problem::ApiErrorKind;
+use crate::service::ClientCertFingerprint;
+use axum::Extension;
+use axum::Json;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::routing::delete;
+use axum::routing::get;
+use axum::routing::post;
+use std::sync::Arc;
+
+/// Largest accepted request body: a 112×112 crop is 50 KiB as base64.
+pub const MAX_BODY_BYTES: usize = 128 * 1024;
+
+type Shared = State<Arc<GatewayService>>;
+
+type Fingerprint = Option<Extension<ClientCertFingerprint>>;
+
+/// The terminal API. Whatever terminates TLS must add a [`ClientCertFingerprint`] to the
+/// request extensions (see [`with_fingerprint`]); a request without one is refused.
+pub fn router(service: Arc<GatewayService>) -> Router {
+    Router::new()
+        .route("/api/v1/identifications", post(identify))
+        .route("/api/v1/enrollments", post(enroll))
+        .route("/api/v1/users/{user_id}", delete(erase))
+        .route("/api/v1/health", get(health))
+        .with_state(service)
+}
+
+/// Adds a fixed client certificate fingerprint to every request. For development and
+/// tests only; production gets it from the mTLS acceptor (stage S7).
+pub fn with_fingerprint(
+    router: Router,
+    fingerprint: &str,
+) -> Router {
+    router.layer(Extension(ClientCertFingerprint(fingerprint.to_owned())))
+}
+
+async fn read_body(body: Body) -> Result<axum::body::Bytes, ApiError> {
+    axum::body::to_bytes(body, MAX_BODY_BYTES)
+        .await
+        .map_err(|_| ApiError::new(ApiErrorKind::PayloadTooLarge))
+}
+
+async fn identify(
+    State(service): Shared,
+    fingerprint: Fingerprint,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let body = read_body(body).await?;
+    let answer = service
+        .identify(fingerprint.as_ref().map(|e| &e.0), &headers, &body)
+        .await?;
+
+    Ok(Json(answer).into_response())
+}
+
+async fn enroll(
+    State(service): Shared,
+    fingerprint: Fingerprint,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let body = read_body(body).await?;
+    let answer = service
+        .enroll(fingerprint.as_ref().map(|e| &e.0), &headers, &body)
+        .await?;
+
+    Ok(Json(answer).into_response())
+}
+
+async fn erase(
+    State(service): Shared,
+    fingerprint: Fingerprint,
+    headers: HeaderMap,
+    Path(user_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    service
+        .erase(fingerprint.as_ref().map(|e| &e.0), &headers, &user_id)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn health(State(service): Shared) -> Json<HealthJson> {
+    Json(HealthJson {
+        status: "up",
+        version: env!("CARGO_PKG_VERSION"),
+        server_time: service.server_time(),
+    })
+}

@@ -1,0 +1,35 @@
+[package]
+name = "facepay-e2e"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "End-to-end tests: every service in-process, on in-memory stores and on real NATS, PostgreSQL and Qdrant."
+
+[dependencies]
+audit-service = { path = "../../services/audit-service" }
+axum.workspace = true
+base64.workspace = true
+biometric-worker = { path = "../../services/biometric-worker", features = ["testing"] }
+facepay-messaging.workspace = true
+facepay-platform.workspace = true
+facepay-proto.workspace = true
+facepay-store.workspace = true
+gateway = { path = "../../services/gateway" }
+identity-service = { path = "../../services/identity-service" }
+prost.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+tower.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+async-nats.workspace = true
+sqlx.workspace = true
+testcontainers.workspace = true
+
+[lints]
+workspace = true

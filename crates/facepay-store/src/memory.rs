@@ -1,0 +1,442 @@
+//! In-memory [`Directory`] and [`VectorIndex`] for unit tests of the services.
+
+use crate::AuditRecord;
+use crate::Directory;
+use crate::IndexedPoint;
+use crate::NewTemplate;
+use crate::StoreError;
+use crate::TemplateRecord;
+use crate::TenantRecord;
+use crate::TerminalRecord;
+use crate::VectorHit;
+use crate::VectorIndex;
+use async_trait::async_trait;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use uuid::Uuid;
+
+fn locked<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, StoreError> {
+    mutex
+        .lock()
+        .map_err(|_| StoreError::Database("lock poisoned".to_owned()))
+}
+
+#[derive(Debug, Default)]
+struct DirectoryState {
+    terminals: HashMap<String, TerminalRecord>,
+    tenants: HashMap<Uuid, TenantRecord>,
+    users: HashMap<Uuid, (Uuid, Option<String>, bool)>,
+    templates: Vec<(NewTemplate, bool)>,
+    audit: Vec<AuditRecord>,
+}
+
+#[derive(Debug, Default)]
+pub struct InMemoryDirectory {
+    state: Mutex<DirectoryState>,
+}
+
+impl InMemoryDirectory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_tenant(
+        &self,
+        show_display_name: bool,
+    ) -> Uuid {
+        let id = Uuid::new_v4();
+
+        if let Ok(mut state) = self.state.lock() {
+            state.tenants.insert(
+                id,
+                TenantRecord {
+                    id,
+                    show_display_name,
+                },
+            );
+        }
+
+        id
+    }
+
+    pub fn add_terminal(
+        &self,
+        tenant_id: Uuid,
+        fingerprint: &str,
+        can_enroll: bool,
+    ) -> Uuid {
+        let id = Uuid::new_v4();
+
+        if let Ok(mut state) = self.state.lock() {
+            state.terminals.insert(
+                fingerprint.to_owned(),
+                TerminalRecord {
+                    id,
+                    tenant_id,
+                    can_enroll,
+                },
+            );
+        }
+
+        id
+    }
+
+    pub fn audit(&self) -> Vec<AuditRecord> {
+        self.state
+            .lock()
+            .map(|state| state.audit.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn active_templates(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| {
+                state
+                    .templates
+                    .iter()
+                    .filter(|(_, revoked)| !revoked)
+                    .count()
+            })
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl Directory for InMemoryDirectory {
+    async fn terminal_by_fingerprint(
+        &self,
+        fingerprint: &str,
+    ) -> Result<Option<TerminalRecord>, StoreError> {
+        Ok(locked(&self.state)?.terminals.get(fingerprint).cloned())
+    }
+
+    async fn tenant(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<TenantRecord>, StoreError> {
+        Ok(locked(&self.state)?.tenants.get(&id).cloned())
+    }
+
+    async fn display_name(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(locked(&self.state)?
+            .users
+            .get(&user_id)
+            .filter(|(tenant, _, erased)| *tenant == tenant_id && !erased)
+            .and_then(|(_, name, _)| name.clone()))
+    }
+
+    async fn user_exists(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        Ok(locked(&self.state)?
+            .users
+            .get(&user_id)
+            .is_some_and(|(tenant, _, erased)| *tenant == tenant_id && !erased))
+    }
+
+    async fn create_user(
+        &self,
+        tenant_id: Uuid,
+        display_name: Option<&str>,
+    ) -> Result<Uuid, StoreError> {
+        let id = Uuid::new_v4();
+
+        locked(&self.state)?
+            .users
+            .insert(id, (tenant_id, display_name.map(str::to_owned), false));
+
+        Ok(id)
+    }
+
+    async fn create_template(
+        &self,
+        template: &NewTemplate,
+    ) -> Result<(), StoreError> {
+        locked(&self.state)?
+            .templates
+            .push((template.clone(), false));
+
+        Ok(())
+    }
+
+    async fn revoke_template(
+        &self,
+        tenant_id: Uuid,
+        template_id: Uuid,
+    ) -> Result<Option<TemplateRecord>, StoreError> {
+        let mut state = locked(&self.state)?;
+
+        Ok(state
+            .templates
+            .iter_mut()
+            .find(|(template, revoked)| {
+                template.id == template_id && template.tenant_id == tenant_id && !revoked
+            })
+            .map(|(template, revoked)| {
+                *revoked = true;
+
+                TemplateRecord {
+                    id: template.id,
+                    collection: template.collection.clone(),
+                }
+            }))
+    }
+
+    async fn revoke_user_templates(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<TemplateRecord>, StoreError> {
+        let mut state = locked(&self.state)?;
+        let mut revoked_now = Vec::new();
+
+        for (template, revoked) in &mut state.templates {
+            if template.user_id == user_id && template.tenant_id == tenant_id && !*revoked {
+                *revoked = true;
+                revoked_now.push(TemplateRecord {
+                    id: template.id,
+                    collection: template.collection.clone(),
+                });
+            }
+        }
+
+        Ok(revoked_now)
+    }
+
+    async fn erase_user(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<TemplateRecord>, StoreError> {
+        let revoked = self.revoke_user_templates(tenant_id, user_id).await?;
+
+        if let Some(user) = locked(&self.state)?
+            .users
+            .get_mut(&user_id)
+            .filter(|user| user.0 == tenant_id)
+        {
+            user.1 = None;
+            user.2 = true;
+        }
+
+        Ok(revoked)
+    }
+
+    async fn record_audit(
+        &self,
+        record: &AuditRecord,
+    ) -> Result<(), StoreError> {
+        locked(&self.state)?.audit.push(record.clone());
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct InMemoryIndex {
+    collections: Mutex<HashMap<String, Vec<IndexedPoint>>>,
+}
+
+impl InMemoryIndex {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn len(
+        &self,
+        collection: &str,
+    ) -> usize {
+        self.collections
+            .lock()
+            .map(|collections| collections.get(collection).map_or(0, Vec::len))
+            .unwrap_or_default()
+    }
+
+    pub fn is_empty(
+        &self,
+        collection: &str,
+    ) -> bool {
+        self.len(collection) == 0
+    }
+}
+
+fn cosine(
+    left: &[f32],
+    right: &[f32],
+) -> f32 {
+    let dot: f32 = left.iter().zip(right).map(|(a, b)| a * b).sum();
+    let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let denominator = norm(left) * norm(right);
+
+    if denominator == 0.0 {
+        0.0
+    } else {
+        dot / denominator
+    }
+}
+
+#[async_trait]
+impl VectorIndex for InMemoryIndex {
+    async fn ensure_collection(
+        &self,
+        collection: &str,
+        _dimension: u32,
+    ) -> Result<(), StoreError> {
+        locked(&self.collections)?
+            .entry(collection.to_owned())
+            .or_default();
+
+        Ok(())
+    }
+
+    async fn upsert(
+        &self,
+        collection: &str,
+        point: &IndexedPoint,
+    ) -> Result<(), StoreError> {
+        let mut collections = locked(&self.collections)?;
+        let points = collections.entry(collection.to_owned()).or_default();
+
+        points.retain(|existing| existing.template_id != point.template_id);
+        points.push(point.clone());
+
+        Ok(())
+    }
+
+    async fn search(
+        &self,
+        collection: &str,
+        tenant_id: Uuid,
+        vector: &[f32],
+        limit: u64,
+    ) -> Result<Vec<VectorHit>, StoreError> {
+        let collections = locked(&self.collections)?;
+        let mut hits: Vec<VectorHit> = collections
+            .get(collection)
+            .map(|points| {
+                points
+                    .iter()
+                    .filter(|point| point.tenant_id == tenant_id)
+                    .map(|point| VectorHit {
+                        template_id: point.template_id,
+                        user_id: point.user_id,
+                        score: cosine(&point.vector, vector),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        hits.sort_by(|left, right| right.score.total_cmp(&left.score));
+        hits.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+
+        Ok(hits)
+    }
+
+    async fn remove(
+        &self,
+        collection: &str,
+        template_ids: &[Uuid],
+    ) -> Result<(), StoreError> {
+        if let Some(points) = locked(&self.collections)?.get_mut(collection) {
+            points.retain(|point| !template_ids.contains(&point.template_id));
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(
+        tenant_id: Uuid,
+        vector: Vec<f32>,
+    ) -> IndexedPoint {
+        IndexedPoint {
+            template_id: Uuid::new_v4(),
+            user_id: Uuid::new_v4(),
+            tenant_id,
+            vector,
+        }
+    }
+
+    #[tokio::test]
+    async fn search_ranks_by_cosine_and_stays_inside_the_tenant() {
+        let index = InMemoryIndex::new();
+        let (mine, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let near = point(mine, vec![1.0, 0.1]);
+        let far = point(mine, vec![0.0, 1.0]);
+
+        index.upsert("c", &near).await.unwrap();
+        index.upsert("c", &far).await.unwrap();
+        index
+            .upsert("c", &point(other, vec![1.0, 0.0]))
+            .await
+            .unwrap();
+
+        let hits = index.search("c", mine, &[1.0, 0.0], 5).await.unwrap();
+
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].template_id, near.template_id);
+        assert!(hits[0].score > hits[1].score);
+        assert_eq!(
+            index.search("missing", mine, &[1.0, 0.0], 5).await.unwrap(),
+            []
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_points_are_no_longer_found() {
+        let index = InMemoryIndex::new();
+        let tenant = Uuid::new_v4();
+        let stored = point(tenant, vec![1.0, 0.0]);
+
+        index.upsert("c", &stored).await.unwrap();
+        index.remove("c", &[stored.template_id]).await.unwrap();
+
+        assert!(index.is_empty("c"));
+    }
+
+    #[tokio::test]
+    async fn erasing_a_user_clears_the_name_and_revokes_templates() {
+        let directory = InMemoryDirectory::new();
+        let tenant = directory.add_tenant(true);
+        let user = directory
+            .create_user(tenant, Some("Martina"))
+            .await
+            .unwrap();
+        let template = NewTemplate {
+            id: Uuid::new_v4(),
+            user_id: user,
+            tenant_id: tenant,
+            model_id: "m".to_owned(),
+            model_version: "1".to_owned(),
+            dimension: 2,
+            collection: "c".to_owned(),
+            quality_score: None,
+        };
+
+        directory.create_template(&template).await.unwrap();
+
+        assert_eq!(
+            directory
+                .display_name(tenant, user)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("Martina")
+        );
+        assert_eq!(directory.erase_user(tenant, user).await.unwrap().len(), 1);
+        assert_eq!(directory.display_name(tenant, user).await.unwrap(), None);
+        assert!(!directory.user_exists(tenant, user).await.unwrap());
+        assert_eq!(directory.active_templates(), 0);
+    }
+}

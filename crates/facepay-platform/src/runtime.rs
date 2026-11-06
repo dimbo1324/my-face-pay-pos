@@ -65,17 +65,43 @@ impl ServiceRuntime {
     }
 
     pub async fn run_until_shutdown(self) -> Result<(), PlatformError> {
+        self.run_with(|shutdown| async move {
+            shutdown.wait().await;
+
+            Ok(())
+        })
+        .await
+    }
+
+    /// Runs the service's own work next to the health endpoint until it returns or the
+    /// process is asked to stop. An `Err` from the work is logged and becomes the exit
+    /// status, so a service that cannot do its job fails loudly instead of idling.
+    pub async fn run_with<Work, Done>(
+        self,
+        work: Work,
+    ) -> Result<(), PlatformError>
+    where
+        Work: FnOnce(ShutdownSignal) -> Done,
+        Done: Future<Output = Result<(), Box<dyn std::error::Error + Send + Sync>>>,
+    {
         let shutdown = ShutdownSignal::from_os();
         let health = HealthServer::bind(&self.config.health, self.descriptor).await?;
 
         tracing::info!(address = ?health.local_address(), "health endpoint listening");
 
-        health.serve(shutdown).await?;
+        let health_task = tokio::spawn(health.serve(shutdown.clone()));
+        let outcome = work(shutdown.clone()).await;
 
-        tracing::info!(service = self.descriptor.name(), "service stopped");
+        match &outcome {
+            Ok(()) => tracing::info!(service = self.descriptor.name(), "service stopped"),
+            Err(error) => {
+                tracing::error!(service = self.descriptor.name(), %error, "service failed");
+            }
+        }
 
+        health_task.abort();
         drop(self.telemetry);
 
-        Ok(())
+        outcome.map_err(|error| PlatformError::Service(error.to_string()))
     }
 }

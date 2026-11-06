@@ -6,11 +6,23 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Audit trail of identification events; never stores raw biometrics."
+description = ""
 
 [dependencies]
+async-nats.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+facepay-messaging.workspace = true
 facepay-platform.workspace = true
+facepay-proto.workspace = true
+facepay-store.workspace = true
+futures.workspace = true
+prost.workspace = true
+serde.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

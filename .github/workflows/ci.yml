@@ -47,7 +47,7 @@ jobs:
           tool: cargo-nextest,cargo-deny
 
       - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends protobuf-compiler libprotobuf-dev
 
       - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:

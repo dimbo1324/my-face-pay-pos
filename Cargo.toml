@@ -16,20 +16,38 @@ rust-version = "1.99"
 
 [workspace.dependencies]
 anyhow = "1.0.104"
+async-nats = "0.51.0"
+async-trait = "0.1"
 axum = "0.8.9"
+base64 = "0.23.1"
+bytes = "1.12.1"
+facepay-messaging = { path = "crates/facepay-messaging" }
 facepay-platform = { path = "crates/facepay-platform" }
 facepay-proto = { path = "crates/facepay-proto" }
+facepay-store = { path = "crates/facepay-store" }
 figment = { version = "0.10.19", features = ["env", "toml"] }
+futures = "0.3.34"
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 prost = "0.14.4"
 prost-build = "0.14.4"
 prost-types = "0.14.4"
+qdrant-client = "1.20.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.11.1"
+sqlx = { version = "0.9.0", default-features = false, features = [
+    "macros",
+    "migrate",
+    "postgres",
+    "runtime-tokio",
+    "time",
+    "uuid",
+] }
 syn = { version = "2", features = ["full", "parsing", "printing", "visit"] }
 tempfile = "3.27.0"
+testcontainers = "0.28.0"
 thiserror = "2.0.21"
-time = { version = "0.3.55", features = ["formatting", "macros"] }
+time = { version = "0.3.55", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1.54.1", features = [
     "io-util",
     "macros",
@@ -44,6 +62,7 @@ tower-http = { version = "0.7.1", features = ["request-id", "trace", "util"] }
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json", "time"] }
+uuid = { version = "1.29.0", features = ["serde", "v4"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
