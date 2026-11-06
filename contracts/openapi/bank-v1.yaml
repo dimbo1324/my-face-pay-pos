@@ -14,9 +14,11 @@ info:
     cannot reach `/bank/v1`, and the bank cannot reach `/api/v1`.
 
     **Authentication.** Every request carries the partner API key in `X-Api-Key`. The key is
-    a secret issued out of band (at least 32 characters); the gateway compares it in constant
-    time and never logs it. Requests are rate limited per partner; repeated wrong keys are
-    throttled too. Transport security (TLS) is required in production; until stage S7 the
+    a secret issued out of band with 256 bits of randomness (43 base64url or 64 hex
+    characters); the gateway compares it in constant time and never logs it. Requests are rate
+    limited per partner. A peer address that sends too many wrong keys is locked out for a
+    minute: during the lockout every request from it is refused with `429` before its key is
+    even compared. The key is checked before the request body is read. Transport security (TLS) is required in production; until stage S7 the
     gateway itself serves plain HTTP in development builds only.
 
     **Request id.** An optional `X-Request-Id` (UUID) is echoed back; the gateway generates
@@ -50,10 +52,13 @@ paths:
       operationId: enrollCustomer
       summary: Enrol a customer from a photo.
       description: |
-        Retrying with the same `Idempotency-Key` and the same `customerRef` returns the first
-        answer again (with `Idempotent-Replayed: true`); the same key with another
-        `customerRef` is refused. Keys are remembered for 24 hours. Only successful
-        enrollments are remembered: after a refusal, send the corrected request with a new key.
+        Retrying with the same `Idempotency-Key` and an identical request (same `customerRef`,
+        consent and photo) returns the first answer again (with `Idempotent-Replayed: true`)
+        while that enrollment still exists; the same key with a different request is refused
+        with `idempotency_key_reused`. If the customer was revoked in the meantime, the key is
+        stale and the request is processed afresh. Keys are remembered for 24 hours. Only
+        successful enrollments are remembered: after a refusal, send the corrected request
+        with a new key.
       parameters:
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -128,7 +133,8 @@ paths:
         Erases the templates in the vector store and the database through the same flow as
         the terminal API's erasure, then removes the link between `customerRef` and
         `userId`. The recorded consent stays as evidence of what was agreed. The customer can
-        be enrolled again afterwards. A repeated call answers `404`.
+        be enrolled again afterwards. A call that failed with `503` can be repeated: the erasure
+        resumes where it stopped. Once it succeeded, a repeated call answers `404`.
       parameters:
         - $ref: "#/components/parameters/CustomerRef"
         - $ref: "#/components/parameters/RequestId"
@@ -341,7 +347,7 @@ components:
       description: |
         `customer_already_enrolled`: the reference already has an enrollment.
         `face_already_enrolled`: the face belongs to another customer (who is not named).
-        `idempotency_key_reused`: the key was used for another `customerRef`.
+        `idempotency_key_reused`: the key was used for a different request.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -373,7 +379,9 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     RateLimited:
-      description: Too many requests or wrong keys (`rate_limited`); see `Retry-After`.
+      description: |
+        Too many requests, too many requests in flight, or a lockout after wrong keys
+        (`rate_limited`); see `Retry-After`.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"

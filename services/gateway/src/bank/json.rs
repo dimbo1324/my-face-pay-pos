@@ -8,6 +8,8 @@ use facepay_store::Consent;
 use facepay_store::CustomerRecord;
 use serde::Deserialize;
 use serde::Serialize;
+use sha2::Digest;
+use sha2::Sha256;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -92,6 +94,8 @@ pub(crate) struct EnrollmentStatusJson {
 pub(crate) struct StoredEnrollment {
     pub(crate) customer_ref: String,
     pub(crate) user_id: String,
+    /// SHA-256 (base64) of the canonical request: a retry must repeat it exactly.
+    pub(crate) request_digest: String,
 }
 
 /// A customer reference is a bank-chosen pseudonym: short, printable, no spaces.
@@ -103,11 +107,31 @@ fn is_token_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-')
 }
 
-fn rfc3339(unix: i64) -> String {
+fn rfc3339(unix: i64) -> Result<String, BankErrorKind> {
     OffsetDateTime::from_unix_timestamp(unix)
         .ok()
         .and_then(|moment| moment.format(&Rfc3339).ok())
-        .unwrap_or_default()
+        .ok_or(BankErrorKind::TemporarilyUnavailable)
+}
+
+impl ValidEnrollment {
+    /// SHA-256 over the customer reference, the consent, the format and the photo bytes, each
+    /// length-prefixed so no two requests share a digest by shifting bytes between fields.
+    pub(crate) fn digest(&self) -> String {
+        let mut hasher = Sha256::new();
+        let mut field = |bytes: &[u8]| {
+            hasher.update((bytes.len() as u64).to_be_bytes());
+            hasher.update(bytes);
+        };
+
+        field(self.customer_ref.as_bytes());
+        field(self.consent.version.as_bytes());
+        field(&self.consent.granted_at_unix.to_be_bytes());
+        field(&(self.format as i32).to_be_bytes());
+        field(&self.photo);
+
+        STANDARD.encode(hasher.finalize())
+    }
 }
 
 impl EnrollmentRequestJson {
@@ -129,7 +153,7 @@ impl EnrollmentRequestJson {
             .map_err(|_| BankErrorKind::InvalidRequest)?
             .unix_timestamp();
 
-        if granted_at > now_unix + CONSENT_SKEW_SECONDS {
+        if granted_at > now_unix.saturating_add(CONSENT_SKEW_SECONDS) {
             return Err(BankErrorKind::InvalidRequest);
         }
 
@@ -173,16 +197,16 @@ impl EnrollmentStatusJson {
     pub(crate) fn new(
         customer_ref: &str,
         record: &CustomerRecord,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, BankErrorKind> {
+        Ok(Self {
             customer_ref: customer_ref.to_owned(),
             user_id: record.user_id.to_string(),
             status: "enrolled",
-            enrolled_at: rfc3339(record.enrolled_at_unix),
+            enrolled_at: rfc3339(record.enrolled_at_unix)?,
             consent: ConsentView {
                 version: record.consent.version.clone(),
-                granted_at: rfc3339(record.consent.granted_at_unix),
+                granted_at: rfc3339(record.consent.granted_at_unix)?,
             },
-        }
+        })
     }
 }

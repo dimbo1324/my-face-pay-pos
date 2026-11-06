@@ -16,6 +16,7 @@ pub use customers::Consent;
 pub use customers::CustomerRecord;
 pub use customers::CustomerRegistry;
 pub use customers::InMemoryCustomerRegistry;
+pub use customers::RegistryClock;
 pub use directory::AuditRecord;
 pub use directory::Directory;
 pub use directory::NewTemplate;

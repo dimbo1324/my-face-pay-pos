@@ -91,14 +91,17 @@ pub trait Directory: Send + Sync + 'static {
         template: &NewTemplate,
     ) -> Result<(), StoreError>;
 
-    /// Marks one template revoked; returns it so its vector can be removed.
+    /// Marks one template revoked and returns it while its vector is not yet confirmed
+    /// removed (see [`Directory::mark_vectors_removed`]). Calling it again after a failed
+    /// removal returns the same template, so the removal can be retried.
     async fn revoke_template(
         &self,
         tenant_id: Uuid,
         template_id: Uuid,
     ) -> Result<Option<TemplateRecord>, StoreError>;
 
-    /// Revokes every active template of a user.
+    /// Revokes every active template of a user and returns all of the user's revoked
+    /// templates whose vectors are not yet confirmed removed.
     async fn revoke_user_templates(
         &self,
         tenant_id: Uuid,
@@ -106,11 +109,28 @@ pub trait Directory: Send + Sync + 'static {
     ) -> Result<Vec<TemplateRecord>, StoreError>;
 
     /// Erases a user: clears the name, revokes every template, keeps the row for audit.
+    /// Returns the templates whose vectors are not yet confirmed removed, including those
+    /// left by an earlier erase that failed half way.
     async fn erase_user(
         &self,
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError>;
+
+    /// Which of these templates are active. A vector whose template is not in the answer
+    /// must never be treated as a candidate, even while its removal is pending.
+    async fn active_templates(
+        &self,
+        tenant_id: Uuid,
+        template_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, StoreError>;
+
+    /// Records that the vectors of these revoked templates are gone from the index.
+    async fn mark_vectors_removed(
+        &self,
+        tenant_id: Uuid,
+        template_ids: &[Uuid],
+    ) -> Result<(), StoreError>;
 
     async fn record_audit(
         &self,

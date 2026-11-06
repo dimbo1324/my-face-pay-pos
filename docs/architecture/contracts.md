@@ -68,19 +68,27 @@ gateway ──[JetStream facepay.audit.v1.event]──▶ audit-service
 gateway ──▶ bank: 201 { userId, status: "enrolled" }
 ```
 
-- Authentication: the `X-Api-Key` header against a configured secret (at least 32 characters,
-  `Secret` type, only a digest is kept, compared in constant time, never logged); wrong keys
-  are throttled. No nonce: the channel is not a terminal channel.
+- Authentication: the `X-Api-Key` header against a configured secret (256 random bits as 43
+  base64url or 64 hex characters, `Secret` type, only a digest is kept, compared in constant
+  time, never logged), checked before the body is read. A peer with too many wrong keys is
+  locked out before its key is compared; the lockout is audited, further refusals are
+  counted. No nonce: the channel is not a terminal channel. The listener serves plain HTTP,
+  so it refuses a non-loopback address unless `allow_plaintext_http` is set.
 - Errors are RFC 9457 problems. `409`: `customer_already_enrolled`, `face_already_enrolled`
   (never names the other customer), `idempotency_key_reused`. `422`: `consent_required`,
   `invalid_image`, `no_face`, `several_faces`, `quality`, `liveness`.
 - Idempotency: `Idempotency-Key` is required on enrollment; the first success is stored in the
-  JetStream key-value bucket `FACEPAY_IDEMPOTENCY` for 24 hours.
+  JetStream key-value bucket `FACEPAY_IDEMPOTENCY` for 24 hours together with a SHA-256 of
+  the request. A retry must repeat the request exactly and the enrollment must still exist.
 - The photo exists in memory for one request. It is never stored, logged or audited; the
   worker bounds bytes and pixels, and NATS needs `max_payload` above the photo size
   (`deploy/nats/nats.conf` sets 8 MB).
 - `DELETE /bank/v1/enrollments/{customerRef}` runs the existing erase flow (templates removed
   from Qdrant and PostgreSQL), then removes the link; the consent record stays as evidence.
+  Erasure is resumable: `templates.vector_removed_at` records that a vector is gone, the erase
+  returns every revoked template whose vector is not yet confirmed removed, and the link is
+  found whatever the state of its user. Identification and enrollment ignore any vector whose
+  template is no longer active in PostgreSQL, even while its removal is pending.
 - Fail closed: the server liveness model is not cleared yet, so every enrollment is refused
   with `422 liveness` until one exists.
 - The `demo` feature of the gateway (debug builds only, never in an image) serves the bank

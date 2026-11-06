@@ -21,12 +21,28 @@ fn locked<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, StoreErro
         .map_err(|_| StoreError::Database("lock poisoned".to_owned()))
 }
 
+#[derive(Debug)]
+struct StoredTemplate {
+    template: NewTemplate,
+    revoked: bool,
+    vector_removed: bool,
+}
+
+impl StoredTemplate {
+    fn pending_record(&self) -> Option<TemplateRecord> {
+        (self.revoked && !self.vector_removed).then(|| TemplateRecord {
+            id: self.template.id,
+            collection: self.template.collection.clone(),
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 struct DirectoryState {
     terminals: HashMap<String, TerminalRecord>,
     tenants: HashMap<Uuid, TenantRecord>,
     users: HashMap<Uuid, (Uuid, Option<String>, bool)>,
-    templates: Vec<(NewTemplate, bool)>,
+    templates: Vec<StoredTemplate>,
     audit: Vec<AuditRecord>,
 }
 
@@ -95,7 +111,7 @@ impl InMemoryDirectory {
                 state
                     .templates
                     .iter()
-                    .filter(|(_, revoked)| !revoked)
+                    .filter(|stored| !stored.revoked)
                     .count()
             })
             .unwrap_or_default()
@@ -159,9 +175,11 @@ impl Directory for InMemoryDirectory {
         &self,
         template: &NewTemplate,
     ) -> Result<(), StoreError> {
-        locked(&self.state)?
-            .templates
-            .push((template.clone(), false));
+        locked(&self.state)?.templates.push(StoredTemplate {
+            template: template.clone(),
+            revoked: false,
+            vector_removed: false,
+        });
 
         Ok(())
     }
@@ -176,16 +194,13 @@ impl Directory for InMemoryDirectory {
         Ok(state
             .templates
             .iter_mut()
-            .find(|(template, revoked)| {
-                template.id == template_id && template.tenant_id == tenant_id && !revoked
+            .find(|stored| {
+                stored.template.id == template_id && stored.template.tenant_id == tenant_id
             })
-            .map(|(template, revoked)| {
-                *revoked = true;
+            .and_then(|stored| {
+                stored.revoked = true;
 
-                TemplateRecord {
-                    id: template.id,
-                    collection: template.collection.clone(),
-                }
+                stored.pending_record()
             }))
     }
 
@@ -195,19 +210,16 @@ impl Directory for InMemoryDirectory {
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError> {
         let mut state = locked(&self.state)?;
-        let mut revoked_now = Vec::new();
+        let mut pending = Vec::new();
 
-        for (template, revoked) in &mut state.templates {
-            if template.user_id == user_id && template.tenant_id == tenant_id && !*revoked {
-                *revoked = true;
-                revoked_now.push(TemplateRecord {
-                    id: template.id,
-                    collection: template.collection.clone(),
-                });
+        for stored in &mut state.templates {
+            if stored.template.user_id == user_id && stored.template.tenant_id == tenant_id {
+                stored.revoked = true;
+                pending.extend(stored.pending_record());
             }
         }
 
-        Ok(revoked_now)
+        Ok(pending)
     }
 
     async fn erase_user(
@@ -227,6 +239,40 @@ impl Directory for InMemoryDirectory {
         }
 
         Ok(revoked)
+    }
+
+    async fn active_templates(
+        &self,
+        tenant_id: Uuid,
+        template_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, StoreError> {
+        Ok(locked(&self.state)?
+            .templates
+            .iter()
+            .filter(|stored| {
+                !stored.revoked
+                    && stored.template.tenant_id == tenant_id
+                    && template_ids.contains(&stored.template.id)
+            })
+            .map(|stored| stored.template.id)
+            .collect())
+    }
+
+    async fn mark_vectors_removed(
+        &self,
+        tenant_id: Uuid,
+        template_ids: &[Uuid],
+    ) -> Result<(), StoreError> {
+        for stored in &mut locked(&self.state)?.templates {
+            if stored.revoked
+                && stored.template.tenant_id == tenant_id
+                && template_ids.contains(&stored.template.id)
+            {
+                stored.vector_removed = true;
+            }
+        }
+
+        Ok(())
     }
 
     async fn record_audit(
