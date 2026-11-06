@@ -1,45 +1,25 @@
-# Task: S2 (what can be done without terminals) and S3 (backend on test vectors)
+# Task: S4 — server-side face models
 
 ## Preparation
 
-+ Orientation: ROADMAP S2/S3, contracts from S1, owner decision on the crop (2026-11-06)
+[ ] Orientation: ROADMAP S4, biometric-worker traits, owner decisions (Uruguay, terminals late)
+[ ] Licence audit of candidate weights (YuNet, SFace, AuraFace, MiniFASNet) recorded in models-storage/README.md
+[ ] Checksum-verifying fetch script; model binaries stay git-ignored
 
-## Implementation — S2
+## Implementation
 
-+ cargo xtask device-report: adb collection, tested parsers, raw dumps kept next to the report
-+ docs/architecture/device-passport.md: what to collect, what the owner provides, camera/resolution/runtime/Keystore criteria
-
-## Implementation — S3
-
-+ facepay-messaging: Transport (NATS, in-memory), typed Bus, typed_handler, JetStream nonce store
-+ facepay-store: Directory (PostgreSQL) and VectorIndex (Qdrant) with in-memory twins
-+ facepay-platform: Secret type, per-service config loader, ServiceRuntime::run_with
-+ biometric-worker: crop validation, server liveness, embedding behind traits; binary fails closed without a model
-+ identity-service: identify, enroll with duplicate detection, revoke, erase; thresholds only from configuration
-+ audit-service: JetStream consumer into the append-only table, ack after store
-+ gateway: terminal API, replay guard, rate limit, validation, problem+json, audit events
-+ facepay-e2e: same scenarios on in-memory parts and on NATS + PostgreSQL + Qdrant containers
-+ cargo xtask db-migrate; compose environment for identity and audit; docs, ROADMAP, decisions log
+[ ] OnnxEmbedder (SFace, 112x112 RGB, 128-dim) behind the Embedder trait
+[ ] Liveness: a licence-cleared model only; otherwise the worker stays fail-closed
+[ ] Worker main.rs loads models from configuration, refuses to start if missing or checksum differs
+[ ] Identity-service model settings consistent with the worker (id, version, dimension)
 
 ## Verification
 
-+ cargo clippy --workspace --all-targets --all-features -D warnings: clean
-+ unit tests of every new crate and service; e2e in-memory and on real infrastructure (found and fixed a real mismatch: model dimension vs the schema CHECK)
-+ cargo deny: licences, bans, sources ok; one recorded advisory exception (dev-only, unmaintained)
-+ cargo xtask gate green
-
-- Not verified: device-report against a real terminal (none connected); the parsers are tested on sample text only
-- Not verified: images of identity/audit built and run in compose (only the compose file is validated)
-
-## Debt recorded, not hidden
-
-- Gateway has no TLS acceptor (mTLS, S7); it starts only in debug builds with dev_fingerprint
-- Enrollment idempotency is cached per gateway process (shared bucket, S7)
-- Face and liveness models do not exist yet (S4); thresholds are uncalibrated (S8)
-- Audit publish is fire-and-forget (core NATS into the AUDIT stream), no publish ack
-- PostgreSQL connections are not yet TLS-protected
+[ ] Tests with the real model (same vs different face sanity), skipped loudly when the file is absent
+[ ] Latency and memory measured on the server
+[ ] cargo xtask gate green
 
 ## Completion
 
-+ Committed on feat/s2-s3-backend
-- Merge into main and push: waiting for the owner's go-ahead
+[ ] Docs: ROADMAP S4 status, overview, open-questions (Uruguay, terminals late, licence decisions)
+[ ] Committed on feat/s4-models; merge and push wait for the owner
