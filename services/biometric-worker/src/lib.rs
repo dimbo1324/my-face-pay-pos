@@ -48,21 +48,86 @@ pub const SERVICE: &str = "biometric-worker";
 #[derive(Debug, serde::Deserialize)]
 pub struct ServiceConfig {
     pub nats_url: String,
+    /// The reference embedding model (`SFace`) and the SHA-256 its file must have.
     pub model_path: std::path::PathBuf,
     pub model_sha256: String,
     pub model_id: String,
     pub model_version: String,
+    /// Length of the embedding the model must produce.
     pub dimension: u32,
+    /// Quality a crop must reach: detector confidence (0..1) and Laplacian-variance sharpness.
     pub min_face_confidence: f32,
     pub min_sharpness: f32,
+    /// The face detector (`YuNet`) and the SHA-256 its file must have.
     pub detector_model_path: std::path::PathBuf,
     pub detector_model_sha256: String,
+    /// Detector score (0..1) a face needs to count, and the overlap (0..1) above which two
+    /// detections are one face.
     pub detector_score_threshold: f32,
     pub detector_nms_threshold: f32,
+    /// Largest photo file accepted, in bytes. Half of the NATS `max_payload` is the most the
+    /// gateway can forward.
     pub max_photo_bytes: usize,
+    /// Largest photo accepted, as `width * height`; guards against decompression bombs.
     pub max_photo_pixels: u64,
+    /// Shortest side of a face box, in pixels, below which the face is too small.
     pub min_face_side: f32,
+    /// Photos decoded and detected at the same time (at least 1).
     pub photo_concurrency: usize,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("worker setting {0} is out of range")]
+    Setting(&'static str),
+    #[error(
+        "max_photo_bytes {photo} exceeds half of the NATS max_payload ({payload}): a photo that large could not reach the worker"
+    )]
+    PhotoExceedsPayload { photo: usize, payload: usize },
+}
+
+impl ServiceConfig {
+    /// Checks the numeric settings that need no network. Call it before any model is loaded.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let finite_positive = |value: f32| value.is_finite() && value > 0.0;
+
+        if !finite_positive(self.min_face_side) {
+            return Err(ConfigError::Setting("min_face_side"));
+        }
+
+        if self.max_photo_bytes == 0 {
+            return Err(ConfigError::Setting("max_photo_bytes"));
+        }
+
+        if self.max_photo_pixels == 0 {
+            return Err(ConfigError::Setting("max_photo_pixels"));
+        }
+
+        if self.photo_concurrency == 0 {
+            return Err(ConfigError::Setting("photo_concurrency"));
+        }
+
+        Ok(())
+    }
+
+    /// Checks the photo limit against the NATS server's `max_payload`, known once connected.
+    pub fn check_nats_payload(
+        &self,
+        max_payload: usize,
+    ) -> Result<(), ConfigError> {
+        let half = max_payload
+            .checked_div(2)
+            .ok_or(ConfigError::Setting("max_payload"))?;
+
+        if self.max_photo_bytes > half {
+            return Err(ConfigError::PhotoExceedsPayload {
+                photo: self.max_photo_bytes,
+                payload: max_payload,
+            });
+        }
+
+        Ok(())
+    }
 }
 
 /// Loads and verifies both models, connects NATS and answers extraction requests until
@@ -71,12 +136,14 @@ pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    config.validate()?;
+
     let embedder = SfaceEmbedder::load(
         &config.model_path,
         &config.model_sha256,
         facepay_proto::facepay::common::v1::ModelRef {
-            model_id: config.model_id,
-            model_version: config.model_version,
+            model_id: config.model_id.clone(),
+            model_version: config.model_version.clone(),
             dimension: config.dimension,
         },
     )?;
@@ -107,8 +174,11 @@ pub async fn run(
         )
         .with_normalizer(Arc::new(normalizer), config.photo_concurrency),
     );
-    let transport =
-        facepay_messaging::NatsTransport::new(facepay_messaging::connect(&config.nats_url).await?);
+    let client = facepay_messaging::connect(&config.nats_url).await?;
+
+    config.check_nats_payload(client.server_info().max_payload)?;
+
+    let transport = facepay_messaging::NatsTransport::new(client);
 
     for (subject, handler) in handlers(engine) {
         transport.serve(subject.name(), handler).await?;
