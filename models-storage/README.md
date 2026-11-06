@@ -3,8 +3,16 @@
 Model files are **never committed** (`*.onnx`, `*.tflite`, `*.pt`, … are git-ignored).
 `python -I models-storage/fetch_models.py` downloads the registered files into
 `models-storage/cache/` and verifies the SHA-256 below; a file with a wrong checksum is
-deleted. From there they are mounted into `biometric-worker` (server) or copied into
-`mobile-app/app/src/main/assets/models/` (terminal).
+deleted. From there they are mounted into `biometric-worker` (server) or packaged into the
+APK (terminal).
+
+`models-storage/models.json` is the machine-readable form of the register: file name, URL
+and SHA-256. Both `fetch_models.py` and the Android build read it, so a checksum is
+changed in `models.json` and in the register table below in the same commit. The Android
+build (`mobile-app/gradle/models.gradle.kts`) packages every entry that has an
+`androidAsset` into the generated assets of each variant, fetching the file when the
+cache lacks it and failing the build on a missing or mismatching checksum. Nobody copies
+a model into `src/main/assets` by hand.
 
 A model may be used only after the licence of its **weights** (not just its code) is
 confirmed for closed commercial distribution.
