@@ -177,11 +177,11 @@
       <h1>Face enrollment</h1>
 
       <section aria-labelledby="setup-title">
-        <h2 id="setup-title">Customer and partner access</h2>
+        <h2 id="setup-title">Customer and API access</h2>
         <label for="customer-ref">Customer reference</label>
         <input id="customer-ref" type="text" autocomplete="off" maxlength="128" spellcheck="false" />
-        <label for="partner-key">Partner key</label>
-        <input id="partner-key" type="password" autocomplete="off" spellcheck="false" />
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" autocomplete="off" spellcheck="false" />
         <p class="hint">The key stays in this page's memory only and is cleared on reload.</p>
       </section>
 
@@ -247,15 +247,35 @@
           "The photo quality is too low. Use even lighting, look straight at the camera and retake it.",
         liveness:
           "The liveness check was not passed. Use a live camera view, not a picture or a screen.",
-        duplicate: "This customer reference is already enrolled.",
-        unauthorized: "The partner key was not accepted.",
+        api_key_invalid: "The API key was not accepted. Check it and try again.",
+        customer_already_enrolled:
+          "This customer reference is already enrolled. Delete it first to enroll again.",
+        face_already_enrolled: "This face is already enrolled for another customer.",
+        idempotency_key_reused:
+          "This attempt was already used for another customer reference. Reload the page and retry.",
+        consent_required: "The customer's consent is required. Tick the consent box.",
+        invalid_image: "The photo could not be read or exceeds the limits. Retake it.",
+        payload_too_large: "The photo is too large for the server. Retake it.",
+        invalid_request: "The request was rejected as malformed. Check the customer reference.",
+        enrollment_not_found: "This customer reference is not enrolled.",
         rate_limited: "Too many requests. Wait a moment and try again.",
+        temporarily_unavailable:
+          "The service is temporarily unavailable. Nothing was confirmed; try again later.",
       };
 
+      const CUSTOMER_REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+
       class ApiResult {
-        constructor(status, body) {
+        constructor(status, body, replayed) {
           this.status = status;
           this.body = body;
+          this.replayed = replayed;
+        }
+
+        get retryAfterSeconds() {
+          return this.body && Number.isInteger(this.body.retryAfterSeconds)
+            ? this.body.retryAfterSeconds
+            : null;
         }
 
         get code() {
@@ -272,11 +292,11 @@
       }
 
       class BankApi {
-        constructor(partnerKeyProvider) {
-          this.partnerKeyProvider = partnerKeyProvider;
+        constructor(apiKeyProvider) {
+          this.apiKeyProvider = apiKeyProvider;
         }
 
-        enroll(customerRef, photoBase64) {
+        enroll(customerRef, photoBase64, consentAt) {
           return this.send("POST", "/bank/v1/enrollments", {
             "Idempotency-Key": crypto.randomUUID(),
             "Content-Type": "application/json",
@@ -285,7 +305,7 @@
             consent: {
               granted: true,
               version: CONSENT_VERSION,
-              grantedAt: new Date().toISOString(),
+              grantedAt: consentAt,
             },
             photo: { format: "jpeg", dataBase64: photoBase64 },
           }));
@@ -309,7 +329,7 @@
           try {
             const response = await fetch(path, {
               method: method,
-              headers: Object.assign({ "X-Partner-Key": this.partnerKeyProvider() }, extraHeaders),
+              headers: Object.assign({ "X-Api-Key": this.apiKeyProvider() }, extraHeaders),
               body: body,
               cache: "no-store",
               credentials: "omit",
@@ -322,7 +342,11 @@
             } catch (ignored) {
               parsed = null;
             }
-            return new ApiResult(response.status, parsed);
+            return new ApiResult(
+              response.status,
+              parsed,
+              response.headers.get("Idempotent-Replayed") === "true",
+            );
           } finally {
             clearTimeout(timer);
           }
@@ -413,7 +437,7 @@
       class DemoPage {
         constructor() {
           this.customerRef = document.getElementById("customer-ref");
-          this.partnerKey = document.getElementById("partner-key");
+          this.apiKey = document.getElementById("api-key");
           this.consent = document.getElementById("consent");
           this.startButton = document.getElementById("start-camera");
           this.captureButton = document.getElementById("capture");
@@ -426,8 +450,9 @@
             document.getElementById("preview"),
             document.getElementById("still"),
           );
-          this.api = new BankApi(() => this.partnerKey.value.trim());
+          this.api = new BankApi(() => this.apiKey.value.trim());
           this.photoBase64 = null;
+          this.consentAt = null;
           this.busy = false;
           document.getElementById("consent-text").textContent = CONSENT_TEXT;
         }
@@ -439,7 +464,10 @@
           this.enrollButton.addEventListener("click", () => this.enroll());
           this.checkButton.addEventListener("click", () => this.checkStatus());
           this.deleteButton.addEventListener("click", () => this.deleteEnrollment());
-          [this.customerRef, this.partnerKey, this.consent].forEach((field) => {
+          this.consent.addEventListener("change", () => {
+            this.consentAt = this.consent.checked ? new Date().toISOString() : null;
+          });
+          [this.customerRef, this.apiKey, this.consent].forEach((field) => {
             field.addEventListener("input", () => this.refresh());
             field.addEventListener("change", () => this.refresh());
           });
@@ -453,7 +481,7 @@
             this.consent.checked &&
             hasPhoto &&
             this.customerRef.value.trim() !== "" &&
-            this.partnerKey.value.trim() !== "";
+            this.apiKey.value.trim() !== "";
           this.enrollButton.disabled = this.busy || !ready;
           this.captureButton.disabled = this.busy || !this.camera.running;
           this.startButton.disabled = this.busy || this.camera.running || hasPhoto;
@@ -524,18 +552,21 @@
 
         requireCustomerRef() {
           const value = this.customerRef.value.trim();
-          if (value === "") {
-            this.status.show("error", "Enter the customer reference first.");
+          if (!CUSTOMER_REF_PATTERN.test(value)) {
+            this.status.show(
+              "error",
+              "Enter a customer reference of 1 to 128 characters: letters, digits, dot, underscore, colon or hyphen.",
+            );
             this.customerRef.focus();
             return null;
           }
           return value;
         }
 
-        requirePartnerKey() {
-          if (this.partnerKey.value.trim() === "") {
-            this.status.show("error", "Enter the partner key first.");
-            this.partnerKey.focus();
+        requireApiKey() {
+          if (this.apiKey.value.trim() === "") {
+            this.status.show("error", "Enter the API key first.");
+            this.apiKey.focus();
             return false;
           }
           return true;
@@ -566,17 +597,11 @@
         }
 
         describeFailure(result) {
-          if (result.status === 401 || result.status === 403) {
-            return MESSAGES_BY_CODE.unauthorized;
-          }
-          if (result.status === 429) {
-            return MESSAGES_BY_CODE.rate_limited;
-          }
-          if (result.status === 409) {
-            return MESSAGES_BY_CODE.duplicate;
-          }
           const known = result.code !== null ? MESSAGES_BY_CODE[result.code] : undefined;
           if (known !== undefined) {
+            if (result.code === "rate_limited" && result.retryAfterSeconds !== null) {
+              return known + " Retry in " + result.retryAfterSeconds + " s.";
+            }
             return known;
           }
           const title = result.title !== null ? result.title : "Request failed (HTTP " + result.status + ")";
@@ -585,16 +610,16 @@
         }
 
         enroll() {
-          if (!this.consent.checked) {
+          if (!this.consent.checked || this.consentAt === null) {
             this.status.show("error", "Consent is required.");
             return Promise.resolve();
           }
           const customerRef = this.requireCustomerRef();
-          if (customerRef === null || !this.requirePartnerKey() || this.photoBase64 === null) {
+          if (customerRef === null || !this.requireApiKey() || this.photoBase64 === null) {
             return Promise.resolve();
           }
           return this.run(async () => {
-            const result = await this.api.enroll(customerRef, this.photoBase64);
+            const result = await this.api.enroll(customerRef, this.photoBase64, this.consentAt);
             if (
               result.status === 201 &&
               result.body &&
@@ -602,7 +627,12 @@
               result.body.status === "enrolled"
             ) {
               this.discardPhoto();
-              this.status.show("ok", "Enrolled. The customer can now be identified by face.");
+              this.status.show(
+                "ok",
+                result.replayed
+                  ? "Enrolled. This repeats the answer to an earlier identical attempt."
+                  : "Enrolled. The customer can now be identified by face.",
+              );
               return;
             }
             this.status.show("error", this.describeFailure(result));
@@ -611,14 +641,14 @@
 
         checkStatus() {
           const customerRef = this.requireCustomerRef();
-          if (customerRef === null || !this.requirePartnerKey()) {
+          if (customerRef === null || !this.requireApiKey()) {
             return Promise.resolve();
           }
           return this.run(async () => {
             const result = await this.api.status(customerRef);
             if (result.status === 200 && result.body && typeof result.body.status === "string") {
               this.status.show("ok", "Enrollment status: " + result.body.status + ".");
-            } else if (result.status === 404) {
+            } else if (result.code === "enrollment_not_found") {
               this.status.show("", "This customer reference is not enrolled.");
             } else {
               this.status.show("error", this.describeFailure(result));
@@ -628,7 +658,7 @@
 
         deleteEnrollment() {
           const customerRef = this.requireCustomerRef();
-          if (customerRef === null || !this.requirePartnerKey()) {
+          if (customerRef === null || !this.requireApiKey()) {
             return Promise.resolve();
           }
           const confirmed = window.confirm(
@@ -642,7 +672,7 @@
             const result = await this.api.remove(customerRef);
             if (result.status === 204) {
               this.status.show("ok", "The enrollment was deleted.");
-            } else if (result.status === 404) {
+            } else if (result.code === "enrollment_not_found") {
               this.status.show("", "Nothing to delete: this customer reference is not enrolled.");
             } else {
               this.status.show("error", this.describeFailure(result));
