@@ -5,17 +5,17 @@ import androidx.camera.core.ImageProxy
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
 import com.company.pos.ai.PipelineResult
-import com.company.pos.ai.bestshot.BestShotCandidate
-import com.company.pos.ai.liveness.LivenessResult
 import com.company.pos.ai.model.FaceBoundingBox
-import com.company.pos.data.api.VerifyResponse
-import com.company.pos.data.network.NetworkResult
-import com.company.pos.data.repository.BiometricRepository
+import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.domain.Currency
+import com.company.pos.domain.FaceCapture
+import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
+import com.company.pos.domain.RefusalReason
 import com.company.pos.testing.MainDispatcherRule
 import com.company.pos.testing.RecordingRepository
 import com.company.pos.testing.ScriptedFrameProcessor
+import com.company.pos.testing.testCapture
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import io.mockk.mockk
 import io.mockk.verify
@@ -52,12 +52,7 @@ class PaymentViewModelTest {
         right: Float = 440f,
     ) = PipelineResult.FaceDetected(FaceBoundingBox(RectF(left, 100f, right, 400f), 0.9f), 640, 480)
 
-    private fun completed() =
-        PipelineResult.Completed(
-            bestShot = mockk<BestShotCandidate>(relaxed = true),
-            liveness = mockk<LivenessResult>(relaxed = true),
-            embedding = floatArrayOf(0.1f, 0.2f),
-        )
+    private fun completed() = PipelineResult.Completed(testCapture())
 
     @Test
     fun `frames before the checkout begins are closed and ignored`() =
@@ -127,7 +122,7 @@ class PaymentViewModelTest {
         }
 
     @Test
-    fun `a completed best shot is authorised with the amount and transaction id`() =
+    fun `a completed best shot is identified under the transaction id`() =
         runTest(main.dispatcher) {
             viewModel.begin(amount, mirrored = true)
             processor.enqueue(completed())
@@ -135,7 +130,7 @@ class PaymentViewModelTest {
             viewModel.onFrame(frame())
             advanceUntilIdle()
 
-            assertEquals(listOf(amount to "tx-2"), repository.requests)
+            assertEquals(listOf("tx-2"), repository.requests)
         }
 
     @Test
@@ -148,7 +143,7 @@ class PaymentViewModelTest {
                 viewModel.onFrame(frame())
                 runCurrent()
 
-                assertEquals(Phase.Success("Martina", "•• 4821"), viewModel.state.value.phase)
+                assertEquals(Phase.Success("Martina", "1f9c2b7a"), viewModel.state.value.phase)
 
                 advanceTimeBy(timing.successHoldMs + 1)
 
@@ -158,9 +153,9 @@ class PaymentViewModelTest {
         }
 
     @Test
-    fun `a decline shows a failure that times out as unpaid`() =
+    fun `a not found answer shows a failure that times out as unpaid`() =
         runTest(main.dispatcher) {
-            repository.result = RecordingRepository.declined(VerifyResponse.STATUS_INSUFFICIENT_FUNDS)
+            repository.outcome = IdentificationOutcome.NotFound
             viewModel.begin(amount, mirrored = true)
             processor.enqueue(completed())
 
@@ -168,7 +163,7 @@ class PaymentViewModelTest {
                 viewModel.onFrame(frame())
                 runCurrent()
 
-                assertEquals(Phase.Failure(FailureReason.INSUFFICIENT_FUNDS), viewModel.state.value.phase)
+                assertEquals(Phase.Failure(FailureReason.NOT_FOUND), viewModel.state.value.phase)
 
                 advanceTimeBy(timing.failureTimeoutMs + 1)
 
@@ -177,16 +172,16 @@ class PaymentViewModelTest {
         }
 
     @Test
-    fun `failed liveness is reported as not recognised`() =
+    fun `a server liveness refusal is reported as a liveness failure`() =
         runTest(main.dispatcher) {
+            repository.outcome = IdentificationOutcome.Refused(RefusalReason.LIVENESS)
             viewModel.begin(amount, mirrored = true)
-            processor.enqueue(PipelineResult.LivenessFailed(mockk(relaxed = true)))
+            processor.enqueue(completed())
 
             viewModel.onFrame(frame())
             runCurrent()
 
-            assertEquals(Phase.Failure(FailureReason.NOT_RECOGNIZED), viewModel.state.value.phase)
-            assertTrue(repository.requests.isEmpty())
+            assertEquals(Phase.Failure(FailureReason.LIVENESS), viewModel.state.value.phase)
         }
 
     @Test
@@ -206,8 +201,9 @@ class PaymentViewModelTest {
     @Test
     fun `frames are dropped while a decision is on screen`() =
         runTest(main.dispatcher) {
+            repository.outcome = IdentificationOutcome.Ambiguous
             viewModel.begin(amount, mirrored = true)
-            processor.enqueue(PipelineResult.LivenessFailed(mockk(relaxed = true)))
+            processor.enqueue(completed())
             viewModel.onFrame(frame())
             runCurrent()
 
@@ -217,14 +213,15 @@ class PaymentViewModelTest {
             runCurrent()
 
             verify(exactly = 1) { late.close() }
-            assertEquals(Phase.Failure(FailureReason.NOT_RECOGNIZED), viewModel.state.value.phase)
+            assertEquals(Phase.Failure(FailureReason.AMBIGUOUS), viewModel.state.value.phase)
         }
 
     @Test
     fun `retry starts a fresh attempt for the same amount`() =
         runTest(main.dispatcher) {
+            repository.outcome = IdentificationOutcome.Ambiguous
             viewModel.begin(amount, mirrored = true)
-            processor.enqueue(PipelineResult.LivenessFailed(mockk(relaxed = true)))
+            processor.enqueue(completed())
             viewModel.onFrame(frame())
             runCurrent()
 
@@ -259,16 +256,16 @@ class PaymentViewModelTest {
         }
 
     @Test
-    fun `network failures map to no connection`() =
+    fun `transport failures map to unavailable`() =
         runTest(main.dispatcher) {
-            repository.result = NetworkResult.Timeout
+            repository.outcome = IdentificationOutcome.Refused(RefusalReason.UNAVAILABLE)
             viewModel.begin(amount, mirrored = true)
             processor.enqueue(completed())
 
             viewModel.onFrame(frame())
             runCurrent()
 
-            assertEquals(Phase.Failure(FailureReason.NO_CONNECTION), viewModel.state.value.phase)
+            assertEquals(Phase.Failure(FailureReason.UNAVAILABLE), viewModel.state.value.phase)
         }
 
     @Test
@@ -276,7 +273,7 @@ class PaymentViewModelTest {
         assertTrue(Phase.WaitingForFace.acceptsFrames)
         assertTrue(Phase.Aligning(null).acceptsFrames)
         assertTrue(!Phase.Processing.acceptsFrames && !Phase.Processing.isFinal)
-        assertTrue(Phase.Success(null, null).isFinal)
+        assertTrue(Phase.Success(null, "ref").isFinal)
         assertTrue(Phase.Failure(FailureReason.UNKNOWN).isFinal)
         assertEquals(240f, FaceBox(200f, 100f, 440f, 400f).width)
         assertEquals(300f, FaceBox(200f, 100f, 440f, 400f).height)
@@ -302,14 +299,13 @@ class PaymentViewModelTest {
     @Test
     fun `a result arriving after cancel does not reopen the checkout`() =
         runTest(main.dispatcher) {
-            val answer = CompletableDeferred<NetworkResult<VerifyResponse>>()
+            val answer = CompletableDeferred<IdentificationOutcome>()
             val slow =
-                object : BiometricRepository {
-                    override suspend fun verifyFace(
-                        embedding: FloatArray,
-                        amount: Money,
-                        transactionId: String,
-                    ): NetworkResult<VerifyResponse> = answer.await()
+                object : IdentificationRepository {
+                    override suspend fun identify(
+                        capture: FaceCapture,
+                        requestId: String,
+                    ): IdentificationOutcome = answer.await()
                 }
             val checkout = PaymentViewModel(processor, slow, timing) { "tx" }
 

@@ -2,16 +2,16 @@ package com.company.pos.ai
 
 import android.content.Context
 import androidx.camera.core.ImageProxy
-import com.company.pos.ai.bestshot.BestShotCandidate
 import com.company.pos.ai.bestshot.BestShotSelector
 import com.company.pos.ai.detector.FaceDetector
-import com.company.pos.ai.embedder.FaceEmbedder
 import com.company.pos.ai.liveness.LivenessDetector
-import com.company.pos.ai.liveness.LivenessResult
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.domain.FaceCapture
+import com.company.pos.domain.QualityScores
 import com.company.pos.utils.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 sealed interface PipelineResult {
     data object NoFaceDetected : PipelineResult
@@ -22,14 +22,9 @@ sealed interface PipelineResult {
         val frameHeight: Int,
     ) : PipelineResult
 
-    data class LivenessFailed(
-        val result: LivenessResult,
-    ) : PipelineResult
-
+    /** The best shot, ready to send: the aligned crop with its quality scores and liveness hint. */
     data class Completed(
-        val bestShot: BestShotCandidate,
-        val liveness: LivenessResult,
-        val embedding: FloatArray,
+        val capture: FaceCapture,
     ) : PipelineResult
 }
 
@@ -43,7 +38,8 @@ interface FaceFrameProcessor {
 }
 
 /**
- * On-device pipeline: face detection -> best shot -> liveness -> embedding. Heavy inference
+ * On-device pipeline: face detection -> best shot -> aligned 112x112 crop -> liveness hint.
+ * There is no embedding here: the server computes the only authoritative one. Heavy inference
  * runs on Dispatchers.Default, never on the main thread.
  */
 class BiometricPipeline(
@@ -52,7 +48,6 @@ class BiometricPipeline(
     private val detector = FaceDetector(context)
     private val bestShotSelector = BestShotSelector()
     private val livenessDetector = LivenessDetector(context)
-    private val embedder = FaceEmbedder(context)
 
     override fun startNewTransaction() {
         bestShotSelector.startNewSession()
@@ -77,13 +72,12 @@ class BiometricPipeline(
             val frameWidth = bitmap.width
             val frameHeight = bitmap.height
 
-            // Offer frame to BestShot selector
             val bestShot =
                 bestShotSelector.offerFrame(
                     frameBitmap = bitmap,
                     face = primaryFace,
-                    frameWidth = bitmap.width,
-                    frameHeight = bitmap.height,
+                    frameWidth = frameWidth,
+                    frameHeight = frameHeight,
                 )
 
             bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
@@ -92,26 +86,26 @@ class BiometricPipeline(
                 return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
             }
 
-            // Run Liveness check on the selected BestShot face crop
-            val livenessResult = livenessDetector.checkLiveness(bestShot.faceBitmap)
-            if (!livenessResult.isReal) {
-                return@withContext PipelineResult.LivenessFailed(livenessResult)
+            try {
+                val liveness = livenessDetector.readHint(bestShot.faceBitmap)
+                val quality =
+                    QualityScores(
+                        faceConfidence = bestShot.boundingBox.score.coerceIn(0f, 1f),
+                        sharpness = bestShot.quality.sharpnessScore.coerceAtLeast(0f),
+                        faceWidthRatio = (bestShot.boundingBox.rect.width() / frameWidth).coerceIn(0f, 1f),
+                    )
+
+                Timber.i("best shot ready: liveness_hint=%s", liveness.verdict)
+
+                PipelineResult.Completed(FaceCapture(ImageUtils.toRgb24(bestShot.faceBitmap), quality, liveness))
+            } finally {
+                bestShot.faceBitmap.recycle()
             }
-
-            // Extract 128/512-dimensional vector if Liveness passes
-            val vector = embedder.extractEmbedding(bestShot.faceBitmap)
-
-            return@withContext PipelineResult.Completed(
-                bestShot = bestShot,
-                liveness = livenessResult,
-                embedding = vector,
-            )
         }
 
     override fun release() {
         detector.release()
         bestShotSelector.reset()
         livenessDetector.release()
-        embedder.release()
     }
 }

@@ -22,11 +22,18 @@ class MainActivity : ComponentActivity() {
     private val container by lazy { (application as PosApplication).container }
 
     private val terminalViewModel: TerminalViewModel by viewModels {
-        viewModelFactory { initializer { TerminalViewModel(container.settingsStore) } }
+        viewModelFactory { initializer { TerminalViewModel(container.settingsStore, container.classicPayment) } }
     }
 
     private val paymentViewModel: PaymentViewModel by viewModels {
-        viewModelFactory { initializer { PaymentViewModel(container.faceProcessor, container.biometricRepository) } }
+        viewModelFactory {
+            initializer {
+                PaymentViewModel(
+                    container.faceProcessor,
+                    container.identificationRepository,
+                )
+            }
+        }
     }
 
     private lateinit var feedbackPlayer: FeedbackPlayer
@@ -37,7 +44,7 @@ class MainActivity : ComponentActivity() {
         enterKioskPresentation()
         feedbackPlayer = SoundPoolFeedbackPlayer(this, window.decorView)
 
-        val build = TerminalBuild(versionName = container.config.versionName, demo = container.config.useFakeBackend)
+        val build = TerminalBuild(versionName = container.config.versionName, demo = container.config.isDebug)
 
         setContent {
             TerminalRoute(

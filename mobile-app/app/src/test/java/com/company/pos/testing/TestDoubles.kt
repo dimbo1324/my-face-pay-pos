@@ -3,11 +3,13 @@ package com.company.pos.testing
 import androidx.camera.core.ImageProxy
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
-import com.company.pos.data.api.VerifyResponse
-import com.company.pos.data.network.NetworkResult
-import com.company.pos.data.repository.BiometricRepository
+import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.settings.SettingsStore
-import com.company.pos.domain.Money
+import com.company.pos.domain.CustomerReference
+import com.company.pos.domain.FaceCapture
+import com.company.pos.domain.IdentificationOutcome
+import com.company.pos.domain.LivenessHint
+import com.company.pos.domain.QualityScores
 import com.company.pos.domain.TerminalSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -79,30 +81,28 @@ class ScriptedFrameProcessor(
     }
 }
 
-/** Answers every verification with [result] and records what it was asked. */
+/** Answers every identification with [outcome] and records the request ids it was asked for. */
 class RecordingRepository(
-    var result: NetworkResult<VerifyResponse> = approved(),
-) : BiometricRepository {
-    val requests = mutableListOf<Pair<Money, String>>()
+    var outcome: IdentificationOutcome = approved(),
+) : IdentificationRepository {
+    val requests = mutableListOf<String>()
 
-    override suspend fun verifyFace(
-        embedding: FloatArray,
-        amount: Money,
-        transactionId: String,
-    ): NetworkResult<VerifyResponse> {
-        requests += amount to transactionId
+    override suspend fun identify(
+        capture: FaceCapture,
+        requestId: String,
+    ): IdentificationOutcome {
+        requests += requestId
 
-        return result
+        return outcome
     }
 
     companion object {
-        fun approved(
-            name: String? = "Martina",
-            mask: String? = "•• 4821",
-        ): NetworkResult<VerifyResponse> =
-            NetworkResult.Success(VerifyResponse(VerifyResponse.STATUS_AUTHORIZED, true, "t", "u", name, mask, null))
+        const val USER_ID = "1f9c2b7a-4d5e-4f60-8a71-92b3c4d5e6f7"
 
-        fun declined(status: String): NetworkResult<VerifyResponse> =
-            NetworkResult.Success(VerifyResponse(status, false, null, null, null, null, null))
+        fun approved(name: String? = "Martina"): IdentificationOutcome =
+            IdentificationOutcome.Matched(CustomerReference(USER_ID, name))
     }
 }
+
+fun testCapture(): FaceCapture =
+    FaceCapture(ByteArray(FaceCapture.CROP_BYTES), QualityScores(0.9f, 120f, 0.4f), LivenessHint.UNAVAILABLE)

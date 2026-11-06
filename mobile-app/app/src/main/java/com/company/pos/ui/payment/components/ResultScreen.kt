@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddShoppingCart
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,19 +66,25 @@ import kotlin.math.sin
 object FailureTexts {
     fun title(reason: FailureReason): Int =
         when (reason) {
-            FailureReason.NOT_RECOGNIZED -> R.string.fail_not_recognized_title
-            FailureReason.INSUFFICIENT_FUNDS -> R.string.fail_insufficient_title
-            FailureReason.DECLINED -> R.string.fail_declined_title
-            FailureReason.NO_CONNECTION -> R.string.fail_no_connection_title
+            FailureReason.NOT_FOUND -> R.string.fail_not_found_title
+            FailureReason.AMBIGUOUS -> R.string.fail_ambiguous_title
+            FailureReason.QUALITY -> R.string.fail_quality_title
+            FailureReason.LIVENESS -> R.string.fail_liveness_title
+            FailureReason.RATE_LIMITED -> R.string.fail_rate_limited_title
+            FailureReason.REPLAYED -> R.string.fail_replayed_title
+            FailureReason.UNAVAILABLE -> R.string.fail_unavailable_title
             FailureReason.UNKNOWN -> R.string.fail_unknown_title
         }
 
     fun subtitle(reason: FailureReason): Int =
         when (reason) {
-            FailureReason.NOT_RECOGNIZED -> R.string.fail_not_recognized_subtitle
-            FailureReason.INSUFFICIENT_FUNDS -> R.string.fail_insufficient_subtitle
-            FailureReason.DECLINED -> R.string.fail_declined_subtitle
-            FailureReason.NO_CONNECTION -> R.string.fail_no_connection_subtitle
+            FailureReason.NOT_FOUND -> R.string.fail_not_found_subtitle
+            FailureReason.AMBIGUOUS -> R.string.fail_ambiguous_subtitle
+            FailureReason.QUALITY -> R.string.fail_quality_subtitle
+            FailureReason.LIVENESS -> R.string.fail_liveness_subtitle
+            FailureReason.RATE_LIMITED -> R.string.fail_rate_limited_subtitle
+            FailureReason.REPLAYED -> R.string.fail_replayed_subtitle
+            FailureReason.UNAVAILABLE -> R.string.fail_unavailable_subtitle
             FailureReason.UNKNOWN -> R.string.fail_unknown_subtitle
         }
 }
@@ -87,6 +94,7 @@ data class ResultActions(
     val onRetry: () -> Unit,
     val onCancel: () -> Unit,
     val onNewSale: () -> Unit,
+    val onPayAnotherWay: () -> Unit,
 )
 
 /** Full-screen outcome of a checkout. */
@@ -109,7 +117,7 @@ fun ResultScreen(
         ) {
             when (phase) {
                 is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs, actions.onNewSale)
-                is Phase.Failure -> FailureContent(phase, amount, language, actions.onRetry, actions.onCancel)
+                is Phase.Failure -> FailureContent(phase, amount, language, actions)
                 else -> Unit
             }
         }
@@ -159,7 +167,7 @@ private fun ColumnScope.SuccessContent(
             AmountDisplay(money = amount, language = language, size = 48.sp)
             Spacer(Modifier.height(6.dp))
             Text(
-                text = successSubtitle(success.displayName, success.cardMask),
+                text = successSubtitle(success.displayName, success.reference),
                 style = PosTheme.type.body,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
@@ -182,8 +190,7 @@ private fun ColumnScope.FailureContent(
     failure: Phase.Failure,
     amount: Money,
     language: AppLanguage,
-    onRetry: () -> Unit,
-    onCancel: () -> Unit,
+    actions: ResultActions,
 ) {
     val colors = PosTheme.colors
     val description = stringResource(R.string.cd_failure)
@@ -232,14 +239,20 @@ private fun ColumnScope.FailureContent(
         },
         actions = {
             PrimaryButton(
+                text = stringResource(R.string.action_pay_another_way),
+                onClick = actions.onPayAnotherWay,
+                icon = Icons.Rounded.CreditCard,
+                modifier = Modifier.fillMaxWidth().testTag("result-pay-another-way"),
+            )
+            SecondaryButton(
                 text = stringResource(R.string.action_retry),
-                onClick = onRetry,
+                onClick = actions.onRetry,
                 icon = Icons.Rounded.Refresh,
                 modifier = Modifier.fillMaxWidth().testTag("result-retry"),
             )
             SecondaryButton(
                 text = stringResource(R.string.action_cancel),
-                onClick = onCancel,
+                onClick = actions.onCancel,
                 modifier = Modifier.fillMaxWidth().testTag("result-cancel"),
             )
         },
@@ -378,12 +391,12 @@ private fun CelebrationBurst(modifier: Modifier = Modifier) {
 @Composable
 private fun successSubtitle(
     displayName: String?,
-    cardMask: String?,
+    reference: String,
 ): String =
-    when {
-        displayName != null && cardMask != null -> stringResource(R.string.success_subtitle_full, displayName, cardMask)
-        displayName != null -> stringResource(R.string.success_subtitle_name, displayName)
-        else -> stringResource(R.string.success_subtitle_plain)
+    if (displayName != null) {
+        stringResource(R.string.success_subtitle_full, displayName, reference)
+    } else {
+        stringResource(R.string.success_subtitle_reference, reference)
     }
 
 private val BADGE_AREA = 200.dp

@@ -2,15 +2,14 @@ package com.company.pos.ui.payment
 
 import androidx.compose.ui.geometry.Size
 import com.company.pos.R
-import com.company.pos.data.api.VerifyResponse
-import com.company.pos.data.network.NetworkResult
+import com.company.pos.domain.IdentificationOutcome
+import com.company.pos.domain.RefusalReason
 import com.company.pos.testing.RecordingRepository
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.payment.components.FailureTexts
 import com.company.pos.ui.payment.components.ScanGeometry
 import com.company.pos.ui.payment.components.ScanStatus
 import com.company.pos.ui.theme.NightPosColors
-import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,37 +17,27 @@ import org.junit.Test
 
 class PaymentOutcomeTest {
     @Test
-    fun `an authorised answer is a success with the customer`() {
-        assertEquals(Phase.Success("Martina", "•• 4821"), PaymentOutcome.toPhase(RecordingRepository.approved()))
-    }
-
-    @Test
-    fun `isAuthorized without the authorised status still fails closed`() {
-        val odd = NetworkResult.Success(VerifyResponse("PENDING", true, null, null, null, null, null))
-
-        assertEquals(Phase.Failure(FailureReason.UNKNOWN), PaymentOutcome.toPhase(odd))
-    }
-
-    @Test
-    fun `declines map to their reasons`() {
-        mapOf(
-            VerifyResponse.STATUS_INSUFFICIENT_FUNDS to FailureReason.INSUFFICIENT_FUNDS,
-            VerifyResponse.STATUS_USER_NOT_FOUND to FailureReason.NOT_RECOGNIZED,
-            VerifyResponse.STATUS_REJECTED to FailureReason.DECLINED,
-            "SOMETHING_NEW" to FailureReason.UNKNOWN,
-        ).forEach { (status, reason) ->
-            assertEquals(Phase.Failure(reason), PaymentOutcome.toPhase(RecordingRepository.declined(status)))
-        }
-    }
-
-    @Test
-    fun `transport problems are no connection, API errors are unknown`() {
-        assertEquals(Phase.Failure(FailureReason.NO_CONNECTION), PaymentOutcome.toPhase(NetworkResult.Timeout))
+    fun `a match is a success with the customer reference`() {
+        assertEquals(Phase.Success("Martina", "1f9c2b7a"), PaymentOutcome.toPhase(RecordingRepository.approved()))
         assertEquals(
-            Phase.Failure(FailureReason.NO_CONNECTION),
-            PaymentOutcome.toPhase(NetworkResult.NetworkError(IOException())),
+            Phase.Success(null, "1f9c2b7a"),
+            PaymentOutcome.toPhase(RecordingRepository.approved(name = null)),
         )
-        assertEquals(Phase.Failure(FailureReason.UNKNOWN), PaymentOutcome.toPhase(NetworkResult.ApiError(500, "boom")))
+    }
+
+    @Test
+    fun `every other outcome is a failure with its reason`() {
+        mapOf(
+            IdentificationOutcome.NotFound to FailureReason.NOT_FOUND,
+            IdentificationOutcome.Ambiguous to FailureReason.AMBIGUOUS,
+            IdentificationOutcome.Refused(RefusalReason.QUALITY) to FailureReason.QUALITY,
+            IdentificationOutcome.Refused(RefusalReason.LIVENESS) to FailureReason.LIVENESS,
+            IdentificationOutcome.Refused(RefusalReason.RATE_LIMITED) to FailureReason.RATE_LIMITED,
+            IdentificationOutcome.Refused(RefusalReason.REPLAYED) to FailureReason.REPLAYED,
+            IdentificationOutcome.Refused(RefusalReason.UNAVAILABLE) to FailureReason.UNAVAILABLE,
+        ).forEach { (outcome, reason) ->
+            assertEquals(Phase.Failure(reason), PaymentOutcome.toPhase(outcome))
+        }
     }
 }
 
@@ -140,7 +129,7 @@ class ScanPresentationTest {
         assertEquals(c.accent, ScanGeometry.ringColor(Phase.Aligning(null), c))
         assertEquals(c.accent, ScanGeometry.ringColor(Phase.WaitingForFace, c))
         assertEquals(c.accent, ScanGeometry.ringColor(Phase.Processing, c))
-        assertEquals(c.success, ScanGeometry.ringColor(Phase.Success(null, null), c))
+        assertEquals(c.success, ScanGeometry.ringColor(Phase.Success(null, "ref"), c))
         assertEquals(c.danger, ScanGeometry.ringColor(Phase.Failure(FailureReason.UNKNOWN), c))
     }
 
@@ -159,6 +148,6 @@ class ScanPresentationTest {
         FailureReason.entries.forEach { reason ->
             assertTrue(FailureTexts.title(reason) != 0 && FailureTexts.subtitle(reason) != 0)
         }
-        assertEquals(R.string.fail_no_connection_title, FailureTexts.title(FailureReason.NO_CONNECTION))
+        assertEquals(R.string.fail_unavailable_title, FailureTexts.title(FailureReason.UNAVAILABLE))
     }
 }

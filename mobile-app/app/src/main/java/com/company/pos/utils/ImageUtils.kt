@@ -5,13 +5,10 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.YuvImage
 import androidx.camera.core.ImageProxy
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * High-performance image conversion and processing utilities for POS hardware.
@@ -108,33 +105,24 @@ object ImageUtils {
     }
 
     /**
-     * Crops a face bounding box from source Bitmap with percentage margin padding.
+     * Packs a bitmap into tightly packed 8-bit RGB (row by row, no alpha), the wire format of
+     * the face crop. The caller owns the bitmap; the bytes exist only for one request.
      */
-    fun cropFaceRegion(
-        source: Bitmap,
-        rect: RectF,
-        marginPercent: Float = 0.2f,
-    ): Bitmap? {
-        val width = source.width
-        val height = source.height
+    fun toRgb24(bitmap: Bitmap): ByteArray {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        val rgb = ByteArray(pixels.size * 3)
 
-        val rectWidth = rect.width()
-        val rectHeight = rect.height()
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
 
-        val marginX = rectWidth * marginPercent
-        val marginY = rectHeight * marginPercent
+        pixels.forEachIndexed { index, pixel ->
+            rgb[index * 3] = (pixel shr 16).toByte()
+            rgb[index * 3 + 1] = (pixel shr 8).toByte()
+            rgb[index * 3 + 2] = pixel.toByte()
+        }
 
-        val left = max(0, (rect.left - marginX).toInt())
-        val top = max(0, (rect.top - marginY).toInt())
-        val right = min(width, (rect.right + marginX).toInt())
-        val bottom = min(height, (rect.bottom + marginY).toInt())
-
-        val cropWidth = right - left
-        val cropHeight = bottom - top
-
-        if (cropWidth <= 0 || cropHeight <= 0) return null
-
-        return Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
+        return rgb
     }
 
     /**

@@ -1,8 +1,18 @@
 package com.company.pos.data.network
 
-import com.company.pos.data.api.BiometricApiService
+import com.company.pos.data.api.TerminalApi
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.KeyStore
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.KeyManager
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+import okhttp3.CertificatePinner
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -10,39 +20,61 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import timber.log.Timber
 
+/** Everything the HTTP client needs from the build configuration; nothing here is a secret. */
+data class ApiConfig(
+    val baseUrl: String,
+    val userAgent: String,
+    val connectTimeoutMs: Long,
+    val callTimeoutMs: Long,
+    val certificatePins: List<String>,
+)
+
 /**
  * Builds the HTTP client of the terminal API.
  *
- * Terminal authentication (mTLS with a per-device key) and certificate pinning arrive in
- * ROADMAP stage S7 together with the gateway; until then no credential is shipped in the
- * APK. Request and response bodies are never logged: they carry biometric data.
+ * The terminal is identified by its client certificate (mTLS); the private key lives in the
+ * Android Keystore and never in the APK. The gateway certificate is pinned from configuration.
+ * A request is never retried here: its nonce is single-use, so a retry would be refused as a
+ * replay; the cashier or customer starts a new attempt instead. Request and response bodies
+ * are never logged: they carry biometric data.
  */
 class ApiClient(
-    private val baseUrl: String,
-    private val userAgent: String,
-    private val maxRetries: Int = DEFAULT_RETRIES,
-    private val retryDelayMs: Long = DEFAULT_RETRY_DELAY_MS,
+    private val config: ApiConfig,
 ) {
-    val biometricApi: BiometricApiService by lazy {
+    val terminalApi: TerminalApi by lazy {
         Retrofit
             .Builder()
-            .baseUrl(baseUrl)
+            .baseUrl(config.baseUrl)
             .client(httpClient())
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(BiometricApiService::class.java)
+            .create(TerminalApi::class.java)
     }
 
-    internal fun httpClient(): OkHttpClient =
-        OkHttpClient
-            .Builder()
-            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .readTimeout(IO_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .writeTimeout(IO_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .addInterceptor(HeadersInterceptor(userAgent))
-            .addInterceptor(RetryInterceptor(maxRetries, retryDelayMs))
-            .addInterceptor(TimingInterceptor())
-            .build()
+    internal fun httpClient(): OkHttpClient {
+        val builder =
+            OkHttpClient
+                .Builder()
+                .connectTimeout(config.connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(config.callTimeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(config.callTimeoutMs, TimeUnit.MILLISECONDS)
+                .callTimeout(config.callTimeoutMs, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(false)
+                .addInterceptor(HeadersInterceptor(config.userAgent))
+                .addInterceptor(TimingInterceptor())
+
+        if (config.certificatePins.isNotEmpty()) {
+            val pinner = CertificatePinner.Builder()
+            val host = config.baseUrl.toHttpUrl().host
+
+            config.certificatePins.forEach { pinner.add(host, it) }
+            builder.certificatePinner(pinner.build())
+        }
+
+        DeviceTls.create()?.let { builder.sslSocketFactory(it.first, it.second) }
+
+        return builder.build()
+    }
 
     /** Adds the client identification headers. */
     internal class HeadersInterceptor(
@@ -59,38 +91,7 @@ class ApiClient(
             )
     }
 
-    /** Retries transport failures and 5xx responses with linear back-off; never 4xx. */
-    internal class RetryInterceptor(
-        private val maxRetries: Int,
-        private val retryDelayMs: Long,
-    ) : Interceptor {
-        override fun intercept(chain: Interceptor.Chain): Response {
-            var lastError: IOException? = null
-
-            for (attempt in 0..maxRetries) {
-                if (attempt > 0) {
-                    Thread.sleep(retryDelayMs * attempt)
-                    Timber.w("retrying %s, attempt %d", chain.request().url.encodedPath, attempt)
-                }
-
-                try {
-                    val response = chain.proceed(chain.request())
-
-                    if (response.code < SERVER_ERROR || attempt == maxRetries) {
-                        return response
-                    }
-
-                    response.close()
-                } catch (error: IOException) {
-                    lastError = error
-                }
-            }
-
-            throw lastError ?: IOException("request failed after $maxRetries retries")
-        }
-    }
-
-    /** Logs method, path, status and duration of every call — never headers or bodies. */
+    /** Logs method, path, status and duration of every call, never headers or bodies. */
     internal class TimingInterceptor : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
@@ -103,12 +104,42 @@ class ApiClient(
             return response
         }
     }
+}
 
-    private companion object {
-        const val CONNECT_TIMEOUT_MS = 3_000L
-        const val IO_TIMEOUT_MS = 4_000L
-        const val DEFAULT_RETRIES = 1
-        const val DEFAULT_RETRY_DELAY_MS = 400L
-        const val SERVER_ERROR = 500
-    }
+/**
+ * TLS material of the terminal: the device key and certificate from the Android Keystore for
+ * mTLS, and the system trust store for the server. Without a keystore entry the handshake
+ * carries no client certificate and the gateway refuses it, which fails closed.
+ */
+internal object DeviceTls {
+    private const val KEYSTORE = "AndroidKeyStore"
+
+    fun create(): Pair<SSLSocketFactory, X509TrustManager>? =
+        try {
+            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            val keys: Array<KeyManager> =
+                KeyManagerFactory
+                    .getInstance(KeyManagerFactory.getDefaultAlgorithm())
+                    .apply { init(keyStore, null) }
+                    .keyManagers
+            val trust =
+                TrustManagerFactory
+                    .getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                    .apply { init(null as KeyStore?) }
+                    .trustManagers
+                    .filterIsInstance<X509TrustManager>()
+                    .first()
+            val context = SSLContext.getInstance("TLS").apply { init(keys, arrayOf(trust), null) }
+
+            context.socketFactory to trust
+        } catch (error: GeneralSecurityException) {
+            Timber.e(error, "device TLS identity is unavailable; requests will carry no client certificate")
+            null
+        } catch (error: IOException) {
+            Timber.e(error, "device TLS identity is unavailable; requests will carry no client certificate")
+            null
+        } catch (error: NoSuchElementException) {
+            Timber.e(error, "the system has no X509 trust manager")
+            null
+        }
 }

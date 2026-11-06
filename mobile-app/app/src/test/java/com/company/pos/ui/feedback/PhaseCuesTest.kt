@@ -22,10 +22,10 @@ class PhaseCuesTest {
     fun `verification and results have their own cues`() {
         assertEquals(Cue.SCAN_START, PhaseCues.cueFor(Phase.Aligning(null), Phase.Processing))
         assertNull(PhaseCues.cueFor(Phase.Processing, Phase.Processing))
-        assertEquals(Cue.SUCCESS, PhaseCues.cueFor(Phase.Processing, Phase.Success(null, null)))
-        assertNull(PhaseCues.cueFor(Phase.Success(null, null), Phase.Success("a", null)))
-        assertEquals(Cue.FAILURE, PhaseCues.cueFor(Phase.Processing, Phase.Failure(FailureReason.DECLINED)))
-        assertNull(PhaseCues.cueFor(Phase.Failure(FailureReason.DECLINED), Phase.Failure(FailureReason.UNKNOWN)))
+        assertEquals(Cue.SUCCESS, PhaseCues.cueFor(Phase.Processing, Phase.Success(null, "ref")))
+        assertNull(PhaseCues.cueFor(Phase.Success(null, "ref"), Phase.Success("a", "ref")))
+        assertEquals(Cue.FAILURE, PhaseCues.cueFor(Phase.Processing, Phase.Failure(FailureReason.NOT_FOUND)))
+        assertNull(PhaseCues.cueFor(Phase.Failure(FailureReason.NOT_FOUND), Phase.Failure(FailureReason.UNKNOWN)))
         assertNull(PhaseCues.cueFor(Phase.Processing, Phase.WaitingForFace))
     }
 

@@ -35,6 +35,7 @@ class PaymentScreenTest {
     private var cancelled = 0
     private var retried = 0
     private var newSales = 0
+    private var otherWays = 0
     private val languages = mutableListOf<AppLanguage>()
 
     private fun show(
@@ -49,7 +50,7 @@ class PaymentScreenTest {
                     state = state,
                     amount = amount,
                     options = CheckoutOptions(language, showFaceFrame, demo, successHoldMs = 2_000),
-                    actions = ResultActions({ retried++ }, { cancelled++ }, { newSales++ }),
+                    actions = ResultActions({ retried++ }, { cancelled++ }, { newSales++ }, { otherWays++ }),
                     onLanguageSelected = { languages += it },
                     camera = {},
                 )
@@ -96,42 +97,44 @@ class PaymentScreenTest {
     }
 
     @Test
-    fun `success shows the receipt with the customer`() {
-        show(state(Phase.Success("Martina", "•• 4821")))
+    fun `a match shows the customer reference`() {
+        show(state(Phase.Success("Martina", "1f9c2b7a")))
 
         compose.onNodeWithTag("result-success").assertExists()
-        compose.onNodeWithText("Pago aprobado").assertExists()
-        compose.onNodeWithText("Gracias, Martina · tarjeta •• 4821").assertExists()
+        compose.onNodeWithText("Cliente identificado").assertExists()
+        compose.onNodeWithText("Hola, Martina · ref. 1f9c2b7a").assertExists()
         compose.waitForIdle()
 
         assertTrue(Cue.SUCCESS in feedback.played)
     }
 
     @Test
-    fun `success without card or name thanks the customer`() {
-        show(state(Phase.Success("Santiago", null)), language = AppLanguage.ENGLISH)
+    fun `a match shows the name and reference in English`() {
+        show(state(Phase.Success("Santiago", "1f9c2b7a")), language = AppLanguage.ENGLISH)
 
-        compose.onNodeWithText("Thank you, Santiago").assertExists()
+        compose.onNodeWithText("Hello, Santiago · ref. 1f9c2b7a").assertExists()
     }
 
     @Test
-    fun `anonymous success uses the plain thanks`() {
-        show(state(Phase.Success(null, null)))
+    fun `an anonymous match shows the reference only`() {
+        show(state(Phase.Success(null, "1f9c2b7a")))
 
-        compose.onNodeWithText("Gracias por tu compra").assertExists()
+        compose.onNodeWithText("Ref. 1f9c2b7a").assertExists()
     }
 
     @Test
-    fun `failure explains the reason and offers retry and cancel`() {
-        show(state(Phase.Failure(FailureReason.INSUFFICIENT_FUNDS)))
+    fun `failure explains the reason and offers retry, cancel and another way to pay`() {
+        show(state(Phase.Failure(FailureReason.NOT_FOUND)))
 
         compose.onNodeWithTag("result-failure").assertExists()
-        compose.onNodeWithText("Fondos insuficientes").assertExists()
+        compose.onNodeWithText("No te encontramos").assertExists()
         compose.onNodeWithTag("result-retry").performClick()
         compose.onNodeWithTag("result-cancel").performClick()
+        compose.onNodeWithTag("result-pay-another-way").performClick()
 
         assertEquals(1, retried)
         assertEquals(1, cancelled)
+        assertEquals(1, otherWays)
         assertTrue(Cue.FAILURE in feedback.played)
     }
 
@@ -181,7 +184,7 @@ class PaymentScreenTest {
 
     @Test
     fun `the cashier can start the next sale from the receipt`() {
-        show(state(Phase.Success("Martina", null)))
+        show(state(Phase.Success("Martina", "1f9c2b7a")))
 
         compose.onNodeWithTag("result-new-sale").performClick()
 
@@ -204,7 +207,7 @@ class PaymentScreenTest {
                             demo = false,
                             successHoldMs = 2_000,
                         ),
-                    actions = ResultActions({}, {}, {}),
+                    actions = ResultActions({}, {}, {}, {}),
                     onLanguageSelected = {},
                     camera = {},
                 )

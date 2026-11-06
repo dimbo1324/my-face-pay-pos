@@ -3,8 +3,7 @@ package com.company.pos.di
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.company.pos.data.repository.BiometricRepositoryImpl
-import com.company.pos.data.repository.FakeBiometricRepository
+import com.company.pos.data.repository.GatewayIdentificationRepository
 import com.company.pos.domain.TerminalSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -16,30 +15,27 @@ import org.junit.runner.RunWith
 class AppContainerTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
-    private fun config(fake: Boolean) =
-        AppConfig("https://gateway.test/", "POS-1", "M-1", useFakeBackend = fake, isDebug = true, versionName = "1.0")
+    private fun config(
+        isDebug: Boolean = true,
+        pins: List<String> = emptyList(),
+    ) = AppConfig("https://gateway.test/", pins, 3_000L, 8_000L, isDebug = isDebug, versionName = "1.0")
 
     @Test
-    fun `debug builds may use the demo backend`() {
-        val container = AppContainer(context, config(fake = true))
+    fun `the gateway repository is wired and shared`() {
+        val container = AppContainer(context, config())
 
-        assertTrue(container.biometricRepository is FakeBiometricRepository)
-        assertSame(container.biometricRepository, container.biometricRepository)
-    }
-
-    @Test
-    fun `the real backend is wired when the demo backend is off`() {
-        assertTrue(AppContainer(context, config(fake = false)).biometricRepository is BiometricRepositoryImpl)
+        assertTrue(container.identificationRepository is GatewayIdentificationRepository)
+        assertSame(container.identificationRepository, container.identificationRepository)
     }
 
     @Test
     fun `settings come from shared preferences`() {
-        assertEquals(TerminalSettings(), AppContainer(context, config(fake = true)).settingsStore.settings.value)
+        assertEquals(TerminalSettings(), AppContainer(context, config()).settingsStore.settings.value)
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `a release build can never ship the demo backend`() {
-        AppConfig("https://gateway.test/", "POS-1", "M-1", useFakeBackend = true, isDebug = false, versionName = "1.0")
+    fun `a release build refuses to start without certificate pins`() {
+        config(isDebug = false, pins = emptyList())
     }
 
     @Test
@@ -48,5 +44,6 @@ class AppContainerTest {
 
         assertTrue(fromBuild.backendUrl.startsWith("https://"))
         assertTrue(fromBuild.isDebug)
+        assertTrue(fromBuild.callTimeoutMs > 0)
     }
 }

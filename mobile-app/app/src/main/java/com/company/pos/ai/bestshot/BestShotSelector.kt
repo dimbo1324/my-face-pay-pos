@@ -19,7 +19,7 @@ data class BestShotCandidate(
 /**
  * Edge AI BestShot Selector module.
  * Accumulates frame quality metrics across a sequence of video frames to pick the single
- * highest-quality, sharpest, centered face crop before sending to Liveness & Embedder.
+ * highest-quality, sharpest, centered aligned face crop to send to the server.
  */
 class BestShotSelector(
     private val minSharpnessThreshold: Float = 50f,

@@ -1,39 +1,40 @@
 package com.company.pos.ui.payment
 
-import com.company.pos.data.api.VerifyResponse
-import com.company.pos.data.network.NetworkResult
+import com.company.pos.domain.IdentificationOutcome
+import com.company.pos.domain.RefusalReason
 
-/** Maps a backend answer to a screen phase. Anything unexpected is a failure (fail closed). */
+/** Maps an identification outcome to a screen phase; only a match is a success. */
 object PaymentOutcome {
-    fun toPhase(result: NetworkResult<VerifyResponse>): PaymentUiState.Phase =
-        when (result) {
-            is NetworkResult.Success -> {
-                fromResponse(result.data)
-            }
+    private const val REFERENCE_LENGTH = 8
 
-            NetworkResult.Timeout, is NetworkResult.NetworkError -> {
-                PaymentUiState.Phase.Failure(
-                    FailureReason.NO_CONNECTION,
+    fun toPhase(outcome: IdentificationOutcome): PaymentUiState.Phase =
+        when (outcome) {
+            is IdentificationOutcome.Matched -> {
+                PaymentUiState.Phase.Success(
+                    displayName = outcome.customer.displayName,
+                    reference = outcome.customer.userId.take(REFERENCE_LENGTH),
                 )
             }
 
-            is NetworkResult.ApiError -> {
-                PaymentUiState.Phase.Failure(FailureReason.UNKNOWN)
+            IdentificationOutcome.NotFound -> {
+                PaymentUiState.Phase.Failure(FailureReason.NOT_FOUND)
+            }
+
+            IdentificationOutcome.Ambiguous -> {
+                PaymentUiState.Phase.Failure(FailureReason.AMBIGUOUS)
+            }
+
+            is IdentificationOutcome.Refused -> {
+                PaymentUiState.Phase.Failure(failureReason(outcome.reason))
             }
         }
 
-    private fun fromResponse(response: VerifyResponse): PaymentUiState.Phase =
-        if (response.isAuthorized && response.status == VerifyResponse.STATUS_AUTHORIZED) {
-            PaymentUiState.Phase.Success(response.customerName, response.maskedAccount)
-        } else {
-            PaymentUiState.Phase.Failure(failureReason(response.status))
-        }
-
-    private fun failureReason(status: String): FailureReason =
-        when (status) {
-            VerifyResponse.STATUS_INSUFFICIENT_FUNDS -> FailureReason.INSUFFICIENT_FUNDS
-            VerifyResponse.STATUS_USER_NOT_FOUND -> FailureReason.NOT_RECOGNIZED
-            VerifyResponse.STATUS_REJECTED -> FailureReason.DECLINED
-            else -> FailureReason.UNKNOWN
+    private fun failureReason(reason: RefusalReason): FailureReason =
+        when (reason) {
+            RefusalReason.QUALITY -> FailureReason.QUALITY
+            RefusalReason.LIVENESS -> FailureReason.LIVENESS
+            RefusalReason.RATE_LIMITED -> FailureReason.RATE_LIMITED
+            RefusalReason.REPLAYED -> FailureReason.REPLAYED
+            RefusalReason.UNAVAILABLE -> FailureReason.UNAVAILABLE
         }
 }

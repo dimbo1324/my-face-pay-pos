@@ -64,6 +64,7 @@ fun TerminalApp(
         payment.events.collect { event ->
             when (event) {
                 is PaymentEvent.Closed -> terminal.onCheckoutClosed(event.paid)
+                PaymentEvent.ClassicPaymentRequested -> terminal.onPayAnotherWay()
             }
         }
     }
@@ -108,9 +109,23 @@ fun TerminalApp(
                                                 build.demo,
                                                 build.timing.successHoldMs,
                                             ),
-                                        actions = ResultActions(payment::retry, payment::cancel, payment::completeSale),
+                                        actions =
+                                            ResultActions(
+                                                payment::retry,
+                                                payment::cancel,
+                                                payment::completeSale,
+                                                payment::payAnotherWay,
+                                            ),
                                         onLanguageSelected = terminal::selectLanguage,
                                         camera = { camera(settings.cameraLens) },
+                                    )
+                                }
+
+                                is TerminalScreen.ClassicPayment -> {
+                                    ClassicPaymentScreen(
+                                        amount = screen.amount,
+                                        language = settings.language,
+                                        onBack = terminal::onClassicPaymentDismissed,
                                     )
                                 }
                             }

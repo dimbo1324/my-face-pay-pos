@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import com.company.pos.R
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.Money
 import com.company.pos.ui.designsystem.IconCircleButton
+import com.company.pos.ui.designsystem.SecondaryButton
 import com.company.pos.ui.feedback.PhaseCueEffect
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.payment.components.AmountHeader
@@ -116,6 +118,16 @@ fun PaymentScreen(
             AmountHeader(amount = amount, language = options.language, phase = phase, compact = engaged)
             Spacer(Modifier.weight(1f))
             StatusPanel(phase)
+
+            if (!phase.isFinal) {
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton(
+                    text = stringResource(R.string.action_pay_another_way),
+                    onClick = actions.onPayAnotherWay,
+                    icon = Icons.Rounded.CreditCard,
+                    modifier = Modifier.fillMaxWidth().testTag("checkout-pay-another-way"),
+                )
+            }
         }
 
         AnimatedVisibility(
