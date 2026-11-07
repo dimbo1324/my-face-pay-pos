@@ -23,6 +23,19 @@ pub struct ServiceConfig {
     pub nats_url: String,
     pub database_url: facepay_platform::Secret,
     pub qdrant_url: String,
+    /// Demand TLS on every link; without it the optional blocks below decide.
+    #[serde(default)]
+    pub require_tls: bool,
+    /// CA and client certificate for NATS (`FACEPAY_IDENTITY_SERVICE__TLS__*`).
+    #[serde(default)]
+    pub tls: Option<facepay_platform::TlsClientConfig>,
+    #[serde(default)]
+    pub nats_auth: Option<facepay_messaging::NatsAuth>,
+    /// CA and client certificate for PostgreSQL (`...__DATABASE_TLS__*`).
+    #[serde(default)]
+    pub database_tls: Option<facepay_platform::TlsClientConfig>,
+    #[serde(default)]
+    pub qdrant_api_key: Option<facepay_platform::Secret>,
     #[serde(flatten)]
     pub identity: IdentityConfig,
 }
@@ -32,10 +45,29 @@ pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let transport =
-        facepay_messaging::NatsTransport::new(facepay_messaging::connect(&config.nats_url).await?);
-    let directory = facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?;
-    let index = facepay_store::QdrantIndex::connect(&config.qdrant_url)?;
+    let transport = facepay_messaging::NatsTransport::new(
+        facepay_messaging::connect_with(
+            facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
+                .tls(config.tls.clone())
+                .auth(config.nats_auth.clone())
+                .require_tls(config.require_tls)
+                .client_name(SERVICE),
+        )
+        .await?,
+    );
+    let directory = facepay_store::PostgresDirectory::connect_with(
+        config.database_url.expose(),
+        &facepay_store::PostgresSecurity::new()
+            .tls(config.database_tls.clone())
+            .require_tls(config.require_tls),
+    )
+    .await?;
+    let index = facepay_store::QdrantIndex::connect_with(
+        &config.qdrant_url,
+        &facepay_store::QdrantSecurity::new()
+            .api_key(config.qdrant_api_key.clone())
+            .require_tls(config.require_tls),
+    )?;
     let engine = Arc::new(IdentityEngine::new(
         Arc::new(directory),
         Arc::new(index),

@@ -27,6 +27,24 @@ const CONSUMER: &str = "audit-writer";
 pub struct ServiceConfig {
     pub nats_url: String,
     pub database_url: facepay_platform::Secret,
+    /// Demand TLS on every link; without it the optional blocks below decide.
+    #[serde(default)]
+    pub require_tls: bool,
+    /// CA and client certificate for NATS (`FACEPAY_AUDIT_SERVICE__TLS__*`).
+    #[serde(default)]
+    pub tls: Option<facepay_platform::TlsClientConfig>,
+    #[serde(default)]
+    pub nats_auth: Option<facepay_messaging::NatsAuth>,
+    /// CA and client certificate for PostgreSQL (`...__DATABASE_TLS__*`).
+    #[serde(default)]
+    pub database_tls: Option<facepay_platform::TlsClientConfig>,
+    /// Replicas of the audit stream: 1 on a single server, 3 on a three-node cluster.
+    #[serde(default = "default_stream_replicas")]
+    pub audit_stream_replicas: usize,
+}
+
+const fn default_stream_replicas() -> usize {
+    1
 }
 
 /// Connects NATS and PostgreSQL and writes audit events until `shutdown`.
@@ -34,13 +52,26 @@ pub async fn serve(
     config: ServiceConfig,
     shutdown: ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let client = facepay_messaging::connect(&config.nats_url).await?;
+    let client = facepay_messaging::connect_with(
+        facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
+            .tls(config.tls.clone())
+            .auth(config.nats_auth.clone())
+            .require_tls(config.require_tls)
+            .client_name(SERVICE),
+    )
+    .await?;
 
     facepay_messaging::NatsTransport::new(client.clone())
-        .ensure_audit_stream()
+        .ensure_audit_stream_with_replicas(config.audit_stream_replicas)
         .await?;
 
-    let directory = facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?;
+    let directory = facepay_store::PostgresDirectory::connect_with(
+        config.database_url.expose(),
+        &facepay_store::PostgresSecurity::new()
+            .tls(config.database_tls.clone())
+            .require_tls(config.require_tls),
+    )
+    .await?;
 
     tracing::info!("audit-service is consuming");
     run(client, Arc::new(directory), shutdown).await?;
