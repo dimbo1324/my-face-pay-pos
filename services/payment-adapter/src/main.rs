@@ -1,0 +1,17 @@
+use facepay_platform::PlatformError;
+use facepay_platform::ServiceDescriptor;
+use facepay_platform::ServiceRuntime;
+use facepay_platform::load_service_config;
+
+const SERVICE: ServiceDescriptor =
+    ServiceDescriptor::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+
+#[tokio::main]
+async fn main() -> Result<(), PlatformError> {
+    let runtime = ServiceRuntime::bootstrap(SERVICE)?;
+    let config = load_service_config(SERVICE.name())?;
+
+    runtime
+        .run_with(move |shutdown| payment_adapter::run(config, shutdown))
+        .await
+}

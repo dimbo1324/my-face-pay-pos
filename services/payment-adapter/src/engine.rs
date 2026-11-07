@@ -1,0 +1,440 @@
+use crate::PaymentProcessor;
+use crate::SERVICE;
+use crate::SaleOrder;
+use crate::SaleVerdict;
+use crate::StatusQuery;
+use crate::StatusVerdict;
+use crate::VoidOrder;
+use crate::VoidVerdict;
+use crate::validation::ValidSale;
+use crate::wire;
+use facepay_proto::facepay::common::v1::Envelope;
+use facepay_proto::facepay::common::v1::Outcome;
+use facepay_proto::facepay::payments::v1::DeclineReason;
+use facepay_proto::facepay::payments::v1::SaleRequest;
+use facepay_proto::facepay::payments::v1::SaleResponse;
+use facepay_proto::facepay::payments::v1::StatusRequest;
+use facepay_proto::facepay::payments::v1::StatusResponse;
+use facepay_proto::facepay::payments::v1::VoidRequest;
+use facepay_proto::facepay::payments::v1::VoidResponse;
+use facepay_proto::facepay::payments::v1::VoidResult;
+use facepay_store::Admission;
+use facepay_store::PaymentReason;
+use facepay_store::PaymentRecord;
+use facepay_store::PaymentStatus;
+use facepay_store::PaymentStore;
+use facepay_store::PaymentUpdate;
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// Sales, voids and status checks over a [`PaymentStore`] and a [`PaymentProcessor`].
+///
+/// Money safety rules, all enforced here:
+///
+/// - the sale is stored as `pending` before the processor is asked, so a crash leaves evidence; a
+///   row left `pending` is never sent again, only asked about;
+/// - an answer that is not an explicit approval is never an approval, and an unclear one stays
+///   `unknown` until the processor itself says otherwise;
+/// - the same idempotency key and request returns the stored result and does not charge again; the
+///   same key with another request is refused;
+/// - a store failure before the processor is asked means nothing was sent (`Unavailable`); a store
+///   failure after the answer leaves the row unsettled, which reads as unknown.
+pub struct PaymentEngine {
+    store: Arc<dyn PaymentStore>,
+    processor: Arc<dyn PaymentProcessor>,
+}
+
+impl std::fmt::Debug for PaymentEngine {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter
+            .debug_struct("PaymentEngine")
+            .field("processor", &self.processor)
+            .finish_non_exhaustive()
+    }
+}
+
+fn request_id(envelope: Option<&Envelope>) -> String {
+    envelope.map_or_else(String::new, |e| e.request_id.clone())
+}
+
+/// Number of decimal digits of an amount: a size class that is safe to log.
+fn amount_digits(amount_minor: i64) -> u32 {
+    amount_minor
+        .unsigned_abs()
+        .checked_ilog10()
+        .map_or(1, |l| l + 1)
+}
+
+/// The identifiers of a void or status request, all of which must parse.
+struct PaymentRef {
+    tenant: Uuid,
+    terminal: Uuid,
+    payment: Uuid,
+}
+
+impl PaymentRef {
+    fn parse(
+        tenant_id: &str,
+        terminal_id: &str,
+        payment_id: &str,
+    ) -> Option<Self> {
+        Some(Self {
+            tenant: Uuid::parse_str(tenant_id).ok()?,
+            terminal: Uuid::parse_str(terminal_id).ok()?,
+            payment: Uuid::parse_str(payment_id).ok()?,
+        })
+    }
+}
+
+impl PaymentEngine {
+    pub fn new(
+        store: Arc<dyn PaymentStore>,
+        processor: Arc<dyn PaymentProcessor>,
+    ) -> Self {
+        Self { store, processor }
+    }
+
+    #[tracing::instrument(skip_all, fields(
+        request_id = request_id(request.envelope.as_ref()),
+        payment_id = tracing::field::Empty,
+        currency = tracing::field::Empty,
+        amount_digits = tracing::field::Empty,
+    ))]
+    pub async fn sale(
+        &self,
+        request: SaleRequest,
+    ) -> SaleResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let refusal = |outcome: Outcome, reason: DeclineReason| SaleResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            reason: reason as i32,
+            ..SaleResponse::default()
+        };
+
+        let Some(sale) = ValidSale::parse(&request) else {
+            tracing::warn!("sale request is invalid");
+
+            return refusal(Outcome::Rejected, DeclineReason::InvalidRequest);
+        };
+
+        let new_payment = sale.into_new_payment(Uuid::new_v4());
+        let span = tracing::Span::current();
+
+        span.record("currency", new_payment.currency.code());
+        span.record("amount_digits", amount_digits(new_payment.amount_minor));
+
+        let order = SaleOrder {
+            payment_id: new_payment.id,
+            tenant_id: new_payment.tenant_id,
+            terminal_id: new_payment.terminal_id,
+            user_id: new_payment.user_id,
+            amount_minor: new_payment.amount_minor,
+            currency: new_payment.currency,
+            merchant_reference: new_payment.merchant_reference.clone(),
+        };
+
+        let record = match self.store.admit(&new_payment).await {
+            Ok(Admission::Conflict) => {
+                tracing::warn!("idempotency key reused for a different request");
+
+                return refusal(Outcome::Rejected, DeclineReason::IdempotencyConflict);
+            }
+            Ok(Admission::Existing(record)) => {
+                tracing::Span::current().record("payment_id", tracing::field::display(record.id));
+                tracing::info!(status = record.status.as_str(), "stored result found");
+
+                self.resolve(record).await
+            }
+            Ok(Admission::Created(record)) => {
+                tracing::Span::current().record("payment_id", tracing::field::display(record.id));
+
+                let verdict = self.processor.sale(&order).await;
+
+                self.settle(record, Self::sale_update(verdict)).await
+            }
+            Err(error) => {
+                tracing::error!(%error, "payment could not be stored; nothing was sent");
+
+                return refusal(Outcome::Unavailable, DeclineReason::Unspecified);
+            }
+        };
+
+        tracing::info!(status = record.status.as_str(), "sale answered");
+
+        SaleResponse {
+            envelope: Some(envelope),
+            outcome: Outcome::Ok as i32,
+            status: wire::status(record.status) as i32,
+            payment_id: record.id.to_string(),
+            reason: wire::reason(record.reason) as i32,
+            processor_reference: record.processor_reference.unwrap_or_default(),
+        }
+    }
+
+    #[tracing::instrument(skip_all, fields(
+        request_id = request_id(request.envelope.as_ref()),
+        payment_id = tracing::field::Empty,
+    ))]
+    pub async fn void(
+        &self,
+        request: VoidRequest,
+    ) -> VoidResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let failure = |outcome: Outcome| VoidResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            payment_id: request.payment_id.clone(),
+            ..VoidResponse::default()
+        };
+
+        let Some(target) = PaymentRef::parse(
+            &request.tenant_id,
+            &request.terminal_id,
+            &request.payment_id,
+        ) else {
+            return failure(Outcome::Rejected);
+        };
+
+        tracing::Span::current().record("payment_id", tracing::field::display(target.payment));
+
+        let record = match self.find(&target).await {
+            Ok(Some(record)) => record,
+            Ok(None) => return failure(Outcome::Rejected),
+            Err(()) => return failure(Outcome::Unavailable),
+        };
+
+        let record = self.resolve(record).await;
+        let (record, refused) = match record.status {
+            PaymentStatus::Approved => match self.attempt_void(record).await {
+                Ok(outcome) => outcome,
+                Err(()) => return failure(Outcome::Unavailable),
+            },
+            _ => (record, false),
+        };
+
+        let result = match record.status {
+            PaymentStatus::Voided => VoidResult::Voided,
+            PaymentStatus::Declined => VoidResult::VoidFailed,
+            PaymentStatus::Approved if refused => VoidResult::VoidFailed,
+            _ => VoidResult::Unknown,
+        };
+
+        tracing::info!(status = record.status.as_str(), "void answered");
+
+        VoidResponse {
+            envelope: Some(envelope),
+            outcome: Outcome::Ok as i32,
+            payment_id: record.id.to_string(),
+            result: result as i32,
+            status: wire::status(record.status) as i32,
+        }
+    }
+
+    #[tracing::instrument(skip_all, fields(
+        request_id = request_id(request.envelope.as_ref()),
+        payment_id = tracing::field::Empty,
+    ))]
+    pub async fn status(
+        &self,
+        request: StatusRequest,
+    ) -> StatusResponse {
+        let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
+        let failure = |outcome: Outcome| StatusResponse {
+            envelope: Some(envelope.clone()),
+            outcome: outcome as i32,
+            payment_id: request.payment_id.clone(),
+            ..StatusResponse::default()
+        };
+
+        let Some(target) = PaymentRef::parse(
+            &request.tenant_id,
+            &request.terminal_id,
+            &request.payment_id,
+        ) else {
+            return failure(Outcome::Rejected);
+        };
+
+        tracing::Span::current().record("payment_id", tracing::field::display(target.payment));
+
+        let record = match self.find(&target).await {
+            Ok(Some(record)) => self.resolve(record).await,
+            Ok(None) => return failure(Outcome::Rejected),
+            Err(()) => return failure(Outcome::Unavailable),
+        };
+
+        tracing::info!(status = record.status.as_str(), "status answered");
+
+        StatusResponse {
+            envelope: Some(envelope),
+            outcome: Outcome::Ok as i32,
+            payment_id: record.id.to_string(),
+            status: wire::status(record.status) as i32,
+            reason: wire::reason(record.reason) as i32,
+            processor_reference: record.processor_reference.unwrap_or_default(),
+        }
+    }
+
+    /// A payment of this terminal. Another terminal's payment is indistinguishable from a
+    /// missing one. `Err` is a store failure, already logged.
+    async fn find(
+        &self,
+        target: &PaymentRef,
+    ) -> Result<Option<PaymentRecord>, ()> {
+        match self.store.payment(target.tenant, target.payment).await {
+            Ok(record) => Ok(record.filter(|record| record.terminal_id == target.terminal)),
+            Err(error) => {
+                tracing::error!(%error, "payment could not be read");
+
+                Err(())
+            }
+        }
+    }
+
+    fn sale_update(verdict: SaleVerdict) -> PaymentUpdate {
+        match verdict {
+            SaleVerdict::Approved {
+                processor_reference,
+            } => PaymentUpdate::approved(Some(processor_reference)),
+            SaleVerdict::Declined {
+                reason,
+                processor_reference,
+            } => PaymentUpdate::declined(reason, processor_reference),
+            SaleVerdict::Unavailable => {
+                PaymentUpdate::declined(PaymentReason::ProcessorUnavailable, None)
+            }
+            SaleVerdict::Unknown => PaymentUpdate::unknown(),
+        }
+    }
+
+    /// Stores `update`. If the payment moved on meanwhile, or the store failed, the payment
+    /// is read or returned as it stands: an unsettled row reads as unknown, never as a
+    /// success.
+    async fn settle(
+        &self,
+        record: PaymentRecord,
+        update: PaymentUpdate,
+    ) -> PaymentRecord {
+        match self
+            .store
+            .transition(record.tenant_id, record.id, &update)
+            .await
+        {
+            Ok(Some(settled)) => settled,
+            Ok(None) => {
+                tracing::warn!(
+                    from = record.status.as_str(),
+                    to = update.status().as_str(),
+                    "payment moved on before the update; reading it again"
+                );
+
+                match self.store.payment(record.tenant_id, record.id).await {
+                    Ok(Some(current)) => current,
+                    Ok(None) => record,
+                    Err(error) => {
+                        tracing::error!(%error, "payment could not be re-read");
+
+                        record
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "payment could not be updated; it stays unsettled");
+
+                record
+            }
+        }
+    }
+
+    /// Asks the processor about a payment that is not settled and stores a definite answer.
+    /// Never sends a sale or a void again. A settled payment is returned as it is.
+    async fn resolve(
+        &self,
+        record: PaymentRecord,
+    ) -> PaymentRecord {
+        if !record.status.is_unresolved() {
+            return record;
+        }
+
+        let verdict = self
+            .processor
+            .status(&StatusQuery {
+                payment_id: record.id,
+                processor_reference: record.processor_reference.clone(),
+            })
+            .await;
+        let update = match (record.status, verdict) {
+            (
+                PaymentStatus::Pending | PaymentStatus::Unknown,
+                StatusVerdict::Approved {
+                    processor_reference,
+                },
+            ) => PaymentUpdate::approved(Some(processor_reference)),
+            (
+                PaymentStatus::Pending | PaymentStatus::Unknown,
+                StatusVerdict::Declined { reason },
+            ) => PaymentUpdate::declined(reason, None),
+            (PaymentStatus::VoidUnknown, StatusVerdict::Voided) => PaymentUpdate::voided(),
+            (PaymentStatus::VoidUnknown, StatusVerdict::Approved { .. }) => {
+                PaymentUpdate::approved(None)
+            }
+            (status, _) => {
+                tracing::info!(
+                    status = status.as_str(),
+                    "processor did not settle the payment"
+                );
+
+                return record;
+            }
+        };
+
+        self.settle(record, update).await
+    }
+
+    /// Voids an approved payment: the intent is stored first, so a crash while the processor
+    /// works leaves `void_unknown`. Returns the payment afterwards and whether the processor
+    /// refused. `Err` means nothing was sent.
+    async fn attempt_void(
+        &self,
+        record: PaymentRecord,
+    ) -> Result<(PaymentRecord, bool), ()> {
+        let order = VoidOrder {
+            payment_id: record.id,
+            processor_reference: record.processor_reference.clone(),
+        };
+        let marked = match self
+            .store
+            .transition(record.tenant_id, record.id, &PaymentUpdate::void_unknown())
+            .await
+        {
+            Ok(Some(marked)) => marked,
+            Ok(None) => {
+                tracing::warn!("payment moved on before the void; reading it again");
+
+                return match self.store.payment(record.tenant_id, record.id).await {
+                    Ok(Some(current)) => Ok((current, false)),
+                    Ok(None) | Err(_) => Err(()),
+                };
+            }
+            Err(error) => {
+                tracing::error!(%error, "void intent could not be stored; nothing was sent");
+
+                return Err(());
+            }
+        };
+
+        let verdict = self.processor.void(&order).await;
+
+        Ok(match verdict {
+            VoidVerdict::Voided => (self.settle(marked, PaymentUpdate::voided()).await, false),
+            VoidVerdict::Refused => (
+                self.settle(marked, PaymentUpdate::approved(None)).await,
+                true,
+            ),
+            VoidVerdict::Unknown => (marked, false),
+        })
+    }
+}

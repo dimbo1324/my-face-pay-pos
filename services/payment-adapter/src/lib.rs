@@ -1,0 +1,150 @@
+//! Pays for what a face identified. Turns a sale, a void or a status question from the
+//! gateway into a call to the payment processor, with idempotency, a stored state machine
+//! and one rule above the others: anything that is not an explicit approval is not an
+//! approval, and an unknown outcome stays unknown.
+
+#[cfg(all(feature = "simulator", not(debug_assertions)))]
+compile_error!(
+    "the `simulator` feature answers payments without a bank and is allowed in debug builds only"
+);
+
+mod bank;
+mod config;
+mod engine;
+mod processor;
+#[cfg(feature = "simulator")]
+mod simulator;
+mod validation;
+mod wire;
+
+pub use bank::NatsBankProcessor;
+pub use config::BankConfig;
+pub use config::ConfigError;
+pub use config::ProcessorMode;
+pub use config::ServiceConfig;
+pub use engine::PaymentEngine;
+use facepay_messaging::Handler;
+use facepay_messaging::Transport;
+use facepay_messaging::typed_handler;
+use facepay_proto::Subject;
+use facepay_proto::facepay::common::v1::Outcome;
+use facepay_proto::facepay::payments::v1::DeclineReason;
+use facepay_proto::facepay::payments::v1::SaleResponse;
+use facepay_proto::facepay::payments::v1::StatusResponse;
+use facepay_proto::facepay::payments::v1::VoidResponse;
+pub use processor::PaymentProcessor;
+pub use processor::SaleOrder;
+pub use processor::SaleVerdict;
+pub use processor::StatusQuery;
+pub use processor::StatusVerdict;
+pub use processor::VoidOrder;
+pub use processor::VoidVerdict;
+#[cfg(feature = "simulator")]
+pub use simulator::SIMULATED_PREFIX;
+#[cfg(feature = "simulator")]
+pub use simulator::SimulatedProcessor;
+use std::sync::Arc;
+
+pub const SERVICE: &str = "payment-adapter";
+
+impl ServiceConfig {
+    /// The processor the configuration asks for, or why it cannot be had.
+    pub fn processor(
+        &self,
+        transport: Arc<dyn Transport>,
+    ) -> Result<Arc<dyn PaymentProcessor>, ConfigError> {
+        match self.processor_mode {
+            ProcessorMode::Bank => {
+                let bank = self.bank.clone().ok_or(ConfigError::BankSectionMissing)?;
+
+                bank.validate()?;
+
+                Ok(Arc::new(NatsBankProcessor::new(transport, bank)))
+            }
+            #[cfg(feature = "simulator")]
+            ProcessorMode::Simulator => {
+                tracing::warn!("SIMULATED payments: no money moves and no bank is asked");
+
+                Ok(Arc::new(SimulatedProcessor::new()))
+            }
+            #[cfg(not(feature = "simulator"))]
+            ProcessorMode::Simulator => Err(ConfigError::SimulatorNotCompiled),
+        }
+    }
+}
+
+/// Connects the store and NATS, then answers payment requests until `shutdown`.
+pub async fn run(
+    config: ServiceConfig,
+    shutdown: facepay_platform::ShutdownSignal,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let transport =
+        facepay_messaging::NatsTransport::new(facepay_messaging::connect(&config.nats_url).await?);
+    let processor = config.processor(Arc::new(transport.clone()))?;
+    let store = facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?;
+    let engine = Arc::new(PaymentEngine::new(Arc::new(store), processor));
+
+    for (subject, handler) in handlers(&engine) {
+        transport.serve(subject.name(), handler).await?;
+    }
+
+    tracing::info!(mode = ?config.processor_mode, "payment-adapter is serving");
+    shutdown.wait().await;
+
+    Ok(())
+}
+
+/// The subjects this service answers, with their handlers. A request that is not valid
+/// protobuf is answered with a refusal that is not an approval.
+pub fn handlers(engine: &Arc<PaymentEngine>) -> Vec<(Subject, Handler)> {
+    let rejected = Outcome::Rejected as i32;
+    let sale = Arc::clone(engine);
+    let void = Arc::clone(engine);
+    let status = Arc::clone(engine);
+
+    vec![
+        (
+            Subject::PAYMENT_SALE,
+            typed_handler(
+                move |request| {
+                    let engine = Arc::clone(&sale);
+
+                    async move { engine.sale(request).await }
+                },
+                SaleResponse {
+                    outcome: rejected,
+                    reason: DeclineReason::InvalidRequest as i32,
+                    ..SaleResponse::default()
+                },
+            ),
+        ),
+        (
+            Subject::PAYMENT_VOID,
+            typed_handler(
+                move |request| {
+                    let engine = Arc::clone(&void);
+
+                    async move { engine.void(request).await }
+                },
+                VoidResponse {
+                    outcome: rejected,
+                    ..VoidResponse::default()
+                },
+            ),
+        ),
+        (
+            Subject::PAYMENT_STATUS,
+            typed_handler(
+                move |request| {
+                    let engine = Arc::clone(&status);
+
+                    async move { engine.status(request).await }
+                },
+                StatusResponse {
+                    outcome: rejected,
+                    ..StatusResponse::default()
+                },
+            ),
+        ),
+    ]
+}

@@ -1,0 +1,32 @@
+[package]
+name = "payment-adapter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = ""
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+facepay-messaging.workspace = true
+facepay-platform.workspace = true
+facepay-proto.workspace = true
+facepay-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A processor that answers from the amount alone, for demos. Debug builds only (a release
+# build with this feature does not compile); never enabled in a Docker image or a release.
+simulator = []
