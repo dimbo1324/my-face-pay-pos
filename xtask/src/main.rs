@@ -12,6 +12,7 @@ mod doctor;
 mod formatter;
 mod gate;
 mod hooks;
+mod pki;
 mod shell;
 mod spacing;
 mod toolchain;
@@ -39,6 +40,7 @@ Commands:
   device-report [--serial id]  Collect the device passport (S2) through adb into out/reports/devices/
   db-migrate [--revert]  Apply (or revert the last) PostgreSQL migration from db/migrations
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
+  pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
 
 Every command writes a transcript to out/logs/xtask/.
 ";
@@ -75,6 +77,7 @@ fn main() -> ExitCode {
         "device-report" => device_report::DeviceReport::new(&workspace).run(options),
         "db-migrate" => database::Database::new(&workspace).migrate(has("--revert")),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
+        "pki" => pki::Pki::new(&workspace).run(options),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
 
