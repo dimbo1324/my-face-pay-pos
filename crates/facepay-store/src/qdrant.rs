@@ -1,4 +1,5 @@
 use crate::IndexedPoint;
+use crate::QdrantSecurity;
 use crate::StoreError;
 use crate::VectorHit;
 use crate::VectorIndex;
@@ -38,6 +39,23 @@ impl std::fmt::Debug for QdrantIndex {
 impl QdrantIndex {
     pub fn connect(url: &str) -> Result<Self, StoreError> {
         let client = Qdrant::from_url(url).build().map_err(failure)?;
+
+        Ok(Self { client })
+    }
+
+    /// Connects with an API key and TLS requirement, see [`QdrantSecurity`]. The key is
+    /// never logged.
+    #[tracing::instrument(skip_all, fields(https = url.starts_with("https://")))]
+    pub fn connect_with(
+        url: &str,
+        security: &QdrantSecurity,
+    ) -> Result<Self, StoreError> {
+        security.check(url)?;
+
+        let client = Qdrant::from_url(url)
+            .api_key(security.api_key_value())
+            .build()
+            .map_err(failure)?;
 
         Ok(Self { client })
     }

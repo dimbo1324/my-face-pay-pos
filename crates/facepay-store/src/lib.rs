@@ -11,6 +11,7 @@ mod memory;
 mod postgres;
 mod postgres_customers;
 mod qdrant;
+mod security;
 
 pub use customers::Consent;
 pub use customers::CustomerRecord;
@@ -32,3 +33,5 @@ pub use memory::InMemoryDirectory;
 pub use memory::InMemoryIndex;
 pub use postgres::PostgresDirectory;
 pub use qdrant::QdrantIndex;
+pub use security::PostgresSecurity;
+pub use security::QdrantSecurity;
