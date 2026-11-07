@@ -84,13 +84,13 @@ pub(crate) struct IdentificationResponseJson {
     pub(crate) person: Option<PersonJson>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Clone)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EnrollmentResponseJson {
     pub(crate) request_id: String,
     pub(crate) accepted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) refusal: Option<&'static str>,
+    pub(crate) refusal: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) user_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

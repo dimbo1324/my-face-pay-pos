@@ -5,13 +5,13 @@ pub enum ListenError {
     #[error("{listener}: cannot resolve the address {address}")]
     Unresolvable { listener: String, address: String },
     #[error(
-        "{listener}: {address} is not a loopback address and the gateway serves plain HTTP; terminate TLS in front of it and set allow_plaintext_http, or bind to 127.0.0.1"
+        "{listener}: {address} is not a loopback address and the listener has no tls block and serves plain HTTP; configure tls, or terminate TLS in front of it and set allow_plaintext_http, or bind to 127.0.0.1"
     )]
     Plaintext { listener: String, address: String },
 }
 
-/// Guards a listener that has no TLS of its own (TLS arrives with stage S7): it may bind to
-/// a loopback address freely, and to anything else only when the operator said so.
+/// Guards a listener that has no TLS of its own (no `tls` block is configured): it may bind
+/// to a loopback address freely, and to anything else only when the operator said so.
 #[derive(Debug, Clone, Copy)]
 pub struct ListenAddress;
 

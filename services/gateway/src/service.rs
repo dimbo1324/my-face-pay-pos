@@ -7,10 +7,12 @@ use crate::api::PersonJson;
 use crate::api::decision_name;
 use crate::guard::RateLimiter;
 use crate::guard::ReplayGuard;
+use crate::idempotency::EnrollmentLedger;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use axum::http::HeaderMap;
 use facepay_messaging::Bus;
+use facepay_messaging::IdempotencyStore;
 use facepay_proto::Subject;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
@@ -28,9 +30,9 @@ use facepay_proto::facepay::identity::v1::IdentifyRequest;
 use facepay_proto::facepay::identity::v1::IdentifyResponse;
 use facepay_store::Directory;
 use facepay_store::TerminalRecord;
-use std::collections::HashMap;
+use sha2::Digest;
+use sha2::Sha256;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::Instant;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -41,6 +43,30 @@ use uuid::Uuid;
 /// every request is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientCertFingerprint(pub String);
+
+impl ClientCertFingerprint {
+    /// The fingerprint of a certificate given as DER bytes.
+    pub fn from_certificate_der(der: &[u8]) -> Self {
+        use std::fmt::Write as _;
+
+        let digest = Sha256::digest(der);
+        let mut hex = String::with_capacity(digest.len() * 2);
+
+        for byte in &digest {
+            let _ = write!(hex, "{byte:02x}");
+        }
+
+        Self(hex)
+    }
+}
+
+/// The result of an enrollment request: the answer, and whether it is an earlier answer
+/// repeated for the same idempotency key.
+#[derive(Debug)]
+pub(crate) struct EnrollmentOutcome {
+    pub(crate) body: EnrollmentResponseJson,
+    pub(crate) replayed: bool,
+}
 
 /// Seconds since the Unix epoch; injectable so tests control the clock.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -59,6 +85,22 @@ struct RequestMeta {
     timestamp: i64,
 }
 
+/// Where the terminal API keeps its state: the terminal directory, and the store that makes
+/// enrollment retries safe across gateway instances.
+pub struct GatewayStores {
+    pub directory: Arc<dyn Directory>,
+    pub idempotency: Arc<dyn IdempotencyStore>,
+}
+
+impl std::fmt::Debug for GatewayStores {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter.write_str("GatewayStores")
+    }
+}
+
 /// The terminal-facing logic: authenticate, guard, validate, call the services, audit.
 pub struct GatewayService {
     pub(crate) directory: Arc<dyn Directory>,
@@ -66,7 +108,7 @@ pub struct GatewayService {
     replay: ReplayGuard,
     limiter: RateLimiter,
     clock: Clock,
-    idempotent: Mutex<HashMap<String, EnrollmentResponseJson>>,
+    enrollments: EnrollmentLedger,
 }
 
 impl std::fmt::Debug for GatewayService {
@@ -87,19 +129,19 @@ fn header<'a>(
 
 impl GatewayService {
     pub fn new(
-        directory: Arc<dyn Directory>,
+        stores: GatewayStores,
         bus: Bus,
         replay: ReplayGuard,
         limiter: RateLimiter,
         clock: Clock,
     ) -> Self {
         Self {
-            directory,
+            directory: stores.directory,
             bus,
             replay,
             limiter,
             clock,
-            idempotent: Mutex::new(HashMap::new()),
+            enrollments: EnrollmentLedger::new(stores.idempotency),
         }
     }
 
@@ -207,14 +249,16 @@ impl GatewayService {
         })
     }
 
-    /// Registers a face; needs a terminal with the `enroll` permission.
+    /// Registers a face; needs a terminal with the `enroll` permission. A retry with the same
+    /// `Idempotency-Key` and the same body gets the first answer; the same key with another
+    /// body is refused.
     #[tracing::instrument(skip_all)]
     pub(crate) async fn enroll(
         &self,
         fingerprint: Option<&ClientCertFingerprint>,
         headers: &HeaderMap,
         body: &[u8],
-    ) -> Result<EnrollmentResponseJson, ApiError> {
+    ) -> Result<EnrollmentOutcome, ApiError> {
         let started = Instant::now();
         let (terminal, meta) = self.admit(fingerprint, headers, true).await?;
         let request_id = meta.request_id.to_string();
@@ -222,15 +266,26 @@ impl GatewayService {
         let key = header(headers, "idempotency-key")
             .and_then(|value| Uuid::parse_str(value).ok())
             .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
-        let cache_key = format!("{}.{key}", terminal.id);
+        let scope = EnrollmentLedger::scope(&terminal, key);
+        let digest = EnrollmentLedger::digest(body);
 
-        if let Some(first) = self
-            .idempotent
-            .lock()
-            .ok()
-            .and_then(|cache| cache.get(&cache_key).cloned())
-        {
-            return Ok(first);
+        if let Some(first) = self.enrollments.recall(&scope).await.map_err(fail)? {
+            if first.request_digest != digest {
+                return Err(fail(ApiErrorKind::IdempotencyKeyReused));
+            }
+
+            if self
+                .still_enrolled(&terminal, &first.response)
+                .await
+                .map_err(fail)?
+            {
+                return Ok(EnrollmentOutcome {
+                    body: first.response,
+                    replayed: true,
+                });
+            }
+
+            tracing::info!("idempotent answer is stale; the request is processed afresh");
         }
 
         let request: EnrollmentRequestJson =
@@ -276,7 +331,7 @@ impl GatewayService {
             EnrollmentResponseJson {
                 request_id: request_id.clone(),
                 accepted: false,
-                refusal: Some(decision_name(refusal)),
+                refusal: Some(decision_name(refusal).to_owned()),
                 user_id: None,
                 template_id: None,
                 duplicate_of_user_id: None,
@@ -284,12 +339,38 @@ impl GatewayService {
         };
 
         self.finish_audit(audit, started).await;
+        self.enrollments.remember(&scope, digest, &response).await;
 
-        if let Ok(mut cache) = self.idempotent.lock() {
-            cache.insert(cache_key, response.clone());
-        }
+        Ok(EnrollmentOutcome {
+            body: response,
+            replayed: false,
+        })
+    }
 
-        Ok(response)
+    /// Whether a stored enrollment answer still holds: an accepted one names a user, who may
+    /// have been erased since. A refusal names nobody and always holds.
+    async fn still_enrolled(
+        &self,
+        terminal: &TerminalRecord,
+        stored: &EnrollmentResponseJson,
+    ) -> Result<bool, ApiErrorKind> {
+        let Some(user) = stored
+            .user_id
+            .as_deref()
+            .filter(|_| stored.accepted)
+            .and_then(|id| Uuid::parse_str(id).ok())
+        else {
+            return Ok(true);
+        };
+
+        self.directory
+            .user_exists(terminal.tenant_id, user)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "user lookup failed");
+
+                ApiErrorKind::TemporarilyUnavailable
+            })
     }
 
     /// Sends a successfully extracted face to the identity service for enrollment.
@@ -505,6 +586,7 @@ impl GatewayService {
             accepted,
             refusal: (!accepted).then(|| {
                 decision_name(Decision::try_from(enrolled.refusal).unwrap_or(Decision::Unspecified))
+                    .to_owned()
             }),
             user_id: non_empty(&enrolled.user_id),
             template_id: non_empty(&enrolled.template_id),

@@ -37,13 +37,25 @@ Rules that follow from the invariants:
 
 ## Terminal API
 
-- Identity: client certificate (mTLS); the certificate fingerprint is stored in
+- Transport: the gateway terminates mutual TLS itself (`FACEPAY_GATEWAY__TLS__CERT_FILE`,
+  `KEY_FILE`, `CLIENT_CA_FILE`): TLS 1.3 only, HTTP/1.1, no session resumption, rustls with
+  the `ring` provider. A client without a certificate signed by the client CA is refused in
+  the handshake. A release build refuses to start without the `tls` block; `dev_fingerprint`
+  works only in debug builds and only without it. Handshakes and connections are bounded and
+  have deadlines (`max_connections`, `max_handshakes`, `handshake_timeout_seconds`,
+  `idle_timeout_seconds`).
+- Identity: the lower-case hex SHA-256 of the client leaf certificate (DER), taken from the
+  verified TLS session and never from a header; it is looked up in
   `terminals.certificate_fingerprint`. Revoking a terminal is a status change.
 - Anti-replay: `X-Request-Id`, single-use `X-Nonce` (stored in the JetStream key-value
   bucket `FACEPAY_NONCES` with a TTL a little over the timestamp window) and `X-Timestamp`
   within 60 s of the gateway clock.
 - Enrollment and erasure require `terminals.can_enroll`; enrollment also needs an
-  `Idempotency-Key` (bucket `FACEPAY_IDEMPOTENCY`).
+  `Idempotency-Key` (bucket `FACEPAY_IDEMPOTENCY`, shared by all gateway instances, 24 hours,
+  scoped by tenant and terminal). The first answer is stored with a SHA-256 of the request
+  body; a retry must repeat the body byte for byte and gets the first answer with
+  `Idempotent-Replayed: true`, another body under the same key is `409 idempotency_key_reused`.
+  An unreachable store is `503`, never "no earlier answer".
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
   biometric values.
 - Payload limit: 128 KiB. A crop is 37 632 bytes (50 176 base64 characters).
@@ -72,8 +84,11 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
   base64url or 64 hex characters, `Secret` type, only a digest is kept, compared in constant
   time, never logged), checked before the body is read. A peer with too many wrong keys is
   locked out before its key is compared; the lockout is audited, further refusals are
-  counted. No nonce: the channel is not a terminal channel. The listener serves plain HTTP,
-  so it refuses a non-loopback address unless `allow_plaintext_http` is set.
+  counted. No nonce: the channel is not a terminal channel. With a `tls` block
+  (`FACEPAY_GATEWAY__BANK__TLS__*`, the same settings as the terminal listener: TLS 1.3 only;
+  `client_ca_file` is optional here and demands a client certificate when set) the listener
+  serves TLS. Without one it serves plain HTTP, so it refuses a non-loopback address unless
+  `allow_plaintext_http` is set.
 - Errors are RFC 9457 problems. `409`: `customer_already_enrolled`, `face_already_enrolled`
   (never names the other customer), `idempotency_key_reused`. `422`: `consent_required`,
   `invalid_image`, `no_face`, `several_faces`, `quality`, `liveness`.
@@ -128,8 +143,9 @@ breaking change gets a new version segment (`v2`) and a new subject, never an in
 
 - A duplicate enrollment (the face already belongs to another person) is refused with
   `accepted: false`, `refusal: ambiguous` and `duplicateOfUserId`.
-- Enrollment is idempotent per terminal and `Idempotency-Key`. In this version the first
-  result is cached in the gateway process; a shared store arrives with stage S7.
+- Enrollment is idempotent per terminal and `Idempotency-Key`; the first result lives in the
+  shared JetStream bucket for 24 hours. An accepted answer is repeated only while its user
+  still exists; after an erase the retry is processed afresh.
 - Services answer a request that is not valid protobuf with a refusal, never silence.
 - Audit events are published fire-and-forget into the `AUDIT` stream; the audit service
   acknowledges a message only after its row is stored.

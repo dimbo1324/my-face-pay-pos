@@ -7,7 +7,11 @@ use crate::bank::service::BankService;
 use crate::bank::service::BankSettings;
 use crate::bank::service::BankStores;
 use crate::guard::RateLimiter;
+use crate::idempotency::IDEMPOTENCY_TTL_SECONDS;
 use crate::service::Clock;
+use crate::tls::TlsListener;
+use crate::tls::TlsPeer;
+use crate::tls::with_tls_peer;
 use facepay_messaging::Bus;
 use facepay_platform::ShutdownSignal;
 use facepay_store::CustomerRegistry;
@@ -15,18 +19,23 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How long a retried enrollment is recognised by its idempotency key.
-const IDEMPOTENCY_TTL_SECONDS: u64 = 24 * 60 * 60;
+/// The bound socket: server TLS when the `tls` block is configured, plain HTTP otherwise.
+#[derive(Debug)]
+enum Listening {
+    Tls(TlsListener),
+    Plain(tokio::net::TcpListener),
+}
 
 /// The bank channel, ready to serve: the service is built and its listener is bound.
 #[derive(Debug)]
 pub struct BankChannel {
-    listener: tokio::net::TcpListener,
+    listener: Listening,
     service: Arc<BankService>,
 }
 
 impl BankChannel {
     /// Builds the service from an already validated `config` and binds its listener.
+    #[tracing::instrument(skip_all, fields(address = %config.bind_address, tls = config.tls.is_some()))]
     pub async fn start(
         config: BankConfig,
         registry: Arc<dyn CustomerRegistry>,
@@ -58,9 +67,14 @@ impl BankChannel {
             Bus::new(Arc::new(facepay_messaging::NatsTransport::new(client))),
             clock,
         );
-        let listener = tokio::net::TcpListener::bind(&config.bind_address).await?;
+        let listener = match &config.tls {
+            Some(tls) => {
+                Listening::Tls(TlsListener::bind(&config.bind_address, tls.endpoint()?).await?)
+            }
+            None => Listening::Plain(tokio::net::TcpListener::bind(&config.bind_address).await?),
+        };
 
-        tracing::info!(address = %config.bind_address, "bank channel is serving");
+        tracing::info!(address = %config.bind_address, tls = config.tls.is_some(), "bank channel is serving");
 
         Ok(Self {
             listener,
@@ -69,15 +83,30 @@ impl BankChannel {
     }
 
     /// Serves until `shutdown`. Peer addresses are passed on for the failure lockout.
+    #[tracing::instrument(skip_all)]
     pub async fn serve(
         self,
         shutdown: ShutdownSignal,
     ) -> Result<(), std::io::Error> {
-        axum::serve(
-            self.listener,
-            bank_router(self.service).into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown.wait())
-        .await
+        let router = bank_router(self.service);
+
+        match self.listener {
+            Listening::Tls(listener) => {
+                axum::serve(
+                    listener,
+                    with_tls_peer(router).into_make_service_with_connect_info::<TlsPeer>(),
+                )
+                .with_graceful_shutdown(shutdown.wait())
+                .await
+            }
+            Listening::Plain(listener) => {
+                axum::serve(
+                    listener,
+                    router.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .with_graceful_shutdown(shutdown.wait())
+                .await
+            }
+        }
     }
 }

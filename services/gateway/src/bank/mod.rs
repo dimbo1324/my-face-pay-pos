@@ -12,6 +12,8 @@ mod listen;
 mod router;
 mod service;
 
+use crate::tls::TlsConfig;
+use crate::tls::TlsError;
 pub use auth::ApiKeyAuth;
 pub use auth::ApiKeyError;
 pub use auth::FailureThrottle;
@@ -30,10 +32,14 @@ pub use service::BankStores;
 /// The bank channel's settings (`FACEPAY_GATEWAY__BANK__*`). Without them the channel is off.
 #[derive(Debug, serde::Deserialize)]
 pub struct BankConfig {
-    /// Where the bank channel listens: a listener of its own, never the terminal one. It
-    /// serves plain HTTP, so it must be a loopback address unless `allow_plaintext_http` is
-    /// set.
+    /// Where the bank channel listens: a listener of its own, never the terminal one. Without
+    /// a `tls` block it serves plain HTTP, so it must be a loopback address unless
+    /// `allow_plaintext_http` is set.
     pub bind_address: String,
+    /// Server TLS for the listener (`FACEPAY_GATEWAY__BANK__TLS__*`). The API key still
+    /// authenticates the partner; `client_ca_file` additionally demands a client certificate.
+    #[serde(default)]
+    pub tls: Option<TlsConfig>,
     /// The tenant all bank customers belong to; it must exist in the database.
     pub tenant_id: uuid::Uuid,
     /// The partner API key: 256 random bits, as 43 base64url or 64 hex characters.
@@ -48,7 +54,8 @@ pub struct BankConfig {
     /// Requests handled at the same time; more are refused with `rate_limited`.
     pub max_concurrent_requests: usize,
     /// Explicit permission to serve plain HTTP on a non-loopback address, for deployments
-    /// where TLS is terminated in front of the gateway.
+    /// where TLS is terminated in front of the gateway. Not needed (and ignored) when `tls`
+    /// is set.
     #[serde(default)]
     pub allow_plaintext_http: bool,
 }
@@ -59,6 +66,8 @@ pub enum BankConfigError {
     ApiKey(#[from] ApiKeyError),
     #[error(transparent)]
     Listener(#[from] ListenError),
+    #[error(transparent)]
+    Tls(#[from] TlsError),
     #[error("bank setting {0} is out of range")]
     Setting(&'static str),
     #[error(
@@ -68,15 +77,22 @@ pub enum BankConfigError {
 }
 
 impl BankConfig {
-    /// Checks everything that needs no network: the key, the listener, the numeric limits.
-    /// Call it before any connection is opened.
+    /// Checks everything that needs no network: the key, the listener (and its certificate
+    /// files when TLS is configured), the numeric limits. Call it before any connection is
+    /// opened.
     pub fn validate(&self) -> Result<(), BankConfigError> {
         ApiKeyAuth::new(&self.api_key)?;
-        ListenAddress::check(
-            "bank channel",
-            &self.bind_address,
-            self.allow_plaintext_http,
-        )?;
+
+        match &self.tls {
+            Some(tls) => {
+                tls.endpoint()?;
+            }
+            None => ListenAddress::check(
+                "bank channel",
+                &self.bind_address,
+                self.allow_plaintext_http,
+            )?,
+        }
 
         if self.rate_limit_per_minute == 0 {
             return Err(BankConfigError::Setting("rate_limit_per_minute"));

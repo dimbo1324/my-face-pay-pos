@@ -29,6 +29,7 @@ use biometric_worker::testing::DeterministicEmbedder;
 use biometric_worker::testing::ScriptedLiveness;
 use facepay_messaging::Bus;
 use facepay_messaging::Handler;
+use facepay_messaging::InMemoryIdempotencyStore;
 use facepay_messaging::NonceStore;
 use facepay_messaging::Transport;
 use facepay_proto::Subject;
@@ -37,6 +38,7 @@ use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::Directory;
 use facepay_store::VectorIndex;
 use gateway::GatewayService;
+use gateway::GatewayStores;
 use gateway::RateLimiter;
 use gateway::ReplayGuard;
 use identity_service::IdentityConfig;
@@ -144,7 +146,10 @@ impl Stack {
         let clock = Arc::new(AtomicI64::new(OffsetDateTime::now_utc().unix_timestamp()));
         let clock_for_service = Arc::clone(&clock);
         let service = GatewayService::new(
-            parts.directory,
+            GatewayStores {
+                directory: parts.directory,
+                idempotency: Arc::new(InMemoryIdempotencyStore::new()),
+            },
             Bus::new(parts.transport),
             ReplayGuard::new(parts.nonces, 60),
             RateLimiter::new(parts.rate_limit, Duration::from_secs(60)),

@@ -9,9 +9,12 @@ compile_error!("the `demo` feature serves a demo page and is allowed in debug bu
 mod api;
 mod bank;
 mod guard;
+mod idempotency;
 mod problem;
 mod router;
 mod service;
+mod terminal;
+mod tls;
 
 pub use bank::ApiKeyAuth;
 pub use bank::ApiKeyError;
@@ -39,6 +42,16 @@ pub use router::with_fingerprint;
 pub use service::ClientCertFingerprint;
 pub use service::Clock;
 pub use service::GatewayService;
+pub use service::GatewayStores;
+pub use terminal::TerminalAccessError;
+pub use tls::TlsConfig;
+pub use tls::TlsConnection;
+pub use tls::TlsEndpoint;
+pub use tls::TlsError;
+pub use tls::TlsLimits;
+pub use tls::TlsListener;
+pub use tls::TlsPeer;
+pub use tls::with_tls_peer;
 
 pub const SERVICE: &str = "gateway";
 
@@ -47,18 +60,25 @@ pub const SERVICE: &str = "gateway";
 pub struct ServiceConfig {
     pub nats_url: String,
     pub database_url: facepay_platform::Secret,
-    /// The terminal listener. It serves plain HTTP until stage S7, so it must be a loopback
-    /// address unless `allow_plaintext_http` is set.
+    /// The terminal listener. With a `tls` block it speaks mutual TLS; without one it is a
+    /// debug-build development listener (`dev_fingerprint`) and must be a loopback address
+    /// unless `allow_plaintext_http` is set.
     pub bind_address: String,
     pub rate_limit_per_minute: u32,
     pub timestamp_window_seconds: i64,
-    /// Development only: treat every connection as this client certificate. Production gets
-    /// the fingerprint from the mTLS acceptor (stage S7); until then, without this setting
-    /// the gateway refuses to start.
+    /// Mutual TLS for the terminal listener (`FACEPAY_GATEWAY__TLS__*`): the server
+    /// certificate and key, and the CA that signs terminal certificates. Required in a
+    /// release build; the identity of a terminal is the fingerprint of its verified client
+    /// certificate.
+    #[serde(default)]
+    pub tls: Option<TlsConfig>,
+    /// Development only: treat every connection as this client certificate. Honoured in
+    /// debug builds without a `tls` block; refused in release builds and whenever `tls` is
+    /// configured.
     #[serde(default)]
     pub dev_fingerprint: Option<String>,
-    /// Explicit permission to serve plain HTTP on a non-loopback address, for deployments
-    /// where TLS is terminated in front of the gateway.
+    /// Explicit permission to serve plain HTTP on a non-loopback address in the debug
+    /// development mode (no `tls` block).
     #[serde(default)]
     pub allow_plaintext_http: bool,
     /// The bank channel; absent means the channel is off.
@@ -67,7 +87,9 @@ pub struct ServiceConfig {
 }
 
 /// Connects the dependencies and serves the terminal API, and the bank channel when it is
-/// configured, until `shutdown`. Configuration is checked before anything is connected.
+/// configured, until `shutdown`. Configuration (including the certificate files) is checked
+/// before anything is connected.
+#[tracing::instrument(skip_all)]
 pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
@@ -75,29 +97,11 @@ pub async fn run(
     use std::sync::Arc;
     use std::time::Duration;
 
-    let Some(fingerprint) = config.dev_fingerprint.as_deref() else {
-        return Err("terminal authentication (mTLS) arrives in stage S7; set dev_fingerprint for development".into());
-    };
-
-    if !cfg!(debug_assertions) {
-        return Err(
-            "dev_fingerprint is a debug-build setting and is refused in release builds".into(),
-        );
-    }
-
-    ListenAddress::check(
-        "terminal API",
-        &config.bind_address,
-        config.allow_plaintext_http,
-    )?;
+    let access = terminal::TerminalAccess::from_config(&config)?;
 
     if let Some(bank) = &config.bank {
         bank.validate()?;
     }
-
-    tracing::warn!(
-        "DEVELOPMENT MODE: every connection is treated as one fixed terminal certificate"
-    );
 
     let client = facepay_messaging::connect(&config.nats_url).await?;
 
@@ -110,6 +114,11 @@ pub async fn run(
         Duration::from_secs(u64::try_from(config.timestamp_window_seconds.max(1) * 2)?),
     )
     .await?;
+    let idempotency = facepay_messaging::KvIdempotencyStore::open(
+        client.clone(),
+        Duration::from_secs(idempotency::IDEMPOTENCY_TTL_SECONDS),
+    )
+    .await?;
     let directory =
         Arc::new(facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?);
     let clock: Clock = Arc::new(|| {
@@ -118,7 +127,10 @@ pub async fn run(
             .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
     });
     let service = GatewayService::new(
-        directory.clone(),
+        GatewayStores {
+            directory: directory.clone(),
+            idempotency: Arc::new(idempotency),
+        },
         facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
             client.clone(),
         ))),
@@ -130,21 +142,20 @@ pub async fn run(
         Some(bank) => Some(BankChannel::start(bank, directory, client, clock).await?),
         None => None,
     };
-    let app = with_fingerprint(router(Arc::new(service)), fingerprint);
-    let listener = tokio::net::TcpListener::bind(&config.bind_address).await?;
+    let terminal =
+        terminal::TerminalServer::bind(access, &config.bind_address, Arc::new(service)).await?;
 
     tracing::info!(address = %config.bind_address, "gateway is serving");
 
-    let terminal_api = axum::serve(listener, app).with_graceful_shutdown(shutdown.clone().wait());
-
     match bank {
         Some(bank) => {
-            let (terminal, bank) = tokio::join!(terminal_api, bank.serve(shutdown));
+            let (terminal, bank) =
+                tokio::join!(terminal.serve(shutdown.clone()), bank.serve(shutdown));
 
             terminal?;
             bank?;
         }
-        None => terminal_api.await?,
+        None => terminal.serve(shutdown).await?,
     }
 
     Ok(())

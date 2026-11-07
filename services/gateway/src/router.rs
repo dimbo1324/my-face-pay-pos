@@ -10,6 +10,7 @@ use axum::body::Body;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -26,7 +27,8 @@ type Shared = State<Arc<GatewayService>>;
 type Fingerprint = Option<Extension<ClientCertFingerprint>>;
 
 /// The terminal API. Whatever terminates TLS must add a [`ClientCertFingerprint`] to the
-/// request extensions (see [`with_fingerprint`]); a request without one is refused.
+/// request extensions (see [`with_tls_peer`](crate::with_tls_peer) for the mTLS listener,
+/// [`with_fingerprint`] for development and tests); a request without one is refused.
 pub fn router(service: Arc<GatewayService>) -> Router {
     Router::new()
         .route("/api/v1/identifications", post(identify))
@@ -37,7 +39,7 @@ pub fn router(service: Arc<GatewayService>) -> Router {
 }
 
 /// Adds a fixed client certificate fingerprint to every request. For development and
-/// tests only; production gets it from the mTLS acceptor (stage S7).
+/// tests only; production gets it from the mTLS acceptor ([`with_tls_peer`](crate::with_tls_peer)).
 pub fn with_fingerprint(
     router: Router,
     fingerprint: &str,
@@ -72,11 +74,18 @@ async fn enroll(
     body: Body,
 ) -> Result<Response, ApiError> {
     let body = read_body(body).await?;
-    let answer = service
+    let outcome = service
         .enroll(fingerprint.as_ref().map(|e| &e.0), &headers, &body)
         .await?;
+    let mut response = Json(outcome.body).into_response();
 
-    Ok(Json(answer).into_response())
+    if outcome.replayed {
+        response
+            .headers_mut()
+            .insert("idempotent-replayed", HeaderValue::from_static("true"));
+    }
+
+    Ok(response)
 }
 
 async fn erase(

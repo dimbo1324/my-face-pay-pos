@@ -4,8 +4,10 @@ info:
   version: 1.0.0
   summary: HTTPS API between a POS terminal and the gateway.
   description: |
-    Every request is authenticated by the terminal's **client certificate** (mTLS); the
-    certificate subject is the terminal id. On top of that each request carries a unique
+    Every request is authenticated by the terminal's **client certificate** (mTLS, TLS 1.3
+    only, HTTP/1.1); the gateway identifies the terminal by the SHA-256 fingerprint of that
+    certificate, taken from the TLS session. A connection without a certificate signed by the
+    configured client CA is refused in the handshake. On top of that each request carries a unique
     `X-Request-Id`, a single-use `X-Nonce` and an `X-Timestamp`; the gateway rejects reuse
     of a nonce and timestamps outside a short window (replay protection).
 
@@ -82,7 +84,16 @@ paths:
               $ref: "#/components/schemas/EnrollmentRequest"
       responses:
         "200":
-          description: Enrollment was accepted or refused.
+          description: >-
+            Enrollment was accepted or refused. A retry with the same `Idempotency-Key` and the
+            same body (for 24 hours) returns the first answer unchanged, marked with
+            `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              description: Present with the value `true` when this is the first answer repeated.
+              schema:
+                type: string
+                const: "true"
           content:
             application/json:
               schema:
@@ -147,7 +158,7 @@ components:
     mutualTls:
       type: mutualTLS
       description: >-
-        Client certificate issued per device. The subject common name is the terminal id.
+        Client certificate issued per device. The gateway maps the SHA-256 fingerprint of the certificate to the terminal.
   parameters:
     RequestId:
       name: X-Request-Id
@@ -179,7 +190,9 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: Stable per operation; a retry with the same key returns the first result.
+      description: >-
+        Stable per operation; a retry with the same key and the same body returns the first result.
+        The same key with another body is refused with `409 idempotency_key_reused`.
       schema:
         type: string
         format: uuid
@@ -354,6 +367,7 @@ components:
             - terminal_unauthorized
             - terminal_forbidden
             - request_replayed
+            - idempotency_key_reused
             - payload_too_large
             - rate_limited
             - temporarily_unavailable
@@ -382,7 +396,9 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     Replayed:
-      description: The nonce was used before, or the timestamp is out of range (`request_replayed`).
+      description: >-
+        The nonce was used before, or the timestamp is out of range (`request_replayed`); on
+        enrollment also: the `Idempotency-Key` was used with a different body (`idempotency_key_reused`).
       content:
         application/problem+json:
           schema:
