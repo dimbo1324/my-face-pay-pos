@@ -1,0 +1,254 @@
+# Payments by Face
+
+Face identification decides **who** pays. It never decides **how much** or **in what
+currency**: both come from the terminal, travel with the sale request and are stored with it.
+The `payment-adapter` service (port 8084) turns a sale from the gateway into a call to the
+payment processor and keeps an auditable record of what happened.
+
+The processor is the customer's own processing demo stand, reached over NATS. **Its
+interface is not agreed** (see "Questions for the customer"); everything that depends on it
+lives in one module (`services/payment-adapter/src/bank.rs`) behind the `PaymentProcessor`
+trait.
+
+## Flow
+
+```text
+terminal ──POST /api/v1/payments──▶ gateway
+gateway  ── mTLS, nonce, timestamp; the identification must be `matched`, of this
+            terminal, at most 120 s old, and not used for a payment before
+gateway  ──[request-reply facepay.payments.v1.sale]──▶ payment-adapter
+adapter  ── validates, stores the payment as `pending` (PostgreSQL `payments`)
+adapter  ──[request-reply, placeholder subject]──▶ customer's processing stand
+            ◀── approved | declined(reason) | nothing / garbage
+adapter  ── settles the stored payment, answers the gateway
+gateway  ──▶ terminal: { requestId, status, paymentId?, reason? }
+```
+
+The adapter does not see the face, the embedding or the identification: it receives the
+pseudonymous `userId` the gateway resolved and trusts the gateway for the identification
+rules (matched, same terminal, 120 s, once).
+
+## Terminal API (fixed contract, implemented in the gateway and the Android app)
+
+`POST /api/v1/payments`, headers `X-Request-Id` (a UUID; it is the idempotency key),
+`X-Nonce`, `X-Timestamp`.
+
+```json
+{
+  "identificationRequestId": "<uuid of a matched identification>",
+  "amount": { "minor": 12345, "currency": "UYU" },
+  "reference": "optional, at most 64 characters"
+}
+```
+
+`minor` is an `int64` greater than zero; `currency` is `UYU` or `USD`.
+
+`200`:
+
+```json
+{
+  "requestId": "<uuid>",
+  "status": "approved | declined | unknown",
+  "paymentId": "<uuid, optional>",
+  "reason": "insufficient_funds | not_permitted | limit_exceeded | decision_invalid | processor_unavailable"
+}
+```
+
+A retry with the same `X-Request-Id` and the same body returns the stored result and never
+charges twice. The terminal treats anything but `approved` (and any transport error) as
+"not paid".
+
+`POST /api/v1/payments/{paymentId}/void` answers `200`
+`{ "paymentId": "<uuid>", "status": "voided | void_failed | unknown" }`.
+
+### How the gateway maps the adapter's answers
+
+| Adapter answer                                                      | Terminal sees                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `outcome = OK`, `status = APPROVED`                                 | `approved`                                                                |
+| `outcome = OK`, `status = DECLINED`, `reason`                       | `declined` + the reason in lower case                                     |
+| `outcome = OK`, `status = UNKNOWN`                                  | `unknown` (with `paymentId`)                                              |
+| `outcome = OK`, any other status (`VOIDED`, `VOID_UNKNOWN`, 0)      | `unknown` (never `approved`)                                              |
+| `outcome = UNAVAILABLE`                                             | `declined` + `processor_unavailable`; safe to retry with a new request id |
+| `outcome = REJECTED`, `INVALID_REQUEST`                             | a `4xx` problem document                                                  |
+| `outcome = REJECTED`, `IDEMPOTENCY_CONFLICT`                        | `409` problem (key reused for another body)                               |
+| NATS timeout, decode failure or any other error calling the adapter | `unknown` (the sale may have been processed)                              |
+| `NoResponders` from NATS (the adapter is not running)               | `declined` + `processor_unavailable`                                      |
+| `decision_invalid`                                                  | produced by the gateway itself when the identification is not usable      |
+
+For a void: `result = VOIDED` is `voided`, `VOID_FAILED` is `void_failed`, `UNKNOWN` is
+`unknown`; a non-OK outcome is `unknown`.
+
+## NATS contract
+
+`proto/facepay/payments/v1/payments.proto`, subjects in
+`crates/facepay-proto/src/subjects.rs`; all are core request-reply.
+
+| Subject                      | Request → response                 |
+| ---------------------------- | ---------------------------------- |
+| `facepay.payments.v1.sale`   | `SaleRequest` → `SaleResponse`     |
+| `facepay.payments.v1.void`   | `VoidRequest` → `VoidResponse`     |
+| `facepay.payments.v1.status` | `StatusRequest` → `StatusResponse` |
+
+`SaleRequest` carries `tenant_id`, `terminal_id`, `user_id`, `idempotency_key` (the
+terminal's request id), `amount_minor` (> 0), `currency` (`UYU`/`USD`) and an optional
+`merchant_reference`. An unset or unrecognised status or outcome is never an approval.
+
+## State machine
+
+```text
+pending ──▶ approved ──▶ void_unknown ──▶ voided   (final)
+   │           ▲               │
+   │           └───────────────┘  void refused: the sale still stands
+   ├──▶ unknown ──▶ approved       (a status query says so)
+   │        └─────▶ declined
+   └──▶ declined                   (final)
+```
+
+| From           | To                                  | When                                                           |
+| -------------- | ----------------------------------- | -------------------------------------------------------------- |
+| (new)          | `pending`                           | before the processor is asked                                  |
+| `pending`      | `approved` / `declined` / `unknown` | the processor's explicit answer; otherwise `unknown`           |
+| `unknown`      | `approved` / `declined`             | a status query where the processor says so                     |
+| `approved`     | `void_unknown`                      | before a void is sent                                          |
+| `void_unknown` | `voided` / `approved`               | void confirmed / the processor refused or says the sale stands |
+
+Rules enforced in the store (`PaymentStatus::sources`) and by a compare-and-set update:
+a transition from any other state is not applied. `declined` and `voided` are final. The
+database also forbids changing a payment's identity or money fields and deleting a row.
+
+Only `approved` means money was taken. `pending` is reported to callers as `UNKNOWN`.
+
+## Idempotency
+
+- The key is `(tenant_id, idempotency_key)`, unique in PostgreSQL. The terminal's
+  `X-Request-Id` is the key.
+- Each sale stores a SHA-256 (`request_hash`) over tenant, terminal, user, amount, currency
+  and reference. Same key and same hash returns the stored result; same key and a different
+  hash is refused (`IDEMPOTENCY_CONFLICT`) and nothing is changed.
+- The payment id is generated by the adapter and is also the processor's idempotency key,
+  so asking the processor twice about one payment cannot charge twice.
+- The insert is `INSERT ... ON CONFLICT DO NOTHING`, so two concurrent identical requests
+  create one row and one processor call.
+
+## Unknown outcomes
+
+An answer that is not an explicit approval is never an approval, and an unclear one is not
+turned into a decline either:
+
+- a timeout, a NATS error, an unparsable reply, a reply for another payment id, a wrong
+  version, an unexpected `result`, an `approved` without a usable reference → `unknown`;
+- the only "provably nothing was charged" case on a sale is NATS `NoResponders` (nobody
+  subscribed): stored as `declined` + `processor_unavailable`;
+- a row found `pending` (crash, or still in flight) is reported as `UNKNOWN` and is **never
+  sent again**; it is only asked about;
+- resolution: a status query to the processor. `facepay.payments.v1.status` does it on
+  request, and a retry of the sale (same key) does it before answering. An `approved` or
+  `declined` answer settles the row; `not_found` or anything unclear leaves it unknown,
+  because `not_found` does not prove the sale never arrived. A payment that stays unknown
+  needs the customer's reconciliation file or a human;
+- a store failure before the processor is asked means nothing was sent (`UNAVAILABLE`); a
+  store failure after the processor answered leaves the row unsettled, which reads as
+  unknown and is resolved later by status;
+- a void is stored as `void_unknown` before it is sent; an unclear void answer leaves it
+  there, and a later status query or void retry resolves it.
+
+There is no background reconciler yet: unknown payments are resolved when someone asks.
+
+## Simulator (demos only)
+
+`cargo run -p payment-adapter --features simulator` with
+`FACEPAY_PAYMENT_ADAPTER__PROCESSOR_MODE=simulator`.
+
+- The `simulator` cargo feature is off by default, does not compile in release
+  (`compile_error!` under `not(debug_assertions)`) and is never enabled in a Docker image;
+  `processor_mode=simulator` without it refuses to start.
+- Rules by `amount_minor % 100`: `51` → declined `insufficient_funds`; `77` → declined
+  `limit_exceeded`; `99` → no answer (`unknown`), after which a status query or a retry of
+  the sale reveals an approval; anything else → approved.
+- Every reference it returns starts with `SIMULATED:`; a warning is logged at start and on
+  every sale. Its ledger is in memory and is lost on restart.
+
+## Placeholder wire format (INTERFACE NOT AGREED)
+
+Subjects, field names, values and versions below were invented so the adapter can run; the
+customer has confirmed none of them. All of it lives in `services/payment-adapter/src/bank.rs`.
+
+Subjects and timeouts are configuration (`FACEPAY_PAYMENT_ADAPTER__BANK__*`); the adapter
+refuses subjects that are not plain NATS subjects, that start with `facepay`, or that repeat.
+Payloads are JSON, UTF-8, at most 16 KiB on the way back.
+
+Sale request: `{"version":1,"operation":"sale","paymentId":"<uuid>","tenantId":"<uuid>",
+"terminalId":"<uuid>","userId":"<uuid>","amountMinor":12345,"currency":"UYU",
+"merchantReference":null}`
+
+Void request: `{"version":1,"operation":"void","paymentId":"<uuid>","processorReference":"..."}`
+
+Status request: `{"version":1,"operation":"status","paymentId":"<uuid>","processorReference":"..."}`
+
+Reply (all operations): `{"version":1,"paymentId":"<same uuid>","result":"...",
+"reason":"...","processorReference":"..."}`
+
+| Operation | `result`                                                                                                                                                 | Read as              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| sale      | `approved` + `processorReference` (1–128 of `A-Za-z0-9._:-`)                                                                                             | approved             |
+| sale      | `declined` + `reason` (`insufficient_funds`, `not_permitted`, `limit_exceeded`, `processor_unavailable`, `invalid_request`; any other → `not_permitted`) | declined             |
+| void      | `voided` / `void_refused`                                                                                                                                | voided / sale stands |
+| status    | `approved` + reference / `declined` + reason / `voided` / `not_found`                                                                                    | the same words       |
+| any       | anything else, a wrong `version`, another `paymentId`, invalid JSON, an oversized reply                                                                  | unknown              |
+
+The reference is stored as `payments.processor_reference`.
+
+## Configuration
+
+Service `payment-adapter`, prefix `FACEPAY_PAYMENT_ADAPTER__`, no defaults:
+
+| Variable                                                                    | Meaning                                                   |
+| --------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `NATS_URL`                                                                  | NATS server                                               |
+| `DATABASE_URL`                                                              | PostgreSQL (a `Secret`, never logged)                     |
+| `PROCESSOR_MODE`                                                            | `bank` or `simulator` (simulator needs the cargo feature) |
+| `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                |
+| `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                          |
+
+`NatsTransport` caps every request at 5 s, so a timeout above 5000 ms has no effect until
+that constant is made configurable (`crates/facepay-messaging`).
+
+## Security and logging
+
+- `payments` holds ids, the amount, the currency, the status and the processor's reference;
+  no name, no image, no embedding. The merchant reference is limited to 64 printable
+  characters.
+- Spans carry the request id, the payment id, the status, the currency and the number of
+  digits of the amount (a size class), never the amount, the user, the terminal or the
+  merchant reference.
+- The processor channel must be authenticated and TLS-protected outside local development
+  (an open question below).
+- The simulator cannot be built into a release.
+
+## Questions for the customer
+
+1. Transport: which NATS server and subjects does the stand use; is it a cluster we join,
+   a leaf node or a bridge; authentication (credentials, NKeys, mTLS) and TLS; request-reply
+   or JetStream?
+2. Format: JSON, Protobuf or something else; field names, versioning, character set.
+3. Idempotency: does the stand de-duplicate on an id we send (our `paymentId`), and for how
+   long? What happens if the same sale arrives twice?
+4. Payer: what identifies the customer to the bank. We send a pseudonymous `userId`; if the
+   bank needs its own customer reference, account or card token, we must map it (the
+   bank customer link exists in `bank_customers`, the reverse lookup does not).
+5. Amounts: minor units and currencies (`UYU`, `USD`) as we assume? Limits per transaction,
+   per day, per merchant? Is a PIN or a second factor required above some amount?
+6. Results: the complete list of results and decline codes; which are final; whether there
+   is a "pending/in process" result; what a late result looks like.
+7. Timeouts: typical and maximum processing time; what the stand does with a sale whose
+   caller stopped waiting.
+8. Status: how to ask (by our `paymentId` or by the stand's reference); does `not_found`
+   prove that a sale never arrived?
+9. Void: the allowed window, reversal versus refund, partial refunds, who may void.
+10. Reconciliation: is there a daily file or report to settle unknown payments against?
+11. Identifiers: merchant and terminal identifiers the bank requires with a sale.
+12. Environments: a test stand with known amounts that trigger each result; when a
+    production-like stand is available.
+13. Consent and legal: what the bank needs from the customer (consent to pay by face) and
+    from us (audit records) for each payment.
