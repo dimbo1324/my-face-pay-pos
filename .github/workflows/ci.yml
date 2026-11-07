@@ -113,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [gateway, identity-service, biometric-worker, audit-service]
+        service: [gateway, identity-service, biometric-worker, audit-service, payment-adapter]
     steps:
       - uses: actions/checkout@v7
 

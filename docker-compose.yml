@@ -1,7 +1,7 @@
 # Local development and demo stand.
 #
 #   docker compose up -d                          infrastructure: NATS, Qdrant, PostgreSQL
-#   docker compose --profile app up -d --build    + the four FacePay services
+#   docker compose --profile app up -d --build    + the five FacePay services
 #   docker compose --profile observability up -d  + Prometheus and Grafana
 #
 # Copy .env.example to .env first. Apply the database schema once with
@@ -155,6 +155,30 @@ services:
       FACEPAY_AUDIT_SERVICE__DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     ports:
       - "8083:8080"
+
+  payment-adapter:
+    <<: *facepay-service
+    build:
+      context: .
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        SERVICE: payment-adapter
+    image: facepay/payment-adapter:dev
+    # The customer's processing interface is not agreed: the subjects below are placeholders
+    # (see docs/architecture/payments.md). The image never contains the simulator; use
+    # `cargo run -p payment-adapter --features simulator` with processor_mode=simulator for demos.
+    environment:
+      FACEPAY_PAYMENT_ADAPTER__NATS_URL: nats:4222
+      FACEPAY_PAYMENT_ADAPTER__DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      FACEPAY_PAYMENT_ADAPTER__PROCESSOR_MODE: ${FACEPAY_PAYMENT_PROCESSOR_MODE:-bank}
+      FACEPAY_PAYMENT_ADAPTER__BANK__SALE_SUBJECT: ${FACEPAY_PAYMENT_BANK_SALE_SUBJECT:-bank.payments.sale}
+      FACEPAY_PAYMENT_ADAPTER__BANK__VOID_SUBJECT: ${FACEPAY_PAYMENT_BANK_VOID_SUBJECT:-bank.payments.void}
+      FACEPAY_PAYMENT_ADAPTER__BANK__STATUS_SUBJECT: ${FACEPAY_PAYMENT_BANK_STATUS_SUBJECT:-bank.payments.status}
+      FACEPAY_PAYMENT_ADAPTER__BANK__SALE_TIMEOUT_MS: ${FACEPAY_PAYMENT_BANK_SALE_TIMEOUT_MS:-4000}
+      FACEPAY_PAYMENT_ADAPTER__BANK__VOID_TIMEOUT_MS: ${FACEPAY_PAYMENT_BANK_VOID_TIMEOUT_MS:-4000}
+      FACEPAY_PAYMENT_ADAPTER__BANK__STATUS_TIMEOUT_MS: ${FACEPAY_PAYMENT_BANK_STATUS_TIMEOUT_MS:-3000}
+    ports:
+      - "8084:8080"
 
   prometheus:
     image: prom/prometheus:v3.16.0
