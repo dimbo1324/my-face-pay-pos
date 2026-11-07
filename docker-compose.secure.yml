@@ -1,0 +1,129 @@
+# Secure overlay: every service-to-service link is encrypted and authenticated.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile app up -d --build
+#
+# Needs Docker Compose 2.24 or newer (`!override` replaces a list instead of extending it).
+# Certificates come from `cargo xtask pki` in out/pki/ (ca.crt, server-<name>.crt|.key); the
+# passwords and the Qdrant API key come from .env. See docs/architecture/secure-deployment.md
+# for the variables, the certificate requirements and what stays insecure.
+
+services:
+  nats:
+    command: ["--config=/etc/nats/nats.conf"]
+    environment:
+      NATS_PASSWORD_HASH_GATEWAY: ${NATS_PASSWORD_HASH_GATEWAY:?set the bcrypt hashes, see docs/architecture/secure-deployment.md}
+      NATS_PASSWORD_HASH_IDENTITY: ${NATS_PASSWORD_HASH_IDENTITY:?see docs/architecture/secure-deployment.md}
+      NATS_PASSWORD_HASH_WORKER: ${NATS_PASSWORD_HASH_WORKER:?see docs/architecture/secure-deployment.md}
+      NATS_PASSWORD_HASH_AUDIT: ${NATS_PASSWORD_HASH_AUDIT:?see docs/architecture/secure-deployment.md}
+      NATS_PASSWORD_HASH_PAYMENT_ADAPTER: ${NATS_PASSWORD_HASH_PAYMENT_ADAPTER:?see docs/architecture/secure-deployment.md}
+    ports: !override
+      - "127.0.0.1:4222:4222"
+    volumes:
+      - ./deploy/nats/nats.secure.conf:/etc/nats/nats.conf:ro
+      - ./out/pki/ca.crt:/etc/nats/pki/ca.crt:ro
+      - ./out/pki/server-nats.crt:/etc/nats/pki/server.crt:ro
+      - ./out/pki/server-nats.key:/etc/nats/pki/server.key:ro
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  qdrant:
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY, see docs/architecture/secure-deployment.md}
+      QDRANT__SERVICE__ENABLE_TLS: "true"
+      QDRANT__TLS__CERT: /qdrant/tls/server.crt
+      QDRANT__TLS__KEY: /qdrant/tls/server.key
+    ports: !override
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - ./out/pki/server-qdrant.crt:/qdrant/tls/server.crt:ro
+      - ./out/pki/server-qdrant.key:/qdrant/tls/server.key:ro
+
+  postgres:
+    # The private key must belong to the postgres user and have mode 0600, which a bind mount
+    # cannot guarantee (Docker Desktop, rootless Docker): copy the files first, then hand over
+    # to the image's own entrypoint.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -d -m 0700 -o postgres -g postgres /run/postgres-tls &&
+        install -m 0600 -o postgres -g postgres /etc/postgres/pki/server.key /run/postgres-tls/server.key &&
+        install -m 0644 -o postgres -g postgres /etc/postgres/pki/server.crt /run/postgres-tls/server.crt &&
+        install -m 0644 -o postgres -g postgres /etc/postgres/pki/ca.crt /run/postgres-tls/ca.crt &&
+        exec docker-entrypoint.sh "$$@"
+      - sh
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/postgres-tls/server.crt
+      - -c
+      - ssl_key_file=/run/postgres-tls/server.key
+      - -c
+      - ssl_ca_file=/run/postgres-tls/ca.crt
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - hba_file=/etc/postgres/pg_hba.conf
+    ports: !override
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./deploy/postgres/pg_hba.secure.conf:/etc/postgres/pg_hba.conf:ro
+      - ./out/pki/ca.crt:/etc/postgres/pki/ca.crt:ro
+      - ./out/pki/server-postgres.crt:/etc/postgres/pki/server.crt:ro
+      - ./out/pki/server-postgres.key:/etc/postgres/pki/server.key:ro
+
+  identity-service:
+    environment:
+      FACEPAY_IDENTITY_SERVICE__REQUIRE_TLS: "true"
+      FACEPAY_IDENTITY_SERVICE__TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_IDENTITY_SERVICE__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_IDENTITY_SERVICE__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_IDENTITY_SERVICE__NATS_AUTH__USER: identity-service
+      FACEPAY_IDENTITY_SERVICE__NATS_AUTH__PASSWORD: ${NATS_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}
+      FACEPAY_IDENTITY_SERVICE__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_IDENTITY_SERVICE__QDRANT_URL: https://qdrant:6334
+      FACEPAY_IDENTITY_SERVICE__QDRANT_API_KEY: ${QDRANT_API_KEY:?see docs/architecture/secure-deployment.md}
+      SSL_CERT_FILE: /etc/facepay/pki/ca.crt
+    ports: !override
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+      - ./out/pki/server-identity-service.crt:/etc/facepay/pki/tls.crt:ro
+      - ./out/pki/server-identity-service.key:/etc/facepay/pki/tls.key:ro
+
+  biometric-worker:
+    environment:
+      FACEPAY_BIOMETRIC_WORKER__REQUIRE_TLS: "true"
+      FACEPAY_BIOMETRIC_WORKER__TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_BIOMETRIC_WORKER__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_BIOMETRIC_WORKER__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_BIOMETRIC_WORKER__NATS_AUTH__USER: biometric-worker
+      FACEPAY_BIOMETRIC_WORKER__NATS_AUTH__PASSWORD: ${NATS_PASSWORD_WORKER:?see docs/architecture/secure-deployment.md}
+    ports: !override
+      - "127.0.0.1:8082:8080"
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+      - ./out/pki/server-biometric-worker.crt:/etc/facepay/pki/tls.crt:ro
+      - ./out/pki/server-biometric-worker.key:/etc/facepay/pki/tls.key:ro
+
+  audit-service:
+    environment:
+      FACEPAY_AUDIT_SERVICE__REQUIRE_TLS: "true"
+      FACEPAY_AUDIT_SERVICE__TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_AUDIT_SERVICE__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_AUDIT_SERVICE__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_AUDIT_SERVICE__NATS_AUTH__USER: audit-service
+      FACEPAY_AUDIT_SERVICE__NATS_AUTH__PASSWORD: ${NATS_PASSWORD_AUDIT:?see docs/architecture/secure-deployment.md}
+      FACEPAY_AUDIT_SERVICE__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+    ports: !override
+      - "127.0.0.1:8083:8080"
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+      - ./out/pki/server-audit-service.crt:/etc/facepay/pki/tls.crt:ro
+      - ./out/pki/server-audit-service.key:/etc/facepay/pki/tls.key:ro
