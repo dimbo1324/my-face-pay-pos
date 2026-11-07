@@ -38,15 +38,24 @@ impl Subject {
 
     pub const ERASE: Self = Self::request("facepay.identity.v1.erase");
 
+    pub const PAYMENT_SALE: Self = Self::request("facepay.payments.v1.sale");
+
+    pub const PAYMENT_VOID: Self = Self::request("facepay.payments.v1.void");
+
+    pub const PAYMENT_STATUS: Self = Self::request("facepay.payments.v1.status");
+
     pub const AUDIT_EVENT: Self = Self::event("facepay.audit.v1.event");
 
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::EXTRACT,
         Self::EXTRACT_PHOTO,
         Self::IDENTIFY,
         Self::ENROLL,
         Self::REVOKE,
         Self::ERASE,
+        Self::PAYMENT_SALE,
+        Self::PAYMENT_VOID,
+        Self::PAYMENT_STATUS,
         Self::AUDIT_EVENT,
     ];
 

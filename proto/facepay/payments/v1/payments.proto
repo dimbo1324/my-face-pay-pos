@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package facepay.payments.v1;
+
+import "facepay/common/v1/envelope.proto";
+
+// Where a payment stands. Only APPROVED means money was taken: every other value, and an
+// unset one, is "not an approval". UNKNOWN means the processor did not say: it is resolved
+// later through `StatusRequest`, never guessed and never retried blindly.
+enum PaymentStatus {
+  PAYMENT_STATUS_UNSPECIFIED = 0;
+  PAYMENT_STATUS_APPROVED = 1;
+  PAYMENT_STATUS_DECLINED = 2;
+  PAYMENT_STATUS_UNKNOWN = 3;
+  PAYMENT_STATUS_VOIDED = 4;
+  // A void was sent and its answer is not known; the sale may or may not still stand.
+  PAYMENT_STATUS_VOID_UNKNOWN = 5;
+}
+
+// Why a payment was declined. Set only together with PAYMENT_STATUS_DECLINED, or with a
+// rejected request.
+enum DeclineReason {
+  DECLINE_REASON_UNSPECIFIED = 0;
+  DECLINE_REASON_INSUFFICIENT_FUNDS = 1;
+  DECLINE_REASON_NOT_PERMITTED = 2;
+  DECLINE_REASON_LIMIT_EXCEEDED = 3;
+  // The processor could not be reached; nothing was sent, so nothing was charged.
+  DECLINE_REASON_PROCESSOR_UNAVAILABLE = 4;
+  DECLINE_REASON_INVALID_REQUEST = 5;
+  // The idempotency key was already used for a different request.
+  DECLINE_REASON_IDEMPOTENCY_CONFLICT = 6;
+}
+
+// Result of a void, apart from the payment status that follows from it.
+enum VoidResult {
+  VOID_RESULT_UNSPECIFIED = 0;
+  VOID_RESULT_VOIDED = 1;
+  // The processor refused the void, or the payment cannot be voided; the sale stands.
+  VOID_RESULT_VOID_FAILED = 2;
+  VOID_RESULT_UNKNOWN = 3;
+}
+
+// Gateway to payment-adapter: charge the identified customer. Request-reply on
+// `facepay.payments.v1.sale`. Identification only says WHO pays; the amount and the currency
+// come from the terminal and are never derived from identification.
+message SaleRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  string terminal_id = 3;
+  // Pseudonymous user the matched identification resolved to.
+  string user_id = 4;
+  // The terminal's request id. The same key with the same fields returns the stored result;
+  // the same key with other fields is refused.
+  string idempotency_key = 5;
+  // Amount in minor units (cents); must be positive.
+  int64 amount_minor = 6;
+  // ISO 4217 code: "UYU" or "USD".
+  string currency = 7;
+  // Merchant's own reference, at most 64 characters; optional.
+  string merchant_reference = 8;
+}
+
+message SaleResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  // OK: `status` is valid. REJECTED: the request is invalid or conflicts with an earlier one
+  // (see `reason`). UNAVAILABLE: nothing was stored or sent, so it is safe to try again with
+  // a new key. A response that is not OK is never an approval.
+  facepay.common.v1.Outcome outcome = 2;
+  PaymentStatus status = 3;
+  string payment_id = 4;
+  DeclineReason reason = 5;
+  // Reference the processor gave the payment; empty while unknown.
+  string processor_reference = 6;
+}
+
+// Reverse an approved payment. Request-reply on `facepay.payments.v1.void`. Only the terminal
+// that made the sale may void it.
+message VoidRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  string terminal_id = 3;
+  string payment_id = 4;
+}
+
+message VoidResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  string payment_id = 3;
+  VoidResult result = 4;
+  // The payment's status after the void attempt.
+  PaymentStatus status = 5;
+}
+
+// Ask where a payment stands; an unresolved payment is checked with the processor.
+// Request-reply on `facepay.payments.v1.status`.
+message StatusRequest {
+  facepay.common.v1.Envelope envelope = 1;
+  string tenant_id = 2;
+  string terminal_id = 3;
+  string payment_id = 4;
+}
+
+message StatusResponse {
+  facepay.common.v1.Envelope envelope = 1;
+  facepay.common.v1.Outcome outcome = 2;
+  string payment_id = 3;
+  PaymentStatus status = 4;
+  DeclineReason reason = 5;
+  string processor_reference = 6;
+}

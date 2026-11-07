@@ -44,6 +44,12 @@ pub mod facepay {
         }
     }
 
+    pub mod payments {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/facepay.payments.v1.rs"));
+        }
+    }
+
     pub mod audit {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/facepay.audit.v1.rs"));
