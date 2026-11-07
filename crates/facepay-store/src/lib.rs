@@ -14,6 +14,7 @@ mod postgres;
 mod postgres_customers;
 mod postgres_payments;
 mod qdrant;
+mod security;
 
 pub use customers::Consent;
 pub use customers::CustomerRecord;
@@ -44,3 +45,5 @@ pub use payments::PaymentStore;
 pub use payments::PaymentUpdate;
 pub use postgres::PostgresDirectory;
 pub use qdrant::QdrantIndex;
+pub use security::PostgresSecurity;
+pub use security::QdrantSecurity;

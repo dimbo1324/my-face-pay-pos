@@ -48,6 +48,14 @@ pub const SERVICE: &str = "biometric-worker";
 #[derive(Debug, serde::Deserialize)]
 pub struct ServiceConfig {
     pub nats_url: String,
+    /// Demand TLS on the NATS link; without it the optional blocks below decide.
+    #[serde(default)]
+    pub require_tls: bool,
+    /// CA and client certificate for NATS (`FACEPAY_BIOMETRIC_WORKER__TLS__*`).
+    #[serde(default)]
+    pub tls: Option<facepay_platform::TlsClientConfig>,
+    #[serde(default)]
+    pub nats_auth: Option<facepay_messaging::NatsAuth>,
     /// The reference embedding model (`SFace`) and the SHA-256 its file must have.
     pub model_path: std::path::PathBuf,
     pub model_sha256: String,
@@ -174,7 +182,14 @@ pub async fn run(
         )
         .with_normalizer(Arc::new(normalizer), config.photo_concurrency),
     );
-    let client = facepay_messaging::connect(&config.nats_url).await?;
+    let client = facepay_messaging::connect_with(
+        facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
+            .tls(config.tls.clone())
+            .auth(config.nats_auth.clone())
+            .require_tls(config.require_tls)
+            .client_name(SERVICE),
+    )
+    .await?;
 
     config.check_nats_payload(client.server_info().max_payload)?;
 

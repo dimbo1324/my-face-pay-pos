@@ -58,6 +58,22 @@ impl Bus {
             .publish(subject.name(), Bytes::from(event.encode_to_vec()))
             .await
     }
+
+    /// Publishes an event into JetStream and waits for the acknowledgement, so the event is
+    /// known to be stored. `event_id` is the deduplication key (`Nats-Msg-Id`): retrying
+    /// with the same id never stores the event twice. Use it for audit; `emit` is for
+    /// events that may be lost.
+    #[tracing::instrument(skip_all, fields(subject = subject.name(), event_id = event_id))]
+    pub async fn emit_acked<Event: Message>(
+        &self,
+        subject: &Subject,
+        event_id: &str,
+        event: &Event,
+    ) -> Result<(), MessagingError> {
+        self.transport
+            .publish_acked(subject.name(), event_id, Bytes::from(event.encode_to_vec()))
+            .await
+    }
 }
 
 #[cfg(test)]

@@ -1259,9 +1259,11 @@ dependencies = [
  "async-nats",
  "async-trait",
  "bytes",
+ "facepay-platform",
  "facepay-proto",
  "futures",
  "prost",
+ "serde",
  "thiserror",
  "tokio",
  "tracing",
@@ -1299,6 +1301,7 @@ name = "facepay-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "facepay-platform",
  "qdrant-client",
  "sqlx",
  "thiserror",
@@ -3942,6 +3945,8 @@ dependencies = [
  "log",
  "memchr",
  "percent-encoding",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2 0.10.9",

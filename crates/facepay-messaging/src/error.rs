@@ -9,6 +9,15 @@ pub enum MessagingError {
     #[error("publish on {subject} failed: {reason}")]
     Publish { subject: String, reason: String },
 
+    #[error("publish on {subject} was not acknowledged within the timeout")]
+    AckTimeout { subject: String },
+
+    #[error("publish on {subject} was refused by JetStream: {reason}")]
+    NotAcknowledged { subject: String, reason: String },
+
+    #[error("invalid NATS connection options: {reason}")]
+    Options { reason: String },
+
     #[error("nobody serves {subject}")]
     NoResponders { subject: String },
 

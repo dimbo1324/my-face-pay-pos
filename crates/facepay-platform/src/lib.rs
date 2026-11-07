@@ -12,6 +12,7 @@ mod secret;
 mod shutdown;
 mod telemetry;
 pub mod testing;
+mod tls;
 
 pub use config::HealthConfig;
 pub use config::LogConfig;
@@ -26,3 +27,5 @@ pub use secret::Secret;
 pub use shutdown::ShutdownSignal;
 pub use shutdown::ShutdownTrigger;
 pub use telemetry::Telemetry;
+pub use tls::TlsClientConfig;
+pub use tls::TlsConfigError;

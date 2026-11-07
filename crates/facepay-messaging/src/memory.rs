@@ -8,12 +8,24 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+/// How a simulated acknowledged publish fails, see [`InMemoryTransport::fail_next_acks`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AckFailure {
+    /// JetStream refuses the message: nothing is stored.
+    Refused,
+    /// The message is stored but the acknowledgement never arrives (the dangerous case:
+    /// a retry must not duplicate it).
+    AckLost,
+}
+
 /// A transport that never leaves the process: handlers are registered per subject and
 /// published events are recorded. For unit tests of services that talk over NATS.
 #[derive(Default)]
 pub struct InMemoryTransport {
     handlers: Mutex<HashMap<String, Handler>>,
     published: Mutex<Vec<(String, Bytes)>>,
+    stored_ids: Mutex<HashSet<String>>,
+    planned_ack_failures: Mutex<Option<(usize, AckFailure)>>,
 }
 
 impl std::fmt::Debug for InMemoryTransport {
@@ -47,6 +59,58 @@ impl InMemoryTransport {
             .map(|list| list.clone())
             .unwrap_or_default()
     }
+
+    /// Makes the next `count` acknowledged publishes fail the given way; later ones succeed.
+    pub fn fail_next_acks(
+        &self,
+        count: usize,
+        failure: AckFailure,
+    ) {
+        if let Ok(mut planned) = self.planned_ack_failures.lock() {
+            *planned = (count > 0).then_some((count, failure));
+        }
+    }
+
+    fn next_ack_failure(&self) -> Result<Option<AckFailure>, MessagingError> {
+        let mut planned = self
+            .planned_ack_failures
+            .lock()
+            .map_err(|_| MessagingError::JetStream("transport lock poisoned".to_owned()))?;
+
+        Ok(match *planned {
+            Some((remaining, failure)) => {
+                *planned = remaining
+                    .checked_sub(1)
+                    .filter(|left| *left > 0)
+                    .map(|left| (left, failure));
+
+                Some(failure)
+            }
+            None => None,
+        })
+    }
+
+    /// Stores like a JetStream stream with message-id deduplication: an id seen before is
+    /// acknowledged without a second copy.
+    fn store_once(
+        &self,
+        subject: &str,
+        message_id: &str,
+        payload: Bytes,
+    ) -> Result<(), MessagingError> {
+        let mut ids = self
+            .stored_ids
+            .lock()
+            .map_err(|_| MessagingError::JetStream("transport lock poisoned".to_owned()))?;
+
+        if ids.insert(message_id.to_owned())
+            && let Ok(mut list) = self.published.lock()
+        {
+            list.push((subject.to_owned(), payload));
+        }
+
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -78,6 +142,28 @@ impl Transport for InMemoryTransport {
         }
 
         Ok(())
+    }
+
+    async fn publish_acked(
+        &self,
+        subject: &str,
+        message_id: &str,
+        payload: Bytes,
+    ) -> Result<(), MessagingError> {
+        match self.next_ack_failure()? {
+            Some(AckFailure::Refused) => Err(MessagingError::NotAcknowledged {
+                subject: subject.to_owned(),
+                reason: "simulated refusal".to_owned(),
+            }),
+            Some(AckFailure::AckLost) => {
+                self.store_once(subject, message_id, payload)?;
+
+                Err(MessagingError::AckTimeout {
+                    subject: subject.to_owned(),
+                })
+            }
+            None => self.store_once(subject, message_id, payload),
+        }
     }
 }
 
