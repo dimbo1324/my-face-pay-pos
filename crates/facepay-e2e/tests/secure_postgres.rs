@@ -94,7 +94,8 @@ impl Server {
                 "database system is ready to accept connections",
             ))
             .with_env_var("POSTGRES_PASSWORD", "test")
-            .with_env_var("POSTGRES_DB", DATABASE);
+            .with_env_var("POSTGRES_DB", DATABASE)
+            .with_startup_timeout(Duration::from_secs(300));
 
         if with_roles {
             image = image

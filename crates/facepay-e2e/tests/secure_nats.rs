@@ -163,7 +163,8 @@ impl SecureNats {
             .with_exposed_port(4222.tcp())
             .with_wait_for(WaitFor::message_on_stderr("Server is ready"))
             .with_copy_to("/etc/nats/nats.conf", test_configuration().into_bytes())
-            .with_cmd(["--config=/etc/nats/nats.conf"]);
+            .with_cmd(["--config=/etc/nats/nats.conf"])
+            .with_startup_timeout(Duration::from_secs(300));
 
         for user in SERVICES {
             image = image.with_env_var(environment_name(user), password(user));
