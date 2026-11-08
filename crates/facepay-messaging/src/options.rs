@@ -4,6 +4,8 @@ use facepay_platform::TlsClientConfig;
 use serde::Deserialize;
 use std::path::PathBuf;
 
+const INBOX_PREFIX_ROOT: &str = "_INBOX";
+
 /// How a service proves itself to the NATS server: user and password, or a `.creds` file
 /// (JWT and seed). Exactly one of the two forms must be set. Settings arrive as an optional
 /// block, for example `FACEPAY_AUDIT_SERVICE__NATS_AUTH__USER`.
@@ -168,6 +170,34 @@ impl ConnectOptions {
                 .all(|address| address.trim().starts_with("tls://"))
     }
 
+    /// The prefix of this client's reply subjects, or `None` for the library default (`_INBOX`).
+    ///
+    /// An authenticated client gets `_INBOX_<name>`, where `<name>` is its NATS user (or, with
+    /// a `.creds` file, its client name). `nats.secure.conf` lets each user subscribe only to
+    /// its own prefix, so a compromised service cannot read another service's replies. An
+    /// unauthenticated (development) client keeps the default, because the unsecured server
+    /// has no permissions to satisfy.
+    pub fn inbox_prefix(&self) -> Option<String> {
+        let auth = self.auth.as_ref()?;
+        let name = auth
+            .user
+            .as_deref()
+            .filter(|user| !user.is_empty())
+            .or_else(|| self.client_name.as_deref().filter(|name| !name.is_empty()))?;
+        let token: String = name
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                    character
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+
+        Some(format!("{INBOX_PREFIX_ROOT}_{token}"))
+    }
+
     pub(crate) fn auth_kind(&self) -> &'static str {
         self.auth.as_ref().map_or("none", NatsAuth::kind)
     }
@@ -253,4 +283,78 @@ pub(crate) fn redact_url(url: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+
+    fn authenticated(user: &str) -> ConnectOptions {
+        ConnectOptions::new("tls://nats:4222").auth(Some(NatsAuth::user_and_password(
+            user,
+            Secret::new("unused"),
+        )))
+    }
+
+    #[test]
+    fn unauthenticated_client_keeps_the_default_inbox() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let options = ConnectOptions::new("nats:4222").client_name("gateway");
+
+        assert_eq!(options.inbox_prefix(), None);
+    }
+
+    #[test]
+    fn authenticated_client_gets_an_inbox_named_after_its_user() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(
+            authenticated("payment-adapter").inbox_prefix().as_deref(),
+            Some("_INBOX_payment-adapter")
+        );
+    }
+
+    #[test]
+    fn user_wins_over_client_name() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let options = authenticated("gateway").client_name("something-else");
+
+        assert_eq!(options.inbox_prefix().as_deref(), Some("_INBOX_gateway"));
+    }
+
+    #[test]
+    fn creds_file_login_falls_back_to_the_client_name() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let options = ConnectOptions::new("tls://nats:4222")
+            .auth(Some(NatsAuth::creds_file("service.creds")))
+            .client_name("audit-service");
+
+        assert_eq!(
+            options.inbox_prefix().as_deref(),
+            Some("_INBOX_audit-service")
+        );
+    }
+
+    #[test]
+    fn creds_file_login_without_a_name_keeps_the_default() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let options = ConnectOptions::new("tls://nats:4222")
+            .auth(Some(NatsAuth::creds_file("service.creds")));
+
+        assert_eq!(options.inbox_prefix(), None);
+    }
+
+    #[test]
+    fn characters_that_split_or_widen_a_subject_are_replaced() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let prefix = authenticated("a.b*c>d e").inbox_prefix();
+
+        assert_eq!(prefix.as_deref(), Some("_INBOX_a_b_c_d_e"));
+    }
 }
