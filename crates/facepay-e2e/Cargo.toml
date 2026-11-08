@@ -28,6 +28,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 async-nats.workspace = true
+futures.workspace = true
 sqlx.workspace = true
 testcontainers.workspace = true
 
