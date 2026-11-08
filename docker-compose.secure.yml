@@ -1,11 +1,22 @@
-# Secure overlay: every service-to-service link is encrypted and authenticated.
+# Secure overlay: every service-to-service link is encrypted and authenticated, every service
+# has its own NATS user and its own PostgreSQL role.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile app up -d --build
 #
-# Needs Docker Compose 2.24 or newer (`!override` replaces a list instead of extending it).
+# Needs Docker Compose 2.24 or newer (`!override` replaces a list instead of extending it,
+# `!reset` removes a value, and `configs.content` / `secrets.environment` need 2.23).
 # Certificates come from `cargo xtask pki` in out/pki/ (ca.crt, server-<name>.crt|.key); the
-# passwords and the Qdrant API key come from .env. See docs/architecture/secure-deployment.md
-# for the variables, the certificate requirements and what stays insecure.
+# passwords and the Qdrant API key come from .env (see deploy/secure.env.example). See
+# docs/architecture/secure-deployment.md for the variables, the certificate requirements and
+# what stays insecure.
+#
+# Secrets never travel in a service's environment (`docker inspect` would show them):
+#   * a service that talks to PostgreSQL or NATS with a password reads
+#     `/etc/facepay/credentials.toml`, a file injected into the container at start from the
+#     `*_credentials` configs below, readable by the service user only. It holds the
+#     role-specific `database_url` and the NATS login, rendered from .env;
+#   * the PostgreSQL role passwords reach the database's init script as mounted secret files.
+# Nothing here is baked into an image or written to the repository.
 
 services:
   nats:
@@ -70,26 +81,81 @@ services:
       - ssl_min_protocol_version=TLSv1.3
       - -c
       - hba_file=/etc/postgres/pg_hba.conf
+    # The init script creates the per-service roles when the data directory is first
+    # initialised; see deploy/postgres/init/10-facepay-roles.sh for an existing volume.
+    environment:
+      FACEPAY_DB_MIGRATOR_PASSWORD_FILE: /run/secrets/postgres_migrator_password
+      FACEPAY_DB_IDENTITY_PASSWORD_FILE: /run/secrets/postgres_identity_password
+      FACEPAY_DB_AUDIT_PASSWORD_FILE: /run/secrets/postgres_audit_password
+      FACEPAY_DB_GATEWAY_PASSWORD_FILE: /run/secrets/postgres_gateway_password
+      FACEPAY_DB_PAYMENTS_PASSWORD_FILE: /run/secrets/postgres_payments_password
+    secrets:
+      - postgres_migrator_password
+      - postgres_identity_password
+      - postgres_audit_password
+      - postgres_gateway_password
+      - postgres_payments_password
     ports: !override
       - "127.0.0.1:5432:5432"
     volumes:
       - ./deploy/postgres/pg_hba.secure.conf:/etc/postgres/pg_hba.conf:ro
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
       - ./out/pki/ca.crt:/etc/postgres/pki/ca.crt:ro
       - ./out/pki/server-postgres.crt:/etc/postgres/pki/server.crt:ro
       - ./out/pki/server-postgres.key:/etc/postgres/pki/server.key:ro
 
+  # Terminal-facing edge: mutual TLS on 8443 (published on every interface, terminals come over
+  # the network; the client certificate is the only credential), health on loopback. The bank
+  # channel is off; docker-compose.secure.bank.yml turns it on.
+  gateway:
+    environment:
+      FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
+      FACEPAY_GATEWAY__NATS_URL: nats:4222
+      FACEPAY_GATEWAY__REQUIRE_TLS: "true"
+      FACEPAY_GATEWAY__NATS_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_GATEWAY__NATS_TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_GATEWAY__NATS_TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_GATEWAY__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_GATEWAY__BIND_ADDRESS: 0.0.0.0:8443
+      FACEPAY_GATEWAY__RATE_LIMIT_PER_MINUTE: ${FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE:-60}
+      FACEPAY_GATEWAY__TIMESTAMP_WINDOW_SECONDS: ${FACEPAY_GATEWAY_TIMESTAMP_WINDOW_SECONDS:-60}
+      FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS: ${FACEPAY_GATEWAY_PAYMENT_TIMEOUT_MS:-30000}
+      FACEPAY_GATEWAY__TLS__CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_GATEWAY__TLS__KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_GATEWAY__TLS__CLIENT_CA_FILE: /etc/facepay/pki/terminal-ca.crt
+    configs:
+      - source: gateway_credentials
+        target: /etc/facepay/credentials.toml
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
+    ports: !override
+      - "127.0.0.1:8080:8080"
+      - "8443:8443"
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+      - ${FACEPAY_TERMINAL_CA_FILE:-./out/pki/ca.crt}:/etc/facepay/pki/terminal-ca.crt:ro
+      - ./out/pki/server-gateway.crt:/etc/facepay/pki/tls.crt:ro
+      - ./out/pki/server-gateway.key:/etc/facepay/pki/tls.key:ro
+
   identity-service:
     environment:
+      FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
+      FACEPAY_IDENTITY_SERVICE__DATABASE_URL: !reset null
       FACEPAY_IDENTITY_SERVICE__REQUIRE_TLS: "true"
       FACEPAY_IDENTITY_SERVICE__TLS__CA_FILE: /etc/facepay/pki/ca.crt
       FACEPAY_IDENTITY_SERVICE__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
       FACEPAY_IDENTITY_SERVICE__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
-      FACEPAY_IDENTITY_SERVICE__NATS_AUTH__USER: identity-service
-      FACEPAY_IDENTITY_SERVICE__NATS_AUTH__PASSWORD: ${NATS_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}
       FACEPAY_IDENTITY_SERVICE__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
       FACEPAY_IDENTITY_SERVICE__QDRANT_URL: https://qdrant:6334
       FACEPAY_IDENTITY_SERVICE__QDRANT_API_KEY: ${QDRANT_API_KEY:?see docs/architecture/secure-deployment.md}
       SSL_CERT_FILE: /etc/facepay/pki/ca.crt
+    configs:
+      - source: identity_credentials
+        target: /etc/facepay/credentials.toml
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
     ports: !override
       - "127.0.0.1:8081:8080"
     volumes:
@@ -114,16 +180,95 @@ services:
 
   audit-service:
     environment:
+      FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
+      FACEPAY_AUDIT_SERVICE__DATABASE_URL: !reset null
       FACEPAY_AUDIT_SERVICE__REQUIRE_TLS: "true"
       FACEPAY_AUDIT_SERVICE__TLS__CA_FILE: /etc/facepay/pki/ca.crt
       FACEPAY_AUDIT_SERVICE__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
       FACEPAY_AUDIT_SERVICE__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
-      FACEPAY_AUDIT_SERVICE__NATS_AUTH__USER: audit-service
-      FACEPAY_AUDIT_SERVICE__NATS_AUTH__PASSWORD: ${NATS_PASSWORD_AUDIT:?see docs/architecture/secure-deployment.md}
       FACEPAY_AUDIT_SERVICE__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+    configs:
+      - source: audit_credentials
+        target: /etc/facepay/credentials.toml
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
     ports: !override
       - "127.0.0.1:8083:8080"
     volumes:
       - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
       - ./out/pki/server-audit-service.crt:/etc/facepay/pki/tls.crt:ro
       - ./out/pki/server-audit-service.key:/etc/facepay/pki/tls.key:ro
+
+  # Sales and voids for the gateway; asks the customer's processor on `bank.payments.*`, the
+  # only service the NATS configuration lets publish there.
+  payment-adapter:
+    environment:
+      FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
+      FACEPAY_PAYMENT_ADAPTER__DATABASE_URL: !reset null
+      FACEPAY_PAYMENT_ADAPTER__REQUIRE_TLS: "true"
+      FACEPAY_PAYMENT_ADAPTER__TLS__CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_PAYMENT_ADAPTER__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_PAYMENT_ADAPTER__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_PAYMENT_ADAPTER__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+    configs:
+      - source: payment_adapter_credentials
+        target: /etc/facepay/credentials.toml
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
+    ports: !override
+      - "127.0.0.1:8084:8080"
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+      - ./out/pki/server-payment-adapter.crt:/etc/facepay/pki/tls.crt:ro
+      - ./out/pki/server-payment-adapter.key:/etc/facepay/pki/tls.key:ro
+
+# The passwords are random hex strings (`openssl rand -hex 32`): they are placed in a URL and in
+# TOML strings without escaping. Compose renders them from .env when it creates the container;
+# the files exist only inside the container.
+configs:
+  gateway_credentials:
+    content: |
+      [gateway]
+      database_url = "postgres://facepay_gateway:${POSTGRES_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+
+      [gateway.nats_auth]
+      user = "gateway"
+      password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}"
+  identity_credentials:
+    content: |
+      [identity-service]
+      database_url = "postgres://facepay_identity:${POSTGRES_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+
+      [identity-service.nats_auth]
+      user = "identity-service"
+      password = "${NATS_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}"
+  audit_credentials:
+    content: |
+      [audit-service]
+      database_url = "postgres://facepay_audit:${POSTGRES_PASSWORD_AUDIT:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+
+      [audit-service.nats_auth]
+      user = "audit-service"
+      password = "${NATS_PASSWORD_AUDIT:?see docs/architecture/secure-deployment.md}"
+  payment_adapter_credentials:
+    content: |
+      [payment-adapter]
+      database_url = "postgres://facepay_payments:${POSTGRES_PASSWORD_PAYMENTS:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+
+      [payment-adapter.nats_auth]
+      user = "payment-adapter"
+      password = "${NATS_PASSWORD_PAYMENT_ADAPTER:?see docs/architecture/secure-deployment.md}"
+
+secrets:
+  postgres_migrator_password:
+    environment: POSTGRES_PASSWORD_MIGRATOR
+  postgres_identity_password:
+    environment: POSTGRES_PASSWORD_IDENTITY
+  postgres_audit_password:
+    environment: POSTGRES_PASSWORD_AUDIT
+  postgres_gateway_password:
+    environment: POSTGRES_PASSWORD_GATEWAY
+  postgres_payments_password:
+    environment: POSTGRES_PASSWORD_PAYMENTS

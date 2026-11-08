@@ -153,3 +153,13 @@ jobs:
 
       - name: Validate docker-compose.yml
         run: docker compose --env-file .env.example --profile app --profile observability config --quiet
+
+      - name: Validate the secure overlays
+        run: |
+          { cat .env.example; echo; cat deploy/secure.env.example; } > "${RUNNER_TEMP}/secure.env"
+          docker compose --env-file "${RUNNER_TEMP}/secure.env" -f docker-compose.yml -f docker-compose.secure.yml --profile app config --quiet
+          printf '%s\n' \
+            'FACEPAY_BANK_TENANT_ID=00000000-0000-0000-0000-000000000000' \
+            'FACEPAY_BANK_API_KEY=0000000000000000000000000000000000000000000000000000000000000000' \
+            >> "${RUNNER_TEMP}/secure.env"
+          docker compose --env-file "${RUNNER_TEMP}/secure.env" -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.secure.bank.yml --profile app config --quiet

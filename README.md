@@ -62,17 +62,22 @@ services (8084 is the payment adapter). The gateway of the release image needs a
 block (mTLS) and does not start in the base stand without it.
 
 Development certificates (`out/pki/`, never for production) and the secured overlay, which
-encrypts and authenticates the links of NATS, PostgreSQL and Qdrant for identity-service,
-biometric-worker and audit-service (it does not yet configure the gateway or the payment
-adapter):
+encrypts and authenticates the links of NATS, PostgreSQL and Qdrant, gives every service its
+own NATS user and PostgreSQL role, and runs the gateway (mutual TLS on 8443) and the payment
+adapter. Add the variables of `deploy/secure.env.example` to `.env`; the bank enrollment
+channel is an optional second overlay, `docker-compose.secure.bank.yml`:
 
 ```bash
 cargo xtask pki init
 ```
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.secure.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile app up -d --build
 ```
+
+In the secure stack migrations run as the owner role: set `DATABASE_URL` to
+`postgres://facepay_migrator:<password>@localhost:5432/<db>?sslmode=verify-full&sslrootcert=out/pki/ca.crt`
+before `cargo xtask db-migrate`.
 
 Further `cargo xtask pki server|terminal|pin|show` commands and the required `.env`
 variables are in [pki](docs/architecture/pki.md) and
