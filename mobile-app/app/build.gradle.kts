@@ -190,6 +190,7 @@ kover {
                     "com.company.pos.ui.components.CameraPreview*",
                     "com.company.pos.MainActivity*",
                     "com.company.pos.PosApplication*",
+                    "com.company.pos.dev.*",
                     "com.company.pos.ui.terminal.TerminalRouteKt*",
                     "com.company.pos.ui.feedback.SoundPoolFeedbackPlayer*",
                     "com.company.pos.BuildConfig",

@@ -115,6 +115,7 @@ fun TerminalApp(
                                                 payment::cancel,
                                                 payment::completeSale,
                                                 payment::payAnotherWay,
+                                                payment::voidPayment,
                                             ),
                                         onLanguageSelected = terminal::selectLanguage,
                                         camera = { camera(settings.cameraLens) },

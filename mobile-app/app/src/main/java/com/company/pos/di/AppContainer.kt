@@ -4,13 +4,16 @@ import android.content.Context
 import com.company.pos.BuildConfig
 import com.company.pos.ai.BiometricPipeline
 import com.company.pos.ai.FaceFrameProcessor
+import com.company.pos.data.api.TerminalApi
 import com.company.pos.data.network.ApiClient
 import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.CertificatePins
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.repository.GatewayIdentificationRepository
+import com.company.pos.data.repository.GatewayPaymentRepository
 import com.company.pos.data.repository.IdentificationRepository
+import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.data.settings.SettingsStore
 import com.company.pos.data.settings.SharedPreferencesSettingsStore
 import com.company.pos.domain.ClassicPaymentHook
@@ -59,20 +62,25 @@ class AppContainer(
         )
     }
 
-    val identificationRepository: IdentificationRepository by lazy {
-        val api =
-            ApiClient(
-                ApiConfig(
-                    baseUrl = config.backendUrl,
-                    userAgent = "FacePay-POS/${config.versionName}",
-                    connectTimeoutMs = config.connectTimeoutMs,
-                    callTimeoutMs = config.callTimeoutMs,
-                    certificatePins = config.certificatePins,
-                    requireClientCertificate = !config.isDebug,
-                ),
-            ).terminalApi
+    private val terminalApi: TerminalApi by lazy {
+        ApiClient(
+            ApiConfig(
+                baseUrl = config.backendUrl,
+                userAgent = "FacePay-POS/${config.versionName}",
+                connectTimeoutMs = config.connectTimeoutMs,
+                callTimeoutMs = config.callTimeoutMs,
+                certificatePins = config.certificatePins,
+                requireClientCertificate = !config.isDebug,
+            ),
+        ).terminalApi
+    }
 
-        GatewayIdentificationRepository(api, SystemWallClock(), SecureNonceGenerator())
+    val identificationRepository: IdentificationRepository by lazy {
+        GatewayIdentificationRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
+    }
+
+    val paymentRepository: PaymentRepository by lazy {
+        GatewayPaymentRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
     }
 
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }

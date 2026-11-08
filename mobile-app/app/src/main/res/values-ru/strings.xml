@@ -16,7 +16,7 @@
     <string name="hint_subtitle">Держите лицо в овале</string>
     <string name="phase_processing_title">Проверяем…</string>
     <string name="phase_processing_subtitle">Это займёт секунду</string>
-    <string name="success_title">Клиент определён</string>
+    <string name="success_title">Оплата одобрена</string>
     <string name="success_subtitle_full">Здравствуйте, %1$s · реф. %2$s</string>
     <string name="fail_unknown_title">Что-то пошло не так</string>
     <string name="fail_unknown_subtitle">Попробуйте ещё раз или оплатите другим способом</string>
@@ -58,4 +58,25 @@
     <string name="classic_title">Оплата картой, телефоном или QR</string>
     <string name="classic_body">Обычная оплата продолжается в стандартном сценарии терминала.</string>
     <string name="classic_back">Назад</string>
+    <string name="phase_paying_title">Проводим оплату…</string>
+    <string name="phase_paying_subtitle">Дождитесь подтверждения</string>
+    <string name="phase_voiding_title">Отменяем платёж…</string>
+    <string name="phase_voiding_subtitle">Дождитесь подтверждения</string>
+    <string name="action_void">Отменить платёж</string>
+    <string name="voided_title">Платёж отменён</string>
+    <string name="voided_subtitle">Списание отменено. Реф. %1$s</string>
+    <string name="pay_insufficient_funds_title">Недостаточно средств</string>
+    <string name="pay_insufficient_funds_subtitle">Списания не было. Оплатите другим способом</string>
+    <string name="pay_not_permitted_title">Оплата не разрешена</string>
+    <string name="pay_not_permitted_subtitle">Списания не было. Оплатите другим способом</string>
+    <string name="pay_limit_exceeded_title">Лимит превышен</string>
+    <string name="pay_limit_exceeded_subtitle">Списания не было. Оплатите другим способом</string>
+    <string name="pay_processor_unavailable_title">Платёжный процессор недоступен</string>
+    <string name="pay_processor_unavailable_subtitle">Списания не было. Повторите или оплатите другим способом</string>
+    <string name="pay_declined_title">Оплата отклонена</string>
+    <string name="pay_declined_subtitle">Списания не было. Оплатите другим способом</string>
+    <string name="pay_not_confirmed_title">Оплата не подтверждена</string>
+    <string name="pay_not_confirmed_subtitle">Списание могло произойти. Проверьте у кассира до выдачи товара; если списания не было, оплатите другим способом</string>
+    <string name="void_not_confirmed_title">Отмена не подтверждена</string>
+    <string name="void_not_confirmed_subtitle">Списание может остаться в силе. Проверьте у кассира, прежде чем продолжить</string>
 </resources>

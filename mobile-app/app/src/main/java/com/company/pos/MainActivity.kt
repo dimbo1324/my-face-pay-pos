@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
                 PaymentViewModel(
                     container.faceProcessor,
                     container.identificationRepository,
+                    container.paymentRepository,
                 )
             }
         }

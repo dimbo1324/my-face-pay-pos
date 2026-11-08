@@ -50,7 +50,7 @@ class PaymentScreenTest {
                     state = state,
                     amount = amount,
                     options = CheckoutOptions(language, showFaceFrame, demo, successHoldMs = 2_000),
-                    actions = ResultActions({ retried++ }, { cancelled++ }, { newSales++ }, { otherWays++ }),
+                    actions = ResultActions({ retried++ }, { cancelled++ }, { newSales++ }, { otherWays++ }, {}),
                     onLanguageSelected = { languages += it },
                     camera = {},
                 )
@@ -101,7 +101,7 @@ class PaymentScreenTest {
         show(state(Phase.Success("Martina", "1f9c2b7a")))
 
         compose.onNodeWithTag("result-success").assertExists()
-        compose.onNodeWithText("Cliente identificado").assertExists()
+        compose.onNodeWithText("Pago aprobado").assertExists()
         compose.onNodeWithText("Hola, Martina · ref. 1f9c2b7a").assertExists()
         compose.waitForIdle()
 
@@ -207,7 +207,7 @@ class PaymentScreenTest {
                             demo = false,
                             successHoldMs = 2_000,
                         ),
-                    actions = ResultActions({}, {}, {}, {}),
+                    actions = ResultActions({}, {}, {}, {}, {}),
                     onLanguageSelected = {},
                     camera = {},
                 )

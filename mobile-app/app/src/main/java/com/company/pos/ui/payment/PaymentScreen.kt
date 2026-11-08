@@ -101,12 +101,14 @@ fun PaymentScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconCircleButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.cd_cancel_checkout),
-                    onClick = actions.onCancel,
-                    modifier = Modifier.testTag("checkout-cancel"),
-                )
+                if (!phase.holdsCharge) {
+                    IconCircleButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_cancel_checkout),
+                        onClick = actions.onCancel,
+                        modifier = Modifier.testTag("checkout-cancel"),
+                    )
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (options.demo) {
                         DemoBadge()
@@ -119,7 +121,7 @@ fun PaymentScreen(
             Spacer(Modifier.weight(1f))
             StatusPanel(phase)
 
-            if (!phase.isFinal) {
+            if (!phase.isFinal && !phase.holdsCharge) {
                 Spacer(Modifier.height(10.dp))
                 SecondaryButton(
                     text = stringResource(R.string.action_pay_another_way),
@@ -157,7 +159,7 @@ fun rememberEngagement(
     phase: Phase,
     releaseDelayMs: Long = ENGAGEMENT_RELEASE_MS,
 ): Boolean {
-    val wanted = phase is Phase.Aligning || phase == Phase.Processing
+    val wanted = phase is Phase.Aligning || phase.isWorking
     var engaged by remember { mutableStateOf(wanted) }
 
     LaunchedEffect(wanted) {

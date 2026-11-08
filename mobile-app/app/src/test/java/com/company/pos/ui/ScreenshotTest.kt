@@ -124,7 +124,7 @@ class ScreenshotTest {
             state = PaymentUiState(amount, phase, face),
             amount = amount,
             options = CheckoutOptions(language, showFaceFrame = face != null, demo = true, successHoldMs = 4_500),
-            actions = ResultActions({}, {}, {}, {}),
+            actions = ResultActions({}, {}, {}, {}, {}),
             onLanguageSelected = {},
             camera = { FakeCameraFeed() },
         )

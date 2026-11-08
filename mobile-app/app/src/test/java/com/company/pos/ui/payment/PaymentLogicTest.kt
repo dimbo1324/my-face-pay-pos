@@ -17,12 +17,9 @@ import org.junit.Test
 
 class PaymentOutcomeTest {
     @Test
-    fun `a match is a success with the customer reference`() {
-        assertEquals(Phase.Success("Martina", "1f9c2b7a"), PaymentOutcome.toPhase(RecordingRepository.approved()))
-        assertEquals(
-            Phase.Success(null, "1f9c2b7a"),
-            PaymentOutcome.toPhase(RecordingRepository.approved(name = null)),
-        )
+    fun `a match only moves on to the payment`() {
+        assertEquals(Phase.Paying, PaymentOutcome.toPhase(RecordingRepository.approved()))
+        assertEquals(Phase.Paying, PaymentOutcome.toPhase(RecordingRepository.approved(name = null)))
     }
 
     @Test

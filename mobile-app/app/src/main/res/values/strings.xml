@@ -18,7 +18,7 @@
     <string name="hint_subtitle">Mantené el rostro dentro del óvalo</string>
     <string name="phase_processing_title">Verificando…</string>
     <string name="phase_processing_subtitle">Esto toma solo un segundo</string>
-    <string name="success_title">Cliente identificado</string>
+    <string name="success_title">Pago aprobado</string>
     <string name="success_subtitle_full">Hola, %1$s · ref. %2$s</string>
     <string name="fail_unknown_title">Algo salió mal</string>
     <string name="fail_unknown_subtitle">Probá de nuevo o pagá de otra forma</string>
@@ -60,4 +60,25 @@
     <string name="classic_title">Pagá con tarjeta, celular o QR</string>
     <string name="classic_body">El pago clásico continúa en el flujo estándar del terminal.</string>
     <string name="classic_back">Volver</string>
+    <string name="phase_paying_title">Procesando el pago…</string>
+    <string name="phase_paying_subtitle">Esperá la confirmación</string>
+    <string name="phase_voiding_title">Anulando el pago…</string>
+    <string name="phase_voiding_subtitle">Esperá la confirmación</string>
+    <string name="action_void">Anular</string>
+    <string name="voided_title">Pago anulado</string>
+    <string name="voided_subtitle">El cobro fue anulado. Ref. %1$s</string>
+    <string name="pay_insufficient_funds_title">Fondos insuficientes</string>
+    <string name="pay_insufficient_funds_subtitle">No se realizó ningún cobro. Pagá de otra forma</string>
+    <string name="pay_not_permitted_title">Pago no permitido</string>
+    <string name="pay_not_permitted_subtitle">No se realizó ningún cobro. Pagá de otra forma</string>
+    <string name="pay_limit_exceeded_title">Límite excedido</string>
+    <string name="pay_limit_exceeded_subtitle">No se realizó ningún cobro. Pagá de otra forma</string>
+    <string name="pay_processor_unavailable_title">Procesador de pagos no disponible</string>
+    <string name="pay_processor_unavailable_subtitle">No se realizó ningún cobro. Probá de nuevo o pagá de otra forma</string>
+    <string name="pay_declined_title">Pago rechazado</string>
+    <string name="pay_declined_subtitle">No se realizó ningún cobro. Pagá de otra forma</string>
+    <string name="pay_not_confirmed_title">Pago no confirmado</string>
+    <string name="pay_not_confirmed_subtitle">El cobro puede haberse realizado. Verificá con el cajero antes de entregar la mercadería; si no se cobró, pagá de otra forma</string>
+    <string name="void_not_confirmed_title">Anulación no confirmada</string>
+    <string name="void_not_confirmed_subtitle">El cobro puede seguir vigente. Verificá con el cajero antes de continuar</string>
 </resources>

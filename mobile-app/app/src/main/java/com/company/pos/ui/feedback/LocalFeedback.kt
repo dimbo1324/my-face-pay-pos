@@ -21,6 +21,7 @@ object PhaseCues {
         when (current) {
             is Phase.Aligning -> if (current.hint == null && previous.isUnalignedOrWaiting()) Cue.FACE_LOCKED else null
             Phase.Processing -> if (previous != Phase.Processing) Cue.SCAN_START else null
+            Phase.Paying, Phase.Voiding, is Phase.Voided -> null
             is Phase.Success -> if (previous !is Phase.Success) Cue.SUCCESS else null
             is Phase.Failure -> if (previous !is Phase.Failure) Cue.FAILURE else null
             Phase.WaitingForFace -> null
