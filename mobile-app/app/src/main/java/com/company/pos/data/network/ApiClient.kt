@@ -137,6 +137,13 @@ class ApiClient(
 internal object DeviceTls {
     private const val KEYSTORE = "AndroidKeyStore"
 
+    /**
+     * Keystore alias of the terminal identity. The key manager below offers whatever single
+     * identity the keystore holds, so this name is only how the identity is installed
+     * (the debug-only importer) and found again, not a selector.
+     */
+    const val CLIENT_KEY_ALIAS = "facepay-terminal"
+
     fun create(): Pair<SSLSocketFactory, X509TrustManager>? =
         try {
             val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
