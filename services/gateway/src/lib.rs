@@ -8,8 +8,10 @@ compile_error!("the `demo` feature serves a demo page and is allowed in debug bu
 
 mod api;
 mod bank;
+mod decision;
 mod guard;
 mod idempotency;
+mod payments;
 mod problem;
 mod router;
 mod service;
@@ -60,6 +62,24 @@ pub const SERVICE: &str = "gateway";
 pub struct ServiceConfig {
     pub nats_url: String,
     pub database_url: facepay_platform::Secret,
+    /// Demand TLS on every outgoing link (NATS, PostgreSQL); without it the optional blocks
+    /// below decide. It does not concern the terminal listener, which has the `tls` block.
+    #[serde(default)]
+    pub require_tls: bool,
+    /// CA and client certificate for NATS (`FACEPAY_GATEWAY__NATS_TLS__*`). Named apart from
+    /// `tls`, which is the server certificate of the terminal listener.
+    #[serde(default)]
+    pub nats_tls: Option<facepay_platform::TlsClientConfig>,
+    #[serde(default)]
+    pub nats_auth: Option<facepay_messaging::NatsAuth>,
+    /// CA and client certificate for PostgreSQL (`FACEPAY_GATEWAY__DATABASE_TLS__*`).
+    #[serde(default)]
+    pub database_tls: Option<facepay_platform::TlsClientConfig>,
+    /// How long the gateway waits for the payment adapter before it tells the terminal that
+    /// the payment is `unknown` (`FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS`). It must exceed the
+    /// adapter's own bank timeouts, or a slow bank turns every sale into `unknown`.
+    #[serde(default = "default_payment_timeout_ms")]
+    pub payment_timeout_ms: u64,
     /// The terminal listener. With a `tls` block it speaks mutual TLS; without one it is a
     /// debug-build development listener (`dev_fingerprint`) and must be a loopback address
     /// unless `allow_plaintext_http` is set.
@@ -86,6 +106,12 @@ pub struct ServiceConfig {
     pub bank: Option<BankConfig>,
 }
 
+const fn default_payment_timeout_ms() -> u64 {
+    30_000
+}
+
+const PAYMENT_TIMEOUT_RANGE_MS: std::ops::RangeInclusive<u64> = 1_000..=130_000;
+
 /// Connects the dependencies and serves the terminal API, and the bank channel when it is
 /// configured, until `shutdown`. Configuration (including the certificate files) is checked
 /// before anything is connected.
@@ -95,49 +121,41 @@ pub async fn run(
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use std::sync::Arc;
-    use std::time::Duration;
 
     let access = terminal::TerminalAccess::from_config(&config)?;
+
+    if !PAYMENT_TIMEOUT_RANGE_MS.contains(&config.payment_timeout_ms) {
+        return Err(format!(
+            "payment_timeout_ms must be between {} and {} milliseconds",
+            PAYMENT_TIMEOUT_RANGE_MS.start(),
+            PAYMENT_TIMEOUT_RANGE_MS.end()
+        )
+        .into());
+    }
 
     if let Some(bank) = &config.bank {
         bank.validate()?;
     }
 
-    let client = facepay_messaging::connect(&config.nats_url).await?;
+    let client = facepay_messaging::connect_with(
+        facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
+            .tls(config.nats_tls.clone())
+            .auth(config.nats_auth.clone())
+            .require_tls(config.require_tls)
+            .client_name(SERVICE),
+    )
+    .await?;
 
     if let Some(bank) = &config.bank {
         bank.check_nats_payload(client.server_info().max_payload)?;
     }
 
-    let nonces = facepay_messaging::KvNonceStore::open(
-        client.clone(),
-        Duration::from_secs(u64::try_from(config.timestamp_window_seconds.max(1) * 2)?),
-    )
-    .await?;
-    let idempotency = facepay_messaging::KvIdempotencyStore::open(
-        client.clone(),
-        Duration::from_secs(idempotency::IDEMPOTENCY_TTL_SECONDS),
-    )
-    .await?;
-    let directory =
-        Arc::new(facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?);
     let clock: Clock = Arc::new(|| {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
     });
-    let service = GatewayService::new(
-        GatewayStores {
-            directory: directory.clone(),
-            idempotency: Arc::new(idempotency),
-        },
-        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
-            client.clone(),
-        ))),
-        ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
-        RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
-        clock.clone(),
-    );
+    let (service, directory) = open_service(&config, &client, &clock).await?;
     let bank = match config.bank {
         Some(bank) => Some(BankChannel::start(bank, directory, client, clock).await?),
         None => None,
@@ -159,4 +177,66 @@ pub async fn run(
     }
 
     Ok(())
+}
+
+/// Opens the stores the terminal API keeps its state in and assembles the service. The
+/// payment adapter gets a bus of its own whose request timeout is `payment_timeout_ms`.
+async fn open_service(
+    config: &ServiceConfig,
+    client: &async_nats::Client,
+    clock: &Clock,
+) -> Result<
+    (
+        GatewayService,
+        std::sync::Arc<facepay_store::PostgresDirectory>,
+    ),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let nonces = facepay_messaging::KvNonceStore::open(
+        client.clone(),
+        Duration::from_secs(u64::try_from(config.timestamp_window_seconds.max(1) * 2)?),
+    )
+    .await?;
+    let idempotency = facepay_messaging::KvIdempotencyStore::open(
+        client.clone(),
+        Duration::from_secs(idempotency::IDEMPOTENCY_TTL_SECONDS),
+    )
+    .await?;
+    let decisions = facepay_messaging::KvDecisionStore::open(
+        client.clone(),
+        Duration::from_secs(u64::try_from(decision::DECISION_VALIDITY_SECONDS)?),
+        Duration::from_secs(decision::RECEIPT_TTL_SECONDS),
+    )
+    .await?;
+    let directory = Arc::new(
+        facepay_store::PostgresDirectory::connect_with(
+            config.database_url.expose(),
+            &facepay_store::PostgresSecurity::new()
+                .tls(config.database_tls.clone())
+                .require_tls(config.require_tls),
+        )
+        .await?,
+    );
+    let service = GatewayService::new(
+        GatewayStores {
+            directory: directory.clone(),
+            idempotency: Arc::new(idempotency),
+            decisions: Arc::new(decisions),
+        },
+        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+            client.clone(),
+        ))),
+        ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
+        RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
+        clock.clone(),
+    )
+    .with_payment_bus(facepay_messaging::Bus::new(Arc::new(
+        facepay_messaging::NatsTransport::new(client.clone())
+            .with_request_timeout(Duration::from_millis(config.payment_timeout_ms)),
+    )));
+
+    Ok((service, directory))
 }

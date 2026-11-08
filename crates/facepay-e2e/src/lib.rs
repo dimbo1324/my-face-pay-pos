@@ -29,6 +29,7 @@ use biometric_worker::testing::DeterministicEmbedder;
 use biometric_worker::testing::ScriptedLiveness;
 use facepay_messaging::Bus;
 use facepay_messaging::Handler;
+use facepay_messaging::InMemoryDecisionStore;
 use facepay_messaging::InMemoryIdempotencyStore;
 use facepay_messaging::NonceStore;
 use facepay_messaging::Transport;
@@ -149,6 +150,7 @@ impl Stack {
             GatewayStores {
                 directory: parts.directory,
                 idempotency: Arc::new(InMemoryIdempotencyStore::new()),
+                decisions: Arc::new(InMemoryDecisionStore::new()),
             },
             Bus::new(parts.transport),
             ReplayGuard::new(parts.nonces, 60),
