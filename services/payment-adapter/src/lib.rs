@@ -9,18 +9,25 @@ compile_error!(
 );
 
 mod bank;
+mod clock;
 mod config;
 mod engine;
 mod processor;
+mod reconciler;
+#[cfg(test)]
+mod reconciler_tests;
 #[cfg(feature = "simulator")]
 mod simulator;
 mod validation;
 mod wire;
 
 pub use bank::NatsBankProcessor;
+pub use clock::Clock;
+pub use clock::SystemClock;
 pub use config::BankConfig;
 pub use config::ConfigError;
 pub use config::ProcessorMode;
+pub use config::ReconcilerConfig;
 pub use config::ServiceConfig;
 pub use engine::PaymentEngine;
 use facepay_messaging::Handler;
@@ -32,6 +39,7 @@ use facepay_proto::facepay::payments::v1::DeclineReason;
 use facepay_proto::facepay::payments::v1::SaleResponse;
 use facepay_proto::facepay::payments::v1::StatusResponse;
 use facepay_proto::facepay::payments::v1::VoidResponse;
+use facepay_store::PaymentStore;
 pub use processor::PaymentProcessor;
 pub use processor::SaleOrder;
 pub use processor::SaleVerdict;
@@ -39,6 +47,9 @@ pub use processor::StatusQuery;
 pub use processor::StatusVerdict;
 pub use processor::VoidOrder;
 pub use processor::VoidVerdict;
+pub use reconciler::PaymentReconciler;
+pub use reconciler::ReconcileReport;
+pub use reconciler::ReconcilerTotals;
 #[cfg(feature = "simulator")]
 pub use simulator::SIMULATED_PREFIX;
 #[cfg(feature = "simulator")]
@@ -77,11 +88,40 @@ impl ServiceConfig {
     }
 }
 
+impl ServiceConfig {
+    /// The reconciler the configuration asks for: `None` while it is switched off, which it
+    /// is unless an operator enabled it. The settings are checked either way.
+    pub fn build_reconciler(
+        &self,
+        engine: &Arc<PaymentEngine>,
+        store: &Arc<dyn PaymentStore>,
+    ) -> Result<Option<Arc<PaymentReconciler>>, ConfigError> {
+        self.reconciler.validate()?;
+
+        if !self.reconciler.enabled {
+            tracing::info!(
+                "payment reconciler is off; unresolved payments are settled only on request"
+            );
+
+            return Ok(None);
+        }
+
+        Ok(Some(Arc::new(PaymentReconciler::new(
+            Arc::clone(engine),
+            Arc::clone(store),
+            Arc::new(SystemClock),
+            self.reconciler.clone(),
+        ))))
+    }
+}
+
 /// Connects the store and NATS, then answers payment requests until `shutdown`.
 pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    config.reconciler.validate()?;
+
     let transport = facepay_messaging::NatsTransport::new(
         facepay_messaging::connect_with(
             facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
@@ -108,14 +148,28 @@ pub async fn run(
             .require_tls(config.require_tls),
     )
     .await?;
-    let engine = Arc::new(PaymentEngine::new(Arc::new(store), processor));
+    let store: Arc<dyn PaymentStore> = Arc::new(store);
+    let engine = Arc::new(PaymentEngine::new(Arc::clone(&store), processor));
+    let reconciler = config.build_reconciler(&engine, &store)?;
 
     for (subject, handler) in handlers(&engine) {
         transport.serve(subject.name(), handler).await?;
     }
 
+    let reconciling = reconciler.map(|reconciler| {
+        let shutdown = shutdown.clone();
+
+        tokio::spawn(async move { reconciler.run(shutdown).await })
+    });
+
     tracing::info!(mode = ?config.processor_mode, "payment-adapter is serving");
     shutdown.wait().await;
+
+    if let Some(task) = reconciling
+        && let Err(error) = task.await
+    {
+        tracing::error!(%error, "payment reconciler task failed");
+    }
 
     Ok(())
 }

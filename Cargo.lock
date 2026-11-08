@@ -1304,6 +1304,7 @@ dependencies = [
  "facepay-platform",
  "qdrant-client",
  "sqlx",
+ "testcontainers",
  "thiserror",
  "time",
  "tokio",
@@ -2728,6 +2729,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 
