@@ -351,7 +351,7 @@ impl PaymentEngine {
 
     /// Asks the processor about a payment that is not settled and stores a definite answer.
     /// Never sends a sale or a void again. A settled payment is returned as it is.
-    async fn resolve(
+    pub(crate) async fn resolve(
         &self,
         record: PaymentRecord,
     ) -> PaymentRecord {
