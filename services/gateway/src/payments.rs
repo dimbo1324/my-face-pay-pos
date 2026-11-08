@@ -7,8 +7,10 @@
 //! reported as `unknown` or `declined`, never as `approved`.
 
 use crate::SERVICE;
+use crate::decision::Attempt;
 use crate::decision::Refusal;
 use crate::decision::Standing;
+use crate::decision::Terms;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use crate::service::ClientCertFingerprint;
@@ -30,7 +32,9 @@ use facepay_proto::facepay::payments::v1::VoidResult;
 use facepay_store::TerminalRecord;
 use serde::Deserialize;
 use serde::Serialize;
+use std::sync::Arc;
 use std::time::Instant;
+use tracing::Instrument as _;
 use uuid::Uuid;
 
 const MAX_REFERENCE_CHARS: usize = 64;
@@ -102,6 +106,14 @@ pub(crate) struct VoidResponseJson {
     pub(crate) status: &'static str,
 }
 
+/// Who is paying and how the request is tracked, for the part of a sale that runs after the
+/// decision is spent.
+struct Settlement {
+    request_text: String,
+    payer: Uuid,
+    started: Instant,
+}
+
 /// What the terminal is told about a sale, and what the audit trail records about it.
 struct SaleReport {
     body: PaymentResponseJson,
@@ -167,9 +179,13 @@ impl GatewayService {
     /// money moves without a trail. The result is stored after the processor answered; a
     /// failure there is logged as an error and the answer still goes out, because the payment
     /// is already irrevocable.
+    ///
+    /// Once the decision is spent the rest runs in a task of its own that a client disconnect
+    /// cannot cancel: the result is audited and the adapter's answer is read whatever the
+    /// terminal does. A task that panics is answered as `unknown`, never as approved.
     #[tracing::instrument(skip_all)]
     pub(crate) async fn pay(
-        &self,
+        self: &Arc<Self>,
         fingerprint: Option<&ClientCertFingerprint>,
         headers: &HeaderMap,
         body: &[u8],
@@ -178,21 +194,63 @@ impl GatewayService {
         let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
         let request_id = meta.request_id;
         let request_text = request_id.to_string();
-        let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_text);
         let order = serde_json::from_slice::<PaymentRequestJson>(body)
             .ok()
             .and_then(|request| request.validate())
-            .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
+            .ok_or_else(|| {
+                ApiError::new(ApiErrorKind::InvalidRequest).for_request(&request_text)
+            })?;
         let payer = match self
-            .authorise_payer(&terminal, order.identification_request_id, request_id)
+            .authorise_payer(
+                &terminal,
+                order.identification_request_id,
+                request_id,
+                Terms {
+                    amount_minor: order.amount_minor,
+                    currency: order.currency,
+                    reference: &order.reference,
+                },
+            )
             .await
-            .map_err(fail)?
+            .map_err(|kind| ApiError::new(kind).for_request(&request_text))?
         {
             Ok(payer) => payer,
             Err(refusal) => return Ok(refusal),
         };
+        let service = Arc::clone(self);
+        let settlement = Settlement {
+            request_text: request_text.clone(),
+            payer,
+            started,
+        };
+        let task = tokio::spawn(
+            async move { service.settle_sale(&terminal, order, settlement).await }
+                .instrument(tracing::Span::current()),
+        );
 
-        let intent = self.payment_event(&terminal, &request_text, Some(payer), "SALE_REQUESTED");
+        task.await.unwrap_or_else(|error| {
+            tracing::error!(%error, "sale task failed; the sale may have gone through");
+
+            Ok(SaleReport::unknown(&request_text, None).body)
+        })
+    }
+
+    /// The part of a sale that follows the spending of the decision: the intent, the
+    /// processor and the result.
+    async fn settle_sale(
+        &self,
+        terminal: &TerminalRecord,
+        order: Order,
+        settlement: Settlement,
+    ) -> Result<PaymentResponseJson, ApiError> {
+        let Settlement {
+            request_text,
+            payer,
+            started,
+        } = settlement;
+        let request_text = request_text.as_str();
+        let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(request_text);
+        let intent = self.payment_event(terminal, request_text, Some(payer), "SALE_REQUESTED");
 
         self.audit_required_stage(intent, started, Some("requested"))
             .await
@@ -203,23 +261,22 @@ impl GatewayService {
             .call(
                 &Subject::PAYMENT_SALE,
                 &SaleRequest {
-                    envelope: Some(Envelope::new(&request_text, SERVICE)),
+                    envelope: Some(Envelope::new(request_text, SERVICE)),
                     tenant_id: terminal.tenant_id.to_string(),
                     terminal_id: terminal.id.to_string(),
                     user_id: payer.to_string(),
-                    idempotency_key: request_text.clone(),
+                    idempotency_key: request_text.to_owned(),
                     amount_minor: order.amount_minor,
                     currency: order.currency.to_owned(),
                     merchant_reference: order.reference,
                 },
             )
             .await;
-        let report = Self::sale_report(&request_text, answer).map_err(fail)?;
+        let report = Self::sale_report(request_text, answer).map_err(fail)?;
 
         tracing::info!(status = report.body.status, "payment answered");
 
-        let result =
-            self.payment_event(&terminal, &request_text, Some(payer), &report.audit_reason);
+        let result = self.payment_event(terminal, request_text, Some(payer), &report.audit_reason);
 
         self.audit_best_effort(result, started, Some(report.body.status))
             .await;
@@ -235,16 +292,17 @@ impl GatewayService {
         terminal: &TerminalRecord,
         identification_request_id: Uuid,
         request_id: Uuid,
+        terms: Terms<'_>,
     ) -> Result<Result<Uuid, PaymentResponseJson>, ApiErrorKind> {
         let request_text = request_id.to_string();
+        let attempt = Attempt {
+            payment_request_id: request_id,
+            terms,
+            now_unix: (self.clock)(),
+        };
         let standing = match self
             .decisions
-            .inspect(
-                terminal,
-                identification_request_id,
-                request_id,
-                (self.clock)(),
-            )
+            .inspect(terminal, identification_request_id, attempt)
             .await?
         {
             Ok(standing) => standing,
@@ -252,29 +310,28 @@ impl GatewayService {
         };
         let payer = standing.user_id();
 
-        if matches!(standing, Standing::Fresh { .. }) {
-            if !self
-                .directory
-                .user_exists(terminal.tenant_id, payer)
-                .await
-                .map_err(|error| {
-                    tracing::error!(%error, "user lookup failed");
+        if !self
+            .directory
+            .user_exists(terminal.tenant_id, payer)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "user lookup failed");
 
-                    ApiErrorKind::TemporarilyUnavailable
-                })?
-            {
-                self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
+                ApiErrorKind::TemporarilyUnavailable
+            })?
+        {
+            self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
 
-                return Ok(Err(Self::declined(&request_text, "not_permitted")));
-            }
+            return Ok(Err(Self::declined(&request_text, "not_permitted")));
+        }
 
-            if let Err(refusal) = self
+        if matches!(standing, Standing::Fresh { .. })
+            && let Err(refusal) = self
                 .decisions
-                .spend(terminal, identification_request_id, request_id, payer)
+                .spend(terminal, identification_request_id, payer, attempt)
                 .await?
-            {
-                return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
-            }
+        {
+            return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
         }
 
         Ok(Ok(payer))
@@ -284,10 +341,11 @@ impl GatewayService {
     /// asked about a payment this terminal made, and the adapter refuses any other terminal's.
     ///
     /// Audit policy as for a sale: the intent first, and the void is refused when it cannot
-    /// be stored.
+    /// be stored. Like a sale, it runs in a task a client disconnect cannot cancel, and a
+    /// failed task is answered as `unknown`.
     #[tracing::instrument(skip_all)]
     pub(crate) async fn void(
-        &self,
+        self: &Arc<Self>,
         fingerprint: Option<&ClientCertFingerprint>,
         headers: &HeaderMap,
         payment_id: &str,
@@ -295,21 +353,48 @@ impl GatewayService {
         let started = Instant::now();
         let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
         let request_text = meta.request_id.to_string();
-        let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_text);
-        let payment =
-            Uuid::parse_str(payment_id).map_err(|_| fail(ApiErrorKind::InvalidRequest))?;
-        let intent = self.payment_event(&terminal, &request_text, None, "VOID_REQUESTED");
+        let payment = Uuid::parse_str(payment_id)
+            .map_err(|_| ApiError::new(ApiErrorKind::InvalidRequest).for_request(&request_text))?;
+        let service = Arc::clone(self);
+        let task_request = request_text.clone();
+        let task = tokio::spawn(
+            async move {
+                service
+                    .settle_void(&terminal, &task_request, payment, started)
+                    .await
+            }
+            .instrument(tracing::Span::current()),
+        );
+
+        task.await.unwrap_or_else(|error| {
+            tracing::error!(%error, "void task failed; the void may have gone through");
+
+            Ok(VoidResponseJson {
+                payment_id: payment.to_string(),
+                status: "unknown",
+            })
+        })
+    }
+
+    async fn settle_void(
+        &self,
+        terminal: &TerminalRecord,
+        request_text: &str,
+        payment: Uuid,
+        started: Instant,
+    ) -> Result<VoidResponseJson, ApiError> {
+        let intent = self.payment_event(terminal, request_text, None, "VOID_REQUESTED");
 
         self.audit_required_stage(intent, started, Some("void_requested"))
             .await
-            .map_err(fail)?;
+            .map_err(|kind| ApiError::new(kind).for_request(request_text))?;
 
         let answer: Result<VoidResponse, MessagingError> = self
             .payment_bus
             .call(
                 &Subject::PAYMENT_VOID,
                 &VoidRequest {
-                    envelope: Some(Envelope::new(&request_text, SERVICE)),
+                    envelope: Some(Envelope::new(request_text, SERVICE)),
                     tenant_id: terminal.tenant_id.to_string(),
                     terminal_id: terminal.id.to_string(),
                     payment_id: payment.to_string(),
@@ -321,8 +406,8 @@ impl GatewayService {
         tracing::info!(status, "void answered");
 
         let result = self.payment_event(
-            &terminal,
-            &request_text,
+            terminal,
+            request_text,
             None,
             &format!("VOID_{}", status.to_uppercase()),
         );

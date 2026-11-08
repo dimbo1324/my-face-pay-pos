@@ -40,6 +40,7 @@ pub use problem::ApiErrorKind;
 pub use problem::Problem;
 pub use router::MAX_BODY_BYTES;
 pub use router::router;
+#[cfg(any(test, debug_assertions))]
 pub use router::with_fingerprint;
 pub use service::ClientCertFingerprint;
 pub use service::Clock;
@@ -233,6 +234,7 @@ async fn open_service(
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
         clock.clone(),
     )
+    .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
     .with_payment_bus(facepay_messaging::Bus::new(Arc::new(
         facepay_messaging::NatsTransport::new(client.clone())
             .with_request_timeout(Duration::from_millis(config.payment_timeout_ms)),

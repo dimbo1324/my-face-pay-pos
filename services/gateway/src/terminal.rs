@@ -13,6 +13,10 @@ use crate::tls::with_tls_peer;
 use facepay_platform::ShutdownSignal;
 use std::sync::Arc;
 
+/// How much longer than the payment timeout a terminal connection must be allowed to sit idle,
+/// so the connection outlives the wait for the processor.
+const IDLE_MARGIN_MS: u64 = 5_000;
+
 #[derive(Debug, thiserror::Error)]
 pub enum TerminalAccessError {
     #[error(
@@ -25,6 +29,14 @@ pub enum TerminalAccessError {
     DevelopmentInRelease,
     #[error("the terminal listener needs tls.client_ca_file: terminals must present a certificate")]
     ClientCaMissing,
+    #[error(
+        "payment_timeout_ms ({payment_timeout_ms}) plus a margin of {margin_ms} ms must stay below tls.idle_timeout_seconds ({idle_timeout_seconds} s): an idle connection is closed while the gateway still waits for the processor"
+    )]
+    PaymentTimeoutExceedsIdle {
+        payment_timeout_ms: u64,
+        margin_ms: u64,
+        idle_timeout_seconds: u64,
+    },
     #[error(transparent)]
     Tls(#[from] TlsError),
     #[error(transparent)]
@@ -50,6 +62,16 @@ impl TerminalAccess {
             (Some(tls), None) => {
                 if tls.client_ca_file.is_none() {
                     return Err(TerminalAccessError::ClientCaMissing);
+                }
+
+                let idle_ms = tls.idle_timeout_seconds.saturating_mul(1_000);
+
+                if config.payment_timeout_ms.saturating_add(IDLE_MARGIN_MS) >= idle_ms {
+                    return Err(TerminalAccessError::PaymentTimeoutExceedsIdle {
+                        payment_timeout_ms: config.payment_timeout_ms,
+                        margin_ms: IDLE_MARGIN_MS,
+                        idle_timeout_seconds: tls.idle_timeout_seconds,
+                    });
                 }
 
                 Ok(Self::Mtls(tls.endpoint()?))
