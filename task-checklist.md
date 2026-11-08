@@ -35,7 +35,7 @@ Work is split among agents on separate branches; the lead reviews and merges.
 [+] Fixes of the review: M1 (decision retry path), M3 (audit event id uniqueness), L2 (payment timeout vs TLS idle timeout), L4 (amount in the Android log), part of L5 (`with_fingerprint` gating); no tests for them yet
 [+] cargo xtask gate on the integration branch: all stages PASS on 2026-11-08 (82 Rust tests, Android unit tests and lint, clippy, buf, deny, formatting, agents in sync)
 [+] Merge into main (local, fast-forward) on the owner's instruction of 2026-11-08
-[-] Push to origin/main: waiting for the owner
+[+] Push to origin/main on the owner's instruction of 2026-11-08; ROADMAP S7 and S10 statuses no longer say "not merged"; stale agent worktrees and branches removed (feat/s7-gateway-mtls kept: its work landed squashed in 0d1fd60, force delete not permitted)
 
 ## Recorded debt
 
