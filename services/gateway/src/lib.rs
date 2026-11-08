@@ -40,6 +40,7 @@ pub use problem::ApiErrorKind;
 pub use problem::Problem;
 pub use router::MAX_BODY_BYTES;
 pub use router::router;
+#[cfg(any(test, debug_assertions))]
 pub use router::with_fingerprint;
 pub use service::ClientCertFingerprint;
 pub use service::Clock;

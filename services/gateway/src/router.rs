@@ -28,7 +28,8 @@ type Fingerprint = Option<Extension<ClientCertFingerprint>>;
 
 /// The terminal API. Whatever terminates TLS must add a [`ClientCertFingerprint`] to the
 /// request extensions (see [`with_tls_peer`](crate::with_tls_peer) for the mTLS listener,
-/// [`with_fingerprint`] for development and tests); a request without one is refused.
+/// `with_fingerprint` for development and tests, debug builds only); a request without one is
+/// refused.
 pub fn router(service: Arc<GatewayService>) -> Router {
     Router::new()
         .route("/api/v1/identifications", post(identify))
@@ -41,7 +42,9 @@ pub fn router(service: Arc<GatewayService>) -> Router {
 }
 
 /// Adds a fixed client certificate fingerprint to every request. For development and
-/// tests only; production gets it from the mTLS acceptor ([`with_tls_peer`](crate::with_tls_peer)).
+/// tests only, so it is not compiled into release builds; production gets it from the mTLS
+/// acceptor ([`with_tls_peer`](crate::with_tls_peer)).
+#[cfg(any(test, debug_assertions))]
 pub fn with_fingerprint(
     router: Router,
     fingerprint: &str,
