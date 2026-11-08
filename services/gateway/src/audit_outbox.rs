@@ -1,0 +1,672 @@
+//! The audit outbox: audit events whose acknowledged publish failed after something
+//! irrevocable had happened (an enrollment, a payment result) are kept in a durable store and
+//! delivered later, under the same event id, until the audit stream has acknowledged them.
+//!
+//! Only the encoded audit event is stored: no request body, crop or embedding exists in it.
+
+use crate::service::Clock;
+use facepay_messaging::Bus;
+use facepay_messaging::MessagingError;
+use facepay_messaging::OutboxItem;
+use facepay_messaging::OutboxStore;
+use facepay_platform::ShutdownSignal;
+use facepay_proto::Subject;
+use facepay_proto::facepay::audit::v1::AuditEvent;
+use prost::Message;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+
+/// A pass gives up after this many events in a row were not acknowledged: the stream is most
+/// likely unreachable, and trying every remaining event would only add load.
+const MAX_CONSECUTIVE_FAILURES: u32 = 3;
+
+/// The audit stream drops a repeated message id for this long (one hour). An event older than
+/// this that is published again after a lost acknowledgement may be stored a second time.
+const DUPLICATE_WINDOW_SECONDS: i64 = 3600;
+
+/// How the drain task paces itself.
+#[derive(Debug, Clone, Copy)]
+pub struct AuditOutboxPolicy {
+    /// The wait after the first failed pass; it doubles with every further failed pass.
+    pub initial_backoff: Duration,
+    /// The longest wait between two failed passes.
+    pub max_backoff: Duration,
+    /// How long to wait when nothing is pending before looking again, in case another gateway
+    /// instance left events behind. A new event wakes the task earlier.
+    pub idle_interval: Duration,
+    /// Events handled per pass.
+    pub batch_size: usize,
+}
+
+impl Default for AuditOutboxPolicy {
+    fn default() -> Self {
+        Self {
+            initial_backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(300),
+            idle_interval: Duration::from_secs(300),
+            batch_size: 256,
+        }
+    }
+}
+
+/// Exponential delay between failed passes, capped.
+#[derive(Debug)]
+struct Backoff {
+    initial: Duration,
+    max: Duration,
+    failures: u32,
+}
+
+impl Backoff {
+    fn new(policy: &AuditOutboxPolicy) -> Self {
+        Self {
+            initial: policy.initial_backoff,
+            max: policy.max_backoff,
+            failures: 0,
+        }
+    }
+
+    fn next_delay(&mut self) -> Duration {
+        let factor = 2_u32.saturating_pow(self.failures.min(24));
+        let delay = self.initial.saturating_mul(factor).min(self.max);
+
+        self.failures = self.failures.saturating_add(1);
+
+        delay
+    }
+
+    fn reset(&mut self) {
+        self.failures = 0;
+    }
+}
+
+/// What one pass over the outbox did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct DrainReport {
+    /// Events the stream acknowledged and that left the outbox.
+    pub delivered: usize,
+    /// Events that stayed because the publish or the removal failed.
+    pub failed: usize,
+    /// Events still waiting after the pass.
+    pub pending: usize,
+    /// The age of the oldest event still waiting, from the moment it was created.
+    pub oldest_age_seconds: Option<i64>,
+    /// The pass stopped early because the service is shutting down.
+    pub interrupted: bool,
+    /// The outbox could not be read at all.
+    pub unreadable: bool,
+}
+
+impl DrainReport {
+    fn healthy(&self) -> bool {
+        !self.unreadable && self.failed == 0
+    }
+}
+
+enum Delivery {
+    Delivered,
+    Failed,
+    Interrupted,
+}
+
+/// Stores undelivered audit events and drains them to the audit stream.
+pub struct AuditOutbox {
+    store: Arc<dyn OutboxStore>,
+    bus: Bus,
+    clock: Clock,
+    policy: AuditOutboxPolicy,
+    wake: Notify,
+}
+
+impl std::fmt::Debug for AuditOutbox {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter.write_str("AuditOutbox")
+    }
+}
+
+impl AuditOutbox {
+    pub fn new(
+        store: Arc<dyn OutboxStore>,
+        bus: Bus,
+        clock: Clock,
+        policy: AuditOutboxPolicy,
+    ) -> Self {
+        Self {
+            store,
+            bus,
+            clock,
+            policy,
+            wake: Notify::new(),
+        }
+    }
+
+    /// Keeps `event` for later delivery under `event_id`, the id the failed publish used. An
+    /// error means the event is stored nowhere and the caller must say so loudly.
+    #[tracing::instrument(skip_all, fields(event_id = event_id))]
+    pub async fn stash(
+        &self,
+        event_id: &str,
+        event: &AuditEvent,
+    ) -> Result<(), MessagingError> {
+        self.store.put(event_id, event.encode_to_vec()).await?;
+        self.wake.notify_one();
+
+        Ok(())
+    }
+
+    /// Starts the drain task. It delivers what an earlier run left behind at once, then
+    /// whatever is stashed, and stops when `shutdown` fires. What is still pending stays in
+    /// the store for the next run.
+    pub fn spawn_drain(
+        self: &Arc<Self>,
+        shutdown: ShutdownSignal,
+    ) -> JoinHandle<()> {
+        let outbox = Arc::clone(self);
+
+        tokio::spawn(async move { outbox.drain_until(shutdown).await })
+    }
+
+    async fn drain_until(
+        &self,
+        shutdown: ShutdownSignal,
+    ) {
+        let mut backoff = Backoff::new(&self.policy);
+
+        tracing::info!("audit outbox drain started");
+
+        loop {
+            let report = self.drain_once(&shutdown).await;
+
+            if report.interrupted {
+                break;
+            }
+
+            let healthy = report.healthy();
+            let wait = match (healthy, report.pending) {
+                (true, 0) => {
+                    backoff.reset();
+
+                    self.policy.idle_interval
+                }
+                (true, _) => {
+                    backoff.reset();
+
+                    Duration::ZERO
+                }
+                (false, _) => backoff.next_delay(),
+            };
+
+            tokio::select! {
+                () = shutdown.clone().wait() => break,
+                () = tokio::time::sleep(wait) => {}
+                () = self.wake.notified(), if healthy => {
+                    tokio::select! {
+                        () = shutdown.clone().wait() => break,
+                        () = tokio::time::sleep(self.policy.initial_backoff) => {}
+                    }
+                }
+            }
+        }
+
+        tracing::info!("audit outbox drain stopped");
+    }
+
+    /// One pass: publishes up to a batch of waiting events and removes each one only after the
+    /// stream has acknowledged it. Gives up early after repeated failures or on shutdown.
+    #[tracing::instrument(skip_all)]
+    pub async fn drain_once(
+        &self,
+        shutdown: &ShutdownSignal,
+    ) -> DrainReport {
+        let mut report = DrainReport::default();
+        let page = match self.store.pending(self.policy.batch_size).await {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::error!(%error, "audit outbox cannot be read; undelivered audit events may be waiting");
+
+                report.unreadable = true;
+
+                return report;
+            }
+        };
+        let mut oldest: Option<i64> = None;
+        let mut consecutive_failures = 0;
+        let mut stopped = false;
+
+        for item in page.items {
+            if stopped {
+                Self::note_oldest(&mut oldest, &item);
+
+                continue;
+            }
+
+            match self.deliver(&item, shutdown).await {
+                Delivery::Delivered => {
+                    report.delivered += 1;
+                    consecutive_failures = 0;
+                }
+                Delivery::Failed => {
+                    report.failed += 1;
+                    consecutive_failures += 1;
+                    stopped = consecutive_failures >= MAX_CONSECUTIVE_FAILURES;
+
+                    Self::note_oldest(&mut oldest, &item);
+                }
+                Delivery::Interrupted => {
+                    report.interrupted = true;
+                    stopped = true;
+
+                    Self::note_oldest(&mut oldest, &item);
+                }
+            }
+        }
+
+        report.pending = page.total.saturating_sub(report.delivered);
+        report.oldest_age_seconds = oldest.map(|created| ((self.clock)() - created).max(0));
+        Self::log(&report);
+
+        report
+    }
+
+    async fn deliver(
+        &self,
+        item: &OutboxItem,
+        shutdown: &ShutdownSignal,
+    ) -> Delivery {
+        let Ok(event) = AuditEvent::decode(item.payload.as_slice()) else {
+            tracing::error!(
+                event_id = item.id,
+                "an audit outbox entry is not a valid audit event; it stays until an operator removes it"
+            );
+
+            return Delivery::Failed;
+        };
+        let published = tokio::select! {
+            biased;
+            () = shutdown.clone().wait() => return Delivery::Interrupted,
+            result = self.bus.emit_acked(&Subject::AUDIT_EVENT, &item.id, &event) => result,
+        };
+
+        if let Err(error) = published {
+            tracing::warn!(%error, event_id = item.id, "audit outbox event not acknowledged; it stays and is retried");
+
+            return Delivery::Failed;
+        }
+
+        match self.store.remove(&item.id).await {
+            Ok(()) => Delivery::Delivered,
+            Err(error) => {
+                tracing::error!(%error, event_id = item.id, "audit outbox event delivered but not removed; it will be published again under the same id");
+
+                Delivery::Failed
+            }
+        }
+    }
+
+    fn note_oldest(
+        oldest: &mut Option<i64>,
+        item: &OutboxItem,
+    ) {
+        let created = AuditEvent::decode(item.payload.as_slice())
+            .ok()
+            .and_then(|event| event.occurred_at)
+            .map_or(0, |moment| moment.seconds);
+
+        *oldest = Some(oldest.map_or(created, |known| known.min(created)));
+    }
+
+    fn log(report: &DrainReport) {
+        if report.delivered > 0 {
+            tracing::info!(
+                delivered = report.delivered,
+                pending = report.pending,
+                "audit events delivered from the outbox"
+            );
+        }
+
+        if report.pending == 0 {
+            return;
+        }
+
+        let age = report.oldest_age_seconds.unwrap_or(0);
+
+        if age > DUPLICATE_WINDOW_SECONDS {
+            tracing::error!(
+                pending = report.pending,
+                oldest_age_seconds = age,
+                failed = report.failed,
+                "audit outbox holds events older than the stream's duplicate window; a retry after a lost acknowledgement may store one twice"
+            );
+        } else {
+            tracing::warn!(
+                pending = report.pending,
+                oldest_age_seconds = age,
+                failed = report.failed,
+                "audit outbox holds undelivered events"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_messaging::AckFailure;
+    use facepay_messaging::InMemoryOutboxStore;
+    use facepay_messaging::InMemoryTransport;
+    use facepay_platform::testing::TestLogging;
+    use facepay_proto::facepay::audit::v1::EventKind;
+    use facepay_proto::facepay::common::v1::Envelope;
+    use std::sync::atomic::AtomicI64;
+    use std::sync::atomic::Ordering;
+
+    const FIRST: &str = "0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a10:enrollment";
+
+    struct Rig {
+        outbox: Arc<AuditOutbox>,
+        store: Arc<InMemoryOutboxStore>,
+        transport: Arc<InMemoryTransport>,
+        now: Arc<AtomicI64>,
+    }
+
+    fn rig() -> Rig {
+        rig_with(AuditOutboxPolicy {
+            initial_backoff: Duration::from_millis(5),
+            max_backoff: Duration::from_millis(20),
+            idle_interval: Duration::from_millis(20),
+            batch_size: 100,
+        })
+    }
+
+    fn rig_with(policy: AuditOutboxPolicy) -> Rig {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = Arc::new(InMemoryOutboxStore::new());
+        let transport = Arc::new(InMemoryTransport::new());
+        let now = Arc::new(AtomicI64::new(1_000));
+        let clock_now = Arc::clone(&now);
+
+        Rig {
+            outbox: Arc::new(AuditOutbox::new(
+                store.clone(),
+                Bus::new(transport.clone()),
+                Arc::new(move || clock_now.load(Ordering::SeqCst)),
+                policy,
+            )),
+            store,
+            transport,
+            now,
+        }
+    }
+
+    fn event(occurred_at: i64) -> AuditEvent {
+        AuditEvent {
+            envelope: Some(Envelope::new(
+                "2c5ea4c0-4067-4f6b-9ad0-1b2d0f1f6c11",
+                "gateway",
+            )),
+            kind: EventKind::Enrollment as i32,
+            occurred_at: Some(facepay_proto::Timestamp {
+                seconds: occurred_at,
+                nanos: 0,
+            }),
+            ..AuditEvent::default()
+        }
+    }
+
+    async fn eventually(mut done: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        panic!("the condition never became true");
+    }
+
+    #[test]
+    fn the_delay_doubles_up_to_the_cap_and_resets() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let mut backoff = Backoff::new(&AuditOutboxPolicy {
+            initial_backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(10),
+            ..AuditOutboxPolicy::default()
+        });
+        let delays: Vec<u64> = (0..6).map(|_| backoff.next_delay().as_secs()).collect();
+
+        assert_eq!(delays, [1, 2, 4, 8, 10, 10]);
+
+        backoff.reset();
+
+        assert_eq!(backoff.next_delay(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_delay_never_overflows() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let mut backoff = Backoff::new(&AuditOutboxPolicy::default());
+
+        for _ in 0..200 {
+            assert!(backoff.next_delay() <= Duration::from_secs(300));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stashed_event_is_published_and_leaves_the_outbox() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((report.delivered, report.pending, report.failed), (1, 0, 0));
+        assert_eq!(rig.store.ids().len(), 0);
+        assert_eq!(rig.transport.published().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_event_stays_until_the_stream_acknowledges_it() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+        rig.transport.fail_next_acks(2, AckFailure::Refused);
+
+        let refused = rig.outbox.drain_once(&signal).await;
+        let lost = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((refused.delivered, refused.failed), (0, 1));
+        assert_eq!((lost.delivered, lost.failed), (0, 1));
+        assert_eq!(rig.store.ids(), [FIRST]);
+        assert_eq!(rig.transport.published().len(), 0);
+
+        let delivered = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!(delivered.delivered, 1);
+        assert_eq!(rig.store.ids().len(), 0);
+        assert_eq!(rig.transport.published().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn every_retry_uses_the_same_event_id() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+        rig.transport.fail_next_acks(2, AckFailure::AckLost);
+
+        let first = rig.outbox.drain_once(&signal).await;
+        let second = rig.outbox.drain_once(&signal).await;
+        let third = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((first.failed, second.failed, third.delivered), (1, 1, 1));
+        assert_eq!(
+            rig.transport.published().len(),
+            1,
+            "the stream stored the event once although it was published three times"
+        );
+        assert_eq!(rig.store.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_delivered_event_that_cannot_be_removed_is_published_again_without_a_copy() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+        rig.store.fail_next_removes(1);
+
+        let first = rig.outbox.drain_once(&signal).await;
+        let second = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((first.delivered, first.failed), (0, 1));
+        assert_eq!(second.delivered, 1);
+        assert_eq!(rig.transport.published().len(), 1);
+        assert_eq!(rig.store.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_age_of_the_oldest_waiting_event_is_reported() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+        rig.outbox
+            .stash(
+                "0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a11:payment:settled",
+                &event(1_030),
+            )
+            .await
+            .unwrap();
+        rig.transport.fail_next_acks(10, AckFailure::Refused);
+        rig.now.store(1_090, Ordering::SeqCst);
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!(report.pending, 2);
+        assert_eq!(report.oldest_age_seconds, Some(90));
+    }
+
+    #[tokio::test]
+    async fn a_pass_gives_up_after_repeated_failures() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        for index in 0..5 {
+            rig.outbox
+                .stash(
+                    &format!("0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a1{index}:enrollment"),
+                    &event(1_000),
+                )
+                .await
+                .unwrap();
+        }
+
+        rig.transport.fail_next_acks(100, AckFailure::Refused);
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!(report.failed, 3, "the remaining events were not tried");
+        assert_eq!(report.pending, 5);
+    }
+
+    #[tokio::test]
+    async fn an_entry_that_is_not_an_audit_event_stays_and_does_not_block_the_rest() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.store
+            .put("a-garbage", vec![0xff, 0xff, 0xff])
+            .await
+            .unwrap();
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((report.delivered, report.failed, report.pending), (1, 1, 1));
+        assert_eq!(rig.store.ids(), ["a-garbage"]);
+    }
+
+    #[tokio::test]
+    async fn a_store_that_cannot_take_the_event_says_so() {
+        let rig = rig();
+
+        rig.store.fail_next_puts(1);
+
+        assert!(rig.outbox.stash(FIRST, &event(1_000)).await.is_err());
+        assert_eq!(rig.store.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn leftovers_of_a_previous_run_are_delivered_at_startup() {
+        let rig = rig();
+        let (stop, signal) = ShutdownSignal::manual();
+
+        rig.store
+            .put(FIRST, event(900).encode_to_vec())
+            .await
+            .unwrap();
+
+        let drain = rig.outbox.spawn_drain(signal);
+        let store = rig.store.clone();
+
+        eventually(move || store.ids().is_empty()).await;
+
+        assert_eq!(rig.transport.published().len(), 1);
+
+        stop.fire();
+        drain.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_drain_task_retries_with_backoff_until_the_stream_answers() {
+        let rig = rig();
+        let (stop, signal) = ShutdownSignal::manual();
+
+        rig.transport.fail_next_acks(3, AckFailure::Refused);
+
+        let drain = rig.outbox.spawn_drain(signal);
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+
+        let store = rig.store.clone();
+
+        eventually(move || store.ids().is_empty()).await;
+
+        assert_eq!(rig.transport.published().len(), 1);
+
+        stop.fire();
+        drain.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn shutdown_stops_the_drain_and_keeps_what_is_pending() {
+        let rig = rig();
+        let (stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+        rig.transport.fail_next_acks(1_000, AckFailure::Refused);
+
+        let drain = rig.outbox.spawn_drain(signal);
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        stop.fire();
+
+        tokio::time::timeout(Duration::from_secs(5), drain)
+            .await
+            .expect("the drain task stops on shutdown")
+            .unwrap();
+
+        assert_eq!(rig.store.ids(), [FIRST]);
+    }
+}

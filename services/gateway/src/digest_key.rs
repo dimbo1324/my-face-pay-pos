@@ -38,6 +38,7 @@ pub enum DigestKeyError {
 /// HMAC-SHA-256 under this key. The key is never logged or shown in `Debug`. Changing it
 /// makes digests that are still in the store (at most 24 hours old) stop matching: a retry
 /// of such a request is refused as a key reuse.
+#[derive(Clone)]
 pub struct DigestKey(Vec<u8>);
 
 impl DigestKey {
@@ -86,15 +87,15 @@ impl DigestKey {
         })
     }
 
-    fn mac(
-        &self,
-        body: &[u8],
-    ) -> Option<Hmac<Sha256>> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).ok()?;
+    fn keyed(&self) -> Option<Hmac<Sha256>> {
+        Hmac::<Sha256>::new_from_slice(&self.0).ok()
+    }
 
-        mac.update(body);
-
-        Some(mac)
+    fn stored_form(mac: Hmac<Sha256>) -> String {
+        format!(
+            "{DIGEST_PREFIX}{}",
+            STANDARD.encode(mac.finalize().into_bytes())
+        )
     }
 
     /// The stored form of the digest of `body`, or `None` if the MAC cannot be built (it
@@ -103,9 +104,35 @@ impl DigestKey {
         &self,
         body: &[u8],
     ) -> Option<String> {
-        let tag = self.mac(body)?.finalize().into_bytes();
+        let mut mac = self.keyed()?;
 
-        Some(format!("{DIGEST_PREFIX}{}", STANDARD.encode(tag)))
+        mac.update(body);
+
+        Some(Self::stored_form(mac))
+    }
+
+    /// The stored form of the digest of several fields, each prefixed with its length so no
+    /// two requests share a digest by shifting bytes between fields. The fields are fed to
+    /// the MAC one by one, so a large field is not copied.
+    pub(crate) fn digest_fields(
+        &self,
+        fields: &[&[u8]],
+    ) -> Option<String> {
+        self.keyed_over_fields(fields).map(Self::stored_form)
+    }
+
+    fn keyed_over_fields(
+        &self,
+        fields: &[&[u8]],
+    ) -> Option<Hmac<Sha256>> {
+        let mut mac = self.keyed()?;
+
+        for field in fields {
+            mac.update(&(field.len() as u64).to_be_bytes());
+            mac.update(field);
+        }
+
+        Some(mac)
     }
 
     /// Whether `stored` is the digest of `body` under this key. The comparison runs in
@@ -116,6 +143,30 @@ impl DigestKey {
         body: &[u8],
         stored: &str,
     ) -> bool {
+        let Some(mut mac) = self.keyed() else {
+            return false;
+        };
+
+        mac.update(body);
+
+        Self::verifies(mac, stored)
+    }
+
+    /// Whether `stored` is [`Self::digest_fields`] of `fields`; the same rules as
+    /// [`Self::matches`].
+    pub(crate) fn matches_fields(
+        &self,
+        fields: &[&[u8]],
+        stored: &str,
+    ) -> bool {
+        self.keyed_over_fields(fields)
+            .is_some_and(|mac| Self::verifies(mac, stored))
+    }
+
+    fn verifies(
+        mac: Hmac<Sha256>,
+        stored: &str,
+    ) -> bool {
         let Some(encoded) = stored.strip_prefix(DIGEST_PREFIX) else {
             return false;
         };
@@ -123,8 +174,7 @@ impl DigestKey {
             return false;
         };
 
-        self.mac(body)
-            .is_some_and(|mac| mac.verify_slice(&tag).is_ok())
+        mac.verify_slice(&tag).is_ok()
     }
 }
 
@@ -188,6 +238,29 @@ mod tests {
         assert!(!key(1).matches(b"body", &legacy));
         assert!(!key(1).matches(b"body", ""));
         assert!(!key(1).matches(b"body", &format!("{DIGEST_PREFIX}not base64!")));
+    }
+
+    #[test]
+    fn fields_are_keyed_and_length_prefixed() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let stored = key(1).digest_fields(&[b"ab", b"c"]).unwrap();
+
+        assert!(stored.starts_with(DIGEST_PREFIX));
+        assert!(key(1).matches_fields(&[b"ab", b"c"], &stored));
+        assert!(!key(1).matches_fields(&[b"a", b"bc"], &stored));
+        assert!(!key(1).matches_fields(&[b"abc"], &stored));
+        assert!(!key(2).matches_fields(&[b"ab", b"c"], &stored));
+    }
+
+    #[test]
+    fn an_unkeyed_digest_never_matches_fields() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let legacy = STANDARD.encode(Sha256::digest(b"body"));
+
+        assert!(!key(1).matches_fields(&[b"body"], &legacy));
+        assert!(!key(1).matches_fields(&[b"body"], ""));
     }
 
     #[test]

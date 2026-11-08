@@ -3,7 +3,8 @@
 //! Services talk to a [`Transport`] through the typed [`Bus`]; production uses NATS
 //! ([`NatsTransport`]), tests use [`InMemoryTransport`]. Replay protection stores nonces
 //! behind [`NonceStore`], idempotent answers behind [`IdempotencyStore`] and identification
-//! decisions behind [`DecisionStore`] (JetStream key-value in production).
+//! decisions behind [`DecisionStore`] and events waiting to be published behind [`OutboxStore`]
+//! (JetStream key-value in production).
 
 mod bus;
 mod decision;
@@ -14,6 +15,7 @@ mod memory;
 mod nats;
 mod nonce;
 mod options;
+mod outbox;
 mod transport;
 
 pub use bus::Bus;
@@ -36,5 +38,10 @@ pub use nonce::KvNonceStore;
 pub use nonce::NonceStore;
 pub use options::ConnectOptions;
 pub use options::NatsAuth;
+pub use outbox::InMemoryOutboxStore;
+pub use outbox::KvOutboxStore;
+pub use outbox::OutboxItem;
+pub use outbox::OutboxPage;
+pub use outbox::OutboxStore;
 pub use transport::Handler;
 pub use transport::Transport;
