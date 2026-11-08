@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].record.id, id);
         assert_eq!(first[0].attempts, 1);
-        assert!(second.is_empty(), "a leased payment is not offered twice");
+        assert_eq!(second.len(), 0, "a leased payment is not offered twice");
     }
 
     #[tokio::test]
@@ -303,12 +303,9 @@ mod tests {
 
         admitted(&store, "a").await;
 
-        assert!(
-            store
-                .claim_unresolved(&WINDOW)
-                .await
-                .expect("claim")
-                .is_empty()
+        assert_eq!(
+            store.claim_unresolved(&WINDOW).await.expect("claim").len(),
+            0
         );
     }
 
@@ -339,12 +336,13 @@ mod tests {
                 .len(),
             1
         );
-        assert!(
+        assert_eq!(
             store
                 .claim_unresolved(&later(2_000))
                 .await
                 .expect("claim")
-                .is_empty()
+                .len(),
+            0
         );
     }
 
@@ -360,12 +358,13 @@ mod tests {
         store.claim_unresolved(&at(1_000)).await.expect("claim");
         store.claim_unresolved(&at(1_301)).await.expect("claim");
 
-        assert!(
+        assert_eq!(
             store
                 .give_up_unresolved(&at(1_400))
                 .await
                 .expect("give up")
-                .is_empty(),
+                .len(),
+            0,
             "the last attempt may still be running"
         );
 
@@ -374,19 +373,21 @@ mod tests {
         assert_eq!(given_up.len(), 1);
         assert_eq!(given_up[0].record.id, id);
         assert_eq!(given_up[0].record.status, PaymentStatus::Pending);
-        assert!(
+        assert_eq!(
             store
                 .give_up_unresolved(&at(1_800))
                 .await
                 .expect("give up")
-                .is_empty()
+                .len(),
+            0
         );
-        assert!(
+        assert_eq!(
             store
                 .claim_unresolved(&at(5_000))
                 .await
                 .expect("claim")
-                .is_empty()
+                .len(),
+            0
         );
     }
 
@@ -404,13 +405,7 @@ mod tests {
             ..WINDOW
         };
 
-        assert!(
-            store
-                .claim_unresolved(&old)
-                .await
-                .expect("claim")
-                .is_empty()
-        );
+        assert_eq!(store.claim_unresolved(&old).await.expect("claim").len(), 0);
         assert_eq!(
             store.give_up_unresolved(&old).await.expect("give up").len(),
             1
@@ -440,19 +435,10 @@ mod tests {
             ..WINDOW
         };
 
-        assert!(
-            store
-                .claim_unresolved(&old)
-                .await
-                .expect("claim")
-                .is_empty()
-        );
-        assert!(
-            store
-                .give_up_unresolved(&old)
-                .await
-                .expect("give up")
-                .is_empty()
+        assert_eq!(store.claim_unresolved(&old).await.expect("claim").len(), 0);
+        assert_eq!(
+            store.give_up_unresolved(&old).await.expect("give up").len(),
+            0
         );
     }
 

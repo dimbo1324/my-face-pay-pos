@@ -276,13 +276,14 @@ async fn a_claim_leases_counts_and_respects_grace_and_limit() {
 
     let now = now_unix();
 
-    assert!(
+    assert_eq!(
         database
             .store
             .claim_unresolved(&window(now, 10))
             .await
             .unwrap()
-            .is_empty(),
+            .len(),
+        0,
         "just created: inside the grace period"
     );
 
@@ -319,7 +320,7 @@ async fn a_claim_leases_counts_and_respects_grace_and_limit() {
         .await
         .unwrap();
 
-    assert!(exhausted.is_empty(), "max attempts reached");
+    assert_eq!(exhausted.len(), 0, "max attempts reached");
 }
 
 #[tokio::test]
@@ -341,13 +342,14 @@ async fn giving_up_marks_each_payment_once_and_keeps_its_status() {
         .await
         .unwrap();
 
-    assert!(
+    assert_eq!(
         database
             .store
             .give_up_unresolved(&window(later + 400, 10))
             .await
             .unwrap()
-            .is_empty(),
+            .len(),
+        0,
         "the last attempt is still leased"
     );
 
@@ -367,21 +369,23 @@ async fn giving_up_marks_each_payment_once_and_keeps_its_status() {
     assert_eq!(concurrent.len(), 1, "exactly one caller reports it");
     assert_eq!(concurrent[0].record.id, id);
     assert_eq!(concurrent[0].record.status, PaymentStatus::Pending);
-    assert!(
+    assert_eq!(
         database
             .store
             .give_up_unresolved(&window(later + 800, 10))
             .await
             .unwrap()
-            .is_empty()
+            .len(),
+        0
     );
-    assert!(
+    assert_eq!(
         database
             .store
             .claim_unresolved(&window(later + 5_000, 10))
             .await
             .unwrap()
-            .is_empty()
+            .len(),
+        0
     );
 }
 
@@ -425,21 +429,23 @@ async fn a_status_change_resets_the_bookkeeping_and_settled_payments_are_not_cla
         .unwrap()
         .expect("unknown becomes approved");
 
-    assert!(
+    assert_eq!(
         database
             .store
             .claim_unresolved(&window(later + 10_000, 10))
             .await
             .unwrap()
-            .is_empty()
+            .len(),
+        0
     );
-    assert!(
+    assert_eq!(
         database
             .store
             .give_up_unresolved(&window(later + 10_000, 10))
             .await
             .unwrap()
-            .is_empty()
+            .len(),
+        0
     );
 }
 
