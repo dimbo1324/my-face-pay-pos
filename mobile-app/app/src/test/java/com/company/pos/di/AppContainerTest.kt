@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.company.pos.data.repository.GatewayIdentificationRepository
+import com.company.pos.data.repository.GatewayPaymentRepository
 import com.company.pos.domain.TerminalSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -26,6 +27,14 @@ class AppContainerTest {
 
         assertTrue(container.identificationRepository is GatewayIdentificationRepository)
         assertSame(container.identificationRepository, container.identificationRepository)
+    }
+
+    @Test
+    fun `the gateway payment repository is wired and shared`() {
+        val container = AppContainer(context, config())
+
+        assertTrue(container.paymentRepository is GatewayPaymentRepository)
+        assertSame(container.paymentRepository, container.paymentRepository)
     }
 
     @Test

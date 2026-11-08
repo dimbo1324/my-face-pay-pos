@@ -36,6 +36,7 @@ class PaymentScreenTest {
     private var retried = 0
     private var newSales = 0
     private var otherWays = 0
+    private var voids = 0
     private val languages = mutableListOf<AppLanguage>()
 
     private fun show(
@@ -50,7 +51,14 @@ class PaymentScreenTest {
                     state = state,
                     amount = amount,
                     options = CheckoutOptions(language, showFaceFrame, demo, successHoldMs = 2_000),
-                    actions = ResultActions({ retried++ }, { cancelled++ }, { newSales++ }, { otherWays++ }, {}),
+                    actions =
+                        ResultActions(
+                            { retried++ },
+                            { cancelled++ },
+                            { newSales++ },
+                            { otherWays++ },
+                            { voids++ },
+                        ),
                     onLanguageSelected = { languages += it },
                     camera = {},
                 )
@@ -189,6 +197,92 @@ class PaymentScreenTest {
         compose.onNodeWithTag("result-new-sale").performClick()
 
         assertEquals(1, newSales)
+    }
+
+    @Test
+    fun `charging shows progress and offers no way out`() {
+        show(state(Phase.Paying))
+
+        compose.onNodeWithText("Procesando el pago…").assertExists()
+        compose.onNodeWithTag("amount-capsule").assertExists()
+        compose.onNodeWithTag("checkout-cancel").assertDoesNotExist()
+        compose.onNodeWithTag("checkout-pay-another-way").assertDoesNotExist()
+        compose.onNodeWithTag("result-success").assertDoesNotExist()
+        compose.waitForIdle()
+
+        assertTrue(feedback.played.isEmpty())
+    }
+
+    @Test
+    fun `voiding shows progress and offers no way out`() {
+        show(state(Phase.Voiding), language = AppLanguage.ENGLISH)
+
+        compose.onNodeWithText("Voiding the payment…").assertExists()
+        compose.onNodeWithTag("checkout-cancel").assertDoesNotExist()
+        compose.onNodeWithTag("checkout-pay-another-way").assertDoesNotExist()
+        compose.onNodeWithTag("result-voided").assertDoesNotExist()
+    }
+
+    @Test
+    fun `an approved sale can be voided but not cancelled`() {
+        show(state(Phase.Success("Martina", "9a8b7c6d")))
+
+        compose.onNodeWithTag("checkout-cancel").assertDoesNotExist()
+        compose.onNodeWithTag("result-void").performClick()
+        compose.onNodeWithTag("result-new-sale").performClick()
+
+        assertEquals(1, voids)
+        assertEquals(1, newSales)
+        assertEquals(0, cancelled)
+    }
+
+    @Test
+    fun `a voided sale says so and offers another way to pay or cancel`() {
+        show(state(Phase.Voided("9a8b7c6d")))
+
+        compose.onNodeWithTag("result-voided").assertExists()
+        compose.onNodeWithText("Pago anulado").assertExists()
+        compose.onNodeWithText("El cobro fue anulado. Ref. 9a8b7c6d").assertExists()
+        compose.onNodeWithTag("result-retry").assertDoesNotExist()
+        compose.onNodeWithTag("result-pay-another-way").performClick()
+        compose.onNodeWithTag("result-cancel").performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, otherWays)
+        assertEquals(1, cancelled)
+        assertTrue(Cue.SUCCESS !in feedback.played && Cue.FAILURE !in feedback.played)
+    }
+
+    @Test
+    fun `a decline names the reason and allows a retry`() {
+        show(state(Phase.Failure(FailureReason.PAYMENT_INSUFFICIENT_FUNDS)))
+
+        compose.onNodeWithTag("result-failure").assertExists()
+        compose.onNodeWithText("Fondos insuficientes").assertExists()
+        compose.onNodeWithTag("result-retry").performClick()
+
+        assertEquals(1, retried)
+    }
+
+    @Test
+    fun `an unconfirmed sale asks for verification and offers no retry`() {
+        show(state(Phase.Failure(FailureReason.PAYMENT_NOT_CONFIRMED)))
+
+        compose.onNodeWithText("Pago no confirmado").assertExists()
+        compose.onNodeWithTag("result-retry").assertDoesNotExist()
+        compose.onNodeWithTag("result-pay-another-way").assertExists()
+        compose.onNodeWithTag("result-cancel").performClick()
+
+        assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun `an unconfirmed void asks for verification and offers no retry`() {
+        show(state(Phase.Failure(FailureReason.VOID_NOT_CONFIRMED)))
+
+        compose.onNodeWithText("Anulación no confirmada").assertExists()
+        compose.onNodeWithTag("result-retry").assertDoesNotExist()
+        compose.onNodeWithTag("result-void").assertDoesNotExist()
     }
 
     @Test
