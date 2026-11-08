@@ -16,6 +16,7 @@ use facepay_messaging::IdempotencyStore;
 use facepay_messaging::KvDecisionStore;
 use facepay_messaging::KvIdempotencyStore;
 use facepay_messaging::KvNonceStore;
+use facepay_messaging::MessagingError;
 use facepay_messaging::NatsAuth;
 use facepay_messaging::NatsTransport;
 use facepay_messaging::NonceStore;
@@ -207,6 +208,30 @@ impl SecureNats {
     }
 }
 
+/// Asks until the answer is `expected`. A subscription made through one connection becomes
+/// visible to the others a moment after `subscribe` returns, so the first request may find no
+/// responder; that is a readiness race of the test, not a permission problem.
+async fn request_when_served(
+    transport: &NatsTransport,
+    subject: &str,
+    payload: &'static str,
+    expected: &str,
+) -> String {
+    for _ in 0..100 {
+        match transport.request(subject, payload.into()).await {
+            Ok(answer) if answer == expected => {
+                return String::from_utf8_lossy(&answer).into_owned();
+            }
+            Ok(_) | Err(MessagingError::NoResponders { .. }) => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(error) => panic!("{subject} failed: {error}"),
+        }
+    }
+
+    panic!("{subject} was never answered with {expected}");
+}
+
 fn audit_event() -> AuditEvent {
     AuditEvent {
         envelope: Some(Envelope::new(&Uuid::new_v4().to_string(), "gateway")),
@@ -277,12 +302,11 @@ async fn every_service_completes_its_real_flow_under_its_permissions() {
         )
         .await
         .expect("identity serves its subject");
+    identity.client.flush().await.unwrap();
 
     let gateway_transport = NatsTransport::new(gateway.client.clone());
-    let echoed = gateway_transport
-        .request(Subject::IDENTIFY.name(), "ping".into())
-        .await
-        .expect("the reply reaches the gateway's own inbox");
+    let echoed =
+        request_when_served(&gateway_transport, Subject::IDENTIFY.name(), "ping", "ping").await;
 
     assert_eq!(echoed, "ping");
 
@@ -305,6 +329,7 @@ async fn every_service_completes_its_real_flow_under_its_permissions() {
         )
         .await
         .expect("the adapter serves sales");
+    adapter.client.flush().await.unwrap();
 
     let mut asked = processor.subscribe("bank.payments.sale").await.unwrap();
     let answering = processor.clone();
@@ -321,10 +346,13 @@ async fn every_service_completes_its_real_flow_under_its_permissions() {
     });
     processor.flush().await.unwrap();
 
-    let sale = gateway_transport
-        .request(Subject::PAYMENT_SALE.name(), "sale".into())
-        .await
-        .expect("the sale answer reaches the gateway");
+    let sale = request_when_served(
+        &gateway_transport,
+        Subject::PAYMENT_SALE.name(),
+        "sale",
+        "approved-by-processor",
+    )
+    .await;
 
     assert_eq!(sale, "approved-by-processor");
 
@@ -474,11 +502,15 @@ async fn an_eavesdropper_receives_no_reply_that_is_not_its_own() {
         )
         .await
         .unwrap();
+    identity.client.flush().await.unwrap();
 
-    let answer = NatsTransport::new(gateway.client.clone())
-        .request(Subject::IDENTIFY.name(), "who".into())
-        .await
-        .unwrap();
+    let answer = request_when_served(
+        &NatsTransport::new(gateway.client.clone()),
+        Subject::IDENTIFY.name(),
+        "who",
+        "secret reply",
+    )
+    .await;
 
     assert_eq!(answer, "secret reply");
 
