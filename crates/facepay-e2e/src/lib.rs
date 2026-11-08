@@ -32,12 +32,15 @@ use facepay_messaging::Handler;
 use facepay_messaging::InMemoryDecisionStore;
 use facepay_messaging::InMemoryIdempotencyStore;
 use facepay_messaging::NonceStore;
+use facepay_messaging::OutboxStore;
 use facepay_messaging::Transport;
 use facepay_proto::Subject;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::Directory;
 use facepay_store::VectorIndex;
+use gateway::AuditOutbox;
+use gateway::AuditOutboxPolicy;
 use gateway::DigestKey;
 use gateway::GatewayService;
 use gateway::GatewayStores;
@@ -68,6 +71,7 @@ pub struct Parts {
     pub directory: Arc<dyn Directory>,
     pub index: Arc<dyn VectorIndex>,
     pub nonces: Arc<dyn NonceStore>,
+    pub audit_outbox: Arc<dyn OutboxStore>,
     pub transport: Arc<dyn Transport>,
     pub rate_limit: u32,
     pub liveness: LivenessVerdict,
@@ -104,6 +108,7 @@ pub struct Answer {
 #[allow(missing_debug_implementations)]
 pub struct Stack {
     app: Router,
+    audit_outbox: Arc<AuditOutbox>,
     clock: Arc<AtomicI64>,
     counter: AtomicU64,
 }
@@ -147,6 +152,13 @@ impl Stack {
 
         let clock = Arc::new(AtomicI64::new(OffsetDateTime::now_utc().unix_timestamp()));
         let clock_for_service = Arc::clone(&clock);
+        let clock_for_outbox = Arc::clone(&clock);
+        let audit_outbox = Arc::new(AuditOutbox::new(
+            parts.audit_outbox,
+            Bus::new(Arc::clone(&parts.transport)),
+            Arc::new(move || clock_for_outbox.load(Ordering::SeqCst)),
+            AuditOutboxPolicy::default(),
+        ));
         let service = GatewayService::new(
             GatewayStores {
                 directory: parts.directory,
@@ -154,6 +166,7 @@ impl Stack {
                 enrollment_digest_key: DigestKey::from_bytes(vec![0x5a; DigestKey::MINIMUM_BYTES])
                     .expect("a 32-byte key is long enough"),
                 decisions: Arc::new(InMemoryDecisionStore::new()),
+                audit_outbox: Arc::clone(&audit_outbox),
             },
             Bus::new(parts.transport),
             ReplayGuard::new(parts.nonces, 60),
@@ -163,9 +176,15 @@ impl Stack {
 
         Self {
             app: gateway::router(Arc::new(service)),
+            audit_outbox,
             clock,
             counter: AtomicU64::new(0),
         }
+    }
+
+    /// The audit outbox of the gateway, so a test can run a delivery pass by hand.
+    pub fn audit_outbox(&self) -> &Arc<AuditOutbox> {
+        &self.audit_outbox
     }
 
     pub fn identity_config(dimension: u32) -> IdentityConfig {

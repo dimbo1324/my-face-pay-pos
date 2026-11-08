@@ -7,6 +7,7 @@
 compile_error!("the `demo` feature serves a demo page and is allowed in debug builds only");
 
 mod api;
+mod audit_outbox;
 mod bank;
 mod decision;
 mod digest_key;
@@ -19,6 +20,9 @@ mod service;
 mod terminal;
 mod tls;
 
+pub use audit_outbox::AuditOutbox;
+pub use audit_outbox::AuditOutboxPolicy;
+pub use audit_outbox::DrainReport;
 pub use bank::ApiKeyAuth;
 pub use bank::ApiKeyError;
 pub use bank::BankAccess;
@@ -117,6 +121,14 @@ pub struct ServiceConfig {
     /// secrets mounted as files.
     #[serde(default)]
     pub enrollment_digest_key_file: Option<std::path::PathBuf>,
+    /// Replicas of the audit outbox bucket (`FACEPAY_GATEWAY__AUDIT_OUTBOX_REPLICAS`): 1 on a
+    /// single server, 3 on a three-node cluster. It only matters when the bucket is created.
+    #[serde(default = "default_audit_outbox_replicas")]
+    pub audit_outbox_replicas: usize,
+}
+
+const fn default_audit_outbox_replicas() -> usize {
+    1
 }
 
 const fn default_payment_timeout_ms() -> u64 {
@@ -172,28 +184,53 @@ pub async fn run(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
     });
-    let (service, directory) = open_service(&config, &client, &clock, enrollment_key).await?;
-    let bank = match config.bank {
-        Some(bank) => Some(BankChannel::start(bank, directory, client, clock).await?),
-        None => None,
-    };
-    let terminal =
-        terminal::TerminalServer::bind(access, &config.bind_address, Arc::new(service)).await?;
+    let (service, directory) = Box::pin(open_service(
+        &config,
+        &client,
+        &clock,
+        enrollment_key.clone(),
+    ))
+    .await?;
+    let drain = service.audit_outbox().spawn_drain(shutdown.clone());
+    let bank_config = config.bank;
+    let served: Result<(), Box<dyn std::error::Error + Send + Sync>> = Box::pin(async {
+        let bank = match bank_config {
+            Some(bank) => {
+                Some(BankChannel::start(bank, directory, client, clock, enrollment_key).await?)
+            }
+            None => None,
+        };
+        let terminal =
+            terminal::TerminalServer::bind(access, &config.bind_address, Arc::new(service)).await?;
 
-    tracing::info!(address = %config.bind_address, "gateway is serving");
+        tracing::info!(address = %config.bind_address, "gateway is serving");
 
-    match bank {
-        Some(bank) => {
-            let (terminal, bank) =
-                tokio::join!(terminal.serve(shutdown.clone()), bank.serve(shutdown));
+        match bank {
+            Some(bank) => {
+                let (terminal, bank) =
+                    tokio::join!(terminal.serve(shutdown.clone()), bank.serve(shutdown));
 
-            terminal?;
-            bank?;
+                terminal?;
+                bank?;
+            }
+            None => terminal.serve(shutdown).await?,
         }
-        None => terminal.serve(shutdown).await?,
+
+        Ok(())
+    })
+    .await;
+
+    if served.is_err() {
+        drain.abort();
     }
 
-    Ok(())
+    if let Err(error) = drain.await
+        && !error.is_cancelled()
+    {
+        tracing::error!(%error, "audit outbox drain task ended abnormally");
+    }
+
+    served
 }
 
 /// Opens the stores the terminal API keeps its state in and assembles the service. The
@@ -229,6 +266,9 @@ async fn open_service(
         Duration::from_secs(decision::RECEIPT_TTL_SECONDS),
     )
     .await?;
+    let outbox_store =
+        facepay_messaging::KvOutboxStore::open(client.clone(), config.audit_outbox_replicas)
+            .await?;
     let directory = Arc::new(
         facepay_store::PostgresDirectory::connect_with(
             config.database_url.expose(),
@@ -238,12 +278,21 @@ async fn open_service(
         )
         .await?,
     );
+    let audit_outbox = Arc::new(AuditOutbox::new(
+        Arc::new(outbox_store),
+        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+            client.clone(),
+        ))),
+        clock.clone(),
+        AuditOutboxPolicy::default(),
+    ));
     let service = GatewayService::new(
         GatewayStores {
             directory: directory.clone(),
             idempotency: Arc::new(idempotency),
             enrollment_digest_key: enrollment_key,
             decisions: Arc::new(decisions),
+            audit_outbox,
         },
         facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
             client.clone(),

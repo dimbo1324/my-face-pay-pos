@@ -278,7 +278,7 @@ impl GatewayService {
 
         let result = self.payment_event(terminal, request_text, Some(payer), &report.audit_reason);
 
-        self.audit_best_effort(result, started, Some(report.body.status))
+        self.audit_durable(result, started, Some(report.body.status))
             .await;
 
         Ok(report.body)
@@ -412,7 +412,7 @@ impl GatewayService {
             &format!("VOID_{}", status.to_uppercase()),
         );
 
-        self.audit_best_effort(result, started, Some(status)).await;
+        self.audit_durable(result, started, Some(status)).await;
 
         Ok(VoidResponseJson {
             payment_id: payment.to_string(),

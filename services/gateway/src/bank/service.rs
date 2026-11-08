@@ -10,6 +10,7 @@ use crate::bank::json::EnrollmentStatusJson;
 use crate::bank::json::StoredEnrollment;
 use crate::bank::json::ValidEnrollment;
 use crate::bank::json::valid_customer_ref;
+use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
@@ -69,6 +70,9 @@ impl BankAccess {
 pub struct BankStores {
     pub registry: Arc<dyn CustomerRegistry>,
     pub idempotency: Arc<dyn IdempotencyStore>,
+    /// Keys the request digest kept in `idempotency`, so the store alone cannot confirm a
+    /// guessed photo. There is no default; the caller supplies it.
+    pub digest_key: DigestKey,
 }
 
 impl std::fmt::Debug for BankStores {
@@ -105,6 +109,7 @@ pub struct BankService {
     access: BankAccess,
     registry: Arc<dyn CustomerRegistry>,
     idempotency: Arc<dyn IdempotencyStore>,
+    digest_key: DigestKey,
     bus: Bus,
     clock: Clock,
     permits: Arc<Semaphore>,
@@ -140,6 +145,7 @@ impl BankService {
             access,
             registry: stores.registry,
             idempotency: stores.idempotency,
+            digest_key: stores.digest_key,
             bus,
             clock,
         }
@@ -345,11 +351,11 @@ impl BankService {
         let request: EnrollmentRequestJson =
             serde_json::from_slice(body).map_err(|_| BankErrorKind::InvalidRequest)?;
         let enrollment = request.validate(self.settings.max_photo_bytes, (self.clock)())?;
-        let digest = enrollment.digest();
+        let digest = self.digest_of(&enrollment)?;
         let cache_key = format!("{}.{key}", self.settings.tenant_id);
 
         if let Some(stored) = self.recall(&cache_key).await? {
-            if stored.request_digest != digest {
+            if !enrollment.matches_digest(&self.digest_key, &stored.request_digest) {
                 return Err(BankErrorKind::IdempotencyKeyReused);
             }
 
@@ -428,6 +434,18 @@ impl BankService {
                 status: "enrolled",
             },
             replayed: false,
+        })
+    }
+
+    /// The digest to store for `enrollment`. Failing to build one is an outage, never "no digest".
+    fn digest_of(
+        &self,
+        enrollment: &ValidEnrollment,
+    ) -> Result<String, BankErrorKind> {
+        enrollment.digest(&self.digest_key).ok_or_else(|| {
+            tracing::error!("the enrollment digest cannot be computed");
+
+            BankErrorKind::TemporarilyUnavailable
         })
     }
 
@@ -681,5 +699,181 @@ impl BankService {
         let event = self.event(request_id, EventKind::AccessDenied, reason);
 
         self.publish(event, Instant::now()).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_messaging::InMemoryIdempotencyStore;
+    use facepay_messaging::InMemoryTransport;
+    use facepay_platform::Secret;
+    use facepay_platform::testing::TestLogging;
+    use facepay_store::Consent;
+    use facepay_store::InMemoryCustomerRegistry;
+    use std::time::Duration;
+
+    const NOW: i64 = 1_800_000_000;
+    const API_KEY: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ-_0123456789";
+    const CUSTOMER: &str = "customer-1";
+
+    struct Rig {
+        service: BankService,
+        idempotency: Arc<InMemoryIdempotencyStore>,
+        registry: Arc<InMemoryCustomerRegistry>,
+        tenant: Uuid,
+        key: Uuid,
+    }
+
+    fn digest_key(byte: u8) -> DigestKey {
+        DigestKey::from_bytes(vec![byte; DigestKey::MINIMUM_BYTES]).unwrap()
+    }
+
+    fn rig(key_byte: u8) -> Rig {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let tenant = Uuid::new_v4();
+        let idempotency = Arc::new(InMemoryIdempotencyStore::new());
+        let registry = Arc::new(InMemoryCustomerRegistry::new(Arc::new(|| NOW)));
+        let service = BankService::new(
+            BankSettings {
+                tenant_id: tenant,
+                max_photo_bytes: 1024,
+                max_concurrent_requests: 4,
+            },
+            BankAccess::new(
+                ApiKeyAuth::new(&Secret::new(API_KEY)).unwrap(),
+                RateLimiter::new(100, Duration::from_secs(60)),
+                FailureThrottle::new(10, Duration::from_secs(60)),
+            ),
+            BankStores {
+                registry: registry.clone(),
+                idempotency: idempotency.clone(),
+                digest_key: digest_key(key_byte),
+            },
+            Bus::new(Arc::new(InMemoryTransport::new())),
+            Arc::new(|| NOW),
+        );
+
+        Rig {
+            service,
+            idempotency,
+            registry,
+            tenant,
+            key: Uuid::new_v4(),
+        }
+    }
+
+    fn body() -> Vec<u8> {
+        serde_json::json!({
+            "customerRef": CUSTOMER,
+            "consent": {
+                "granted": true,
+                "version": "v1",
+                "grantedAt": "2027-01-01T00:00:00Z",
+            },
+            "photo": { "format": "png", "dataBase64": "AQIDBA==" },
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn headers(key: Uuid) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+
+        headers.insert("idempotency-key", key.to_string().parse().unwrap());
+
+        headers
+    }
+
+    fn validated() -> ValidEnrollment {
+        let request: EnrollmentRequestJson = serde_json::from_slice(&body()).unwrap();
+
+        request.validate(1024, NOW).unwrap()
+    }
+
+    async fn store(
+        rig: &Rig,
+        user: Uuid,
+        request_digest: String,
+    ) {
+        let stored = StoredEnrollment {
+            customer_ref: CUSTOMER.to_owned(),
+            user_id: user.to_string(),
+            request_digest,
+        };
+
+        rig.idempotency
+            .remember(
+                &format!("{}.{}", rig.tenant, rig.key),
+                serde_json::to_vec(&stored).unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_retry_is_recognised_by_its_keyed_digest() {
+        let rig = rig(1);
+        let user = Uuid::new_v4();
+        let consent = Consent {
+            version: "v1".to_owned(),
+            granted_at_unix: NOW - 1,
+        };
+
+        rig.registry
+            .bind(rig.tenant, CUSTOMER, user, &consent)
+            .await
+            .unwrap();
+        store(&rig, user, validated().digest(&digest_key(1)).unwrap()).await;
+
+        let answer = rig
+            .service
+            .enroll(Uuid::new_v4(), &headers(rig.key), &body())
+            .await
+            .unwrap();
+
+        assert!(answer.replayed);
+        assert_eq!(answer.body.user_id, user.to_string());
+    }
+
+    #[tokio::test]
+    async fn an_entry_with_the_old_unkeyed_digest_is_refused_without_failing() {
+        let rig = rig(1);
+
+        store(
+            &rig,
+            Uuid::new_v4(),
+            "bGVnYWN5LXVua2V5ZWQtc2hhMjU2".to_owned(),
+        )
+        .await;
+
+        let error = rig
+            .service
+            .enroll(Uuid::new_v4(), &headers(rig.key), &body())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind(), BankErrorKind::IdempotencyKeyReused);
+    }
+
+    #[tokio::test]
+    async fn a_digest_made_under_another_key_does_not_match() {
+        let rig = rig(1);
+
+        store(
+            &rig,
+            Uuid::new_v4(),
+            validated().digest(&digest_key(2)).unwrap(),
+        )
+        .await;
+
+        let error = rig
+            .service
+            .enroll(Uuid::new_v4(), &headers(rig.key), &body())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind(), BankErrorKind::IdempotencyKeyReused);
     }
 }

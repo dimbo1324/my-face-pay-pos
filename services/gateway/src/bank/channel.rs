@@ -6,6 +6,7 @@ use crate::bank::service::BankAccess;
 use crate::bank::service::BankService;
 use crate::bank::service::BankSettings;
 use crate::bank::service::BankStores;
+use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::idempotency::IDEMPOTENCY_TTL_SECONDS;
 use crate::service::Clock;
@@ -41,6 +42,7 @@ impl BankChannel {
         registry: Arc<dyn CustomerRegistry>,
         client: async_nats::Client,
         clock: Clock,
+        digest_key: DigestKey,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let window = Duration::from_secs(60);
         let access = BankAccess::new(
@@ -63,6 +65,7 @@ impl BankChannel {
             BankStores {
                 registry,
                 idempotency: Arc::new(idempotency),
+                digest_key,
             },
             Bus::new(Arc::new(facepay_messaging::NatsTransport::new(client))),
             clock,

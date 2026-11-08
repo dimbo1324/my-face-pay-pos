@@ -1,6 +1,7 @@
 //! JSON shapes of the bank API (`contracts/openapi/bank-v1.yaml`) and their validation.
 
 use crate::bank::error::BankErrorKind;
+use crate::digest_key::DigestKey;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use facepay_proto::facepay::biometrics::v1::PhotoFormat;
@@ -8,8 +9,6 @@ use facepay_store::Consent;
 use facepay_store::CustomerRecord;
 use serde::Deserialize;
 use serde::Serialize;
-use sha2::Digest;
-use sha2::Sha256;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -94,7 +93,10 @@ pub(crate) struct EnrollmentStatusJson {
 pub(crate) struct StoredEnrollment {
     pub(crate) customer_ref: String,
     pub(crate) user_id: String,
-    /// SHA-256 (base64) of the canonical request: a retry must repeat it exactly.
+    /// Keyed digest (HMAC-SHA-256 under the gateway's `DigestKey`, `hmac-sha256.v1:` form) of
+    /// the canonical request: a retry must repeat it exactly. An entry written by an older
+    /// gateway holds an unkeyed SHA-256 instead; it never matches, so a request that reuses
+    /// such a key is refused as a key reuse until the entry expires (at most 24 hours).
     pub(crate) request_digest: String,
 }
 
@@ -115,22 +117,40 @@ fn rfc3339(unix: i64) -> Result<String, BankErrorKind> {
 }
 
 impl ValidEnrollment {
-    /// SHA-256 over the customer reference, the consent, the format and the photo bytes, each
-    /// length-prefixed so no two requests share a digest by shifting bytes between fields.
-    pub(crate) fn digest(&self) -> String {
-        let mut hasher = Sha256::new();
-        let mut field = |bytes: &[u8]| {
-            hasher.update((bytes.len() as u64).to_be_bytes());
-            hasher.update(bytes);
-        };
+    /// Keyed digest over the customer reference, the consent, the format and the photo bytes,
+    /// each length-prefixed so no two requests share a digest by shifting bytes between
+    /// fields. `None` if the MAC cannot be built, which is an outage, never "no digest".
+    pub(crate) fn digest(
+        &self,
+        key: &DigestKey,
+    ) -> Option<String> {
+        self.with_fields(|fields| key.digest_fields(fields))
+    }
 
-        field(self.customer_ref.as_bytes());
-        field(self.consent.version.as_bytes());
-        field(&self.consent.granted_at_unix.to_be_bytes());
-        field(&(self.format as i32).to_be_bytes());
-        field(&self.photo);
+    /// Whether `stored` is this request's digest under `key`. An unkeyed digest of an older
+    /// gateway never matches.
+    pub(crate) fn matches_digest(
+        &self,
+        key: &DigestKey,
+        stored: &str,
+    ) -> bool {
+        self.with_fields(|fields| key.matches_fields(fields, stored))
+    }
 
-        STANDARD.encode(hasher.finalize())
+    fn with_fields<T>(
+        &self,
+        use_fields: impl FnOnce(&[&[u8]]) -> T,
+    ) -> T {
+        let granted_at = self.consent.granted_at_unix.to_be_bytes();
+        let format = (self.format as i32).to_be_bytes();
+
+        use_fields(&[
+            self.customer_ref.as_bytes(),
+            self.consent.version.as_bytes(),
+            &granted_at,
+            &format,
+            &self.photo,
+        ])
     }
 }
 
@@ -208,5 +228,114 @@ impl EnrollmentStatusJson {
                 granted_at: rfc3339(record.consent.granted_at_unix)?,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+    use sha2::Digest;
+    use sha2::Sha256;
+
+    fn key(byte: u8) -> DigestKey {
+        DigestKey::from_bytes(vec![byte; DigestKey::MINIMUM_BYTES]).unwrap()
+    }
+
+    fn enrollment(photo: &[u8]) -> ValidEnrollment {
+        ValidEnrollment {
+            customer_ref: "customer-1".to_owned(),
+            consent: Consent {
+                version: "v1".to_owned(),
+                granted_at_unix: 1_700_000_000,
+            },
+            format: PhotoFormat::Jpeg,
+            photo: photo.to_vec(),
+        }
+    }
+
+    #[test]
+    fn the_digest_is_keyed_and_in_the_shared_format() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let request = enrollment(b"photo");
+        let first = request.digest(&key(1)).unwrap();
+
+        assert!(first.starts_with("hmac-sha256.v1:"));
+        assert_eq!(request.digest(&key(1)).unwrap(), first);
+        assert_ne!(request.digest(&key(2)).unwrap(), first);
+        assert!(request.matches_digest(&key(1), &first));
+        assert!(!request.matches_digest(&key(2), &first));
+    }
+
+    #[test]
+    fn another_request_does_not_match_the_stored_digest() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let stored = enrollment(b"photo").digest(&key(1)).unwrap();
+        let mut other_reference = enrollment(b"photo");
+
+        other_reference.customer_ref = "customer-2".to_owned();
+
+        let mut other_consent = enrollment(b"photo");
+
+        other_consent.consent.granted_at_unix += 1;
+
+        let mut other_format = enrollment(b"photo");
+
+        other_format.format = PhotoFormat::Png;
+
+        for other in [
+            enrollment(b"other photo"),
+            other_reference,
+            other_consent,
+            other_format,
+        ] {
+            assert!(!other.matches_digest(&key(1), &stored));
+        }
+    }
+
+    #[test]
+    fn the_digest_does_not_contain_the_unkeyed_hash_of_the_photo() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let digest = enrollment(b"photo").digest(&key(1)).unwrap();
+
+        assert!(!digest.contains(&STANDARD.encode(Sha256::digest(b"photo"))));
+    }
+
+    #[test]
+    fn an_unkeyed_digest_of_an_older_gateway_never_matches() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let request = enrollment(b"photo");
+        let mut hasher = Sha256::new();
+        let mut field = |bytes: &[u8]| {
+            hasher.update((bytes.len() as u64).to_be_bytes());
+            hasher.update(bytes);
+        };
+
+        field(request.customer_ref.as_bytes());
+        field(request.consent.version.as_bytes());
+        field(&request.consent.granted_at_unix.to_be_bytes());
+        field(&(request.format as i32).to_be_bytes());
+        field(&request.photo);
+
+        let legacy = STANDARD.encode(hasher.finalize());
+
+        assert!(!request.matches_digest(&key(1), &legacy));
+        assert!(!request.matches_digest(&key(1), ""));
+    }
+
+    #[test]
+    fn a_stored_enrollment_with_a_legacy_digest_still_deserializes() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let stored: StoredEnrollment = serde_json::from_str(
+            r#"{"customerRef":"customer-1","userId":"u","requestDigest":"AAAA"}"#,
+        )
+        .unwrap();
+
+        assert!(!enrollment(b"photo").matches_digest(&key(1), &stored.request_digest));
     }
 }

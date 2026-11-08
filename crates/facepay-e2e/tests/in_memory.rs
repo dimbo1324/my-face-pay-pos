@@ -3,26 +3,34 @@
 // Test code: panicking is how a failure is reported.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+use axum::http::StatusCode;
+use facepay_e2e::Call;
 use facepay_e2e::ENROLLING_TERMINAL;
 use facepay_e2e::Parts;
 use facepay_e2e::REGULAR_TERMINAL;
 use facepay_e2e::Stack;
 use facepay_e2e::scenarios;
+use facepay_messaging::AckFailure;
 use facepay_messaging::InMemoryNonceStore;
+use facepay_messaging::InMemoryOutboxStore;
 use facepay_messaging::InMemoryTransport;
+use facepay_platform::ShutdownSignal;
 use facepay_platform::testing::TestLogging;
 use facepay_proto::Subject;
 use facepay_proto::facepay::audit::v1::AuditEvent;
+use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::InMemoryDirectory;
 use facepay_store::InMemoryIndex;
 use prost::Message;
 use std::sync::Arc;
+use uuid::Uuid;
 
 struct World {
     stack: Stack,
     transport: Arc<InMemoryTransport>,
     directory: Arc<InMemoryDirectory>,
+    outbox: Arc<InMemoryOutboxStore>,
 }
 
 async fn world(
@@ -38,12 +46,14 @@ async fn world(
     directory.add_terminal(tenant, ENROLLING_TERMINAL, true);
 
     let transport = Arc::new(InMemoryTransport::new());
+    let outbox = Arc::new(InMemoryOutboxStore::new());
     let serving = Arc::clone(&transport);
     let stack = Stack::assemble(
         Parts {
             directory: directory.clone(),
             index: Arc::new(InMemoryIndex::new()),
             nonces: Arc::new(InMemoryNonceStore::new()),
+            audit_outbox: outbox.clone(),
             transport: transport.clone(),
             rate_limit,
             liveness,
@@ -57,6 +67,7 @@ async fn world(
         stack,
         transport,
         directory,
+        outbox,
     }
 }
 
@@ -104,4 +115,99 @@ async fn a_spoofed_face_is_never_identified_or_enrolled() {
 #[tokio::test]
 async fn a_flooding_terminal_is_throttled() {
     scenarios::rate_limiting(&world(3, LivenessVerdict::Live).await.stack).await;
+}
+
+async fn enroll(world: &World) -> (StatusCode, serde_json::Value) {
+    let mut call = Call::from(ENROLLING_TERMINAL);
+
+    call.idempotency_key = Some(Uuid::new_v4());
+
+    let answer = world
+        .stack
+        .send(
+            "POST",
+            "/api/v1/enrollments",
+            &call,
+            Some(Stack::face_body(1, 0, "live")),
+        )
+        .await;
+
+    (answer.status, answer.json)
+}
+
+fn published_kinds(transport: &InMemoryTransport) -> Vec<i32> {
+    transport
+        .published()
+        .into_iter()
+        .map(|(_, payload)| AuditEvent::decode(payload).expect("an audit event").kind)
+        .collect()
+}
+
+#[tokio::test]
+async fn an_enrollment_audit_the_stream_does_not_acknowledge_is_kept_and_delivered_later() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+
+    world.transport.fail_next_acks(2, AckFailure::Refused);
+
+    let (status, json) = enroll(&world).await;
+
+    assert_eq!(status, StatusCode::OK, "{json:?}");
+    assert_eq!(json["accepted"], true, "the terminal still gets its answer");
+
+    let waiting = world.outbox.ids();
+
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0].ends_with(":enrollment"), "{waiting:?}");
+    assert_eq!(world.transport.published().len(), 0);
+
+    let (_stop, signal) = ShutdownSignal::manual();
+    let report = world.stack.audit_outbox().drain_once(&signal).await;
+
+    assert_eq!((report.delivered, report.pending), (1, 0));
+    assert_eq!(world.outbox.ids().len(), 0);
+    assert_eq!(
+        published_kinds(&world.transport),
+        [EventKind::Enrollment as i32]
+    );
+}
+
+#[tokio::test]
+async fn an_outbox_that_cannot_take_the_event_does_not_change_the_answer() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+
+    world.transport.fail_next_acks(2, AckFailure::Refused);
+    world.outbox.fail_next_puts(1);
+
+    let (status, json) = enroll(&world).await;
+
+    assert_eq!(status, StatusCode::OK, "{json:?}");
+    assert_eq!(json["accepted"], true);
+    assert_eq!(world.outbox.ids().len(), 0, "nothing was stored");
+    assert!(
+        world.transport.published().is_empty(),
+        "and nothing reached the stream either"
+    );
+}
+
+#[tokio::test]
+async fn an_identification_still_fails_closed_when_its_audit_is_not_acknowledged() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+
+    world.transport.fail_next_acks(2, AckFailure::Refused);
+
+    let answer = world
+        .stack
+        .send(
+            "POST",
+            "/api/v1/identifications",
+            &Call::from(REGULAR_TERMINAL),
+            Some(Stack::face_body(1, 0, "live")),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        world.outbox.ids().is_empty(),
+        "required events are never outboxed"
+    );
 }

@@ -102,6 +102,10 @@ impl JetStreamStream {
     /// be spent after it expired, and so that a retried payment is recognised.
     pub const DECISION_RECEIPT_BUCKET: &'static str = "FACEPAY_DECISION_RECEIPTS";
 
+    /// Audit events the gateway could not publish yet; each entry is removed once the AUDIT
+    /// stream has acknowledged it. The bucket has no expiry: an event is never dropped by time.
+    pub const AUDIT_OUTBOX_BUCKET: &'static str = "FACEPAY_AUDIT_OUTBOX";
+
     pub const fn name(&self) -> &'static str {
         self.name
     }
@@ -159,6 +163,10 @@ mod tests {
         assert_ne!(
             JetStreamStream::NONCE_BUCKET,
             JetStreamStream::IDEMPOTENCY_BUCKET
+        );
+        assert_ne!(
+            JetStreamStream::AUDIT_OUTBOX_BUCKET,
+            JetStreamStream::DECISION_BUCKET
         );
     }
 }

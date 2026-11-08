@@ -15,6 +15,7 @@ use facepay_e2e::REGULAR_TERMINAL;
 use facepay_e2e::Stack;
 use facepay_e2e::scenarios;
 use facepay_messaging::KvNonceStore;
+use facepay_messaging::KvOutboxStore;
 use facepay_messaging::NatsTransport;
 use facepay_platform::ShutdownSignal;
 use facepay_platform::testing::TestLogging;
@@ -156,6 +157,11 @@ async fn the_customer_journey_works_on_real_infrastructure() {
                 KvNonceStore::open(client.clone(), Duration::from_secs(120))
                     .await
                     .expect("nonce bucket"),
+            ),
+            audit_outbox: Arc::new(
+                KvOutboxStore::open(client.clone(), 1)
+                    .await
+                    .expect("audit outbox bucket"),
             ),
             transport: transport.clone(),
             rate_limit: 1_000,
