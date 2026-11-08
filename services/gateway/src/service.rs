@@ -159,6 +159,17 @@ impl GatewayService {
         }
     }
 
+    /// Tells the decision ledger how long the payment adapter is awaited, so a retry of a
+    /// payment is accepted for as long as the first attempt may still have been in flight.
+    #[must_use]
+    pub fn with_payment_timeout(
+        mut self,
+        payment_timeout: std::time::Duration,
+    ) -> Self {
+        self.decisions = self.decisions.with_payment_timeout(payment_timeout);
+        self
+    }
+
     /// Sends payment requests over `bus` instead of the general one. The payment adapter
     /// legitimately takes as long as the bank does, so its bus needs a longer request timeout
     /// than the biometric calls.

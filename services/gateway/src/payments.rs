@@ -7,8 +7,10 @@
 //! reported as `unknown` or `declined`, never as `approved`.
 
 use crate::SERVICE;
+use crate::decision::Attempt;
 use crate::decision::Refusal;
 use crate::decision::Standing;
+use crate::decision::Terms;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use crate::service::ClientCertFingerprint;
@@ -184,7 +186,16 @@ impl GatewayService {
             .and_then(|request| request.validate())
             .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
         let payer = match self
-            .authorise_payer(&terminal, order.identification_request_id, request_id)
+            .authorise_payer(
+                &terminal,
+                order.identification_request_id,
+                request_id,
+                Terms {
+                    amount_minor: order.amount_minor,
+                    currency: order.currency,
+                    reference: &order.reference,
+                },
+            )
             .await
             .map_err(fail)?
         {
@@ -235,16 +246,17 @@ impl GatewayService {
         terminal: &TerminalRecord,
         identification_request_id: Uuid,
         request_id: Uuid,
+        terms: Terms<'_>,
     ) -> Result<Result<Uuid, PaymentResponseJson>, ApiErrorKind> {
         let request_text = request_id.to_string();
+        let attempt = Attempt {
+            payment_request_id: request_id,
+            terms,
+            now_unix: (self.clock)(),
+        };
         let standing = match self
             .decisions
-            .inspect(
-                terminal,
-                identification_request_id,
-                request_id,
-                (self.clock)(),
-            )
+            .inspect(terminal, identification_request_id, attempt)
             .await?
         {
             Ok(standing) => standing,
@@ -252,29 +264,28 @@ impl GatewayService {
         };
         let payer = standing.user_id();
 
-        if matches!(standing, Standing::Fresh { .. }) {
-            if !self
-                .directory
-                .user_exists(terminal.tenant_id, payer)
-                .await
-                .map_err(|error| {
-                    tracing::error!(%error, "user lookup failed");
+        if !self
+            .directory
+            .user_exists(terminal.tenant_id, payer)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "user lookup failed");
 
-                    ApiErrorKind::TemporarilyUnavailable
-                })?
-            {
-                self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
+                ApiErrorKind::TemporarilyUnavailable
+            })?
+        {
+            self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
 
-                return Ok(Err(Self::declined(&request_text, "not_permitted")));
-            }
+            return Ok(Err(Self::declined(&request_text, "not_permitted")));
+        }
 
-            if let Err(refusal) = self
+        if matches!(standing, Standing::Fresh { .. })
+            && let Err(refusal) = self
                 .decisions
-                .spend(terminal, identification_request_id, request_id, payer)
+                .spend(terminal, identification_request_id, payer, attempt)
                 .await?
-            {
-                return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
-            }
+        {
+            return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
         }
 
         Ok(Ok(payer))

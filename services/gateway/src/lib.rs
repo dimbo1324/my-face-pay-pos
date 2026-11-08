@@ -234,6 +234,7 @@ async fn open_service(
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
         clock.clone(),
     )
+    .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
     .with_payment_bus(facepay_messaging::Bus::new(Arc::new(
         facepay_messaging::NatsTransport::new(client.clone())
             .with_request_timeout(Duration::from_millis(config.payment_timeout_ms)),
