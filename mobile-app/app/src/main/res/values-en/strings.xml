@@ -16,7 +16,7 @@
     <string name="hint_subtitle">Keep your face inside the oval</string>
     <string name="phase_processing_title">Verifying…</string>
     <string name="phase_processing_subtitle">This takes just a second</string>
-    <string name="success_title">Customer identified</string>
+    <string name="success_title">Payment approved</string>
     <string name="success_subtitle_full">Hello, %1$s · ref. %2$s</string>
     <string name="fail_unknown_title">Something went wrong</string>
     <string name="fail_unknown_subtitle">Try again or pay another way</string>
@@ -58,4 +58,25 @@
     <string name="classic_title">Pay by card, phone or QR</string>
     <string name="classic_body">Classic payment continues on the terminal\'s standard flow.</string>
     <string name="classic_back">Back</string>
+    <string name="phase_paying_title">Processing payment…</string>
+    <string name="phase_paying_subtitle">Wait for the confirmation</string>
+    <string name="phase_voiding_title">Voiding the payment…</string>
+    <string name="phase_voiding_subtitle">Wait for the confirmation</string>
+    <string name="action_void">Void</string>
+    <string name="voided_title">Payment voided</string>
+    <string name="voided_subtitle">The charge was cancelled. Ref. %1$s</string>
+    <string name="pay_insufficient_funds_title">Insufficient funds</string>
+    <string name="pay_insufficient_funds_subtitle">Nothing was charged. Pay another way</string>
+    <string name="pay_not_permitted_title">Payment not permitted</string>
+    <string name="pay_not_permitted_subtitle">Nothing was charged. Pay another way</string>
+    <string name="pay_limit_exceeded_title">Limit exceeded</string>
+    <string name="pay_limit_exceeded_subtitle">Nothing was charged. Pay another way</string>
+    <string name="pay_processor_unavailable_title">Payment processor unavailable</string>
+    <string name="pay_processor_unavailable_subtitle">Nothing was charged. Try again or pay another way</string>
+    <string name="pay_declined_title">Payment declined</string>
+    <string name="pay_declined_subtitle">Nothing was charged. Pay another way</string>
+    <string name="pay_not_confirmed_title">Payment not confirmed</string>
+    <string name="pay_not_confirmed_subtitle">The customer may have been charged. Verify with the cashier before handing over the goods; if nothing was charged, pay another way</string>
+    <string name="void_not_confirmed_title">Void not confirmed</string>
+    <string name="void_not_confirmed_subtitle">The charge may still stand. Verify with the cashier before continuing</string>
 </resources>

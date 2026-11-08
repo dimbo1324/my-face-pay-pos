@@ -74,7 +74,7 @@ object ScanGeometry {
         when (phase) {
             Phase.WaitingForFace -> 0f
             is Phase.Aligning -> if (phase.hint == null) 0.72f else 0.28f
-            Phase.Processing, is Phase.Success, is Phase.Failure -> 1f
+            Phase.Processing, Phase.Paying, Phase.Voiding, is Phase.Success, is Phase.Voided, is Phase.Failure -> 1f
         }
 
     fun ringColor(
@@ -84,8 +84,8 @@ object ScanGeometry {
         when (phase) {
             Phase.WaitingForFace -> colors.accent
             is Phase.Aligning -> if (phase.hint != null) colors.caution else colors.accent
-            Phase.Processing -> colors.accent
-            is Phase.Success -> colors.success
+            Phase.Processing, Phase.Paying, Phase.Voiding -> colors.accent
+            is Phase.Success, is Phase.Voided -> colors.success
             is Phase.Failure -> colors.danger
         }
 

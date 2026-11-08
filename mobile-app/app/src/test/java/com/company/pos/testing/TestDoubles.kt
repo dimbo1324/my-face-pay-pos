@@ -4,13 +4,18 @@ import androidx.camera.core.ImageProxy
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
 import com.company.pos.data.repository.IdentificationRepository
+import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.data.settings.SettingsStore
 import com.company.pos.domain.CustomerReference
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.LivenessHint
+import com.company.pos.domain.PaymentId
 import com.company.pos.domain.QualityScores
+import com.company.pos.domain.SaleOutcome
+import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.TerminalSettings
+import com.company.pos.domain.VoidOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,6 +106,36 @@ class RecordingRepository(
 
         fun approved(name: String? = "Martina"): IdentificationOutcome =
             IdentificationOutcome.Matched(CustomerReference(USER_ID, name))
+    }
+}
+
+/** Answers every sale and void with a fixed outcome and records what it was asked for. */
+class RecordingPayments(
+    var sale: SaleOutcome = approvedSale(),
+    var voidOutcome: VoidOutcome = VoidOutcome.Voided,
+) : PaymentRepository {
+    val sales = mutableListOf<SaleRequest>()
+    val voids = mutableListOf<Pair<PaymentId, String>>()
+
+    override suspend fun pay(request: SaleRequest): SaleOutcome {
+        sales += request
+
+        return sale
+    }
+
+    override suspend fun cancel(
+        paymentId: PaymentId,
+        requestId: String,
+    ): VoidOutcome {
+        voids += paymentId to requestId
+
+        return voidOutcome
+    }
+
+    companion object {
+        const val PAYMENT_ID = "9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c0d"
+
+        fun approvedSale(): SaleOutcome = SaleOutcome.Approved(requireNotNull(PaymentId.parseOrNull(PAYMENT_ID)))
     }
 }
 

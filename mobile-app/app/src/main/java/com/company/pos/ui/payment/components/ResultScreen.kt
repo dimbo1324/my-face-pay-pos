@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Refresh
@@ -74,6 +75,13 @@ object FailureTexts {
             FailureReason.REPLAYED -> R.string.fail_replayed_title
             FailureReason.UNAVAILABLE -> R.string.fail_unavailable_title
             FailureReason.UNKNOWN -> R.string.fail_unknown_title
+            FailureReason.PAYMENT_INSUFFICIENT_FUNDS -> R.string.pay_insufficient_funds_title
+            FailureReason.PAYMENT_NOT_PERMITTED -> R.string.pay_not_permitted_title
+            FailureReason.PAYMENT_LIMIT_EXCEEDED -> R.string.pay_limit_exceeded_title
+            FailureReason.PAYMENT_PROCESSOR_UNAVAILABLE -> R.string.pay_processor_unavailable_title
+            FailureReason.PAYMENT_DECLINED -> R.string.pay_declined_title
+            FailureReason.PAYMENT_NOT_CONFIRMED -> R.string.pay_not_confirmed_title
+            FailureReason.VOID_NOT_CONFIRMED -> R.string.void_not_confirmed_title
         }
 
     fun subtitle(reason: FailureReason): Int =
@@ -86,6 +94,13 @@ object FailureTexts {
             FailureReason.REPLAYED -> R.string.fail_replayed_subtitle
             FailureReason.UNAVAILABLE -> R.string.fail_unavailable_subtitle
             FailureReason.UNKNOWN -> R.string.fail_unknown_subtitle
+            FailureReason.PAYMENT_INSUFFICIENT_FUNDS -> R.string.pay_insufficient_funds_subtitle
+            FailureReason.PAYMENT_NOT_PERMITTED -> R.string.pay_not_permitted_subtitle
+            FailureReason.PAYMENT_LIMIT_EXCEEDED -> R.string.pay_limit_exceeded_subtitle
+            FailureReason.PAYMENT_PROCESSOR_UNAVAILABLE -> R.string.pay_processor_unavailable_subtitle
+            FailureReason.PAYMENT_DECLINED -> R.string.pay_declined_subtitle
+            FailureReason.PAYMENT_NOT_CONFIRMED -> R.string.pay_not_confirmed_subtitle
+            FailureReason.VOID_NOT_CONFIRMED -> R.string.void_not_confirmed_subtitle
         }
 }
 
@@ -95,6 +110,7 @@ data class ResultActions(
     val onCancel: () -> Unit,
     val onNewSale: () -> Unit,
     val onPayAnotherWay: () -> Unit,
+    val onVoid: () -> Unit,
 )
 
 /** Full-screen outcome of a checkout. */
@@ -116,7 +132,8 @@ fun ResultScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (phase) {
-                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs, actions.onNewSale)
+                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs, actions)
+                is Phase.Voided -> VoidedContent(phase, amount, language, actions)
                 is Phase.Failure -> FailureContent(phase, amount, language, actions)
                 else -> Unit
             }
@@ -148,7 +165,7 @@ private fun ColumnScope.SuccessContent(
     amount: Money,
     language: AppLanguage,
     holdMs: Long,
-    onNewSale: () -> Unit,
+    actions: ResultActions,
 ) {
     val colors = PosTheme.colors
     val title = stringResource(R.string.success_title)
@@ -175,11 +192,60 @@ private fun ColumnScope.SuccessContent(
             )
         },
         actions = {
+            SecondaryButton(
+                text = stringResource(R.string.action_void),
+                onClick = actions.onVoid,
+                icon = Icons.AutoMirrored.Rounded.Undo,
+                modifier = Modifier.fillMaxWidth().testTag("result-void"),
+            )
             CountdownButton(
                 text = stringResource(R.string.action_new_sale),
                 durationMs = holdMs,
-                onClick = onNewSale,
+                onClick = actions.onNewSale,
                 modifier = Modifier.fillMaxWidth().testTag("result-new-sale"),
+            )
+        },
+    )
+}
+
+@Composable
+private fun ColumnScope.VoidedContent(
+    voided: Phase.Voided,
+    amount: Money,
+    language: AppLanguage,
+    actions: ResultActions,
+) {
+    val colors = PosTheme.colors
+    val title = stringResource(R.string.voided_title)
+
+    ResultLayout(
+        message = {
+            Box(Modifier.testTag("result-voided").semantics { contentDescription = title }) {
+                ResultBadge(color = colors.caution, drawCheck = true)
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(text = title, style = PosTheme.type.headline, color = colors.textPrimary, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.voided_subtitle, voided.reference),
+                style = PosTheme.type.body,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
+            AmountDisplay(money = amount, language = language, size = 36.sp)
+        },
+        actions = {
+            PrimaryButton(
+                text = stringResource(R.string.action_pay_another_way),
+                onClick = actions.onPayAnotherWay,
+                icon = Icons.Rounded.CreditCard,
+                modifier = Modifier.fillMaxWidth().testTag("result-pay-another-way"),
+            )
+            SecondaryButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = actions.onCancel,
+                modifier = Modifier.fillMaxWidth().testTag("result-cancel"),
             )
         },
     )
@@ -218,7 +284,10 @@ private fun ColumnScope.FailureContent(
                     .testTag("result-failure")
                     .semantics { contentDescription = description },
             ) {
-                ResultBadge(color = colors.danger, drawCheck = false)
+                ResultBadge(
+                    color = if (failure.reason.needsVerification) colors.caution else colors.danger,
+                    drawCheck = false,
+                )
             }
             Spacer(Modifier.height(20.dp))
             Text(
@@ -244,12 +313,14 @@ private fun ColumnScope.FailureContent(
                 icon = Icons.Rounded.CreditCard,
                 modifier = Modifier.fillMaxWidth().testTag("result-pay-another-way"),
             )
-            SecondaryButton(
-                text = stringResource(R.string.action_retry),
-                onClick = actions.onRetry,
-                icon = Icons.Rounded.Refresh,
-                modifier = Modifier.fillMaxWidth().testTag("result-retry"),
-            )
+            if (!failure.reason.needsVerification) {
+                SecondaryButton(
+                    text = stringResource(R.string.action_retry),
+                    onClick = actions.onRetry,
+                    icon = Icons.Rounded.Refresh,
+                    modifier = Modifier.fillMaxWidth().testTag("result-retry"),
+                )
+            }
             SecondaryButton(
                 text = stringResource(R.string.action_cancel),
                 onClick = actions.onCancel,

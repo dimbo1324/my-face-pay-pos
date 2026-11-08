@@ -31,7 +31,7 @@ data class FaceTracking(
 
 enum class FaceHint { MOVE_CLOSER, MOVE_BACK, CENTER_FACE }
 
-/** Why a checkout did not confirm the customer; none of these is ever shown as success. */
+/** Why a checkout did not end in an approved payment; none of these is ever shown as success. */
 enum class FailureReason {
     NOT_FOUND,
     AMBIGUOUS,
@@ -41,6 +41,21 @@ enum class FailureReason {
     REPLAYED,
     UNAVAILABLE,
     UNKNOWN,
+    PAYMENT_INSUFFICIENT_FUNDS,
+    PAYMENT_NOT_PERMITTED,
+    PAYMENT_LIMIT_EXCEEDED,
+    PAYMENT_PROCESSOR_UNAVAILABLE,
+    PAYMENT_DECLINED,
+    PAYMENT_NOT_CONFIRMED,
+    VOID_NOT_CONFIRMED,
+    ;
+
+    /**
+     * True when the customer may already have been charged: the cashier must verify before
+     * goods change hands, the checkout never retries by itself and never closes by itself.
+     */
+    val needsVerification: Boolean
+        get() = this == PAYMENT_NOT_CONFIRMED || this == VOID_NOT_CONFIRMED
 }
 
 /** Everything the face-checkout screen shows. */
@@ -52,7 +67,15 @@ data class PaymentUiState(
 ) {
     sealed interface Phase {
         val isFinal: Boolean
-            get() = this is Success || this is Failure
+            get() = this is Success || this is Voided || this is Failure
+
+        /** The terminal is waiting for a backend answer. */
+        val isWorking: Boolean
+            get() = this is Processing || this is Paying || this is Voiding
+
+        /** A charge is in flight or standing: leaving the checkout would lose track of it. */
+        val holdsCharge: Boolean
+            get() = this is Paying || this is Voiding || this is Success
 
         val acceptsFrames: Boolean
             get() = this is WaitingForFace || this is Aligning
@@ -65,8 +88,17 @@ data class PaymentUiState(
 
         data object Processing : Phase
 
+        data object Paying : Phase
+
+        data object Voiding : Phase
+
+        /** The payment is approved; [reference] is the short payment id. */
         data class Success(
             val displayName: String?,
+            val reference: String,
+        ) : Phase
+
+        data class Voided(
             val reference: String,
         ) : Phase
 

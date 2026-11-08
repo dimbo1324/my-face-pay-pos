@@ -148,7 +148,7 @@ private fun CapsuleStatus(phase: Phase) {
 
     Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
         when {
-            phase == Phase.Processing -> {
+            phase.isWorking -> {
                 CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
             }
 

@@ -13,6 +13,7 @@ import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
 import com.company.pos.domain.RefusalReason
 import com.company.pos.testing.MainDispatcherRule
+import com.company.pos.testing.RecordingPayments
 import com.company.pos.testing.RecordingRepository
 import com.company.pos.testing.ScriptedFrameProcessor
 import com.company.pos.testing.testCapture
@@ -43,7 +44,8 @@ class PaymentViewModelTest {
     private var ids = 0
     private val processor = ScriptedFrameProcessor()
     private val repository = RecordingRepository()
-    private val viewModel by lazy { PaymentViewModel(processor, repository, timing) { "tx-${++ids}" } }
+    private val payments = RecordingPayments()
+    private val viewModel by lazy { PaymentViewModel(processor, repository, payments, timing) { "tx-${++ids}" } }
 
     private fun frame(): ImageProxy = mockk(relaxed = true)
 
@@ -143,7 +145,7 @@ class PaymentViewModelTest {
                 viewModel.onFrame(frame())
                 runCurrent()
 
-                assertEquals(Phase.Success("Martina", "1f9c2b7a"), viewModel.state.value.phase)
+                assertEquals(Phase.Success("Martina", "9a8b7c6d"), viewModel.state.value.phase)
 
                 advanceTimeBy(timing.successHoldMs + 1)
 
@@ -307,7 +309,7 @@ class PaymentViewModelTest {
                         requestId: String,
                     ): IdentificationOutcome = answer.await()
                 }
-            val checkout = PaymentViewModel(processor, slow, timing) { "tx" }
+            val checkout = PaymentViewModel(processor, slow, payments, timing) { "tx" }
 
             checkout.begin(amount, mirrored = true)
             processor.enqueue(completed())

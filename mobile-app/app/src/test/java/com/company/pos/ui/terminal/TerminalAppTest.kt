@@ -17,6 +17,7 @@ import com.company.pos.domain.CameraLens
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.testing.InMemorySettingsStore
 import com.company.pos.testing.RecordingFeedbackPlayer
+import com.company.pos.testing.RecordingPayments
 import com.company.pos.testing.RecordingRepository
 import com.company.pos.testing.ScriptedFrameProcessor
 import com.company.pos.testing.TERMINAL_QUALIFIERS
@@ -42,10 +43,11 @@ class TerminalAppTest {
     private val store = InMemorySettingsStore()
     private val processor = ScriptedFrameProcessor()
     private val repository = RecordingRepository()
+    private val payments = RecordingPayments()
     private val feedback = RecordingFeedbackPlayer()
     private val terminal = TerminalViewModel(store)
     private val payment =
-        PaymentViewModel(processor, repository, PaymentTiming(successHoldMs = 300, failureTimeoutMs = 300))
+        PaymentViewModel(processor, repository, payments, PaymentTiming(successHoldMs = 300, failureTimeoutMs = 300))
     private val lenses = mutableListOf<CameraLens>()
     private var permissionRequests = 0
 
