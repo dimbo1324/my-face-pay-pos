@@ -3,14 +3,17 @@
 Distributed face-identification complex for Android POS terminals. The terminal finds the
 face, picks the best frame and runs a light liveness check; the server computes the
 reference face embedding, checks liveness again, searches the enrolled templates and
-decides. Current scope: biometric identification (no payment processing yet).
+decides. Current scope: biometric identification and, on top of it, payment through a
+payment adapter towards the customer's processing stand (the processor interface is not
+agreed yet; the simulator exists in debug builds only).
 
 ## Architecture
 
 ```text
 Android POS (Kotlin) ──HTTPS + mTLS──▶ gateway ──NATS / Protobuf──▶ biometric-worker
                                           │                           identity-service ──▶ Qdrant, PostgreSQL
-                                          └──────────────────────────▶ audit-service
+                                          ├──────────────────────────▶ audit-service
+                                          └──────────────────────────▶ payment-adapter ──▶ processing stand
 ```
 
 Details: [docs/architecture/overview.md](docs/architecture/overview.md) ·
@@ -18,16 +21,16 @@ invariants: [docs/architecture/invariants.md](docs/architecture/invariants.md).
 
 ## Repository layout
 
-| Path              | Contents                                                                          |
-| ----------------- | --------------------------------------------------------------------------------- |
-| `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI        |
-| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service` |
-| `crates/`         | Shared Rust crates: `facepay-platform` (runtime, logging), `facepay-proto`        |
-| `proto/`          | Protobuf contracts for service-to-service messages (buf module)                   |
-| `xtask/`          | Task runner and quality gate (`cargo xtask …`)                                    |
-| `deploy/`         | Dockerfiles and observability configuration                                       |
-| `models-storage/` | Model conversion scripts and the model licence register                           |
-| `out/`            | Logs, test results and reports of every run (git-ignored)                         |
+| Path              | Contents                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI                           |
+| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter` |
+| `crates/`         | Shared Rust crates: `facepay-platform` (runtime, logging), `facepay-proto`                           |
+| `proto/`          | Protobuf contracts for service-to-service messages (buf module)                                      |
+| `xtask/`          | Task runner and quality gate (`cargo xtask …`)                                                       |
+| `deploy/`         | Dockerfiles and observability configuration                                                          |
+| `models-storage/` | Model conversion scripts and the model licence register                                              |
+| `out/`            | Logs, test results and reports of every run (git-ignored)                                            |
 
 ## Requirements
 
@@ -54,8 +57,26 @@ docker compose --env-file .env.example --profile app up -d --build
 ```
 
 Copy `.env.example` to `.env` and adjust it before running the stand for real. Health
-endpoints: `http://localhost:8080/health/live` (gateway), ports 8081–8083 for the other
-services.
+endpoints: `http://localhost:8080/health/live` (gateway), ports 8081–8084 for the other
+services (8084 is the payment adapter). The gateway of the release image needs a `tls`
+block (mTLS) and does not start in the base stand without it.
+
+Development certificates (`out/pki/`, never for production) and the secured overlay, which
+encrypts and authenticates the links of NATS, PostgreSQL and Qdrant for identity-service,
+biometric-worker and audit-service (it does not yet configure the gateway or the payment
+adapter):
+
+```bash
+cargo xtask pki init
+```
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.secure.yml up -d
+```
+
+Further `cargo xtask pki server|terminal|pin|show` commands and the required `.env`
+variables are in [pki](docs/architecture/pki.md) and
+[secure deployment](docs/architecture/secure-deployment.md).
 
 Android app (from `mobile-app/`): the build fetches and checks the YuNet model itself, so a cold
 cache needs Python 3 and network access (or run `python -I models-storage/fetch_models.py`
@@ -71,6 +92,7 @@ first); then `./gradlew assembleDebug`, then install
 | `cargo xtask gate --quick`  | what the pre-push hook runs                                        |
 | `cargo xtask test`          | Rust and Android tests; results in `out/test-results/`             |
 | `cargo xtask db-migrate`    | apply the PostgreSQL schema (`--revert` undoes the last migration) |
+| `cargo xtask pki`           | development CA and certificates in `out/pki/` (not for production) |
 | `cargo xtask device-report` | collect a connected terminal's passport through adb                |
 | `cargo xtask android-logs`  | pull the app's logs from a connected terminal into `out/`          |
 

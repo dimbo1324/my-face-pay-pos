@@ -215,6 +215,19 @@ Optional, as in the other services: `REQUIRE_TLS`, `TLS__CA_FILE` (+ `TLS__CLIEN
 `TLS__CLIENT_KEY_FILE`) for NATS, `NATS_AUTH__USER`/`NATS_AUTH__PASSWORD` or
 `NATS_AUTH__CREDS_FILE`, `DATABASE_TLS__CA_FILE` (+ client certificate and key) for PostgreSQL.
 
+**Development stand only:** the NATS server of the base `docker-compose.yml` has no
+authentication, so anyone on that network can subscribe to the stand's subjects and answer
+`approved`. The secure profile closes this for the other services, but its configuration
+only lets the adapter publish to the default bank subjects (no user that serves them, no
+ACL beyond that), and the gateway and payment adapter have no overlay entry, so a sale
+there cannot succeed (it ends `unknown` or `processor_unavailable`). A real deployment needs the customer's
+authenticated, TLS-protected channel before any money moves.
+
+Under the secured NATS server (`deploy/nats/nats.secure.conf`) the `payment-adapter` user may
+subscribe only to the three `facepay.payments.v1.*` subjects and publish only to the stand's
+subjects; when `BANK__*_SUBJECT` leaves the defaults of `docker-compose.yml`
+(`bank.payments.sale`, `.void`, `.status`), that file must follow.
+
 The adapter's NATS transport waits for a reply as long as the longest bank timeout plus one
 second (`NatsTransport::with_request_timeout`; the default is 5 s), so the bank timeouts above
 apply as configured. The gateway waits `FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS` (default 30 000)

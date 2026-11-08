@@ -28,3 +28,30 @@ Changing an entry here requires the owner's explicit approval (see
     it and the partner key cannot call the terminal API.
 13. **A photo exists only in memory for the duration of one request,** is never logged,
     audited or given a `Debug` representation.
+14. **A payment is approved only by an explicit approval.** The adapter reads a processor
+    reply as an approval only if it parses, names the same payment and says exactly
+    `approved` with a usable reference; the gateway reports `approved` only for outcome `OK`,
+    status `APPROVED` and a payment id; the terminal accepts only an explicit `approved`
+    for its own request id. A timeout, an error, an unclear or unknown value is `unknown`
+    or a decline, never an approval.
+15. **An identification decision pays at most once, for one terminal, within 120 seconds.**
+    Only a `matched` answer creates one (`FACEPAY_DECISIONS`, keyed by tenant, terminal
+    and request id); a payment of another terminal or tenant, a decision older than 120 s
+    on the gateway clock, or one already spent is refused; spending is an atomic
+    create-if-absent of a receipt (`FACEPAY_DECISION_RECEIPTS`); the payer is the user of
+    the record, never a request field, and must still be active.
+16. **A terminal's identity comes only from the TLS handshake.** It is the SHA-256 of the
+    verified client certificate; any fingerprint already on a request is discarded, and no
+    header names a terminal. `dev_fingerprint` and plain HTTP on the terminal listener do
+    not compile into a release build.
+17. **The payment simulator never reaches a release.** The `simulator` feature of
+    `payment-adapter` fails to compile without `debug_assertions` and is not enabled in any
+    image build.
+18. **A sale leaves an audit trail before money moves.** The gateway stores the intent
+    event, acknowledged by JetStream, before it asks the payment adapter, and refuses the
+    sale with `503` when it cannot; audit events never carry an amount.
+19. **A terminal touches only users it created.** Adding a template to, or erasing, a user
+    needs `users.created_by_terminal` to equal the calling terminal; users of the bank
+    channel, of other terminals or tenants, and unknown users are refused alike.
+20. **A blocked or erased user neither matches nor pays.** Identification ignores the
+    templates of such a user, and a payment is refused if its payer is no longer active.

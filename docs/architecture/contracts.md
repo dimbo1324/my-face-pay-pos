@@ -158,9 +158,16 @@ breaking change gets a new version segment (`v2`) and a new subject, never an in
 
 ## Data
 
-- PostgreSQL holds tenants, terminals, users, template metadata and the append-only audit
-  trail (a trigger rejects `UPDATE` and `DELETE`). Erasing a user clears the name and keeps
-  the row so audit history stays valid.
+- PostgreSQL holds tenants, terminals, users, template metadata, payments and the
+  append-only audit trail (a trigger rejects `UPDATE` and `DELETE`). Erasing a user clears the
+  name and keeps the row so audit history stays valid. `users.created_by_terminal` names the
+  terminal that enrolled a user through the terminal API (empty for the bank channel).
+  `payments` holds the payment id, tenant, terminal, payer, amount, currency, status and the
+  processor's reference; a trigger forbids deleting a row or changing its identity and money
+  fields.
+- JetStream key-value buckets (names in `crates/facepay-proto/src/subjects.rs`):
+  `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY` (24 h), `FACEPAY_DECISIONS` (120 s) and
+  `FACEPAY_DECISION_RECEIPTS` (24 h); one history entry, expiry by `max_age`.
 - Qdrant has one collection per model version, named
   `face_templates__<model_id>__<model_version>`, cosine distance, tenant-aware payload
   index. The point id equals `templates.id`. Payload holds only `tenant_id`, `user_id`,

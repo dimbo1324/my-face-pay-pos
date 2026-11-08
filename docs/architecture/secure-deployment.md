@@ -14,7 +14,11 @@ service-to-service link into an encrypted, authenticated one. The terminal-facin
 
 ## Bring-up
 
-1. Issue the certificates: `cargo xtask pki` (writes `out/pki/`).
+1. Issue the certificates with `cargo xtask pki` (writes `out/pki/`, details in
+   [pki](pki.md)): `pki init`, then `pki server <name> --san <host> --san localhost` for
+   `nats`, `postgres`, `qdrant`, `identity-service`, `biometric-worker` and `audit-service`
+   (an explicit `--san` replaces the default `localhost` names, so name both). There is no
+   command that issues them all.
 2. Copy `.env.example` to `.env` and add the variables listed below.
 3. Start the infrastructure and the services:
 
@@ -44,6 +48,8 @@ Expected in `out/pki/` (written by `cargo xtask pki`):
 | `server-identity-service.crt` / `.key` | identity-service, as its NATS client certificate   |
 | `server-biometric-worker.crt` / `.key` | biometric-worker, as its NATS client certificate   |
 | `server-audit-service.crt` / `.key`    | audit-service, as its NATS client certificate      |
+| `server-gateway.crt` / `.key`          | gateway terminal listener (not in this overlay)    |
+| `server-bank.crt` / `.key`             | gateway bank listener (not in this overlay)        |
 | `terminal-<id>.*`                      | terminals (gateway mTLS; not used by this overlay) |
 
 Requirements the certificates must meet:
@@ -53,7 +59,10 @@ Requirements the certificates must meet:
   NATS's certificates should also name `localhost` for host tools.
 - A certificate used by a service to log in to NATS is a **client** certificate: it needs the
   `clientAuth` extended key usage (NATS checks it). Issue the `server-<service>` certificates
-  with both `serverAuth` and `clientAuth`.
+  with both `serverAuth` and `clientAuth`. **Gap:** `cargo xtask pki server` currently puts
+  `serverAuth` only into the certificates it issues (`xtask/src/pki.rs`, `issue_server`), so
+  its output cannot yet be used as a NATS client certificate without adding `clientAuth`
+  to the tool. This has not been run end to end against the secured NATS server.
 - Keys are bind-mounted into containers that run as non-root (`distroless:nonroot`, uid
   65532; Qdrant and NATS images have their own users). On Linux the dev keys must therefore
   be world-readable (mode 0644) or owned by that uid. This is acceptable for the development
@@ -64,12 +73,12 @@ Requirements the certificates must meet:
 
 Add to `.env` (never commit it). Shell-style single quotes keep `$` in bcrypt hashes intact.
 
-| Variable                                                                                                                          | Meaning                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `NATS_PASSWORD_GATEWAY`, `NATS_PASSWORD_IDENTITY`, `NATS_PASSWORD_WORKER`, `NATS_PASSWORD_AUDIT`, `NATS_PASSWORD_PAYMENT_ADAPTER` | plain passwords the services log in with (the gateway and payment adapter read theirs in a later stage) |
-| `NATS_PASSWORD_HASH_GATEWAY`, `..._IDENTITY`, `..._WORKER`, `..._AUDIT`, `..._PAYMENT_ADAPTER`                                    | bcrypt hashes of the same passwords, read by the NATS server: `nats server passwd -p '<password>'`      |
-| `QDRANT_API_KEY`                                                                                                                  | API key of Qdrant and of identity-service (at least 32 random characters)                               |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                                               | as in the base stand                                                                                    |
+| Variable                                                                                                                          | Meaning                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NATS_PASSWORD_GATEWAY`, `NATS_PASSWORD_IDENTITY`, `NATS_PASSWORD_WORKER`, `NATS_PASSWORD_AUDIT`, `NATS_PASSWORD_PAYMENT_ADAPTER` | plain passwords the services log in with (the overlay passes the first four on; the gateway and payment adapter take theirs as in the section below, which the overlay does not set yet) |
+| `NATS_PASSWORD_HASH_GATEWAY`, `..._IDENTITY`, `..._WORKER`, `..._AUDIT`, `..._PAYMENT_ADAPTER`                                    | bcrypt hashes of the same passwords, read by the NATS server: `nats server passwd -p '<password>'`                                                                                       |
+| `QDRANT_API_KEY`                                                                                                                  | API key of Qdrant and of identity-service (at least 32 random characters)                                                                                                                |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                                               | as in the base stand                                                                                                                                                                     |
 
 Generate a password and its hash in one go:
 `nats server passwd -g` prints a passphrase and its bcrypt hash.
@@ -90,6 +99,27 @@ plain-text behaviour for local development):
 | `FACEPAY_AUDIT_SERVICE__AUDIT_STREAM_REPLICAS`           | replicas of the audit stream; 1 (default) on one server, 3 on a cluster   |
 | `SSL_CERT_FILE` (identity-service)                       | the Qdrant client trusts the system store; this points it at `ca.crt`     |
 
+### Gateway and payment adapter
+
+Both binaries understand the same options, but `docker-compose.secure.yml` has no entry for
+them yet: set the variables in `.env` or a compose override.
+
+| Variable                                                                                                       | Meaning                                                                 |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `FACEPAY_GATEWAY__REQUIRE_TLS`                                                                                 | `true`: NATS and PostgreSQL links must be encrypted and verified        |
+| `FACEPAY_GATEWAY__NATS_TLS__CA_FILE`, `..__CLIENT_CERT_FILE`, `..__CLIENT_KEY_FILE`                            | CA and client certificate for NATS (`TLS__*` is the terminal listener)  |
+| `FACEPAY_GATEWAY__NATS_AUTH__USER`, `..__PASSWORD` (or `..__CREDS_FILE`)                                       | NATS login, user `gateway`                                              |
+| `FACEPAY_GATEWAY__DATABASE_TLS__CA_FILE` (+ client cert/key)                                                   | PostgreSQL, forces `verify-full`                                        |
+| `FACEPAY_GATEWAY__TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE`                                        | terminal listener: server certificate, key, CA of terminal certificates |
+| `FACEPAY_GATEWAY__TLS__MAX_CONNECTIONS`, `MAX_HANDSHAKES`, `HANDSHAKE_TIMEOUT_SECONDS`, `IDLE_TIMEOUT_SECONDS` | listener bounds (optional)                                              |
+| `FACEPAY_GATEWAY__BANK__TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE`                                  | bank listener TLS; the client CA is optional                            |
+| `FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS`                                                                          | wait for the payment adapter; default 30 000, 1 000 to 130 000          |
+| `FACEPAY_PAYMENT_ADAPTER__REQUIRE_TLS`, `..__TLS__*`, `..__NATS_AUTH__*`, `..__DATABASE_TLS__*`                | as for the other services; the NATS user is `payment-adapter`           |
+
+The terminal listener demands a client certificate: without a `tls` block a release gateway
+does not start. A `.env`-driven stand therefore needs `pki server gateway` and
+`pki terminal <id>` as well, and the terminal registered in PostgreSQL (see [pki](pki.md)).
+
 Behaviour worth knowing:
 
 - A `tls` block makes TLS mandatory; there is no fallback to plain text. Credentials are
@@ -105,17 +135,22 @@ Behaviour worth knowing:
 `deploy/nats/nats.secure.conf` defines one user per service, each allowed to publish and
 subscribe only on its own subjects (`crates/facepay-proto/src/subjects.rs`):
 
-| User               | Publish                                                                        | Subscribe                                  |
-| ------------------ | ------------------------------------------------------------------------------ | ------------------------------------------ |
-| `gateway`          | biometrics and identity request subjects, `facepay.audit.v1.event`, KV buckets | `_INBOX.>`                                 |
-| `identity-service` | replies only                                                                   | the four `facepay.identity.v1.*` subjects  |
-| `biometric-worker` | replies only                                                                   | the two `facepay.biometrics.v1.*` subjects |
-| `audit-service`    | JetStream API of the `AUDIT` stream and its `audit-writer` consumer, acks      | `_INBOX.>`                                 |
-| `payment-adapter`  | `facepay.audit.v1.event`                                                       | `facepay.payments.v1.>`, `_INBOX.>`        |
+| User               | Publish                                                                                                                    | Subscribe                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `gateway`          | biometrics and identity request subjects, the three `facepay.payments.v1.*` subjects, `facepay.audit.v1.event`, KV buckets | `_INBOX.>`                                             |
+| `identity-service` | replies only                                                                                                               | the four `facepay.identity.v1.*` subjects              |
+| `biometric-worker` | replies only                                                                                                               | the two `facepay.biometrics.v1.*` subjects             |
+| `audit-service`    | JetStream API of the `AUDIT` stream and its `audit-writer` consumer, acks                                                  | `_INBOX.>`                                             |
+| `payment-adapter`  | `bank.payments.sale`, `bank.payments.void`, `bank.payments.status` (the processor), replies                                | the three `facepay.payments.v1.*` subjects, `_INBOX.>` |
 
-The `facepay.payments.v1.>` entries are reserved for stage S10 and must be narrowed to the
-final subjects when the payment contract is merged. The KV buckets of the gateway are
-`FACEPAY_NONCES` and `FACEPAY_IDEMPOTENCY`.
+The KV buckets of the gateway are `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY`, `FACEPAY_DECISIONS`
+and `FACEPAY_DECISION_RECEIPTS` (stream info, create, get and `$KV` writes for each). The
+`bank.payments.*` subjects are the defaults of `docker-compose.yml`; the customer's real
+processor subjects are not agreed, and when they differ from these (`FACEPAY_PAYMENT_BANK_*_SUBJECT`)
+the `payment-adapter` user's publish list must be changed to match, and nowhere wider. The
+adapter publishes no audit events: the gateway audits payments. The configuration file was
+checked for syntax with `nats-server -t` (without its `tls` block, whose paths exist only in
+the container); it has not been run against the services.
 
 ## Audit stream and acknowledged publishing
 
@@ -134,10 +169,14 @@ closed).
 - Health endpoints (`/health/live`, `/health/ready`) of all services are plain HTTP on port
   8080 inside the network; the overlay publishes them on `127.0.0.1` only. The NATS
   monitoring port (8222) is bound to the container's loopback.
-- The gateway and the payment adapter are not yet wired to the new options (another stage).
-  Until then the gateway cannot connect to the secured NATS server, so the `app` profile of the
-  overlay starts it unable to reach NATS; its terminal port `8080` is still published as in the
-  base file.
+- The gateway and the payment adapter support the options (section above) but the overlay
+  does not set them. Started under the overlay as it is, they have no NATS credentials and
+  cannot connect to the secured NATS server (the gateway also has no `tls` block and, in a
+  release image, refuses to start); their ports `8080` and `8084` are published on all
+  interfaces as in the base file. The `payment-adapter` service also reads no NATS
+  password from the overlay.
+- The channel from the payment adapter to the customer's processor is as secure as that NATS
+  deployment; its authentication and TLS are not agreed.
 - The Qdrant client of `qdrant-client` takes no CA file: a private CA is trusted through the
   system root store (`SSL_CERT_FILE` on Linux). Qdrant does not verify client certificates in
   this profile, only the API key.
