@@ -1,0 +1,43 @@
+# Optional second overlay: turns on the gateway's bank enrollment channel over TLS.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.secure.bank.yml \
+#     --profile app up -d --build
+#
+# Needs `cargo xtask pki server bank --san <host> --san localhost` (out/pki/server-bank.crt|.key)
+# and, in .env, FACEPAY_BANK_TENANT_ID (an existing tenant) and FACEPAY_BANK_API_KEY (256
+# random bits: `openssl rand -hex 32`). The API key authenticates the partner and is rendered
+# into the gateway's credentials file, never into its environment. To also demand a client
+# certificate from the partner, put FACEPAY_GATEWAY__BANK__TLS__CLIENT_CA_FILE in .env (the
+# CA mounted at /etc/facepay/pki/ca.crt, or another one you mount).
+
+services:
+  gateway:
+    environment:
+      FACEPAY_GATEWAY__BANK__BIND_ADDRESS: 0.0.0.0:8090
+      FACEPAY_GATEWAY__BANK__TLS__CERT_FILE: /etc/facepay/pki/bank.crt
+      FACEPAY_GATEWAY__BANK__TLS__KEY_FILE: /etc/facepay/pki/bank.key
+      FACEPAY_GATEWAY__BANK__RATE_LIMIT_PER_MINUTE: ${FACEPAY_BANK_RATE_LIMIT_PER_MINUTE:-60}
+      FACEPAY_GATEWAY__BANK__MAX_PHOTO_BYTES: ${FACEPAY_BANK_MAX_PHOTO_BYTES:-4194304}
+      FACEPAY_GATEWAY__BANK__WORKER_MAX_PHOTO_BYTES: ${FACEPAY_BANK_WORKER_MAX_PHOTO_BYTES:-5242880}
+      FACEPAY_GATEWAY__BANK__MAX_CONCURRENT_REQUESTS: ${FACEPAY_BANK_MAX_CONCURRENT_REQUESTS:-8}
+    # Published on the loopback interface; how the partner reaches it (a private link, a
+    # reverse proxy that keeps the TLS, a firewall rule) is a deployment decision.
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./out/pki/server-bank.crt:/etc/facepay/pki/bank.crt:ro
+      - ./out/pki/server-bank.key:/etc/facepay/pki/bank.key:ro
+
+configs:
+  gateway_credentials:
+    content: |
+      [gateway]
+      database_url = "postgres://facepay_gateway:${POSTGRES_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+
+      [gateway.nats_auth]
+      user = "gateway"
+      password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}"
+
+      [gateway.bank]
+      tenant_id = "${FACEPAY_BANK_TENANT_ID:?set the tenant of the bank channel}"
+      api_key = "${FACEPAY_BANK_API_KEY:?set the partner API key}"

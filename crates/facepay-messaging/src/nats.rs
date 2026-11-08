@@ -59,6 +59,10 @@ pub async fn connect_with(options: ConnectOptions) -> Result<async_nats::Client,
         nats = nats.name(name);
     }
 
+    if let Some(prefix) = options.inbox_prefix() {
+        nats = nats.custom_inbox_prefix(prefix);
+    }
+
     if options.tls_enforced() {
         nats = nats.require_tls(true);
     }

@@ -143,4 +143,61 @@ mod tests {
             Ok(())
         });
     }
+
+    #[derive(serde::Deserialize)]
+    struct Credentials {
+        database_url: String,
+        nats_auth: NatsLogin,
+        nats_url: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct NatsLogin {
+        user: String,
+        password: String,
+    }
+
+    #[test]
+    #[expect(
+        clippy::result_large_err,
+        reason = "figment::Jail fixes the closure error type"
+    )]
+    fn credentials_file_section_of_a_hyphenated_service_is_read_and_beats_the_environment() {
+        figment::Jail::expect_with(|jail| {
+            jail.create_file(
+                "credentials.toml",
+                r#"
+                [identity-service]
+                database_url = "postgres://facepay_identity:secret@postgres:5432/facepay"
+
+                [identity-service.nats_auth]
+                user = "identity-service"
+                password = "nats-secret"
+
+                [gateway]
+                database_url = "postgres://other"
+                "#,
+            )?;
+            jail.set_env("FACEPAY_CONFIG_FILE", "credentials.toml");
+            jail.set_env("FACEPAY_IDENTITY_SERVICE__NATS_URL", "from-env:4222");
+            jail.set_env(
+                "FACEPAY_IDENTITY_SERVICE__DATABASE_URL",
+                "postgres://superuser:leaked@postgres:5432/facepay",
+            );
+
+            let config: Credentials =
+                load_service_config("identity-service").map_err(|error| error.to_string())?;
+
+            assert!(
+                config
+                    .database_url
+                    .starts_with("postgres://facepay_identity:")
+            );
+            assert_eq!(config.nats_auth.user, "identity-service");
+            assert_eq!(config.nats_auth.password, "nats-secret");
+            assert_eq!(config.nats_url, "from-env:4222");
+
+            Ok(())
+        });
+    }
 }

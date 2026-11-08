@@ -4,9 +4,18 @@
 #   docker compose --profile app up -d --build    + the five FacePay services
 #   docker compose --profile observability up -d  + Prometheus and Grafana
 #
+# DEVELOPMENT ONLY. NATS, PostgreSQL and Qdrant accept anonymous plain-text connections and
+# every service shares the one PostgreSQL account of .env; anyone who can reach these ports
+# can answer the bank subjects, read replies and change data. For anything else use the secure
+# overlay (docker-compose.secure.yml): TLS everywhere, a NATS user and a PostgreSQL role per
+# service, the gateway with mutual TLS and the payment adapter.
+#
 # Copy .env.example to .env first. Apply the database schema once with
-# `cargo xtask db-migrate`. The gateway and the biometric worker are built but exit on start
-# by design: the gateway needs mTLS (stage S7) and the worker a face model (stage S4). Service logs are written to ./out/logs/docker/.
+# `cargo xtask db-migrate`. In this plain stack the gateway is built but exits on start: its
+# image is a release build, which serves terminals only over mutual TLS and has none
+# configured here (the overlay configures it). The biometric worker needs the model files
+# from models-storage/fetch_models.py. The payment adapter runs in `bank` mode, which waits
+# for the customer's processor on NATS. Service logs are written to ./out/logs/docker/.
 
 name: facepay
 
@@ -83,7 +92,7 @@ services:
     #   FACEPAY_GATEWAY__BANK__TENANT_ID: <uuid of an existing tenant>
     #   FACEPAY_GATEWAY__BANK__API_KEY: <256 random bits: 43 base64url or 64 hex characters>
     #   FACEPAY_GATEWAY__BANK__RATE_LIMIT_PER_MINUTE: 60
-    #   FACEPAY_GATEWAY__BANK__MAX_PHOTO_BYTES: 5242880
+    #   FACEPAY_GATEWAY__BANK__MAX_PHOTO_BYTES: 4194304
     #   FACEPAY_GATEWAY__BANK__WORKER_MAX_PHOTO_BYTES: 5242880
     #   FACEPAY_GATEWAY__BANK__MAX_CONCURRENT_REQUESTS: 8
     #   FACEPAY_GATEWAY__BANK__ALLOW_PLAINTEXT_HTTP: "false"

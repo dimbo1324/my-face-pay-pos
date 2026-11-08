@@ -1240,6 +1240,7 @@ dependencies = [
  "facepay-platform",
  "facepay-proto",
  "facepay-store",
+ "futures",
  "gateway",
  "identity-service",
  "prost",
