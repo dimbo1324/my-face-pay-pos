@@ -309,7 +309,7 @@ class PaymentViewModel(
         voidRequestId = null
         mutableState.value = PaymentUiState(amount = amount)
         active = true
-        Timber.i("checkout started: request=%s amount=%d %s", transactionId, amount.minor, amount.currency.code)
+        Timber.i("checkout started: request=%s currency=%s", transactionId, amount.currency.code)
     }
 
     /**

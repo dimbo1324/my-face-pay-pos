@@ -92,7 +92,7 @@ class TerminalViewModel(
             return
         }
 
-        Timber.i("charge requested: amount=%d %s", current.amount.minor, current.amount.currency.code)
+        Timber.i("charge requested: currency=%s", current.amount.currency.code)
         screen.value = TerminalScreen.Checkout(current.amount)
     }
 
@@ -111,7 +111,7 @@ class TerminalViewModel(
     fun onPayAnotherWay() {
         val checkout = screen.value as? TerminalScreen.Checkout ?: return
 
-        Timber.i("classic payment chosen: amount=%d %s", checkout.amount.minor, checkout.amount.currency.code)
+        Timber.i("classic payment chosen: currency=%s", checkout.amount.currency.code)
         classicPayment.onClassicPaymentRequested(checkout.amount)
         screen.value = TerminalScreen.ClassicPayment(checkout.amount)
     }

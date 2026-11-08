@@ -13,6 +13,6 @@ interface ClassicPaymentHook {
 /** Until a payment adapter exists the terminal's standard flow takes over by itself. */
 class StandardFlowPayment : ClassicPaymentHook {
     override fun onClassicPaymentRequested(amount: Money) {
-        Timber.i("classic payment requested: amount=%d %s", amount.minor, amount.currency.code)
+        Timber.i("classic payment requested: currency=%s", amount.currency.code)
     }
 }
