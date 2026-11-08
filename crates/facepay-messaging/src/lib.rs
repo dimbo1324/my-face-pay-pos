@@ -2,10 +2,11 @@
 //!
 //! Services talk to a [`Transport`] through the typed [`Bus`]; production uses NATS
 //! ([`NatsTransport`]), tests use [`InMemoryTransport`]. Replay protection stores nonces
-//! behind [`NonceStore`] and idempotent answers behind [`IdempotencyStore`] (JetStream
-//! key-value in production).
+//! behind [`NonceStore`], idempotent answers behind [`IdempotencyStore`] and identification
+//! decisions behind [`DecisionStore`] (JetStream key-value in production).
 
 mod bus;
+mod decision;
 mod error;
 mod handler;
 mod idempotency;
@@ -16,6 +17,10 @@ mod options;
 mod transport;
 
 pub use bus::Bus;
+pub use decision::Consumption;
+pub use decision::DecisionStore;
+pub use decision::InMemoryDecisionStore;
+pub use decision::KvDecisionStore;
 pub use error::MessagingError;
 pub use handler::typed_handler;
 pub use idempotency::IdempotencyStore;

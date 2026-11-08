@@ -95,6 +95,13 @@ impl JetStreamStream {
 
     pub const IDEMPOTENCY_BUCKET: &'static str = "FACEPAY_IDEMPOTENCY";
 
+    /// Identification decisions that may authorise one payment; entries live 120 s.
+    pub const DECISION_BUCKET: &'static str = "FACEPAY_DECISIONS";
+
+    /// Receipts of consumed decisions; they outlive the decisions so that a decision cannot
+    /// be spent after it expired, and so that a retried payment is recognised.
+    pub const DECISION_RECEIPT_BUCKET: &'static str = "FACEPAY_DECISION_RECEIPTS";
+
     pub const fn name(&self) -> &'static str {
         self.name
     }
