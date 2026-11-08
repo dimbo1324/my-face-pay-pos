@@ -58,6 +58,25 @@ A retry with the same `X-Request-Id` and the same body returns the stored result
 charges twice. The terminal treats anything but `approved` (and any transport error) as
 "not paid".
 
+### Resuming an unresolved sale on the terminal
+
+The contract has no status endpoint; the terminal asks about a sale by sending it again.
+
+- Before the sale is sent, the Android app writes the attempt (sale request id,
+  identification request id, amount, currency, creation time) to the SharedPreferences file
+  `pending_payment`. It clears the record only after an `approved` or a `declined` result is
+  on screen, never after `unknown`, a timeout or any other "not confirmed" outcome.
+- While a record exists no new sale can start: the store refuses a second request id, and the
+  terminal opens the unresolved sale instead of the amount entry.
+- On start, and on the next charge, the app posts the same request again (same `X-Request-Id`,
+  same body, a fresh nonce) and shows a "resuming" state. The gateway answers from the stored
+  result, so a sale that was charged is not charged again.
+- The only explicit "not charged" answer for a sale the gateway never saw is `declined` with
+  `decision_invalid` (the identification record is gone after 120 s), which clears the record.
+- A payment that stays unknown for good keeps the record, and so keeps face sales blocked on
+  that terminal until the gateway gives a final answer; the classic payment path (card, phone,
+  QR) stays available. There is no operator override yet (open question).
+
 `POST /api/v1/payments/{paymentId}/void` answers `200`
 `{ "paymentId": "<uuid>", "status": "voided | void_failed | unknown" }`.
 
@@ -113,6 +132,9 @@ pending ──▶ approved ──▶ void_unknown ──▶ voided   (final)
 | `approved`     | `void_unknown`                      | before a void is sent                                          |
 | `void_unknown` | `voided` / `approved`               | void confirmed / the processor refused or says the sale stands |
 
+The status queries that settle `pending`, `unknown` and `void_unknown` come from three places:
+the `status` subject, a retry of the sale (same key), and the reconciler (below).
+
 Rules enforced in the store (`PaymentStatus::sources`) and by a compare-and-set update:
 a transition from any other state is not applied. `declined` and `voided` are final. The
 database also forbids changing a payment's identity or money fields and deleting a row.
@@ -143,17 +165,49 @@ turned into a decline either:
 - a row found `pending` (crash, or still in flight) is reported as `UNKNOWN` and is **never
   sent again**; it is only asked about;
 - resolution: a status query to the processor. `facepay.payments.v1.status` does it on
-  request, and a retry of the sale (same key) does it before answering. An `approved` or
-  `declined` answer settles the row; `not_found` or anything unclear leaves it unknown,
-  because `not_found` does not prove the sale never arrived. A payment that stays unknown
-  needs the customer's reconciliation file or a human;
+  request, a retry of the sale (same key) does it before answering, and the reconciler does it
+  in the background when it is enabled. An `approved` or `declined` answer settles the row;
+  `not_found` or anything unclear leaves it unknown, because `not_found` does not prove the
+  sale never arrived. A payment that stays unknown needs the customer's reconciliation file or
+  a human (the reconciler reports it once, below);
 - a store failure before the processor is asked means nothing was sent (`UNAVAILABLE`); a
   store failure after the processor answered leaves the row unsettled, which reads as
   unknown and is resolved later by status;
 - a void is stored as `void_unknown` before it is sent; an unclear void answer leaves it
   there, and a later status query or void retry resolves it.
 
-There is no background reconciler yet: unknown payments are resolved when someone asks.
+## Reconciler
+
+`services/payment-adapter/src/reconciler.rs`. **Off by default.** It resolves payments left in
+`pending`, `unknown` or `void_unknown` without anyone asking.
+
+- Only status queries. The reconciler goes through the engine's `resolve`, which sends the
+  processor a status query and nothing else; it never sends a sale or a void, so it cannot
+  charge or reverse a payment.
+- Only explicit answers. A payment leaves `pending` or `unknown` on `approved` or `declined`,
+  and leaves `void_unknown` on `voided` (to `voided`) or `approved` (back to `approved`), each
+  by compare-and-set along the transitions above. `not_found`, a timeout, garbage or a
+  mismatched payment id change nothing.
+- Claim and lease. A pass claims up to `BATCH_SIZE` payments that are older than `GRACE_SECS`
+  (measured from the last status change), not yet given up, with fewer than `MAX_ATTEMPTS`
+  attempts and younger than `MAX_AGE_SECS`, using `FOR UPDATE SKIP LOCKED`. The claim counts the
+  attempt and sets `reconcile_next_at` to now plus `RETRY_AFTER_SECS`, which is also the lease
+  that keeps two adapter instances off one payment.
+- Giving up. When the attempts or the age run out the payment keeps its status,
+  `reconcile_given_up_at` is set, and the adapter logs one `error` line: "payment is still not
+  settled and is no longer retried; it needs an operator". **Alert on that message.** A
+  given-up payment is not asked about again by the reconciler (a status request or a retry
+  of the sale still can).
+- Schema: migration `20261109110000_payment_reconciliation` adds `reconcile_attempts`,
+  `reconcile_next_at`, `reconcile_given_up_at` and the partial index `payments_reconcile_idx`;
+  the `payments_guard` trigger is unchanged.
+- Before enabling it:
+  - the processor's status channel must be authenticated (it is not agreed yet; an
+    unauthenticated channel lets anyone on it settle payments);
+  - confirm with the customer that a voided sale is reported as `voided`: for `void_unknown`
+    an `approved` status answer returns the payment to `approved`, which assumes the processor
+    would have said `voided` had the void taken effect;
+  - keep `GRACE_SECS` above the gateway's payment timeout and the bank timeouts.
 
 ## Simulator (demos only)
 
@@ -210,18 +264,30 @@ Service `payment-adapter`, prefix `FACEPAY_PAYMENT_ADAPTER__`, no defaults:
 | `PROCESSOR_MODE`                                                            | `bank` or `simulator` (simulator needs the cargo feature) |
 | `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                |
 | `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                          |
+| `RECONCILER__ENABLED`                                                       | `false` by default; turns the reconciler on               |
+| `RECONCILER__INTERVAL_SECS`                                                 | pause between passes, default 30                          |
+| `RECONCILER__GRACE_SECS`                                                    | a payment is left alone until its status is this old, 120 |
+| `RECONCILER__RETRY_AFTER_SECS`                                              | pause before the same payment is asked again, 300         |
+| `RECONCILER__BATCH_SIZE`                                                    | payments per pass, default 20 (1 to 1000)                 |
+| `RECONCILER__MAX_ATTEMPTS`                                                  | status queries per payment, default 48 (1 to 10000)       |
+| `RECONCILER__MAX_AGE_SECS`                                                  | age after which a payment is given up, 86400; above grace |
 
 Optional, as in the other services: `REQUIRE_TLS`, `TLS__CA_FILE` (+ `TLS__CLIENT_CERT_FILE`,
 `TLS__CLIENT_KEY_FILE`) for NATS, `NATS_AUTH__USER`/`NATS_AUTH__PASSWORD` or
 `NATS_AUTH__CREDS_FILE`, `DATABASE_TLS__CA_FILE` (+ client certificate and key) for PostgreSQL.
+In the secure profile the database URL (role `facepay_payments`) and the NATS login arrive in
+`/etc/facepay/credentials.toml`, not as environment variables.
 
 **Development stand only:** the NATS server of the base `docker-compose.yml` has no
 authentication, so anyone on that network can subscribe to the stand's subjects and answer
-`approved`. The secure profile closes this for the other services, but its configuration
-only lets the adapter publish to the default bank subjects (no user that serves them, no
-ACL beyond that), and the gateway and payment adapter have no overlay entry, so a sale
-there cannot succeed (it ends `unknown` or `processor_unavailable`). A real deployment needs the customer's
-authenticated, TLS-protected channel before any money moves.
+`approved`. In the secure profile (`docker-compose.secure.yml`, which now runs the gateway and
+the payment adapter) only the `payment-adapter` NATS user may publish `bank.payments.sale`,
+`.void` and `.status`; the gateway and audit-service carry an explicit deny on
+`bank.payments.>`. The processor itself is not a FacePay user: `nats.secure.conf` holds a
+commented template for it (subscribe to the three subjects, answer with `allow_responses`,
+publish nothing), to be enabled when the stand connects to that server. A real deployment
+still needs the customer's authenticated, TLS-protected channel before any money moves, and
+that channel is not agreed.
 
 Under the secured NATS server (`deploy/nats/nats.secure.conf`) the `payment-adapter` user may
 subscribe only to the three `facepay.payments.v1.*` subjects and publish only to the stand's
@@ -269,7 +335,9 @@ tenant, terminal and that id (see [contracts](contracts.md)).
 8. Status: how to ask (by our `paymentId` or by the stand's reference); does `not_found`
    prove that a sale never arrived?
 9. Void: the allowed window, reversal versus refund, partial refunds, who may void.
-10. Reconciliation: is there a daily file or report to settle unknown payments against?
+10. Reconciliation: is there a daily file or report to settle unknown payments against? Does a
+    status query for a sale that was voided answer `voided`, so that the reconciler may treat an
+    `approved` answer for a payment in `void_unknown` as "the void did not happen"?
 11. Identifiers: merchant and terminal identifiers the bank requires with a sale.
 12. Environments: a test stand with known amounts that trigger each result; when a
     production-like stand is available.

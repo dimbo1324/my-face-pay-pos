@@ -52,10 +52,15 @@ Rules that follow from the invariants:
   within 60 s of the gateway clock.
 - Enrollment and erasure require `terminals.can_enroll`; enrollment also needs an
   `Idempotency-Key` (bucket `FACEPAY_IDEMPOTENCY`, shared by all gateway instances, 24 hours,
-  scoped by tenant and terminal). The first answer is stored with a SHA-256 of the request
-  body; a retry must repeat the body byte for byte and gets the first answer with
+  scoped by tenant and terminal). The first answer is stored with a digest of the request
+  body, `hmac-sha256.v1:<base64>`: an HMAC-SHA-256 under the gateway's server key
+  (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY` or `..._KEY_FILE`, base64, at least 32 bytes;
+  the gateway does not start without it), so the store alone cannot confirm a guessed crop.
+  A retry must repeat the body byte for byte and gets the first answer with
   `Idempotent-Replayed: true`, another body under the same key is `409 idempotency_key_reused`.
-  An unreachable store is `503`, never "no earlier answer".
+  An entry written by a gateway without the key never matches and expires within 24 hours, and
+  changing the key has the same effect on the entries still stored. An unreachable store is
+  `503`, never "no earlier answer".
 - A terminal may add a template to (`userId` in the enrollment) or erase only a user it
   created itself (`users.created_by_terminal`); a user of the bank channel, of another
   terminal or tenant, or one that does not exist is `403 terminal_forbidden` and an
@@ -78,13 +83,20 @@ Rules that follow from the invariants:
   timeouts); any timeout or error from the adapter is `unknown`, `NoResponders` is
   `declined processor_unavailable`. A void needs no identification and is limited to payments
   of the same terminal by the adapter. There is no terminal status endpoint: an `unknown` sale
-  is resolved by repeating the same request.
+  is resolved by repeating the same request (the terminal does this by itself after a restart,
+  see [payments](payments.md)) or, in the background, by the payment adapter's reconciler.
 - Audit is acknowledged by JetStream (`Nats-Msg-Id` `<request id>:<kind>[:<stage>]`, so a
-  retry never stores an event twice). Identification and erasure fail with `503` when the
-  event cannot be stored; a sale or void stores its intent before anything is sent to the
-  processor and is refused with `503` when it cannot; the result of a sale or void, an
-  enrollment (already irrevocable) and refusals are logged at `error` level when their event
-  cannot be stored and the answer still goes out.
+  retry inside the stream's one-hour duplicate window never stores an event twice).
+  Identification and erasure fail with `503` when the event cannot be stored; a sale or void
+  stores its intent before anything is sent to the processor and is refused with `503` when
+  it cannot. The result of a sale or void and an enrollment (already irrevocable) are
+  answered either way: an event the stream does not acknowledge is kept in the audit outbox
+  (JetStream key-value bucket `FACEPAY_AUDIT_OUTBOX`) and published again under the same
+  event id until acknowledged, and only when the outbox cannot take it either is it logged at
+  `error` level as lost. Refusals (`ACCESS_DENIED`) are best effort: logged at `error` level
+  when not stored, never kept in the outbox. The audit service does not deduplicate by event
+  id (`AuditEvent` carries none), so an outbox event older than the duplicate window that is
+  published again after a lost acknowledgement can be stored twice.
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
   biometric values.
 - Payload limit: 128 KiB. A crop is 37 632 bytes (50 176 base64 characters).
@@ -122,8 +134,9 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
   (never names the other customer), `idempotency_key_reused`. `422`: `consent_required`,
   `invalid_image`, `no_face`, `several_faces`, `quality`, `liveness`.
 - Idempotency: `Idempotency-Key` is required on enrollment; the first success is stored in the
-  JetStream key-value bucket `FACEPAY_IDEMPOTENCY` for 24 hours together with a SHA-256 of
-  the request. A retry must repeat the request exactly and the enrollment must still exist.
+  JetStream key-value bucket `FACEPAY_IDEMPOTENCY` for 24 hours together with the keyed
+  digest of the request described for the terminal API (the same key serves both channels). A
+  retry must repeat the request exactly and the enrollment must still exist.
 - The photo exists in memory for one request. It is never stored, logged or audited; the
   worker bounds bytes and pixels, and NATS needs `max_payload` above the photo size
   (`deploy/nats/nats.conf` sets 8 MB).
@@ -156,6 +169,13 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
 Every message starts with an `Envelope` (request id, producer, time, schema version). A
 breaking change gets a new version segment (`v2`) and a new subject, never an in-place edit.
 
+Replies of request-reply travel on a per-client inbox. With authentication a client uses the
+prefix `_INBOX_<nats user>`, so the permission lists can give each requester its own inbox
+(`ConnectOptions::inbox_prefix`); an unauthenticated client keeps the library default
+`_INBOX`. The subjects `bank.payments.sale|void|status` are the payment adapter's call to the
+customer's processor, not a FacePay contract: their names and format are configuration and
+are not agreed (see [payments](payments.md)).
+
 ## Data
 
 - PostgreSQL holds tenants, terminals, users, template metadata, payments and the
@@ -164,10 +184,17 @@ breaking change gets a new version segment (`v2`) and a new subject, never an in
   terminal that enrolled a user through the terminal API (empty for the bank channel).
   `payments` holds the payment id, tenant, terminal, payer, amount, currency, status and the
   processor's reference; a trigger forbids deleting a row or changing its identity and money
-  fields.
+  fields. Three bookkeeping columns serve the reconciler (`reconcile_attempts`,
+  `reconcile_next_at`, `reconcile_given_up_at`, migration `20261109110000`); they never
+  decide an outcome.
+- In the secure profile each service connects with its own PostgreSQL role, and the grants
+  are defined by `facepay_grant_service_roles()` (see
+  [secure deployment](secure-deployment.md)); a migration that adds a table or column a
+  service uses replaces that function and calls it again.
 - JetStream key-value buckets (names in `crates/facepay-proto/src/subjects.rs`):
-  `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY` (24 h), `FACEPAY_DECISIONS` (120 s) and
-  `FACEPAY_DECISION_RECEIPTS` (24 h); one history entry, expiry by `max_age`.
+  `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY` (24 h), `FACEPAY_DECISIONS` (120 s),
+  `FACEPAY_DECISION_RECEIPTS` (24 h) and `FACEPAY_AUDIT_OUTBOX` (no expiry: an entry stays
+  until the audit stream has acknowledged it); one history entry, expiry by `max_age`.
 - Qdrant has one collection per model version, named
   `face_templates__<model_id>__<model_version>`, cosine distance, tenant-aware payload
   index. The point id equals `templates.id`. Payload holds only `tenant_id`, `user_id`,

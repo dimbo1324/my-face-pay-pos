@@ -1,7 +1,8 @@
 # Architecture Overview — What Is Built Now
 
-State as of 2026-11-08 (S0 to S3 complete; S4 to S7 and S10 partly built, see
-`docs/__arch__/ROADMAP.md`). This document describes the code as it is; the intended product
+State as of 2026-11-08, branch `security/wave1` at `08297eb` (committed
+2026-11-08T19:05:26-03:00): S0 to S3 complete; S4 to S7 and S10 partly built, see
+`docs/__arch__/ROADMAP.md`. This document describes the code as it is; the intended product
 is in `docs/__arch__/BLUEPRINT.md`.
 
 ## Backend (Rust workspace)
@@ -59,10 +60,11 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - Known limits: the server liveness model does not exist (every enrollment and extraction is
   refused); thresholds are not calibrated (stage S8); the rate limiter is per gateway
   instance (in memory); the quality scores of the crop are the terminal's and are not
-  re-measured on the server; the audit events of a terminal enrollment, of a refusal and of the
-  result of a sale are best effort (logged at `error` level when lost, never retried later:
-  there is no outbox); the bank channel still publishes its audit events fire-and-forget; no
-  background reconciler resolves payments that stay `unknown`.
+  re-measured on the server; the audit events of a refusal (`ACCESS_DENIED`) are best effort
+  (logged at `error` level when lost); the audit events of an enrollment and of the result of
+  a sale or void go to the audit outbox when the stream does not acknowledge them (see
+  "Security foundations"); the bank channel still publishes its audit events fire-and-forget;
+  the audit service does not deduplicate by event id; the payment reconciler is off by default.
 
 ## Device passport (stage S2)
 
@@ -106,8 +108,17 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   same request id with a valid payment id shows the approved receipt, anything else is "not
   confirmed" and keeps the screen for the cashier. An approved sale can be cancelled once
   while the receipt is on screen (`POST /api/v1/payments/{paymentId}/void`). A call whose
-  outcome is unclear is repeated once with the same request id and a fresh nonce. The
-  request id lives in memory only: a process death during a sale loses it.
+  outcome is unclear is repeated once with the same request id and a fresh nonce.
+- Unresolved sale (`PendingPaymentStore`, SharedPreferences file `pending_payment`): the
+  attempt (request id, identification request id, amount, currency, creation time) is written
+  before the sale is sent and cleared only after an approved or declined result is shown,
+  never on `unknown` or a timeout. While an attempt is unresolved no new sale can start (the
+  store refuses a second request id and the terminal opens the unresolved sale instead); on
+  start and on the next charge the same request is posted again under a "resuming" state, and
+  the gateway answers from its stored result. The only explicit "not charged" answer for a sale
+  the gateway never saw is `declined` with `decision_invalid`. A payment that stays unknown
+  for good blocks face sales on that terminal until the gateway answers; the classic payment
+  path stays available.
 - Detection: YuNet through ONNX Runtime (`YuNetDecoder`, `Letterbox`), alignment to the
   ArcFace template (`FaceAligner`), BestShot on the aligned crop. The YuNet model is put
   into the APK by the Gradle task `packageModels` from `models-storage/models.json`
@@ -129,10 +140,14 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   Conventional Commits, pre-push runs the quick gate.
 - Docker: one multi-stage image for every service (distroless, non-root); compose runs
   NATS (JetStream), Qdrant, PostgreSQL, the five services (the payment adapter on port
-  8084) and optional Prometheus/Grafana. `docker-compose.secure.yml` is an overlay that
-  encrypts and authenticates the links of NATS, PostgreSQL and Qdrant for identity-service,
-  biometric-worker and audit-service; it does not yet configure the gateway or the payment
-  adapter (see `secure-deployment.md`).
+  8084) and optional Prometheus/Grafana. The base `docker-compose.yml` is a development
+  stand (anonymous NATS, plain PostgreSQL, one shared database account). The overlay
+  `docker-compose.secure.yml` encrypts and authenticates the links of NATS, PostgreSQL and
+  Qdrant, gives each service its own NATS user and PostgreSQL role, and runs the gateway
+  (mutual TLS on 8443) and the payment adapter with their credentials delivered as a file
+  (`/etc/facepay/credentials.toml`) through compose configs; `docker-compose.secure.bank.yml`
+  adds the bank channel over TLS (8090). The variables are listed in `deploy/secure.env.example`
+  and described in `secure-deployment.md`; CI validates both overlays.
 - GitHub Actions: CI (full gate, image builds with health smoke test, compose
   validation), CodeQL (Rust, Kotlin, Actions), release (GHCR images with provenance,
   draft release with APK), Dependabot.
@@ -154,7 +169,8 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
 - `facepay-store` keeps the link `customerRef` -> pseudonymous `user_id` and the consent
   record (version and timestamps) in PostgreSQL; Qdrant payloads never see the reference.
   Enrollment idempotency is a JetStream key-value entry (24 h), the same bucket the terminal
-  enrollment uses.
+  enrollment uses; the request digest in it is an HMAC-SHA-256 under the gateway's
+  enrollment digest key, the same key for both channels.
 - `demo/bank-app/index.html` is a demo-only page served by the gateway at `/demo/bank`
   under the `demo` cargo feature, which does not compile in release.
 - Every enrollment is refused with `liveness` until a cleared server liveness model
@@ -166,9 +182,11 @@ Development tooling and the code paths are built; production key custody is not 
 questions). The threat model with every finding and its status is
 `docs/architecture/threat-model.md`.
 
-- `cargo xtask pki` issues a development CA, server certificates and terminal certificates
-  into `out/pki/` and prints the terminal fingerprint and the Android pin
-  (`docs/architecture/pki.md`).
+- `cargo xtask pki` issues two development CAs (service CA `ca.crt`, terminal CA
+  `terminal-ca.crt`), service certificates (`serverAuth` and `clientAuth`) and terminal
+  certificates (`clientAuth` only) into `out/pki/` and prints the terminal fingerprint and the
+  Android pin (`docs/architecture/pki.md`). The gateway's `tls.client_ca_file` must be the
+  terminal CA.
 - Terminal listener of the gateway: TLS 1.3 only, client certificate required in the
   handshake (`FACEPAY_GATEWAY__TLS__{CERT_FILE,KEY_FILE,CLIENT_CA_FILE}`), no session
   resumption, bounded connections and handshakes with deadlines. The terminal identity is the
@@ -179,15 +197,38 @@ questions). The threat model with every finding and its status is
 - Links to NATS, PostgreSQL and Qdrant: TLS and credentials are configuration of each service
   (`REQUIRE_TLS`, `TLS__*`, `NATS_AUTH__*`, `DATABASE_TLS__*`; the gateway names its NATS
   block `NATS_TLS__*` because `TLS__*` is its listener). `docker-compose.secure.yml` and
-  `deploy/nats/nats.secure.conf` apply them to NATS, PostgreSQL, Qdrant and the three
-  backend services, with one NATS user per service limited to its own subjects
+  `deploy/nats/nats.secure.conf` apply them to NATS, PostgreSQL, Qdrant and all five
+  services, with one NATS user per service limited to its own subjects
   (`docs/architecture/secure-deployment.md`).
+- NATS replies are isolated: an authenticated client uses the inbox prefix `_INBOX_<nats user>`
+  (`ConnectOptions::inbox_prefix`), each requester may subscribe only to its own prefix, and
+  the pure responders (identity-service, biometric-worker) use `allow_responses`. Only the
+  payment adapter may publish `bank.payments.{sale,void,status}`.
+- PostgreSQL roles in the secure profile: `facepay_migrator` (owns the database, runs
+  migrations), `facepay_identity`, `facepay_audit` (INSERT only), `facepay_gateway` and
+  `facepay_payments`, created by `deploy/postgres/init/10-facepay-roles.sh`; grants come from
+  `facepay_grant_service_roles()` (migrations `20261109100000` and `20261109120000`);
+  `pg_hba.secure.conf` admits only these roles, over TLS and SCRAM.
+- Gateway enrollment digest key: `FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY` (base64, at least 32
+  bytes) or `..._KEY_FILE`, exactly one; the gateway does not start without it, in debug
+  builds too (`services/gateway/src/digest_key.rs`).
 - JetStream key-value buckets of the gateway: `FACEPAY_NONCES` (replay), `FACEPAY_IDEMPOTENCY`
   (enrollment retries, shared by terminal and bank channel, 24 h), `FACEPAY_DECISIONS`
-  (identification decisions, 120 s) and `FACEPAY_DECISION_RECEIPTS` (spent decisions, 24 h).
+  (identification decisions, 120 s), `FACEPAY_DECISION_RECEIPTS` (spent decisions, 24 h) and
+  `FACEPAY_AUDIT_OUTBOX` (audit events not yet acknowledged, no expiry).
 - Audit: the gateway publishes through JetStream with a message id and waits for the
-  acknowledgement. Identification and erasure are refused with `503` when the event cannot be
-  stored; a sale or void stores its intent before the processor is asked.
+  acknowledgement. Identification, erasure and the intent of a sale or void are refused with
+  `503` when the event cannot be stored. Enrollment and the result of a sale or void
+  (`audit_durable`) are answered either way; an event that is not acknowledged is kept in the
+  outbox bucket and published again under the same event id until the stream acknowledges it,
+  and leaves the bucket only after that. The outbox is a retry buffer, not a transactional
+  outbox: the stash happens only after the acknowledged publish failed twice, a NATS outage
+  fails the stash too, and a gateway crash between the action and the stash loses the event
+  (logged loudly when detectable) (`services/gateway/src/audit_outbox.rs`,
+  `FACEPAY_GATEWAY__AUDIT_OUTBOX_REPLICAS`, default 1). `ACCESS_DENIED` events stay best
+  effort. The audit service does not deduplicate by event id: an event older than the
+  stream's one-hour duplicate window that is published again after a lost acknowledgement can
+  be stored twice (recorded debt).
 - Ownership: `users.created_by_terminal` (migration `20261108120100`) records which terminal
   enrolled a user; a terminal may add a template to or erase only such a user. Users of the
   bank channel have no creator and are out of reach of every terminal.
@@ -198,11 +239,15 @@ questions). The threat model with every finding and its status is
   (`DevCertificateImporter`, debug source set only; the release source set has an empty
   `DevStartup`).
 - Known limits of the stage: the PKI is a development tool (no production CA, no rotation,
-  no revocation lists, no HSM); `pki server` issues `serverAuth` only, so the certificates
-  that services use to log in to the secured NATS need `clientAuth` added by hand or in the
-  tool; the secure overlay does not configure the gateway or the payment adapter; Prometheus
-  and Grafana stay open; the terminal can still enroll and erase users it created (an owner
-  decision to remove this from production is pending).
+  no revocation lists, no HSM); the overlay's default `FACEPAY_TERMINAL_CA_FILE` is still the
+  service CA, so the terminal CA must be set explicitly; `clientcert=verify-ca` for
+  PostgreSQL is an opt-in; the biometric-worker's NATS password and identity-service's Qdrant
+  API key are still environment variables; Prometheus and Grafana stay open; the terminal can
+  still enroll and erase users it created (an owner decision to remove this from production
+  is pending); the first security wave deliberately left the liveness model, the bank
+  interface, server-side quality re-measurement, a per-sale cap and `can_pay`, a void time
+  limit, audit event-id deduplication and acknowledged bank-channel audit as recorded debt
+  (`threat-model.md`, 7.3 and 7.4).
 
 ## Payments (stage S10)
 
@@ -229,7 +274,14 @@ terminal ◀── approved | declined(reason) | unknown
   cargo feature, which does not compile in release and is not in the images.
 - `POST /api/v1/payments/{paymentId}/void` asks the adapter to reverse a payment of the same
   terminal; it needs no identification. There is no terminal status endpoint; an `unknown`
-  sale is resolved by repeating the request, or by the adapter's `status` subject.
-- Known limits: no reconciler (a payment that stays `unknown` waits for someone to ask); the
-  void has no separate permission; the payer mapping to a bank customer is not defined; no
-  run against a real processor.
+  sale is resolved by repeating the request, by the adapter's `status` subject, or by the
+  reconciler.
+- Reconciler (`services/payment-adapter/src/reconciler.rs`): off by default
+  (`FACEPAY_PAYMENT_ADAPTER__RECONCILER__ENABLED`). It periodically claims payments left
+  `pending`, `unknown` or `void_unknown` (leased in PostgreSQL), asks the processor for their
+  status only (never a sale or a void) and settles a payment only on an explicit answer. After
+  `MAX_ATTEMPTS` or `MAX_AGE_SECS` a payment keeps its status and is reported once at `error`
+  level for an operator. Settings and the caveat about voided sales are in `payments.md`.
+- Known limits: the reconciler is off and its semantics depend on the processor's interface;
+  the void has no separate permission or time limit; the payer mapping to a bank customer is
+  not defined; no run against a real processor.
