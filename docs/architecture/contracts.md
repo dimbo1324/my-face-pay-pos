@@ -56,6 +56,35 @@ Rules that follow from the invariants:
   body; a retry must repeat the body byte for byte and gets the first answer with
   `Idempotent-Replayed: true`, another body under the same key is `409 idempotency_key_reused`.
   An unreachable store is `503`, never "no earlier answer".
+- A terminal may add a template to (`userId` in the enrollment) or erase only a user it
+  created itself (`users.created_by_terminal`); a user of the bank channel, of another
+  terminal or tenant, or one that does not exist is `403 terminal_forbidden` and an
+  `ACCESS_DENIED` audit event (`USER_NOT_CREATED_BY_TERMINAL`). A user whose status is
+  `blocked` is no candidate in identification and cannot pay.
+- Decision binding: a `matched` identification stores a record (tenant, terminal, user,
+  issued-at) in the JetStream bucket `FACEPAY_DECISIONS` (entries live 120 s), keyed by tenant,
+  terminal and the identification's request id, and the response carries `decisionExpiresAt`.
+  A payment names the identification by that request id. It may spend it only if it is of
+  the same terminal, at most 120 s old (gateway clock) and not spent: spending is an atomic
+  create-if-absent of a receipt in `FACEPAY_DECISION_RECEIPTS` (24 hours, so a spent
+  decision cannot be revived and a retried payment recognises itself). The payer is the
+  record's user, never a request field. A refusal is a `200 declined decision_invalid` with an
+  `ACCESS_DENIED` audit reason `DECISION_MISMATCH`, `DECISION_EXPIRED` or `DECISION_USED`.
+  An identification that reuses an earlier identification's request id is `409`.
+- `POST /api/v1/payments` and `POST /api/v1/payments/{paymentId}/void` call the payment
+  adapter over NATS (`payments.v1` subjects) and map its answers as in
+  [payments](payments.md). The gateway's timeout towards the adapter is
+  `FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS` (default 30 000; it must exceed the adapter's bank
+  timeouts); any timeout or error from the adapter is `unknown`, `NoResponders` is
+  `declined processor_unavailable`. A void needs no identification and is limited to payments
+  of the same terminal by the adapter. There is no terminal status endpoint: an `unknown` sale
+  is resolved by repeating the same request.
+- Audit is acknowledged by JetStream (`Nats-Msg-Id` `<request id>:<kind>[:<stage>]`, so a
+  retry never stores an event twice). Identification and erasure fail with `503` when the
+  event cannot be stored; a sale or void stores its intent before anything is sent to the
+  processor and is refused with `503` when it cannot; the result of a sale or void, an
+  enrollment (already irrevocable) and refusals are logged at `error` level when their event
+  cannot be stored and the answer still goes out.
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
   biometric values.
 - Payload limit: 128 KiB. A crop is 37 632 bytes (50 176 base64 characters).
@@ -119,6 +148,9 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
 | `facepay.identity.v1.enroll`          | request-reply | `EnrollRequest` → `EnrollResponse`             |
 | `facepay.identity.v1.revoke`          | request-reply | `RevokeRequest` → `RevokeResponse`             |
 | `facepay.identity.v1.erase`           | request-reply | `EraseRequest` → `EraseResponse`               |
+| `facepay.payments.v1.sale`            | request-reply | `SaleRequest` → `SaleResponse`                 |
+| `facepay.payments.v1.void`            | request-reply | `VoidRequest` → `VoidResponse`                 |
+| `facepay.payments.v1.status`          | request-reply | `StatusRequest` → `StatusResponse`             |
 | `facepay.audit.v1.event`              | JetStream     | `AuditEvent` into stream `AUDIT` (365 days)    |
 
 Every message starts with an `Envelope` (request id, producer, time, schema version). A
@@ -147,11 +179,14 @@ breaking change gets a new version segment (`v2`) and a new subject, never an in
   shared JetStream bucket for 24 hours. An accepted answer is repeated only while its user
   still exists; after an erase the retry is processed afresh.
 - Services answer a request that is not valid protobuf with a refusal, never silence.
-- Audit events are published fire-and-forget into the `AUDIT` stream; the audit service
-  acknowledges a message only after its row is stored.
+- The terminal's gateway publishes audit events with a JetStream acknowledgement (see the
+  Terminal API section for what happens when one is lost); the bank channel still publishes
+  fire-and-forget. The audit service acknowledges a message only after its row is stored.
+  `EventKind` has a `PAYMENT` value; the event carries the payer and a machine-readable
+  step (`SALE_REQUESTED`, `SALE_APPROVED`, `VOID_VOIDED`, ...) and never the amount.
 
-## Not in this version
+## Payment
 
-Payment (amount, currency, merchant) is deliberately absent: identification does not move
-money. The Android app still speaks its early demo contract; it migrates to this one in
-stages S5–S6 together with the real crop.
+Identification never decides the amount or the currency: they come from the terminal and
+are stored by the payment adapter. The full contract, the state machine and the table that
+maps adapter answers to terminal answers are in [payments](payments.md).

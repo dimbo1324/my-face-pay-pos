@@ -5,6 +5,8 @@ use crate::api::IdentificationRequestJson;
 use crate::api::IdentificationResponseJson;
 use crate::api::PersonJson;
 use crate::api::decision_name;
+use crate::decision::DECISION_VALIDITY_SECONDS;
+use crate::decision::DecisionLedger;
 use crate::guard::RateLimiter;
 use crate::guard::ReplayGuard;
 use crate::idempotency::EnrollmentLedger;
@@ -12,7 +14,9 @@ use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use axum::http::HeaderMap;
 use facepay_messaging::Bus;
+use facepay_messaging::DecisionStore;
 use facepay_messaging::IdempotencyStore;
+use facepay_messaging::MessagingError;
 use facepay_proto::Subject;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
@@ -68,6 +72,10 @@ pub(crate) struct EnrollmentOutcome {
     pub(crate) replayed: bool,
 }
 
+/// Tries an audit event this many times before giving up: the second try costs little and is
+/// safe, the stream drops duplicates.
+const AUDIT_ATTEMPTS: u32 = 2;
+
 /// Seconds since the Unix epoch; injectable so tests control the clock.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -79,17 +87,19 @@ struct Candidate {
 }
 
 /// The three headers that make a request unique and fresh.
-struct RequestMeta {
-    request_id: Uuid,
+pub(crate) struct RequestMeta {
+    pub(crate) request_id: Uuid,
     nonce: String,
     timestamp: i64,
 }
 
-/// Where the terminal API keeps its state: the terminal directory, and the store that makes
-/// enrollment retries safe across gateway instances.
+/// Where the terminal API keeps its state: the terminal directory, the store that makes
+/// enrollment retries safe across gateway instances, and the store of identification
+/// decisions that authorise payments.
 pub struct GatewayStores {
     pub directory: Arc<dyn Directory>,
     pub idempotency: Arc<dyn IdempotencyStore>,
+    pub decisions: Arc<dyn DecisionStore>,
 }
 
 impl std::fmt::Debug for GatewayStores {
@@ -105,10 +115,12 @@ impl std::fmt::Debug for GatewayStores {
 pub struct GatewayService {
     pub(crate) directory: Arc<dyn Directory>,
     bus: Bus,
+    pub(crate) payment_bus: Bus,
     replay: ReplayGuard,
     limiter: RateLimiter,
-    clock: Clock,
+    pub(crate) clock: Clock,
     enrollments: EnrollmentLedger,
+    pub(crate) decisions: DecisionLedger,
 }
 
 impl std::fmt::Debug for GatewayService {
@@ -137,12 +149,26 @@ impl GatewayService {
     ) -> Self {
         Self {
             directory: stores.directory,
+            payment_bus: bus.clone(),
             bus,
             replay,
             limiter,
             clock,
             enrollments: EnrollmentLedger::new(stores.idempotency),
+            decisions: DecisionLedger::new(stores.decisions),
         }
+    }
+
+    /// Sends payment requests over `bus` instead of the general one. The payment adapter
+    /// legitimately takes as long as the bank does, so its bus needs a longer request timeout
+    /// than the biometric calls.
+    #[must_use]
+    pub fn with_payment_bus(
+        mut self,
+        bus: Bus,
+    ) -> Self {
+        self.payment_bus = bus;
+        self
     }
 
     pub(crate) fn server_time(&self) -> String {
@@ -189,21 +215,73 @@ impl GatewayService {
                 .ok_or_else(|| fail(ApiErrorKind::TemporarilyUnavailable))?;
 
             audit.decision = decision as i32;
-            self.finish_audit(audit, started).await;
+            self.audit_required(audit, started).await.map_err(fail)?;
 
             return Ok(IdentificationResponseJson {
                 request_id,
                 decision: decision_name(decision),
                 person: None,
+                decision_expires_at: None,
             });
         }
 
+        let (identified, decision) = self
+            .search(&terminal, &request_id, extracted)
+            .await
+            .map_err(fail)?;
+
+        audit.decision = decision as i32;
+        audit.score = identified.best_score;
+
+        if let Some(found) = &identified.r#match {
+            audit.user_id.clone_from(&found.user_id);
+            audit.template_id.clone_from(&found.template_id);
+        }
+
+        let payer = (decision == Decision::Matched)
+            .then_some(identified.r#match.as_ref())
+            .flatten();
+
+        // The identification is on record before the terminal hears of it, and a `matched`
+        // answer can pay only after that record exists.
+        self.audit_required(audit, started).await.map_err(fail)?;
+
+        let decision_expires_at = match payer {
+            Some(found) => Some(
+                self.bind_decision(&terminal, meta.request_id, &found.user_id)
+                    .await
+                    .map_err(fail)?,
+            ),
+            None => None,
+        };
+        let person = payer.map(|found| PersonJson {
+            user_id: found.user_id.clone(),
+            display_name: (!identified.display_name.is_empty())
+                .then(|| identified.display_name.clone()),
+        });
+
+        Ok(IdentificationResponseJson {
+            request_id,
+            decision: decision_name(decision),
+            person,
+            decision_expires_at,
+        })
+    }
+
+    /// Asks the identity service who the extracted face belongs to. An unreachable service or
+    /// an answer without a decision is an outage, never a decision.
+    async fn search(
+        &self,
+        terminal: &TerminalRecord,
+        request_id: &str,
+        extracted: ExtractResponse,
+    ) -> Result<(IdentifyResponse, Decision), ApiErrorKind> {
         let identified: IdentifyResponse = self
             .bus
             .call(
                 &Subject::IDENTIFY,
                 &IdentifyRequest {
-                    envelope: Some(Envelope::new(&request_id, SERVICE)),
+                    envelope: Some(Envelope::new(request_id, SERVICE)),
                     tenant_id: terminal.tenant_id.to_string(),
                     terminal_id: terminal.id.to_string(),
                     embedding: extracted.embedding,
@@ -215,38 +293,46 @@ impl GatewayService {
             .map_err(|error| {
                 tracing::error!(%error, "identity-service unreachable");
 
-                fail(ApiErrorKind::TemporarilyUnavailable)
+                ApiErrorKind::TemporarilyUnavailable
             })?;
         let decision = Decision::try_from(identified.decision).unwrap_or(Decision::Unspecified);
 
         if identified.outcome == Outcome::Unavailable as i32 || decision == Decision::Unspecified {
-            return Err(fail(ApiErrorKind::TemporarilyUnavailable));
+            return Err(ApiErrorKind::TemporarilyUnavailable);
         }
 
-        audit.decision = decision as i32;
-        audit.score = identified.best_score;
+        Ok((identified, decision))
+    }
 
-        if let Some(found) = &identified.r#match {
-            audit.user_id.clone_from(&found.user_id);
-            audit.template_id.clone_from(&found.template_id);
+    /// Stores the decision a payment may spend and returns the instant it stops being usable
+    /// (RFC 3339, UTC). A request id that already has a decision is a reused id.
+    async fn bind_decision(
+        &self,
+        terminal: &TerminalRecord,
+        identification_request_id: Uuid,
+        user_id: &str,
+    ) -> Result<String, ApiErrorKind> {
+        let user = Uuid::parse_str(user_id).map_err(|_| {
+            tracing::error!("identity-service answered a user id that is not a UUID");
+
+            ApiErrorKind::TemporarilyUnavailable
+        })?;
+        let now = (self.clock)();
+
+        if !self
+            .decisions
+            .issue(terminal, identification_request_id, user, now)
+            .await?
+        {
+            return Err(ApiErrorKind::RequestReplayed);
         }
 
-        self.finish_audit(audit, started).await;
-
-        let person = (decision == Decision::Matched)
-            .then_some(identified.r#match.as_ref())
-            .flatten()
-            .map(|found| PersonJson {
-                user_id: found.user_id.clone(),
-                display_name: (!identified.display_name.is_empty())
-                    .then(|| identified.display_name.clone()),
-            });
-
-        Ok(IdentificationResponseJson {
-            request_id,
-            decision: decision_name(decision),
-            person,
-        })
+        Ok(
+            OffsetDateTime::from_unix_timestamp(now + DECISION_VALIDITY_SECONDS)
+                .ok()
+                .and_then(|time| time.format(&Rfc3339).ok())
+                .unwrap_or_default(),
+        )
     }
 
     /// Registers a face; needs a terminal with the `enroll` permission. A retry with the same
@@ -294,6 +380,11 @@ impl GatewayService {
             Some(id) => Some(Uuid::parse_str(id).map_err(|_| fail(ApiErrorKind::InvalidRequest))?),
             None => None,
         };
+
+        if let Some(user) = user_id {
+            self.require_creator(&terminal, user, &request_id).await?;
+        }
+
         let (crop, quality, liveness) = (
             request.crop.decode(),
             request.quality.to_proto(),
@@ -338,7 +429,10 @@ impl GatewayService {
             }
         };
 
-        self.finish_audit(audit, started).await;
+        // The enrollment has happened and cannot be taken back, and a retry would be refused
+        // as a duplicate of the face just enrolled. So a lost audit event is reported loudly
+        // (`audit event could not be stored`) and the terminal still gets its answer.
+        self.audit_best_effort(audit, started, None).await;
         self.enrollments.remember(&scope, digest, &response).await;
 
         Ok(EnrollmentOutcome {
@@ -435,6 +529,9 @@ impl GatewayService {
         let request_id = meta.request_id.to_string();
         let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_id);
         let user = Uuid::parse_str(user_id).map_err(|_| fail(ApiErrorKind::InvalidRequest))?;
+
+        self.require_creator(&terminal, user, &request_id).await?;
+
         let answer: EraseResponse = self
             .bus
             .call(
@@ -457,14 +554,47 @@ impl GatewayService {
         let mut audit = self.audit(&terminal, &request_id, EventKind::Erasure);
 
         audit.user_id = user.to_string();
-        self.finish_audit(audit, started).await;
+
+        // Erasing twice is harmless and the audit event is deduplicated by its id, so when the
+        // event cannot be stored the terminal is told to try again instead of being told the
+        // erasure is on record.
+        self.audit_required(audit, started).await.map_err(fail)?;
 
         Ok(())
     }
 
+    /// A terminal may extend or erase only users it created itself. A user of the bank
+    /// channel, of another terminal, of another tenant or one that does not exist is refused
+    /// the same way, so the answer says nothing about who exists.
+    async fn require_creator(
+        &self,
+        terminal: &TerminalRecord,
+        user: Uuid,
+        request_id: &str,
+    ) -> Result<(), ApiError> {
+        let created = self
+            .directory
+            .user_created_by_terminal(terminal.tenant_id, user, terminal.id)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "user lookup failed");
+
+                ApiError::new(ApiErrorKind::TemporarilyUnavailable).for_request(request_id)
+            })?;
+
+        if created {
+            return Ok(());
+        }
+
+        self.deny(terminal, request_id, "USER_NOT_CREATED_BY_TERMINAL")
+            .await;
+
+        Err(ApiError::new(ApiErrorKind::TerminalForbidden).for_request(request_id))
+    }
+
     /// Authenticates the terminal and applies the replay and rate guards. A refusal here is
     /// also audited as `ACCESS_DENIED` when the terminal is known.
-    async fn admit(
+    pub(crate) async fn admit(
         &self,
         fingerprint: Option<&ClientCertFingerprint>,
         headers: &HeaderMap,
@@ -513,7 +643,7 @@ impl GatewayService {
         Ok((terminal, meta))
     }
 
-    fn meta(headers: &HeaderMap) -> Result<RequestMeta, ApiError> {
+    pub(crate) fn meta(headers: &HeaderMap) -> Result<RequestMeta, ApiError> {
         let invalid = || ApiError::new(ApiErrorKind::InvalidRequest);
         let request_id = header(headers, "x-request-id")
             .and_then(|v| Uuid::parse_str(v).ok())
@@ -597,7 +727,7 @@ impl GatewayService {
         }
     }
 
-    fn audit(
+    pub(crate) fn audit(
         &self,
         terminal: &TerminalRecord,
         request_id: &str,
@@ -613,19 +743,89 @@ impl GatewayService {
         }
     }
 
-    async fn finish_audit(
+    /// Publishes an audit event and waits until JetStream has stored it. The event id is
+    /// `<request_id>:<kind>` plus `stage` when one request leaves several events of a kind;
+    /// the stream drops a second event with the same id, so a retry after a lost
+    /// acknowledgement, or a retried request, never writes it twice.
+    async fn publish_audit(
         &self,
         mut event: AuditEvent,
         started: Instant,
-    ) {
+        stage: Option<&str>,
+    ) -> Result<(), MessagingError> {
         event.latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
 
-        if let Err(error) = self.bus.emit(&Subject::AUDIT_EVENT, &event).await {
-            tracing::error!(%error, "audit event could not be published");
+        let request_id = event
+            .envelope
+            .as_ref()
+            .map_or("", |envelope| envelope.request_id.as_str());
+        let kind = EventKind::try_from(event.kind)
+            .map_or("unspecified", |kind| kind.as_str_name())
+            .trim_start_matches("EVENT_KIND_")
+            .to_ascii_lowercase();
+        let event_id = match stage {
+            Some(stage) => format!("{request_id}:{kind}:{stage}"),
+            None => format!("{request_id}:{kind}"),
+        };
+        let mut attempt = 1;
+
+        loop {
+            match self
+                .bus
+                .emit_acked(&Subject::AUDIT_EVENT, &event_id, &event)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(error) if attempt < AUDIT_ATTEMPTS => {
+                    tracing::warn!(%error, event_id, attempt, "audit event not acknowledged; retrying");
+
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
         }
     }
 
-    async fn deny(
+    /// For events whose operation must not go ahead, or be reported as done, without a trace:
+    /// an unacknowledged event becomes `temporarily_unavailable`.
+    pub(crate) async fn audit_required(
+        &self,
+        event: AuditEvent,
+        started: Instant,
+    ) -> Result<(), ApiErrorKind> {
+        self.audit_required_stage(event, started, None).await
+    }
+
+    pub(crate) async fn audit_required_stage(
+        &self,
+        event: AuditEvent,
+        started: Instant,
+        stage: Option<&str>,
+    ) -> Result<(), ApiErrorKind> {
+        self.publish_audit(event, started, stage)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "audit event could not be stored; the operation is refused");
+
+                ApiErrorKind::TemporarilyUnavailable
+            })
+    }
+
+    /// For events written after something irrevocable has already happened (an enrollment, a
+    /// payment answer) and for refusals: a failure is logged as an error, never swallowed
+    /// silently, and the answer still goes out.
+    pub(crate) async fn audit_best_effort(
+        &self,
+        event: AuditEvent,
+        started: Instant,
+        stage: Option<&str>,
+    ) {
+        if let Err(error) = self.publish_audit(event, started, stage).await {
+            tracing::error!(%error, "audit event could not be stored");
+        }
+    }
+
+    pub(crate) async fn deny(
         &self,
         terminal: &TerminalRecord,
         request_id: &str,
@@ -635,7 +835,7 @@ impl GatewayService {
 
         event.reason = reason.to_owned();
 
-        self.finish_audit(event, Instant::now()).await;
+        self.audit_best_effort(event, Instant::now(), None).await;
     }
 }
 

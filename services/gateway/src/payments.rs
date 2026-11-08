@@ -1,0 +1,441 @@
+//! `POST /api/v1/payments` and `POST /api/v1/payments/{paymentId}/void`
+//! (`docs/architecture/payments.md`).
+//!
+//! The payer is never taken from the request: it is the user of an identification decision
+//! this terminal obtained, that is at most 120 s old and that no other payment has spent.
+//! The amount and the currency come from the terminal. Anything the gateway cannot prove is
+//! reported as `unknown` or `declined`, never as `approved`.
+
+use crate::SERVICE;
+use crate::decision::Refusal;
+use crate::decision::Standing;
+use crate::problem::ApiError;
+use crate::problem::ApiErrorKind;
+use crate::service::ClientCertFingerprint;
+use crate::service::GatewayService;
+use axum::http::HeaderMap;
+use facepay_messaging::MessagingError;
+use facepay_proto::Subject;
+use facepay_proto::facepay::audit::v1::AuditEvent;
+use facepay_proto::facepay::audit::v1::EventKind;
+use facepay_proto::facepay::common::v1::Envelope;
+use facepay_proto::facepay::common::v1::Outcome;
+use facepay_proto::facepay::payments::v1::DeclineReason;
+use facepay_proto::facepay::payments::v1::PaymentStatus;
+use facepay_proto::facepay::payments::v1::SaleRequest;
+use facepay_proto::facepay::payments::v1::SaleResponse;
+use facepay_proto::facepay::payments::v1::VoidRequest;
+use facepay_proto::facepay::payments::v1::VoidResponse;
+use facepay_proto::facepay::payments::v1::VoidResult;
+use facepay_store::TerminalRecord;
+use serde::Deserialize;
+use serde::Serialize;
+use std::time::Instant;
+use uuid::Uuid;
+
+const MAX_REFERENCE_CHARS: usize = 64;
+
+const CURRENCIES: [&str; 2] = ["UYU", "USD"];
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PaymentRequestJson {
+    identification_request_id: String,
+    amount: MoneyJson,
+    #[serde(default)]
+    reference: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MoneyJson {
+    minor: i64,
+    currency: String,
+}
+
+/// A payment request that passed every check.
+struct Order {
+    identification_request_id: Uuid,
+    amount_minor: i64,
+    currency: &'static str,
+    reference: String,
+}
+
+impl PaymentRequestJson {
+    fn validate(&self) -> Option<Order> {
+        let reference = self.reference.as_deref().unwrap_or_default();
+        let currency = CURRENCIES
+            .iter()
+            .find(|code| **code == self.amount.currency)?;
+
+        if self.amount.minor <= 0
+            || reference.chars().count() > MAX_REFERENCE_CHARS
+            || reference.chars().any(char::is_control)
+        {
+            return None;
+        }
+
+        Some(Order {
+            identification_request_id: Uuid::parse_str(&self.identification_request_id).ok()?,
+            amount_minor: self.amount.minor,
+            currency,
+            reference: reference.to_owned(),
+        })
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PaymentResponseJson {
+    pub(crate) request_id: String,
+    pub(crate) status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) payment_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reason: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct VoidResponseJson {
+    pub(crate) payment_id: String,
+    pub(crate) status: &'static str,
+}
+
+/// What the terminal is told about a sale, and what the audit trail records about it.
+struct SaleReport {
+    body: PaymentResponseJson,
+    audit_reason: String,
+}
+
+impl SaleReport {
+    fn new(
+        request_id: &str,
+        status: &'static str,
+        payment_id: Option<String>,
+        reason: Option<&'static str>,
+    ) -> Self {
+        let audit_reason = match reason {
+            Some(reason) => format!("SALE_{}_{}", status.to_uppercase(), reason.to_uppercase()),
+            None => format!("SALE_{}", status.to_uppercase()),
+        };
+
+        Self {
+            body: PaymentResponseJson {
+                request_id: request_id.to_owned(),
+                status,
+                payment_id,
+                reason,
+            },
+            audit_reason,
+        }
+    }
+
+    fn unknown(
+        request_id: &str,
+        payment_id: Option<String>,
+    ) -> Self {
+        Self::new(request_id, "unknown", payment_id, None)
+    }
+
+    fn unavailable(request_id: &str) -> Self {
+        Self::new(request_id, "declined", None, Some("processor_unavailable"))
+    }
+}
+
+/// The payment id of an answer, when it is one.
+fn payment_id_of(text: &str) -> Option<String> {
+    Uuid::parse_str(text).ok().map(|id| id.to_string())
+}
+
+/// The terminal's word for a decline reason. A reason the contract does not name is
+/// `not_permitted`: still a decline, never an approval.
+fn decline_name(reason: i32) -> &'static str {
+    match DeclineReason::try_from(reason) {
+        Ok(DeclineReason::InsufficientFunds) => "insufficient_funds",
+        Ok(DeclineReason::LimitExceeded) => "limit_exceeded",
+        Ok(DeclineReason::ProcessorUnavailable) => "processor_unavailable",
+        _ => "not_permitted",
+    }
+}
+
+impl GatewayService {
+    /// Charges the person a recent `matched` identification of this terminal named.
+    ///
+    /// Audit policy: the intent is stored (acknowledged by JetStream) before the processor is
+    /// asked, and the sale is refused with `temporarily_unavailable` when it cannot be, so no
+    /// money moves without a trail. The result is stored after the processor answered; a
+    /// failure there is logged as an error and the answer still goes out, because the payment
+    /// is already irrevocable.
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn pay(
+        &self,
+        fingerprint: Option<&ClientCertFingerprint>,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> Result<PaymentResponseJson, ApiError> {
+        let started = Instant::now();
+        let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
+        let request_id = meta.request_id;
+        let request_text = request_id.to_string();
+        let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_text);
+        let order = serde_json::from_slice::<PaymentRequestJson>(body)
+            .ok()
+            .and_then(|request| request.validate())
+            .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
+        let payer = match self
+            .authorise_payer(&terminal, order.identification_request_id, request_id)
+            .await
+            .map_err(fail)?
+        {
+            Ok(payer) => payer,
+            Err(refusal) => return Ok(refusal),
+        };
+
+        let intent = self.payment_event(&terminal, &request_text, Some(payer), "SALE_REQUESTED");
+
+        self.audit_required_stage(intent, started, Some("requested"))
+            .await
+            .map_err(fail)?;
+
+        let answer: Result<SaleResponse, MessagingError> = self
+            .payment_bus
+            .call(
+                &Subject::PAYMENT_SALE,
+                &SaleRequest {
+                    envelope: Some(Envelope::new(&request_text, SERVICE)),
+                    tenant_id: terminal.tenant_id.to_string(),
+                    terminal_id: terminal.id.to_string(),
+                    user_id: payer.to_string(),
+                    idempotency_key: request_text.clone(),
+                    amount_minor: order.amount_minor,
+                    currency: order.currency.to_owned(),
+                    merchant_reference: order.reference,
+                },
+            )
+            .await;
+        let report = Self::sale_report(&request_text, answer).map_err(fail)?;
+
+        tracing::info!(status = report.body.status, "payment answered");
+
+        let result =
+            self.payment_event(&terminal, &request_text, Some(payer), &report.audit_reason);
+
+        self.audit_best_effort(result, started, Some(report.body.status))
+            .await;
+
+        Ok(report.body)
+    }
+
+    /// Decides whether the payment may go ahead and who pays. The payer is the user of the
+    /// identification decision, spent here. `Ok(Err(..))` is the refusal to give the terminal;
+    /// an `Err` is an outage, in which nothing was spent that a retry cannot recognise.
+    async fn authorise_payer(
+        &self,
+        terminal: &TerminalRecord,
+        identification_request_id: Uuid,
+        request_id: Uuid,
+    ) -> Result<Result<Uuid, PaymentResponseJson>, ApiErrorKind> {
+        let request_text = request_id.to_string();
+        let standing = match self
+            .decisions
+            .inspect(
+                terminal,
+                identification_request_id,
+                request_id,
+                (self.clock)(),
+            )
+            .await?
+        {
+            Ok(standing) => standing,
+            Err(refusal) => return Ok(Err(self.refuse(terminal, &request_text, refusal).await)),
+        };
+        let payer = standing.user_id();
+
+        if matches!(standing, Standing::Fresh { .. }) {
+            if !self
+                .directory
+                .user_exists(terminal.tenant_id, payer)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "user lookup failed");
+
+                    ApiErrorKind::TemporarilyUnavailable
+                })?
+            {
+                self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
+
+                return Ok(Err(Self::declined(&request_text, "not_permitted")));
+            }
+
+            if let Err(refusal) = self
+                .decisions
+                .spend(terminal, identification_request_id, request_id, payer)
+                .await?
+            {
+                return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
+            }
+        }
+
+        Ok(Ok(payer))
+    }
+
+    /// Reverses a payment of this terminal. It needs no identification: the processor is
+    /// asked about a payment this terminal made, and the adapter refuses any other terminal's.
+    ///
+    /// Audit policy as for a sale: the intent first, and the void is refused when it cannot
+    /// be stored.
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn void(
+        &self,
+        fingerprint: Option<&ClientCertFingerprint>,
+        headers: &HeaderMap,
+        payment_id: &str,
+    ) -> Result<VoidResponseJson, ApiError> {
+        let started = Instant::now();
+        let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
+        let request_text = meta.request_id.to_string();
+        let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_text);
+        let payment =
+            Uuid::parse_str(payment_id).map_err(|_| fail(ApiErrorKind::InvalidRequest))?;
+        let intent = self.payment_event(&terminal, &request_text, None, "VOID_REQUESTED");
+
+        self.audit_required_stage(intent, started, Some("void_requested"))
+            .await
+            .map_err(fail)?;
+
+        let answer: Result<VoidResponse, MessagingError> = self
+            .payment_bus
+            .call(
+                &Subject::PAYMENT_VOID,
+                &VoidRequest {
+                    envelope: Some(Envelope::new(&request_text, SERVICE)),
+                    tenant_id: terminal.tenant_id.to_string(),
+                    terminal_id: terminal.id.to_string(),
+                    payment_id: payment.to_string(),
+                },
+            )
+            .await;
+        let status = Self::void_status(answer);
+
+        tracing::info!(status, "void answered");
+
+        let result = self.payment_event(
+            &terminal,
+            &request_text,
+            None,
+            &format!("VOID_{}", status.to_uppercase()),
+        );
+
+        self.audit_best_effort(result, started, Some(status)).await;
+
+        Ok(VoidResponseJson {
+            payment_id: payment.to_string(),
+            status,
+        })
+    }
+
+    /// An audit event of kind payment; it never carries the amount.
+    fn payment_event(
+        &self,
+        terminal: &TerminalRecord,
+        request_id: &str,
+        payer: Option<Uuid>,
+        reason: &str,
+    ) -> AuditEvent {
+        AuditEvent {
+            user_id: payer.map(|id| id.to_string()).unwrap_or_default(),
+            reason: reason.to_owned(),
+            ..self.audit(terminal, request_id, EventKind::Payment)
+        }
+    }
+
+    /// The terminal is told the decision cannot pay, and the refusal is audited with the
+    /// precise reason (`DECISION_EXPIRED`, `DECISION_USED`, `DECISION_MISMATCH`).
+    async fn refuse(
+        &self,
+        terminal: &TerminalRecord,
+        request_id: &str,
+        refusal: Refusal,
+    ) -> PaymentResponseJson {
+        self.deny(terminal, request_id, refusal.audit_reason())
+            .await;
+
+        Self::declined(request_id, "decision_invalid")
+    }
+
+    fn declined(
+        request_id: &str,
+        reason: &'static str,
+    ) -> PaymentResponseJson {
+        PaymentResponseJson {
+            request_id: request_id.to_owned(),
+            status: "declined",
+            payment_id: None,
+            reason: Some(reason),
+        }
+    }
+
+    /// Maps what came back from the adapter to the terminal's answer, per the table in
+    /// `docs/architecture/payments.md`. An `Err` is a request problem, which no money
+    /// followed.
+    fn sale_report(
+        request_id: &str,
+        answer: Result<SaleResponse, MessagingError>,
+    ) -> Result<SaleReport, ApiErrorKind> {
+        let response = match answer {
+            Ok(response) => response,
+            Err(MessagingError::NoResponders { .. }) => {
+                return Ok(SaleReport::unavailable(request_id));
+            }
+            Err(error) => {
+                tracing::error!(%error, "payment-adapter did not answer; the sale may have gone through");
+
+                return Ok(SaleReport::unknown(request_id, None));
+            }
+        };
+        let payment_id = payment_id_of(&response.payment_id);
+
+        match Outcome::try_from(response.outcome) {
+            Ok(Outcome::Ok) => Ok(match PaymentStatus::try_from(response.status) {
+                Ok(PaymentStatus::Approved) if payment_id.is_some() => {
+                    SaleReport::new(request_id, "approved", payment_id, None)
+                }
+                Ok(PaymentStatus::Declined) => SaleReport::new(
+                    request_id,
+                    "declined",
+                    payment_id,
+                    Some(decline_name(response.reason)),
+                ),
+                _ => SaleReport::unknown(request_id, payment_id),
+            }),
+            Ok(Outcome::Unavailable) => Ok(SaleReport::unavailable(request_id)),
+            Ok(Outcome::Rejected) => Err(
+                if DeclineReason::try_from(response.reason)
+                    == Ok(DeclineReason::IdempotencyConflict)
+                {
+                    ApiErrorKind::IdempotencyKeyReused
+                } else {
+                    ApiErrorKind::InvalidRequest
+                },
+            ),
+            _ => Ok(SaleReport::unknown(request_id, payment_id)),
+        }
+    }
+
+    fn void_status(answer: Result<VoidResponse, MessagingError>) -> &'static str {
+        let Ok(response) = answer else {
+            return "unknown";
+        };
+
+        if Outcome::try_from(response.outcome) != Ok(Outcome::Ok) {
+            return "unknown";
+        }
+
+        match VoidResult::try_from(response.result) {
+            Ok(VoidResult::Voided) => "voided",
+            Ok(VoidResult::VoidFailed) => "void_failed",
+            _ => "unknown",
+        }
+    }
+}

@@ -82,6 +82,9 @@ pub(crate) struct IdentificationResponseJson {
     pub(crate) decision: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) person: Option<PersonJson>,
+    /// For `matched` only: until when a payment may use this identification (RFC 3339, UTC).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) decision_expires_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]

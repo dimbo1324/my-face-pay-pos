@@ -195,6 +195,42 @@ impl Directory for PostgresDirectory {
         Ok(row.try_get("id")?)
     }
 
+    async fn create_user_for_terminal(
+        &self,
+        tenant_id: Uuid,
+        terminal_id: Uuid,
+        display_name: Option<&str>,
+    ) -> Result<Uuid, StoreError> {
+        let row = sqlx::query(
+            "INSERT INTO users (tenant_id, display_name, created_by_terminal)              VALUES ($1, $2, $3) RETURNING id",
+        )
+        .bind(tenant_id)
+        .bind(display_name)
+        .bind(terminal_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(row.try_get("id")?)
+    }
+
+    async fn user_created_by_terminal(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        terminal_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        let row = sqlx::query(
+            "SELECT 1 AS present FROM users              WHERE id = $1 AND tenant_id = $2 AND created_by_terminal = $3",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .bind(terminal_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.is_some())
+    }
+
     async fn create_template(
         &self,
         template: &NewTemplate,
@@ -288,7 +324,7 @@ impl Directory for PostgresDirectory {
         template_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, StoreError> {
         let rows = sqlx::query(
-            "SELECT id FROM templates WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active'",
+            "SELECT t.id FROM templates t JOIN users u ON u.id = t.user_id              WHERE t.tenant_id = $1 AND t.id = ANY($2) AND t.status = 'active'                AND u.status = 'active'",
         )
         .bind(tenant_id)
         .bind(template_ids)

@@ -33,6 +33,8 @@ pub fn router(service: Arc<GatewayService>) -> Router {
     Router::new()
         .route("/api/v1/identifications", post(identify))
         .route("/api/v1/enrollments", post(enroll))
+        .route("/api/v1/payments", post(pay))
+        .route("/api/v1/payments/{payment_id}/void", post(void_payment))
         .route("/api/v1/users/{user_id}", delete(erase))
         .route("/api/v1/health", get(health))
         .with_state(service)
@@ -99,6 +101,33 @@ async fn erase(
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn pay(
+    State(service): Shared,
+    fingerprint: Fingerprint,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let body = read_body(body).await?;
+    let answer = service
+        .pay(fingerprint.as_ref().map(|e| &e.0), &headers, &body)
+        .await?;
+
+    Ok(Json(answer).into_response())
+}
+
+async fn void_payment(
+    State(service): Shared,
+    fingerprint: Fingerprint,
+    headers: HeaderMap,
+    Path(payment_id): Path<String>,
+) -> Result<Response, ApiError> {
+    let answer = service
+        .void(fingerprint.as_ref().map(|e| &e.0), &headers, &payment_id)
+        .await?;
+
+    Ok(Json(answer).into_response())
 }
 
 async fn health(State(service): Shared) -> Json<HealthJson> {

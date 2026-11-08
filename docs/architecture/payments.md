@@ -211,8 +211,18 @@ Service `payment-adapter`, prefix `FACEPAY_PAYMENT_ADAPTER__`, no defaults:
 | `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                |
 | `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                          |
 
-`NatsTransport` caps every request at 5 s, so a timeout above 5000 ms has no effect until
-that constant is made configurable (`crates/facepay-messaging`).
+Optional, as in the other services: `REQUIRE_TLS`, `TLS__CA_FILE` (+ `TLS__CLIENT_CERT_FILE`,
+`TLS__CLIENT_KEY_FILE`) for NATS, `NATS_AUTH__USER`/`NATS_AUTH__PASSWORD` or
+`NATS_AUTH__CREDS_FILE`, `DATABASE_TLS__CA_FILE` (+ client certificate and key) for PostgreSQL.
+
+The adapter's NATS transport waits for a reply as long as the longest bank timeout plus one
+second (`NatsTransport::with_request_timeout`; the default is 5 s), so the bank timeouts above
+apply as configured. The gateway waits `FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS` (default 30 000)
+for the adapter and answers `unknown` after that: keep it above the bank timeouts.
+
+The gateway names an identification in `identificationRequestId`: it is the `requestId` the
+terminal got in the identification answer, and the gateway keys its decision record by
+tenant, terminal and that id (see [contracts](contracts.md)).
 
 ## Security and logging
 

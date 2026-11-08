@@ -17,7 +17,11 @@ info:
     as "not confirmed".
 
     This contract replaces the early demo contract of the Android app (`/api/v1/biometrics/verify`).
-    Payment is out of scope: a match identifies a person, it does not move money.
+    A match identifies a person; it does not move money by itself. A `matched` identification
+    carries a short-lived authorisation (`decisionExpiresAt`) that one payment of the **same
+    terminal** may spend, once, within 120 seconds (see `/api/v1/payments`). The payer is read
+    from that authorisation on the server, never from the payment request, and the terminal
+    treats anything but `approved` (and any transport error) as "not paid".
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -29,6 +33,7 @@ security:
 tags:
   - name: Identification
   - name: Enrollment
+  - name: Payment
   - name: Diagnostics
 paths:
   /api/v1/identifications:
@@ -69,8 +74,12 @@ paths:
     post:
       tags: [Enrollment]
       operationId: enroll
-      summary: Register a face for a new or existing user.
-      description: Requires a terminal with the `enroll` permission.
+      summary: Register a face for a new user, or for a user this terminal created.
+      description: >-
+        Requires a terminal with the `enroll` permission. A `userId` is accepted only for a
+        user that this same terminal created earlier; any other `userId` (a user of the bank
+        channel, of another terminal or tenant, or one that does not exist) is refused with
+        `403 terminal_forbidden`.
       parameters:
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/Nonce"
@@ -117,7 +126,11 @@ paths:
       tags: [Enrollment]
       operationId: eraseUser
       summary: Erase a user and every face template.
-      description: Requires the `enroll` permission. Idempotent.
+      description: >-
+        Requires the `enroll` permission, and only for a user this same terminal created
+        (otherwise `403 terminal_forbidden`, also for a user that does not exist). Idempotent.
+        When the audit event of the erasure cannot be stored the answer is
+        `503 temporarily_unavailable`; repeat the request.
       parameters:
         - name: userId
           in: path
@@ -135,6 +148,93 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Replayed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/payments:
+    post:
+      tags: [Payment]
+      operationId: pay
+      summary: Charge the person a recent `matched` identification of this terminal named.
+      description: |
+        `X-Request-Id` is the idempotency key. A retry with the same request id and the same
+        body returns the stored result and never charges twice, also after the 120 seconds.
+        Use a fresh `X-Nonce` for every attempt.
+
+        The identification (`identificationRequestId`) must be `matched`, obtained by this
+        terminal, at most 120 seconds old and not spent by another payment; otherwise the
+        answer is `declined` with `decision_invalid`. The identification is spent by this
+        call. Amount and currency come from the terminal. A person whose account is blocked
+        is declined with `not_permitted`.
+
+        If the audit trail cannot be written before the sale the answer is
+        `503 temporarily_unavailable`; nothing was sent to the processor, and the same request
+        id may be retried. `unknown` means the sale may have gone through: do not repeat it with
+        another request id; retry with the same one.
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentRequest"
+      responses:
+        "200":
+          description: >-
+            The payment was approved, declined or its outcome is unknown. Only `approved` means
+            money was taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Replayed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/payments/{paymentId}/void:
+    post:
+      tags: [Payment]
+      operationId: voidPayment
+      summary: Reverse an approved payment of this terminal.
+      description: >-
+        Needs no identification. Only a payment made by this terminal can be voided; for any
+        other payment id the answer is `unknown`. The audit-before-send rule of `/payments`
+        applies (`503` when the audit trail cannot be written).
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      responses:
+        "200":
+          description: The result of the void.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoidResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "409":
           $ref: "#/components/responses/Replayed"
         "429":
@@ -286,6 +386,13 @@ components:
           format: uuid
         decision:
           $ref: "#/components/schemas/Decision"
+        decisionExpiresAt:
+          type: string
+          format: date-time
+          description: >-
+            Present only when the decision is `matched`: until when a payment may spend this
+            identification (120 seconds after it was made; gateway clock, UTC). The payment
+            names the identification by this response's `requestId`.
         person:
           type: object
           description: Present only when the decision is `matched`.
@@ -304,7 +411,9 @@ components:
         userId:
           type: string
           format: uuid
-          description: Add a template to this user; omit to create a new user.
+          description: >-
+            Add a template to this user; omit to create a new user. Accepted only for a user
+            this terminal created itself (`403 terminal_forbidden` otherwise).
         displayName:
           type: string
           maxLength: 80
@@ -335,6 +444,73 @@ components:
           type: string
           format: uuid
           description: The face already belongs to this other user.
+    Money:
+      type: object
+      required: [minor, currency]
+      additionalProperties: false
+      properties:
+        minor:
+          type: integer
+          format: int64
+          exclusiveMinimum: 0
+          description: Amount in minor units (cents).
+        currency:
+          type: string
+          enum: [UYU, USD]
+    PaymentRequest:
+      type: object
+      required: [identificationRequestId, amount]
+      additionalProperties: false
+      properties:
+        identificationRequestId:
+          type: string
+          format: uuid
+          description: >-
+            The `requestId` of a `matched` identification made by this terminal. It is spent by
+            this payment.
+        amount:
+          $ref: "#/components/schemas/Money"
+        reference:
+          type: string
+          maxLength: 64
+          description: The merchant's own reference; printable characters only.
+    PaymentStatus:
+      type: string
+      enum: [approved, declined, unknown]
+    PaymentResponse:
+      type: object
+      required: [requestId, status]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        paymentId:
+          type: string
+          format: uuid
+          description: Present when the payment adapter stored the payment.
+        reason:
+          type: string
+          description: >-
+            Present with `declined`. `decision_invalid`: the identification cannot pay (unknown
+            to this terminal, expired, or spent by another payment).
+          enum:
+            - insufficient_funds
+            - not_permitted
+            - limit_exceeded
+            - decision_invalid
+            - processor_unavailable
+    VoidResponse:
+      type: object
+      required: [paymentId, status]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [voided, void_failed, unknown]
     Health:
       type: object
       required: [status, version, serverTime]
@@ -397,8 +573,11 @@ components:
             $ref: "#/components/schemas/Problem"
     Replayed:
       description: >-
-        The nonce was used before, or the timestamp is out of range (`request_replayed`); on
-        enrollment also: the `Idempotency-Key` was used with a different body (`idempotency_key_reused`).
+        The nonce was used before, or the timestamp is out of range (`request_replayed`); an
+        identification with the `X-Request-Id` of an earlier identification is also refused
+        (`request_replayed`); on enrollment also: the `Idempotency-Key` was used with a
+        different body (`idempotency_key_reused`); on a payment: the request id was used for a
+        different payment (`idempotency_key_reused`).
       content:
         application/problem+json:
           schema:

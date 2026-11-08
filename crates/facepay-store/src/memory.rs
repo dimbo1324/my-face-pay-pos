@@ -37,11 +37,35 @@ impl StoredTemplate {
     }
 }
 
+#[derive(Debug)]
+struct StoredUser {
+    tenant_id: Uuid,
+    display_name: Option<String>,
+    status: UserStatus,
+    created_by_terminal: Option<Uuid>,
+}
+
+impl StoredUser {
+    fn is_active(
+        &self,
+        tenant_id: Uuid,
+    ) -> bool {
+        self.tenant_id == tenant_id && self.status == UserStatus::Active
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UserStatus {
+    Active,
+    Blocked,
+    Erased,
+}
+
 #[derive(Debug, Default)]
 struct DirectoryState {
     terminals: HashMap<String, TerminalRecord>,
     tenants: HashMap<Uuid, TenantRecord>,
-    users: HashMap<Uuid, (Uuid, Option<String>, bool)>,
+    users: HashMap<Uuid, StoredUser>,
     templates: Vec<StoredTemplate>,
     audit: Vec<AuditRecord>,
 }
@@ -97,6 +121,23 @@ impl InMemoryDirectory {
         id
     }
 
+    /// Blocks a user the way an operator does in PostgreSQL: the user stops being active, so
+    /// identification and payments no longer accept them. Returns whether the user was found.
+    pub fn block_user(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> bool {
+        self.state.lock().is_ok_and(|mut state| {
+            state
+                .users
+                .get_mut(&user_id)
+                .filter(|user| user.tenant_id == tenant_id && user.status == UserStatus::Active)
+                .map(|user| user.status = UserStatus::Blocked)
+                .is_some()
+        })
+    }
+
     pub fn audit(&self) -> Vec<AuditRecord> {
         self.state
             .lock()
@@ -115,6 +156,29 @@ impl InMemoryDirectory {
                     .count()
             })
             .unwrap_or_default()
+    }
+}
+
+impl InMemoryDirectory {
+    fn insert_user(
+        &self,
+        tenant_id: Uuid,
+        display_name: Option<&str>,
+        created_by_terminal: Option<Uuid>,
+    ) -> Result<Uuid, StoreError> {
+        let id = Uuid::new_v4();
+
+        locked(&self.state)?.users.insert(
+            id,
+            StoredUser {
+                tenant_id,
+                display_name: display_name.map(str::to_owned),
+                status: UserStatus::Active,
+                created_by_terminal,
+            },
+        );
+
+        Ok(id)
     }
 }
 
@@ -142,8 +206,8 @@ impl Directory for InMemoryDirectory {
         Ok(locked(&self.state)?
             .users
             .get(&user_id)
-            .filter(|(tenant, _, erased)| *tenant == tenant_id && !erased)
-            .and_then(|(_, name, _)| name.clone()))
+            .filter(|user| user.is_active(tenant_id))
+            .and_then(|user| user.display_name.clone()))
     }
 
     async fn user_exists(
@@ -154,7 +218,21 @@ impl Directory for InMemoryDirectory {
         Ok(locked(&self.state)?
             .users
             .get(&user_id)
-            .is_some_and(|(tenant, _, erased)| *tenant == tenant_id && !erased))
+            .is_some_and(|user| user.is_active(tenant_id)))
+    }
+
+    async fn user_created_by_terminal(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        terminal_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        Ok(locked(&self.state)?
+            .users
+            .get(&user_id)
+            .is_some_and(|user| {
+                user.tenant_id == tenant_id && user.created_by_terminal == Some(terminal_id)
+            }))
     }
 
     async fn create_user(
@@ -162,13 +240,16 @@ impl Directory for InMemoryDirectory {
         tenant_id: Uuid,
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
-        let id = Uuid::new_v4();
+        self.insert_user(tenant_id, display_name, None)
+    }
 
-        locked(&self.state)?
-            .users
-            .insert(id, (tenant_id, display_name.map(str::to_owned), false));
-
-        Ok(id)
+    async fn create_user_for_terminal(
+        &self,
+        tenant_id: Uuid,
+        terminal_id: Uuid,
+        display_name: Option<&str>,
+    ) -> Result<Uuid, StoreError> {
+        self.insert_user(tenant_id, display_name, Some(terminal_id))
     }
 
     async fn create_template(
@@ -232,10 +313,10 @@ impl Directory for InMemoryDirectory {
         if let Some(user) = locked(&self.state)?
             .users
             .get_mut(&user_id)
-            .filter(|user| user.0 == tenant_id)
+            .filter(|user| user.tenant_id == tenant_id)
         {
-            user.1 = None;
-            user.2 = true;
+            user.display_name = None;
+            user.status = UserStatus::Erased;
         }
 
         Ok(revoked)
@@ -246,13 +327,19 @@ impl Directory for InMemoryDirectory {
         tenant_id: Uuid,
         template_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, StoreError> {
-        Ok(locked(&self.state)?
+        let state = locked(&self.state)?;
+
+        Ok(state
             .templates
             .iter()
             .filter(|stored| {
                 !stored.revoked
                     && stored.template.tenant_id == tenant_id
                     && template_ids.contains(&stored.template.id)
+                    && state
+                        .users
+                        .get(&stored.template.user_id)
+                        .is_none_or(|user| user.status != UserStatus::Blocked)
             })
             .map(|stored| stored.template.id)
             .collect())
