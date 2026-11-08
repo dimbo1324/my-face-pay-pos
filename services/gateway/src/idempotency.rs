@@ -1,13 +1,10 @@
 use crate::api::EnrollmentResponseJson;
+use crate::digest_key::DigestKey;
 use crate::problem::ApiErrorKind;
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use facepay_messaging::IdempotencyStore;
 use facepay_store::TerminalRecord;
 use serde::Deserialize;
 use serde::Serialize;
-use sha2::Digest;
-use sha2::Sha256;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -19,7 +16,10 @@ pub(crate) const IDEMPOTENCY_TTL_SECONDS: u64 = 24 * 60 * 60;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredEnrollment {
-    /// SHA-256 (base64) of the request body: a retry must repeat it exactly.
+    /// Keyed digest (HMAC-SHA-256 under the gateway's `DigestKey`) of the request body: a
+    /// retry must repeat the body exactly. An entry written by an older gateway holds an
+    /// unkeyed SHA-256 instead; it never matches, so a request that reuses such a key is
+    /// refused as a key reuse until the entry expires (at most 24 hours).
     pub(crate) request_digest: String,
     pub(crate) response: EnrollmentResponseJson,
 }
@@ -29,11 +29,15 @@ pub(crate) struct StoredEnrollment {
 /// or block another's keys, and are kept apart from the bank channel's.
 pub(crate) struct EnrollmentLedger {
     store: Arc<dyn IdempotencyStore>,
+    key: DigestKey,
 }
 
 impl EnrollmentLedger {
-    pub(crate) fn new(store: Arc<dyn IdempotencyStore>) -> Self {
-        Self { store }
+    pub(crate) fn new(
+        store: Arc<dyn IdempotencyStore>,
+        key: DigestKey,
+    ) -> Self {
+        Self { store, key }
     }
 
     pub(crate) fn scope(
@@ -46,8 +50,25 @@ impl EnrollmentLedger {
         )
     }
 
-    pub(crate) fn digest(body: &[u8]) -> String {
-        STANDARD.encode(Sha256::digest(body))
+    /// The digest to store for `body`. Failing to build one is an outage, never "no digest".
+    pub(crate) fn digest(
+        &self,
+        body: &[u8],
+    ) -> Result<String, ApiErrorKind> {
+        self.key.digest(body).ok_or_else(|| {
+            tracing::error!("the enrollment digest cannot be computed");
+
+            ApiErrorKind::TemporarilyUnavailable
+        })
+    }
+
+    /// Whether `stored` answers a request with exactly this `body`.
+    pub(crate) fn matches(
+        &self,
+        stored: &StoredEnrollment,
+        body: &[u8],
+    ) -> bool {
+        self.key.matches(body, &stored.request_digest)
     }
 
     /// The earlier answer under `scope`. An unreachable or unreadable store is an outage,
@@ -91,5 +112,94 @@ impl EnrollmentLedger {
         {
             tracing::warn!(%error, "idempotent answer could not be stored");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_messaging::InMemoryIdempotencyStore;
+    use facepay_platform::testing::TestLogging;
+
+    const SCOPE: &str = "terminal-enrollment.tenant.terminal.key";
+
+    fn ledger(key_byte: u8) -> EnrollmentLedger {
+        EnrollmentLedger::new(
+            Arc::new(InMemoryIdempotencyStore::new()),
+            DigestKey::from_bytes(vec![key_byte; DigestKey::MINIMUM_BYTES]).unwrap(),
+        )
+    }
+
+    fn response() -> EnrollmentResponseJson {
+        EnrollmentResponseJson {
+            request_id: "request".to_owned(),
+            accepted: true,
+            refusal: None,
+            user_id: Some("user".to_owned()),
+            template_id: Some("template".to_owned()),
+            duplicate_of_user_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_replay_with_the_same_body_finds_the_stored_answer() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let ledger = ledger(1);
+        let digest = ledger.digest(b"enrollment body").unwrap();
+
+        ledger.remember(SCOPE, digest, &response()).await;
+
+        let stored = ledger.recall(SCOPE).await.unwrap().unwrap();
+
+        assert!(ledger.matches(&stored, b"enrollment body"));
+        assert_eq!(stored.response, response());
+    }
+
+    #[tokio::test]
+    async fn a_replay_with_another_body_conflicts() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let ledger = ledger(1);
+        let digest = ledger.digest(b"enrollment body").unwrap();
+
+        ledger.remember(SCOPE, digest, &response()).await;
+
+        let stored = ledger.recall(SCOPE).await.unwrap().unwrap();
+
+        assert!(!ledger.matches(&stored, b"another body"));
+    }
+
+    #[tokio::test]
+    async fn the_stored_digest_is_keyed_and_leaks_no_plain_hash() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let first = ledger(1).digest(b"enrollment body").unwrap();
+        let second = ledger(2).digest(b"enrollment body").unwrap();
+
+        assert_ne!(first, second);
+        assert!(!first.contains(&base64_sha256(b"enrollment body")));
+    }
+
+    #[tokio::test]
+    async fn an_entry_with_a_plain_digest_conflicts_without_failing() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let ledger = ledger(1);
+
+        ledger
+            .remember(SCOPE, base64_sha256(b"enrollment body"), &response())
+            .await;
+
+        let stored = ledger.recall(SCOPE).await.unwrap().unwrap();
+
+        assert!(!ledger.matches(&stored, b"enrollment body"));
+    }
+
+    fn base64_sha256(body: &[u8]) -> String {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+
+        base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(body))
     }
 }

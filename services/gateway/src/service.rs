@@ -7,6 +7,7 @@ use crate::api::PersonJson;
 use crate::api::decision_name;
 use crate::decision::DECISION_VALIDITY_SECONDS;
 use crate::decision::DecisionLedger;
+use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::guard::ReplayGuard;
 use crate::idempotency::EnrollmentLedger;
@@ -146,6 +147,7 @@ impl GatewayService {
         replay: ReplayGuard,
         limiter: RateLimiter,
         clock: Clock,
+        enrollment_key: DigestKey,
     ) -> Self {
         Self {
             directory: stores.directory,
@@ -154,7 +156,7 @@ impl GatewayService {
             replay,
             limiter,
             clock,
-            enrollments: EnrollmentLedger::new(stores.idempotency),
+            enrollments: EnrollmentLedger::new(stores.idempotency, enrollment_key),
             decisions: DecisionLedger::new(stores.decisions),
         }
     }
@@ -364,10 +366,10 @@ impl GatewayService {
             .and_then(|value| Uuid::parse_str(value).ok())
             .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
         let scope = EnrollmentLedger::scope(&terminal, key);
-        let digest = EnrollmentLedger::digest(body);
+        let digest = self.enrollments.digest(body).map_err(fail)?;
 
         if let Some(first) = self.enrollments.recall(&scope).await.map_err(fail)? {
-            if first.request_digest != digest {
+            if !self.enrollments.matches(&first, body) {
                 return Err(fail(ApiErrorKind::IdempotencyKeyReused));
             }
 

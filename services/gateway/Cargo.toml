@@ -19,6 +19,7 @@ facepay-platform.workspace = true
 facepay-proto.workspace = true
 facepay-store.workspace = true
 futures.workspace = true
+hmac.workspace = true
 prost.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -32,6 +33,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tower.workspace = true
 
 [lints]

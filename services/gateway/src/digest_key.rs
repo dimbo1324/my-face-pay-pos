@@ -1,0 +1,261 @@
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use facepay_platform::Secret;
+use hmac::Hmac;
+use hmac::KeyInit;
+use hmac::Mac;
+use sha2::Sha256;
+use std::path::Path;
+use std::path::PathBuf;
+
+/// Marks a digest written by [`DigestKey`]. An entry without it (the unkeyed SHA-256 that
+/// older gateways stored) can never match.
+const DIGEST_PREFIX: &str = "hmac-sha256.v1:";
+
+#[derive(Debug, thiserror::Error)]
+pub enum DigestKeyError {
+    #[error(
+        "the enrollment digest key is not configured: set enrollment_digest_key or enrollment_digest_key_file"
+    )]
+    Missing,
+    #[error("set only one of enrollment_digest_key and enrollment_digest_key_file")]
+    Ambiguous,
+    #[error("the enrollment digest key must be at least {minimum} bytes")]
+    TooShort { minimum: usize },
+    #[error("the enrollment digest key must be standard base64")]
+    NotBase64,
+    #[error("the enrollment digest key file {path} cannot be read: {source}")]
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
+}
+
+/// The server secret that keys the digest of an enrollment body in the idempotency store.
+///
+/// The digest lets a retry be told from a different request that reuses the key. Unkeyed, it
+/// would let anyone who can read the store confirm a guessed face image, so it is an
+/// HMAC-SHA-256 under this key. The key is never logged or shown in `Debug`. Changing it
+/// makes digests that are still in the store (at most 24 hours old) stop matching: a retry
+/// of such a request is refused as a key reuse.
+pub struct DigestKey(Vec<u8>);
+
+impl DigestKey {
+    /// The shortest accepted key, the size of the SHA-256 output.
+    pub const MINIMUM_BYTES: usize = 32;
+
+    /// Wraps raw key bytes. There is no default key: callers, tests included, supply one.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, DigestKeyError> {
+        if bytes.len() < Self::MINIMUM_BYTES {
+            return Err(DigestKeyError::TooShort {
+                minimum: Self::MINIMUM_BYTES,
+            });
+        }
+
+        Ok(Self(bytes))
+    }
+
+    /// Parses a standard base64 key; surrounding whitespace (a trailing newline in a file)
+    /// is ignored.
+    pub fn from_base64(text: &str) -> Result<Self, DigestKeyError> {
+        let bytes = STANDARD
+            .decode(text.trim())
+            .map_err(|_| DigestKeyError::NotBase64)?;
+
+        Self::from_bytes(bytes)
+    }
+
+    /// Loads the key from the configured value or file; exactly one must be set.
+    #[tracing::instrument(skip_all, fields(from_file = file.is_some()))]
+    pub fn from_settings(
+        value: Option<&Secret>,
+        file: Option<&PathBuf>,
+    ) -> Result<Self, DigestKeyError> {
+        match (value, file) {
+            (Some(_), Some(_)) => Err(DigestKeyError::Ambiguous),
+            (None, None) => Err(DigestKeyError::Missing),
+            (Some(value), None) => Self::from_base64(value.expose()),
+            (None, Some(path)) => Self::from_base64(&Self::read(path)?),
+        }
+    }
+
+    fn read(path: &Path) -> Result<String, DigestKeyError> {
+        std::fs::read_to_string(path).map_err(|source| DigestKeyError::Read {
+            path: path.display().to_string(),
+            source,
+        })
+    }
+
+    fn mac(
+        &self,
+        body: &[u8],
+    ) -> Option<Hmac<Sha256>> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).ok()?;
+
+        mac.update(body);
+
+        Some(mac)
+    }
+
+    /// The stored form of the digest of `body`, or `None` if the MAC cannot be built (it
+    /// accepts every key length, so this does not happen).
+    pub(crate) fn digest(
+        &self,
+        body: &[u8],
+    ) -> Option<String> {
+        let tag = self.mac(body)?.finalize().into_bytes();
+
+        Some(format!("{DIGEST_PREFIX}{}", STANDARD.encode(tag)))
+    }
+
+    /// Whether `stored` is the digest of `body` under this key. The comparison runs in
+    /// constant time. An entry in any other format (an unkeyed digest from an older gateway)
+    /// does not match.
+    pub(crate) fn matches(
+        &self,
+        body: &[u8],
+        stored: &str,
+    ) -> bool {
+        let Some(encoded) = stored.strip_prefix(DIGEST_PREFIX) else {
+            return false;
+        };
+        let Ok(tag) = STANDARD.decode(encoded) else {
+            return false;
+        };
+
+        self.mac(body)
+            .is_some_and(|mac| mac.verify_slice(&tag).is_ok())
+    }
+}
+
+impl std::fmt::Debug for DigestKey {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter.write_str("DigestKey(<redacted>)")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+    use sha2::Digest;
+
+    fn key(byte: u8) -> DigestKey {
+        DigestKey::from_bytes(vec![byte; DigestKey::MINIMUM_BYTES]).unwrap()
+    }
+
+    #[test]
+    fn the_same_body_and_key_give_the_same_digest() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(key(1).digest(b"body"), key(1).digest(b"body"));
+    }
+
+    #[test]
+    fn another_body_gives_another_digest() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_ne!(key(1).digest(b"body"), key(1).digest(b"other"));
+    }
+
+    #[test]
+    fn another_key_gives_another_digest() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_ne!(key(1).digest(b"body"), key(2).digest(b"body"));
+    }
+
+    #[test]
+    fn a_digest_matches_its_own_body_only() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let stored = key(1).digest(b"body").unwrap();
+
+        assert!(key(1).matches(b"body", &stored));
+        assert!(!key(1).matches(b"other", &stored));
+        assert!(!key(2).matches(b"body", &stored));
+    }
+
+    #[test]
+    fn an_unkeyed_digest_of_an_older_gateway_never_matches() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let legacy = STANDARD.encode(Sha256::digest(b"body"));
+
+        assert!(!key(1).matches(b"body", &legacy));
+        assert!(!key(1).matches(b"body", ""));
+        assert!(!key(1).matches(b"body", &format!("{DIGEST_PREFIX}not base64!")));
+    }
+
+    #[test]
+    fn a_short_key_is_rejected() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let error = DigestKey::from_bytes(vec![7; DigestKey::MINIMUM_BYTES - 1]).unwrap_err();
+
+        assert!(matches!(error, DigestKeyError::TooShort { minimum: 32 }));
+        assert!(DigestKey::from_bytes(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn base64_keys_are_parsed_and_checked() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let long = STANDARD.encode([9_u8; 32]);
+        let short = STANDARD.encode([9_u8; 16]);
+
+        assert!(DigestKey::from_base64(&format!("{long}\n")).is_ok());
+        assert!(matches!(
+            DigestKey::from_base64(&short),
+            Err(DigestKeyError::TooShort { .. })
+        ));
+        assert!(matches!(
+            DigestKey::from_base64("***"),
+            Err(DigestKeyError::NotBase64)
+        ));
+    }
+
+    #[test]
+    fn settings_need_exactly_one_source() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let value = Secret::new(STANDARD.encode([5_u8; 32]));
+        let file = PathBuf::from("unused");
+
+        assert!(DigestKey::from_settings(Some(&value), None).is_ok());
+        assert!(matches!(
+            DigestKey::from_settings(None, None),
+            Err(DigestKeyError::Missing)
+        ));
+        assert!(matches!(
+            DigestKey::from_settings(Some(&value), Some(&file)),
+            Err(DigestKeyError::Ambiguous)
+        ));
+    }
+
+    #[test]
+    fn a_key_file_is_read_and_a_missing_one_fails() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("digest.key");
+
+        std::fs::write(&path, format!("{}\n", STANDARD.encode([4_u8; 32]))).unwrap();
+
+        assert!(DigestKey::from_settings(None, Some(&path)).is_ok());
+        assert!(matches!(
+            DigestKey::from_settings(None, Some(&directory.path().join("absent"))),
+            Err(DigestKeyError::Read { .. })
+        ));
+    }
+
+    #[test]
+    fn debug_output_hides_the_key() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(format!("{:?}", key(1)), "DigestKey(<redacted>)");
+    }
+}

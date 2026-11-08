@@ -28,6 +28,7 @@ facepay-store = { path = "crates/facepay-store" }
 figment = { version = "0.10.19", features = ["env", "toml"] }
 futures = "0.3.34"
 getrandom = "0.4.3"
+hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 p12-keystore = { version = "0.4.1", default-features = false }
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }

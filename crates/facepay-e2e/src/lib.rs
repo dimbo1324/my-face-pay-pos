@@ -38,6 +38,7 @@ use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::Directory;
 use facepay_store::VectorIndex;
+use gateway::DigestKey;
 use gateway::GatewayService;
 use gateway::GatewayStores;
 use gateway::RateLimiter;
@@ -156,6 +157,8 @@ impl Stack {
             ReplayGuard::new(parts.nonces, 60),
             RateLimiter::new(parts.rate_limit, Duration::from_secs(60)),
             Arc::new(move || clock_for_service.load(Ordering::SeqCst)),
+            DigestKey::from_bytes(vec![0x5a; DigestKey::MINIMUM_BYTES])
+                .expect("a 32-byte key is long enough"),
         );
 
         Self {
