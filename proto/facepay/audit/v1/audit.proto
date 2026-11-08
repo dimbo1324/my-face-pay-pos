@@ -14,6 +14,10 @@ enum EventKind {
   EVENT_KIND_ERASURE = 4;
   // Rejected before reaching a service: unknown terminal, replayed nonce, rate limit.
   EVENT_KIND_ACCESS_DENIED = 5;
+  // A sale or a void a terminal asked the payment adapter for; `reason` names the step and
+  // the result (for example "SALE_REQUESTED", "SALE_APPROVED", "VOID_VOIDED"), `user_id` is the
+  // payer the identification decision named. Never carries the amount.
+  EVENT_KIND_PAYMENT = 6;
 }
 
 // One audited event, published to the JetStream stream `AUDIT` on `facepay.audit.v1.event`.
