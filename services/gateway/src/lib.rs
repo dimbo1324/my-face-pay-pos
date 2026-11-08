@@ -242,6 +242,7 @@ async fn open_service(
         GatewayStores {
             directory: directory.clone(),
             idempotency: Arc::new(idempotency),
+            enrollment_digest_key: enrollment_key,
             decisions: Arc::new(decisions),
         },
         facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
@@ -250,7 +251,6 @@ async fn open_service(
         ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
         clock.clone(),
-        enrollment_key,
     )
     .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
     .with_payment_bus(facepay_messaging::Bus::new(Arc::new(

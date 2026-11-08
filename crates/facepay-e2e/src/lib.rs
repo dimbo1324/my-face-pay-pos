@@ -151,14 +151,14 @@ impl Stack {
             GatewayStores {
                 directory: parts.directory,
                 idempotency: Arc::new(InMemoryIdempotencyStore::new()),
+                enrollment_digest_key: DigestKey::from_bytes(vec![0x5a; DigestKey::MINIMUM_BYTES])
+                    .expect("a 32-byte key is long enough"),
                 decisions: Arc::new(InMemoryDecisionStore::new()),
             },
             Bus::new(parts.transport),
             ReplayGuard::new(parts.nonces, 60),
             RateLimiter::new(parts.rate_limit, Duration::from_secs(60)),
             Arc::new(move || clock_for_service.load(Ordering::SeqCst)),
-            DigestKey::from_bytes(vec![0x5a; DigestKey::MINIMUM_BYTES])
-                .expect("a 32-byte key is long enough"),
         );
 
         Self {

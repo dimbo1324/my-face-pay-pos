@@ -100,6 +100,9 @@ pub(crate) struct RequestMeta {
 pub struct GatewayStores {
     pub directory: Arc<dyn Directory>,
     pub idempotency: Arc<dyn IdempotencyStore>,
+    /// Keys the body digest kept in `idempotency`, so the store alone cannot confirm a guess.
+    /// There is no default; the caller supplies it.
+    pub enrollment_digest_key: DigestKey,
     pub decisions: Arc<dyn DecisionStore>,
 }
 
@@ -147,7 +150,6 @@ impl GatewayService {
         replay: ReplayGuard,
         limiter: RateLimiter,
         clock: Clock,
-        enrollment_key: DigestKey,
     ) -> Self {
         Self {
             directory: stores.directory,
@@ -156,7 +158,7 @@ impl GatewayService {
             replay,
             limiter,
             clock,
-            enrollments: EnrollmentLedger::new(stores.idempotency, enrollment_key),
+            enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
             decisions: DecisionLedger::new(stores.decisions),
         }
     }
