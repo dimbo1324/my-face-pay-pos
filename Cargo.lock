@@ -5392,6 +5392,7 @@ dependencies = [
  "p12-keystore",
  "proc-macro2",
  "rcgen",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.1",

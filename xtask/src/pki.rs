@@ -56,9 +56,12 @@ const PASSWORD_LENGTH: usize = 24;
 const USAGE: &str = "\
 Usage: cargo xtask pki <command>
 
-  init [--force]                       dev root CA -> out/pki/ca.crt, ca.key
-  server <name> [--san HOST_OR_IP]...  server certificate -> server-<name>.crt, .key
-  terminal <id>                        client certificate -> terminal-<id>.crt, .key, .p12
+  init [--force]                       dev CAs -> ca.crt, ca.key (services) and
+                                       terminal-ca.crt, terminal-ca.key (terminals)
+  server <name> [--san HOST_OR_IP]...  service certificate (serverAuth + clientAuth, signed by ca)
+                                       -> server-<name>.crt, .key
+  terminal <id>                        client certificate (clientAuth only, signed by terminal-ca)
+                                       -> terminal-<id>.crt, .key, .p12
   pin <file.crt>                       Android pin: sha256/<base64 of the SPKI SHA-256>
   show <file.crt>                      subject, SANs, validity, fingerprint
 
@@ -365,18 +368,62 @@ impl IssuedCertificate {
     }
 }
 
-/// The dev root CA: certificate parsed from `ca.crt` plus the key from `ca.key`.
+/// Which dev CA signs what. The two never sign for each other, so a certificate that a
+/// service uses to log in to NATS or PostgreSQL can never pass as a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AuthorityRole {
+    /// `ca.crt`: signs the service certificates; clients trust it for server identity.
+    Service,
+    /// `terminal-ca.crt`: signs terminal client certificates; it is the only trust anchor
+    /// of the gateway's `tls.client_ca_file`.
+    Terminal,
+}
+
+impl AuthorityRole {
+    const ALL: [Self; 2] = [Self::Service, Self::Terminal];
+
+    fn certificate_file(self) -> &'static str {
+        match self {
+            Self::Service => "ca.crt",
+            Self::Terminal => "terminal-ca.crt",
+        }
+    }
+
+    fn key_file(self) -> &'static str {
+        match self {
+            Self::Service => "ca.key",
+            Self::Terminal => "terminal-ca.key",
+        }
+    }
+
+    fn common_name(self) -> &'static str {
+        match self {
+            Self::Service => "FacePay Dev Root CA",
+            Self::Terminal => "FacePay Dev Terminal CA",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Service => "dev service CA",
+            Self::Terminal => "dev terminal CA",
+        }
+    }
+}
+
+/// A dev CA: certificate parsed from its `.crt` plus the key from its `.key`.
 struct Authority {
+    role: AuthorityRole,
     issuer: Issuer<'static, KeyPair>,
     certificate_der: Vec<u8>,
 }
 
 impl Authority {
-    fn generate() -> anyhow::Result<IssuedCertificate> {
+    fn generate(role: AuthorityRole) -> anyhow::Result<IssuedCertificate> {
         let mut name = DistinguishedName::new();
 
         name.push(DnType::OrganizationName, "FacePay POS (development only)");
-        name.push(DnType::CommonName, "FacePay Dev Root CA");
+        name.push(DnType::CommonName, role.common_name());
 
         let mut params = CertificateParams::default();
 
@@ -393,33 +440,64 @@ impl Authority {
         Ok(IssuedCertificate { certificate, key })
     }
 
-    fn load(store: &PkiStore) -> anyhow::Result<Self> {
-        let certificate_pem = store.read_text("ca.crt")?;
-        let key = KeyPair::from_pem(&store.read_text("ca.key")?)
-            .context("out/pki/ca.key is not a PEM private key")?;
-        let certificate_der = CertificateFile::from_pem_text(&certificate_pem)
-            .context("out/pki/ca.crt is not a PEM certificate")?
+    fn load(
+        store: &PkiStore,
+        role: AuthorityRole,
+    ) -> anyhow::Result<Self> {
+        Self::from_pem(
+            role,
+            &store.read_text(role.certificate_file())?,
+            &store.read_text(role.key_file())?,
+        )
+    }
+
+    fn from_pem(
+        role: AuthorityRole,
+        certificate_pem: &str,
+        key_pem: &str,
+    ) -> anyhow::Result<Self> {
+        let key = KeyPair::from_pem(key_pem)
+            .with_context(|| format!("out/pki/{} is not a PEM private key", role.key_file()))?;
+        let certificate_der = CertificateFile::from_pem_text(certificate_pem)
+            .with_context(|| {
+                format!(
+                    "out/pki/{} is not a PEM certificate",
+                    role.certificate_file()
+                )
+            })?
             .der;
-        let issuer = Issuer::from_ca_cert_pem(&certificate_pem, key)
-            .context("out/pki/ca.crt cannot be used as an issuer")?;
+        let issuer = Issuer::from_ca_cert_pem(certificate_pem, key).with_context(|| {
+            format!(
+                "out/pki/{} cannot be used as an issuer",
+                role.certificate_file()
+            )
+        })?;
 
         Ok(Self {
+            role,
             issuer,
             certificate_der,
         })
     }
 
+    /// A service certificate is both a TLS server certificate and the client certificate the
+    /// service presents to NATS and PostgreSQL, hence both extended key usages.
     fn issue_server(
         &self,
         name: &Label,
         sans: Vec<String>,
     ) -> anyhow::Result<IssuedCertificate> {
+        self.require(AuthorityRole::Service)?;
+
         let mut params = CertificateParams::new(sans).context("invalid --san value")?;
 
         params
             .distinguished_name
             .push(DnType::CommonName, name.as_str());
-        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        params.extended_key_usages = vec![
+            ExtendedKeyUsagePurpose::ServerAuth,
+            ExtendedKeyUsagePurpose::ClientAuth,
+        ];
 
         self.sign(params)
     }
@@ -428,6 +506,8 @@ impl Authority {
         &self,
         id: &Label,
     ) -> anyhow::Result<IssuedCertificate> {
+        self.require(AuthorityRole::Terminal)?;
+
         let mut params = CertificateParams::default();
         let mut name = DistinguishedName::new();
 
@@ -436,6 +516,20 @@ impl Authority {
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
 
         self.sign(params)
+    }
+
+    fn require(
+        &self,
+        role: AuthorityRole,
+    ) -> anyhow::Result<()> {
+        if self.role != role {
+            bail!(
+                "the {} cannot issue this kind of certificate",
+                self.role.description()
+            );
+        }
+
+        Ok(())
     }
 
     fn sign(
@@ -652,21 +746,60 @@ impl<'a> Pki<'a> {
         &self,
         force: bool,
     ) -> anyhow::Result<()> {
-        self.store
-            .refuse_overwrite(&["ca.crt".to_owned(), "ca.key".to_owned()], force)?;
+        let mut created = 0;
 
-        let ca = Authority::generate()?;
+        for role in AuthorityRole::ALL {
+            let names = [
+                role.certificate_file().to_owned(),
+                role.key_file().to_owned(),
+            ];
+            let present = names
+                .iter()
+                .filter(|name| self.store.file(name).exists())
+                .count();
+
+            if present == names.len() && !force {
+                self.workspace.log(&format!(
+                    "{} already exists, kept: {}",
+                    role.description(),
+                    self.store.shown(&self.store.file(role.certificate_file()))
+                ));
+
+                continue;
+            }
+
+            self.store.refuse_overwrite(&names, force)?;
+            self.create_authority(role)?;
+            created += 1;
+        }
+
+        if created == 0 {
+            bail!("both CAs already exist; pass --force to replace them and every certificate");
+        }
+
+        Ok(())
+    }
+
+    fn create_authority(
+        &self,
+        role: AuthorityRole,
+    ) -> anyhow::Result<()> {
+        let ca = Authority::generate(role)?;
         let certificate = self
             .store
-            .write_public("ca.crt", ca.certificate_pem().as_bytes())?;
-        let key = self.store.write_secret("ca.key", ca.key_pem().as_bytes())?;
+            .write_public(role.certificate_file(), ca.certificate_pem().as_bytes())?;
+        let key = self
+            .store
+            .write_secret(role.key_file(), ca.key_pem().as_bytes())?;
 
         self.workspace.log(&format!(
-            "dev root CA (ECDSA P-256, {CA_VALIDITY_DAYS} days) written:"
+            "{} (ECDSA P-256, {CA_VALIDITY_DAYS} days) written:",
+            role.description()
         ));
         self.report_files(&[&certificate, &key]);
         self.workspace.log(&format!(
-            "CA fingerprint (SHA-256 of DER): {}",
+            "{} fingerprint (SHA-256 of DER): {}",
+            role.description(),
             Self::fingerprint_of(&ca.certificate)
         ));
 
@@ -689,7 +822,7 @@ impl<'a> Pki<'a> {
         self.store
             .refuse_overwrite(&[format!("{stem}.crt"), format!("{stem}.key")], force)?;
 
-        let authority = Authority::load(&self.store)?;
+        let authority = Authority::load(&self.store, AuthorityRole::Service)?;
         let issued = authority.issue_server(name, sans.clone())?;
         let certificate = self
             .store
@@ -699,14 +832,15 @@ impl<'a> Pki<'a> {
             .write_secret(&format!("{stem}.key"), issued.key_pem().as_bytes())?;
 
         self.workspace.log(&format!(
-            "server certificate (serverAuth, {LEAF_VALIDITY_DAYS} days) written:"
+            "service certificate (serverAuth + clientAuth, {LEAF_VALIDITY_DAYS} days) written:"
         ));
         self.report_files(&[&certificate, &key]);
         self.workspace
             .log(&format!("subject alternative names: {}", sans.join(", ")));
         self.workspace.log(&format!(
-            "clients must trust {}",
-            self.store.shown(&self.store.file("ca.crt"))
+            "clients must trust {}; never give it to the gateway as tls.client_ca_file",
+            self.store
+                .shown(&self.store.file(AuthorityRole::Service.certificate_file()))
         ));
 
         Ok(())
@@ -729,7 +863,7 @@ impl<'a> Pki<'a> {
             force,
         )?;
 
-        let authority = Authority::load(&self.store)?;
+        let authority = Authority::load(&self.store, AuthorityRole::Terminal)?;
         let issued = authority.issue_terminal(id)?;
         let password = PasswordGenerator::generate()?;
         let archive = Self::pkcs12(&stem, &issued, &authority, &password)?;
@@ -750,6 +884,11 @@ impl<'a> Pki<'a> {
         self.report_files(&[&certificate, &key, &archive, &password]);
         self.workspace
             .log("the .p12 password is stored in the .password file and is not printed");
+        self.workspace.log(&format!(
+            "the gateway's tls.client_ca_file must be {}",
+            self.store
+                .shown(&self.store.file(AuthorityRole::Terminal.certificate_file()))
+        ));
 
         let fingerprint = Self::fingerprint_of(&issued.certificate);
 
@@ -857,3 +996,6 @@ impl<'a> Pki<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
