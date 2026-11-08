@@ -32,7 +32,7 @@ Work is split among agents on separate branches; the lead reviews and merges.
 ## Review and integration
 
 [+] Security and quality review of every branch (findings in threat-model.md 7.3)
-[-] Fixes of the review: M1 (decision retry path), M3 (audit event id uniqueness), L2 (payment timeout vs TLS idle timeout), L4 (amount in the Android log), part of L5 (`with_fingerprint` gating): fix in progress on `fix/s7-review-findings`
+[+] Fixes of the review: M1 (decision retry path), M3 (audit event id uniqueness), L2 (payment timeout vs TLS idle timeout), L4 (amount in the Android log), part of L5 (`with_fingerprint` gating); no tests for them yet
 [-] cargo xtask gate on the integration branch: run by the lead (not run in this documentation pass)
 [-] Merge into main: waiting for the lead
 [-] Push to origin/main: waiting for the owner
