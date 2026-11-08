@@ -13,7 +13,7 @@ use futures::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -110,6 +110,7 @@ pub struct NatsTransport {
     client: async_nats::Client,
     jetstream: jetstream::Context,
     ack_timeout: Duration,
+    request_timeout: Duration,
 }
 
 impl std::fmt::Debug for NatsTransport {
@@ -127,7 +128,20 @@ impl NatsTransport {
             jetstream: Self::jetstream_context(&client, ACK_TIMEOUT),
             client,
             ack_timeout: ACK_TIMEOUT,
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
         }
+    }
+
+    /// Changes how long [`Transport::request`] waits for the reply (5 s by default). A caller
+    /// whose peer legitimately works longer, such as the payment adapter waiting for a bank,
+    /// needs a transport with a timeout above the peer's own.
+    #[must_use]
+    pub fn with_request_timeout(
+        mut self,
+        timeout: Duration,
+    ) -> Self {
+        self.request_timeout = timeout;
+        self
     }
 
     /// Changes how long [`Transport::publish_acked`] waits for the acknowledgement.
@@ -243,7 +257,7 @@ impl Transport for NatsTransport {
     ) -> Result<Bytes, MessagingError> {
         let request = self.client.request(subject.to_owned(), payload);
 
-        match tokio::time::timeout(REQUEST_TIMEOUT, request).await {
+        match tokio::time::timeout(self.request_timeout, request).await {
             Ok(Ok(message)) => Ok(message.payload),
             Ok(Err(error)) if error.kind() == async_nats::RequestErrorKind::NoResponders => {
                 Err(MessagingError::NoResponders {
