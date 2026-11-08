@@ -47,6 +47,10 @@ use std::sync::Arc;
 
 pub const SERVICE: &str = "payment-adapter";
 
+/// How much longer the transport waits than the bank timeout of one call, so that the
+/// configured bank timeout, which the processor enforces itself, is the one that decides.
+const BANK_TIMEOUT_MARGIN: std::time::Duration = std::time::Duration::from_secs(1);
+
 impl ServiceConfig {
     /// The processor the configuration asks for, or why it cannot be had.
     pub fn processor(
@@ -78,10 +82,32 @@ pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let transport =
-        facepay_messaging::NatsTransport::new(facepay_messaging::connect(&config.nats_url).await?);
+    let transport = facepay_messaging::NatsTransport::new(
+        facepay_messaging::connect_with(
+            facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
+                .tls(config.tls.clone())
+                .auth(config.nats_auth.clone())
+                .require_tls(config.require_tls)
+                .client_name(SERVICE),
+        )
+        .await?,
+    );
+    let transport = match (config.processor_mode, &config.bank) {
+        (ProcessorMode::Bank, Some(bank)) => {
+            bank.validate()?;
+
+            transport.with_request_timeout(bank.longest_timeout() + BANK_TIMEOUT_MARGIN)
+        }
+        _ => transport,
+    };
     let processor = config.processor(Arc::new(transport.clone()))?;
-    let store = facepay_store::PostgresDirectory::connect(config.database_url.expose()).await?;
+    let store = facepay_store::PostgresDirectory::connect_with(
+        config.database_url.expose(),
+        &facepay_store::PostgresSecurity::new()
+            .tls(config.database_tls.clone())
+            .require_tls(config.require_tls),
+    )
+    .await?;
     let engine = Arc::new(PaymentEngine::new(Arc::new(store), processor));
 
     for (subject, handler) in handlers(&engine) {

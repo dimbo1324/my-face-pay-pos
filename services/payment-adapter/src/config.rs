@@ -8,6 +8,17 @@ pub struct ServiceConfig {
     pub nats_url: String,
     pub database_url: facepay_platform::Secret,
     pub processor_mode: ProcessorMode,
+    /// Demand TLS on every link; without it the optional blocks below decide.
+    #[serde(default)]
+    pub require_tls: bool,
+    /// CA and client certificate for NATS (`FACEPAY_PAYMENT_ADAPTER__TLS__*`).
+    #[serde(default)]
+    pub tls: Option<facepay_platform::TlsClientConfig>,
+    #[serde(default)]
+    pub nats_auth: Option<facepay_messaging::NatsAuth>,
+    /// CA and client certificate for PostgreSQL (`...__DATABASE_TLS__*`).
+    #[serde(default)]
+    pub database_tls: Option<facepay_platform::TlsClientConfig>,
     /// Required when `processor_mode` is `bank`
     /// (`FACEPAY_PAYMENT_ADAPTER__BANK__SALE_SUBJECT`, and so on).
     pub bank: Option<BankConfig>,
@@ -106,6 +117,14 @@ impl BankConfig {
 
     pub fn status_timeout(&self) -> Duration {
         Duration::from_millis(self.status_timeout_ms)
+    }
+
+    /// The longest of the three timeouts: the NATS request timeout of the adapter's transport
+    /// must not be shorter, or the shorter one silently wins.
+    pub fn longest_timeout(&self) -> Duration {
+        self.sale_timeout()
+            .max(self.void_timeout())
+            .max(self.status_timeout())
     }
 
     fn is_plain_subject(subject: &str) -> bool {
