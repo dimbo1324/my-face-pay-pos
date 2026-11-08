@@ -744,9 +744,12 @@ impl GatewayService {
     }
 
     /// Publishes an audit event and waits until JetStream has stored it. The event id is
-    /// `<request_id>:<kind>` plus `stage` when one request leaves several events of a kind;
-    /// the stream drops a second event with the same id, so a retry after a lost
-    /// acknowledgement, or a retried request, never writes it twice.
+    /// `<server uuid>:<kind>` plus `stage` when one request leaves several events of a kind.
+    /// The UUID is minted here, never taken from the terminal: the stream drops a second event
+    /// with the same id, and a terminal that repeats its `X-Request-Id` must not be able to
+    /// make the gateway lose the audit trail of the repeat. The retry inside this call reuses
+    /// the id, so a lost acknowledgement never writes the event twice. The terminal's request
+    /// id stays in the event envelope for correlation.
     async fn publish_audit(
         &self,
         mut event: AuditEvent,
@@ -755,17 +758,14 @@ impl GatewayService {
     ) -> Result<(), MessagingError> {
         event.latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
 
-        let request_id = event
-            .envelope
-            .as_ref()
-            .map_or("", |envelope| envelope.request_id.as_str());
+        let server_id = Uuid::new_v4();
         let kind = EventKind::try_from(event.kind)
             .map_or("unspecified", |kind| kind.as_str_name())
             .trim_start_matches("EVENT_KIND_")
             .to_ascii_lowercase();
         let event_id = match stage {
-            Some(stage) => format!("{request_id}:{kind}:{stage}"),
-            None => format!("{request_id}:{kind}"),
+            Some(stage) => format!("{server_id}:{kind}:{stage}"),
+            None => format!("{server_id}:{kind}"),
         };
         let mut attempt = 1;
 
