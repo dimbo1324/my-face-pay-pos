@@ -9,6 +9,7 @@ compile_error!("the `demo` feature serves a demo page and is allowed in debug bu
 mod api;
 mod bank;
 mod decision;
+mod digest_key;
 mod guard;
 mod idempotency;
 mod payments;
@@ -33,6 +34,8 @@ pub use bank::FailureThrottle;
 pub use bank::ListenAddress;
 pub use bank::ListenError;
 pub use bank::bank_router;
+pub use digest_key::DigestKey;
+pub use digest_key::DigestKeyError;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
 pub use problem::ApiError;
@@ -105,6 +108,15 @@ pub struct ServiceConfig {
     /// The bank channel; absent means the channel is off.
     #[serde(default)]
     pub bank: Option<BankConfig>,
+    /// Key of the enrollment-body digest kept in the idempotency store
+    /// (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY`): standard base64 of at least 32 random bytes,
+    /// for example `openssl rand -base64 32`. Required; give either this or the file below.
+    #[serde(default)]
+    pub enrollment_digest_key: Option<facepay_platform::Secret>,
+    /// File with the same base64 key (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY_FILE`), for
+    /// secrets mounted as files.
+    #[serde(default)]
+    pub enrollment_digest_key_file: Option<std::path::PathBuf>,
 }
 
 const fn default_payment_timeout_ms() -> u64 {
@@ -124,6 +136,10 @@ pub async fn run(
     use std::sync::Arc;
 
     let access = terminal::TerminalAccess::from_config(&config)?;
+    let enrollment_key = DigestKey::from_settings(
+        config.enrollment_digest_key.as_ref(),
+        config.enrollment_digest_key_file.as_ref(),
+    )?;
 
     if !PAYMENT_TIMEOUT_RANGE_MS.contains(&config.payment_timeout_ms) {
         return Err(format!(
@@ -156,7 +172,7 @@ pub async fn run(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
     });
-    let (service, directory) = open_service(&config, &client, &clock).await?;
+    let (service, directory) = open_service(&config, &client, &clock, enrollment_key).await?;
     let bank = match config.bank {
         Some(bank) => Some(BankChannel::start(bank, directory, client, clock).await?),
         None => None,
@@ -186,6 +202,7 @@ async fn open_service(
     config: &ServiceConfig,
     client: &async_nats::Client,
     clock: &Clock,
+    enrollment_key: DigestKey,
 ) -> Result<
     (
         GatewayService,
@@ -225,6 +242,7 @@ async fn open_service(
         GatewayStores {
             directory: directory.clone(),
             idempotency: Arc::new(idempotency),
+            enrollment_digest_key: enrollment_key,
             decisions: Arc::new(decisions),
         },
         facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(

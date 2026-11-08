@@ -7,6 +7,7 @@ use crate::api::PersonJson;
 use crate::api::decision_name;
 use crate::decision::DECISION_VALIDITY_SECONDS;
 use crate::decision::DecisionLedger;
+use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::guard::ReplayGuard;
 use crate::idempotency::EnrollmentLedger;
@@ -99,6 +100,9 @@ pub(crate) struct RequestMeta {
 pub struct GatewayStores {
     pub directory: Arc<dyn Directory>,
     pub idempotency: Arc<dyn IdempotencyStore>,
+    /// Keys the body digest kept in `idempotency`, so the store alone cannot confirm a guess.
+    /// There is no default; the caller supplies it.
+    pub enrollment_digest_key: DigestKey,
     pub decisions: Arc<dyn DecisionStore>,
 }
 
@@ -154,7 +158,7 @@ impl GatewayService {
             replay,
             limiter,
             clock,
-            enrollments: EnrollmentLedger::new(stores.idempotency),
+            enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
             decisions: DecisionLedger::new(stores.decisions),
         }
     }
@@ -364,10 +368,10 @@ impl GatewayService {
             .and_then(|value| Uuid::parse_str(value).ok())
             .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
         let scope = EnrollmentLedger::scope(&terminal, key);
-        let digest = EnrollmentLedger::digest(body);
+        let digest = self.enrollments.digest(body).map_err(fail)?;
 
         if let Some(first) = self.enrollments.recall(&scope).await.map_err(fail)? {
-            if first.request_digest != digest {
+            if !self.enrollments.matches(&first, body) {
                 return Err(fail(ApiErrorKind::IdempotencyKeyReused));
             }
 

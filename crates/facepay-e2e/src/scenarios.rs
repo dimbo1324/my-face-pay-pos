@@ -54,6 +54,21 @@ pub async fn journey(stack: &Stack) -> Vec<&'static str> {
         "an idempotent retry returns the first result"
     );
 
+    let reused = stack
+        .send(
+            "POST",
+            "/api/v1/enrollments",
+            &enroller,
+            Some(Stack::face_body(7, 0, "live")),
+        )
+        .await;
+
+    assert_eq!(
+        (reused.status, code(&reused)),
+        (StatusCode::CONFLICT, "idempotency_key_reused"),
+        "the same key with another body is refused"
+    );
+
     let regular = Call::from(REGULAR_TERMINAL);
     let known = stack
         .send(

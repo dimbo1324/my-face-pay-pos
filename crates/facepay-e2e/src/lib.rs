@@ -38,6 +38,7 @@ use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::Directory;
 use facepay_store::VectorIndex;
+use gateway::DigestKey;
 use gateway::GatewayService;
 use gateway::GatewayStores;
 use gateway::RateLimiter;
@@ -150,6 +151,8 @@ impl Stack {
             GatewayStores {
                 directory: parts.directory,
                 idempotency: Arc::new(InMemoryIdempotencyStore::new()),
+                enrollment_digest_key: DigestKey::from_bytes(vec![0x5a; DigestKey::MINIMUM_BYTES])
+                    .expect("a 32-byte key is long enough"),
                 decisions: Arc::new(InMemoryDecisionStore::new()),
             },
             Bus::new(parts.transport),
