@@ -21,10 +21,12 @@ use facepay_messaging::IdempotencyStore;
 use facepay_messaging::KvDecisionStore;
 use facepay_messaging::KvIdempotencyStore;
 use facepay_messaging::KvNonceStore;
+use facepay_messaging::KvOutboxStore;
 use facepay_messaging::MessagingError;
 use facepay_messaging::NatsAuth;
 use facepay_messaging::NatsTransport;
 use facepay_messaging::NonceStore;
+use facepay_messaging::OutboxStore;
 use facepay_messaging::Transport;
 use facepay_platform::Secret;
 use facepay_platform::ShutdownSignal;
@@ -297,6 +299,21 @@ async fn every_service_completes_its_real_flow_under_its_permissions() {
         decisions.consume("d-1", b"receipt".to_vec()).await.unwrap(),
         facepay_messaging::Consumption::Taken
     ));
+
+    let outbox = KvOutboxStore::open(gateway.client.clone(), 1)
+        .await
+        .expect("gateway opens the audit outbox bucket");
+
+    outbox.put("event-1", b"audit".to_vec()).await.unwrap();
+
+    let page = outbox.pending(10).await.unwrap();
+
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].id, "event-1");
+
+    outbox.remove("event-1").await.unwrap();
+
+    assert_eq!(outbox.pending(10).await.unwrap().total, 0);
 
     // Request-reply on a backend subject: the responder has no inbox grant at all.
     let identity_transport = NatsTransport::new(identity.client.clone());
