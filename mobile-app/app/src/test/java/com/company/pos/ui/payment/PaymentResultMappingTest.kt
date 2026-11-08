@@ -98,6 +98,16 @@ class PaymentPhasePresentationTest {
     }
 
     @Test
+    fun `resuming shows its own status, a full accent ring and no cue`() {
+        assertEquals(R.string.phase_resuming_title, ScanStatus.of(Phase.Resuming).title)
+        assertEquals(R.string.phase_resuming_subtitle, ScanStatus.of(Phase.Resuming).subtitle)
+        assertEquals(ScanStatus.Tone.ACTIVE, ScanStatus.of(Phase.Resuming).tone)
+        assertEquals(1f, ScanGeometry.progress(Phase.Resuming))
+        assertEquals(NightPosColors.accent, ScanGeometry.ringColor(Phase.Resuming, NightPosColors))
+        assertNull(PhaseCues.cueFor(null, Phase.Resuming))
+    }
+
+    @Test
     fun `the scan ring is full and coloured for the payment phases`() {
         val c = NightPosColors
 

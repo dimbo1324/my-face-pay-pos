@@ -62,6 +62,8 @@
     <string name="phase_paying_subtitle">Дождитесь подтверждения</string>
     <string name="phase_voiding_title">Отменяем платёж…</string>
     <string name="phase_voiding_subtitle">Дождитесь подтверждения</string>
+    <string name="phase_resuming_title">Восстанавливаем платёж…</string>
+    <string name="phase_resuming_subtitle">Прошлая оплата не подтверждена. Проверяем её статус, подождите</string>
     <string name="action_void">Отменить платёж</string>
     <string name="voided_title">Платёж отменён</string>
     <string name="voided_subtitle">Списание отменено. Реф. %1$s</string>

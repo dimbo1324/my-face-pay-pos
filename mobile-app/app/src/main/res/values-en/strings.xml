@@ -62,6 +62,8 @@
     <string name="phase_paying_subtitle">Wait for the confirmation</string>
     <string name="phase_voiding_title">Voiding the payment…</string>
     <string name="phase_voiding_subtitle">Wait for the confirmation</string>
+    <string name="phase_resuming_title">Recovering the payment…</string>
+    <string name="phase_resuming_subtitle">A sale was left unconfirmed. Checking its status, please wait</string>
     <string name="action_void">Void</string>
     <string name="voided_title">Payment voided</string>
     <string name="voided_subtitle">The charge was cancelled. Ref. %1$s</string>

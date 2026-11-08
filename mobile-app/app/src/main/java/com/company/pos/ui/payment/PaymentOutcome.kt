@@ -24,11 +24,16 @@ object PaymentOutcome {
     fun toPhase(
         outcome: SaleOutcome,
         customer: CustomerReference,
+    ): PaymentUiState.Phase = toPhase(outcome, customer.displayName)
+
+    fun toPhase(
+        outcome: SaleOutcome,
+        displayName: String?,
     ): PaymentUiState.Phase =
         when (outcome) {
             is SaleOutcome.Approved -> {
                 PaymentUiState.Phase.Success(
-                    displayName = customer.displayName,
+                    displayName = displayName,
                     reference = outcome.paymentId.shortReference,
                 )
             }

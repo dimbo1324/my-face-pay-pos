@@ -22,7 +22,11 @@ class MainActivity : ComponentActivity() {
     private val container by lazy { (application as PosApplication).container }
 
     private val terminalViewModel: TerminalViewModel by viewModels {
-        viewModelFactory { initializer { TerminalViewModel(container.settingsStore, container.classicPayment) } }
+        viewModelFactory {
+            initializer {
+                TerminalViewModel(container.settingsStore, container.pendingPaymentStore, container.classicPayment)
+            }
+        }
     }
 
     private val paymentViewModel: PaymentViewModel by viewModels {
@@ -32,6 +36,8 @@ class MainActivity : ComponentActivity() {
                     container.faceProcessor,
                     container.identificationRepository,
                     container.paymentRepository,
+                    container.pendingPaymentStore,
+                    container.wallClock,
                 )
             }
         }

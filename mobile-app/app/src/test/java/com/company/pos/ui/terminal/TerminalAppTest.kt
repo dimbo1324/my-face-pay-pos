@@ -14,7 +14,13 @@ import com.company.pos.ai.PipelineResult
 import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
+import com.company.pos.domain.Currency
+import com.company.pos.domain.Money
+import com.company.pos.domain.PendingPayment
+import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.TerminalSettings
+import com.company.pos.testing.FixedWallClock
+import com.company.pos.testing.InMemoryPendingPaymentStore
 import com.company.pos.testing.InMemorySettingsStore
 import com.company.pos.testing.RecordingFeedbackPlayer
 import com.company.pos.testing.RecordingPayments
@@ -45,9 +51,17 @@ class TerminalAppTest {
     private val repository = RecordingRepository()
     private val payments = RecordingPayments()
     private val feedback = RecordingFeedbackPlayer()
-    private val terminal = TerminalViewModel(store)
+    private val pendingStore = InMemoryPendingPaymentStore()
+    private val terminal = TerminalViewModel(store, pendingStore)
     private val payment =
-        PaymentViewModel(processor, repository, payments, PaymentTiming(successHoldMs = 300, failureTimeoutMs = 300))
+        PaymentViewModel(
+            processor,
+            repository,
+            payments,
+            pendingStore,
+            FixedWallClock(),
+            PaymentTiming(successHoldMs = 300, failureTimeoutMs = 300),
+        )
     private val lenses = mutableListOf<CameraLens>()
     private var permissionRequests = 0
 
@@ -114,6 +128,41 @@ class TerminalAppTest {
 
         assertEquals(0L, terminal.state.value.amount.minor)
         assertEquals(1, repository.requests.size)
+    }
+
+    @Test
+    fun `an unresolved sale reopens the checkout on start and is asked about under the same id`() {
+        val unresolved =
+            PendingPayment(SaleRequest("sale-earlier", "identification-earlier", Money(7_300, Currency.UYU)), 1L)
+        val resumedStore = InMemoryPendingPaymentStore(unresolved)
+        val resumedTerminal = TerminalViewModel(store, resumedStore)
+        val resumedPayment =
+            PaymentViewModel(
+                processor,
+                repository,
+                payments,
+                resumedStore,
+                FixedWallClock(),
+                PaymentTiming(successHoldMs = 300, failureTimeoutMs = 300),
+            )
+
+        compose.setContent {
+            TerminalApp(
+                terminal = resumedTerminal,
+                payment = resumedPayment,
+                build = TerminalBuild(versionName = "9.9.9", demo = true),
+                feedbackPlayer = feedback,
+                cameraGranted = true,
+                onRequestCamera = {},
+                camera = {},
+            )
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("result-success"), timeoutMillis = 5_000)
+
+        assertEquals(listOf(unresolved.request), payments.sales)
+        assertTrue(repository.requests.isEmpty())
+        assertEquals(null, resumedStore.pending.value)
     }
 
     @Test
