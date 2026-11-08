@@ -183,53 +183,14 @@ impl GatewayService {
             .ok()
             .and_then(|request| request.validate())
             .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
-        let standing = match self
-            .decisions
-            .inspect(
-                &terminal,
-                order.identification_request_id,
-                request_id,
-                (self.clock)(),
-            )
+        let payer = match self
+            .authorise_payer(&terminal, order.identification_request_id, request_id)
             .await
             .map_err(fail)?
         {
-            Ok(standing) => standing,
-            Err(refusal) => return Ok(self.refuse(&terminal, &request_text, refusal).await),
+            Ok(payer) => payer,
+            Err(refusal) => return Ok(refusal),
         };
-        let payer = standing.user_id();
-
-        if matches!(standing, Standing::Fresh { .. }) {
-            if !self
-                .directory
-                .user_exists(terminal.tenant_id, payer)
-                .await
-                .map_err(|error| {
-                    tracing::error!(%error, "user lookup failed");
-
-                    fail(ApiErrorKind::TemporarilyUnavailable)
-                })?
-            {
-                self.deny(&terminal, &request_text, "PAYER_NOT_ACTIVE")
-                    .await;
-
-                return Ok(Self::declined(&request_text, "not_permitted"));
-            }
-
-            if let Err(refusal) = self
-                .decisions
-                .spend(
-                    &terminal,
-                    order.identification_request_id,
-                    request_id,
-                    payer,
-                )
-                .await
-                .map_err(fail)?
-            {
-                return Ok(self.refuse(&terminal, &request_text, refusal).await);
-            }
-        }
 
         let intent = self.payment_event(&terminal, &request_text, Some(payer), "SALE_REQUESTED");
 
@@ -264,6 +225,59 @@ impl GatewayService {
             .await;
 
         Ok(report.body)
+    }
+
+    /// Decides whether the payment may go ahead and who pays. The payer is the user of the
+    /// identification decision, spent here. `Ok(Err(..))` is the refusal to give the terminal;
+    /// an `Err` is an outage, in which nothing was spent that a retry cannot recognise.
+    async fn authorise_payer(
+        &self,
+        terminal: &TerminalRecord,
+        identification_request_id: Uuid,
+        request_id: Uuid,
+    ) -> Result<Result<Uuid, PaymentResponseJson>, ApiErrorKind> {
+        let request_text = request_id.to_string();
+        let standing = match self
+            .decisions
+            .inspect(
+                terminal,
+                identification_request_id,
+                request_id,
+                (self.clock)(),
+            )
+            .await?
+        {
+            Ok(standing) => standing,
+            Err(refusal) => return Ok(Err(self.refuse(terminal, &request_text, refusal).await)),
+        };
+        let payer = standing.user_id();
+
+        if matches!(standing, Standing::Fresh { .. }) {
+            if !self
+                .directory
+                .user_exists(terminal.tenant_id, payer)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "user lookup failed");
+
+                    ApiErrorKind::TemporarilyUnavailable
+                })?
+            {
+                self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
+
+                return Ok(Err(Self::declined(&request_text, "not_permitted")));
+            }
+
+            if let Err(refusal) = self
+                .decisions
+                .spend(terminal, identification_request_id, request_id, payer)
+                .await?
+            {
+                return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
+            }
+        }
+
+        Ok(Ok(payer))
     }
 
     /// Reverses a payment of this terminal. It needs no identification: the processor is
