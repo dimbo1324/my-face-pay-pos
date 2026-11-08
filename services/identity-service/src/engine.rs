@@ -292,7 +292,14 @@ impl IdentityEngine {
         let user_id = match existing {
             Some(user) if self.directory.user_exists(tenant_id, user).await? => user,
             Some(_) => return Err(StoreError::NotFound("user")),
-            None => self.directory.create_user(tenant_id, name).await?,
+            None => match parse(&request.terminal_id) {
+                Some(terminal) => {
+                    self.directory
+                        .create_user_for_terminal(tenant_id, terminal, name)
+                        .await?
+                }
+                None => self.directory.create_user(tenant_id, name).await?,
+            },
         };
         let template_id = Uuid::new_v4();
 

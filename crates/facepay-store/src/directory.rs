@@ -80,11 +80,31 @@ pub trait Directory: Send + Sync + 'static {
         user_id: Uuid,
     ) -> Result<bool, StoreError>;
 
+    /// Creates a user that no terminal created (bank channel, operator).
     async fn create_user(
         &self,
         tenant_id: Uuid,
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError>;
+
+    /// Creates a user and remembers which terminal did it, so that only that terminal can
+    /// later extend or erase the user (see [`Directory::user_created_by_terminal`]).
+    async fn create_user_for_terminal(
+        &self,
+        tenant_id: Uuid,
+        terminal_id: Uuid,
+        display_name: Option<&str>,
+    ) -> Result<Uuid, StoreError>;
+
+    /// Whether this terminal created the user. False for an unknown user, a user of another
+    /// tenant and a user nobody on a terminal created. An erased user keeps its creator, so
+    /// repeating an erase stays possible.
+    async fn user_created_by_terminal(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        terminal_id: Uuid,
+    ) -> Result<bool, StoreError>;
 
     async fn create_template(
         &self,
@@ -117,8 +137,9 @@ pub trait Directory: Send + Sync + 'static {
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError>;
 
-    /// Which of these templates are active. A vector whose template is not in the answer
-    /// must never be treated as a candidate, even while its removal is pending.
+    /// Which of these templates are active, and belong to a user who is not blocked or
+    /// erased. A vector whose template is not in the answer must never be treated as a
+    /// candidate, even while its removal is pending.
     async fn active_templates(
         &self,
         tenant_id: Uuid,
