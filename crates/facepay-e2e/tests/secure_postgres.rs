@@ -3,7 +3,12 @@
 //! running Docker daemon.
 
 // Test code: panicking is how a failure is reported.
-#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines,
+    clippy::unwrap_used
+)]
 
 use facepay_platform::testing::TestLogging;
 use facepay_store::Admission;
@@ -69,10 +74,11 @@ async fn eventually<T, E: std::fmt::Display>(
 }
 
 fn denied<T>(result: Result<T, sqlx::Error>) -> bool {
-    matches!(
-        result,
-        Err(sqlx::Error::Database(ref error)) if error.code().as_deref() == Some("42501")
-    )
+    let Err(sqlx::Error::Database(error)) = result else {
+        return false;
+    };
+
+    error.code().as_deref() == Some("42501")
 }
 
 struct Server {

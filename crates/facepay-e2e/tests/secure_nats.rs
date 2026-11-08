@@ -7,7 +7,12 @@
 //! passwords' *shape* and every permission are the shipped ones.
 
 // Test code: panicking is how a failure is reported.
-#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines,
+    clippy::unwrap_used
+)]
 
 use facepay_messaging::Bus;
 use facepay_messaging::ConnectOptions;
@@ -592,5 +597,9 @@ async fn only_the_payment_adapter_can_publish_the_bank_subjects() {
         );
     }
 
-    assert!(adapter.violations.all().is_empty());
+    assert!(
+        adapter.violations.all().is_empty(),
+        "the adapter was refused its own subjects: {:?}",
+        adapter.violations.all()
+    );
 }
