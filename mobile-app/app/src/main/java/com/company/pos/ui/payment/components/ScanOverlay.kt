@@ -73,8 +73,17 @@ object ScanGeometry {
     fun progress(phase: Phase): Float =
         when (phase) {
             Phase.WaitingForFace -> 0f
+
             is Phase.Aligning -> if (phase.hint == null) 0.72f else 0.28f
-            Phase.Processing, Phase.Paying, Phase.Voiding, is Phase.Success, is Phase.Voided, is Phase.Failure -> 1f
+
+            Phase.Processing,
+            Phase.Paying,
+            Phase.Resuming,
+            Phase.Voiding,
+            is Phase.Success,
+            is Phase.Voided,
+            is Phase.Failure,
+            -> 1f
         }
 
     fun ringColor(
@@ -84,7 +93,7 @@ object ScanGeometry {
         when (phase) {
             Phase.WaitingForFace -> colors.accent
             is Phase.Aligning -> if (phase.hint != null) colors.caution else colors.accent
-            Phase.Processing, Phase.Paying, Phase.Voiding -> colors.accent
+            Phase.Processing, Phase.Paying, Phase.Resuming, Phase.Voiding -> colors.accent
             is Phase.Success, is Phase.Voided -> colors.success
             is Phase.Failure -> colors.danger
         }

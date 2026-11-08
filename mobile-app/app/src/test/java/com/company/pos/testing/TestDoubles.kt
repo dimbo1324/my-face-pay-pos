@@ -3,6 +3,8 @@ package com.company.pos.testing
 import androidx.camera.core.ImageProxy
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
+import com.company.pos.data.network.WallClock
+import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.data.settings.SettingsStore
@@ -11,11 +13,13 @@ import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.LivenessHint
 import com.company.pos.domain.PaymentId
+import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.QualityScores
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.domain.VoidOutcome
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -141,3 +145,55 @@ class RecordingPayments(
 
 fun testCapture(): FaceCapture =
     FaceCapture(ByteArray(FaceCapture.CROP_BYTES), QualityScores(0.9f, 120f, 0.4f), LivenessHint.UNAVAILABLE)
+
+/** A clock that stands still at [epochSecond] until a test moves it. */
+class FixedWallClock(
+    var epochSecond: Long = START_EPOCH_SECOND,
+) : WallClock {
+    override fun now(): Instant = Instant.ofEpochSecond(epochSecond)
+
+    companion object {
+        const val START_EPOCH_SECOND = 1_800_000_000L
+    }
+}
+
+/** Keeps the unresolved attempt in memory; [saveSucceeds] and [clearSucceeds] simulate a failing disk. */
+class InMemoryPendingPaymentStore(
+    initial: PendingPayment? = null,
+) : PendingPaymentStore {
+    private val state = MutableStateFlow(initial)
+
+    var saveSucceeds = true
+    var clearSucceeds = true
+    val saved = mutableListOf<PendingPayment>()
+    val cleared = mutableListOf<String>()
+
+    override val pending: StateFlow<PendingPayment?> = state
+
+    override suspend fun save(payment: PendingPayment): Boolean {
+        val existing = state.value
+
+        if (!saveSucceeds || (existing != null && existing.request.requestId != payment.request.requestId)) {
+            return false
+        }
+
+        saved += payment
+        state.value = payment
+
+        return true
+    }
+
+    override suspend fun clear(requestId: String): Boolean {
+        if (!clearSucceeds) {
+            return false
+        }
+
+        cleared += requestId
+
+        if (state.value?.request?.requestId == requestId) {
+            state.value = null
+        }
+
+        return true
+    }
+}

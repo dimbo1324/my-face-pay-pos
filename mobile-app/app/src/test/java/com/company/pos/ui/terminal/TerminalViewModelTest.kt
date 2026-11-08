@@ -5,6 +5,9 @@ import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
+import com.company.pos.domain.PendingPayment
+import com.company.pos.domain.SaleRequest
+import com.company.pos.testing.InMemoryPendingPaymentStore
 import com.company.pos.testing.InMemorySettingsStore
 import com.company.pos.testing.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,7 +24,8 @@ class TerminalViewModelTest {
     val main = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val store = InMemorySettingsStore()
-    private val viewModel by lazy { TerminalViewModel(store) }
+    private val pendingStore = InMemoryPendingPaymentStore()
+    private val viewModel by lazy { TerminalViewModel(store, pendingStore) }
 
     private fun type(vararg digits: Int) = digits.forEach { viewModel.onKey(KeypadKey.Digit(it)) }
 
@@ -89,4 +93,46 @@ class TerminalViewModelTest {
         assertEquals(CameraLens.BACK, settings.cameraLens)
         assertTrue(settings.showFaceFrame)
     }
+
+    @Test
+    fun `an unresolved sale is reopened as soon as the terminal starts`() {
+        val unresolved = unresolvedSale()
+        val restarted = TerminalViewModel(store, InMemoryPendingPaymentStore(unresolved))
+
+        assertEquals(TerminalScreen.Checkout(unresolved.amount, unresolved), restarted.state.value.screen)
+    }
+
+    @Test
+    fun `charging while a sale is unresolved resumes it instead of starting another`() {
+        val unresolved = unresolvedSale()
+        val restarted = TerminalViewModel(store, InMemoryPendingPaymentStore(unresolved))
+
+        restarted.onCheckoutClosed(paid = false)
+        restarted.onKey(KeypadKey.Digit(5))
+        restarted.charge()
+
+        assertEquals(TerminalScreen.Checkout(unresolved.amount, unresolved), restarted.state.value.screen)
+    }
+
+    @Test
+    fun `an unresolved sale opens even when no amount is typed`() {
+        val unresolved = unresolvedSale()
+        val restarted = TerminalViewModel(store, InMemoryPendingPaymentStore(unresolved))
+
+        restarted.onCheckoutClosed(paid = false)
+        restarted.charge()
+
+        assertEquals(TerminalScreen.Checkout(unresolved.amount, unresolved), restarted.state.value.screen)
+    }
+
+    @Test
+    fun `without an unresolved sale the checkout is a new one`() {
+        type(3)
+        viewModel.charge()
+
+        assertEquals(null, (viewModel.state.value.screen as TerminalScreen.Checkout).resuming)
+    }
+
+    private fun unresolvedSale() =
+        PendingPayment(SaleRequest("sale-1", "identification-1", Money(9_900, Currency.USD)), 1_800_000_000L)
 }

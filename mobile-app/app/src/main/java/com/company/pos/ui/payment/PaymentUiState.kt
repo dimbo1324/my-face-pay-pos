@@ -71,11 +71,11 @@ data class PaymentUiState(
 
         /** The terminal is waiting for a backend answer. */
         val isWorking: Boolean
-            get() = this is Processing || this is Paying || this is Voiding
+            get() = this is Processing || this is Paying || this is Resuming || this is Voiding
 
         /** A charge is in flight or standing: leaving the checkout would lose track of it. */
         val holdsCharge: Boolean
-            get() = this is Paying || this is Voiding || this is Success
+            get() = this is Paying || this is Resuming || this is Voiding || this is Success
 
         val acceptsFrames: Boolean
             get() = this is WaitingForFace || this is Aligning
@@ -89,6 +89,9 @@ data class PaymentUiState(
         data object Processing : Phase
 
         data object Paying : Phase
+
+        /** An unresolved sale of an earlier run is being looked up at the gateway. */
+        data object Resuming : Phase
 
         data object Voiding : Phase
 

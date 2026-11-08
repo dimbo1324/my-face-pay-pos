@@ -18,6 +18,8 @@ import com.company.pos.domain.RefusalReason
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.VoidOutcome
+import com.company.pos.testing.FixedWallClock
+import com.company.pos.testing.InMemoryPendingPaymentStore
 import com.company.pos.testing.MainDispatcherRule
 import com.company.pos.testing.RecordingPayments
 import com.company.pos.testing.RecordingRepository
@@ -51,7 +53,11 @@ class PaymentViewModelTest {
     private val processor = ScriptedFrameProcessor()
     private val repository = RecordingRepository()
     private val payments = RecordingPayments()
-    private val viewModel by lazy { PaymentViewModel(processor, repository, payments, timing) { "tx-${++ids}" } }
+    private val pendingStore = InMemoryPendingPaymentStore()
+    private val clock = FixedWallClock()
+    private val viewModel by lazy {
+        PaymentViewModel(processor, repository, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+    }
 
     private fun frame(): ImageProxy = mockk(relaxed = true)
 
@@ -315,7 +321,7 @@ class PaymentViewModelTest {
                         requestId: String,
                     ): IdentificationOutcome = answer.await()
                 }
-            val checkout = PaymentViewModel(processor, slow, payments, timing) { "tx" }
+            val checkout = PaymentViewModel(processor, slow, payments, pendingStore, clock, timing) { "tx" }
 
             checkout.begin(amount, mirrored = true)
             processor.enqueue(completed())
@@ -468,7 +474,15 @@ class PaymentViewModelTest {
     @Test
     fun `a payment repository that throws is an unconfirmed sale`() =
         runTest(main.dispatcher) {
-            val checkout = PaymentViewModel(processor, repository, FailingPayments(), timing) { "tx-${++ids}" }
+            val checkout =
+                PaymentViewModel(
+                    processor,
+                    repository,
+                    FailingPayments(),
+                    pendingStore,
+                    clock,
+                    timing,
+                ) { "tx-${++ids}" }
 
             startCheckout(checkout)
             runCurrent()
@@ -480,7 +494,7 @@ class PaymentViewModelTest {
     fun `while the sale is in flight nothing can restart or abandon it`() =
         runTest(main.dispatcher) {
             val gated = GatedPayments()
-            val checkout = PaymentViewModel(processor, repository, gated, timing) { "tx-${++ids}" }
+            val checkout = PaymentViewModel(processor, repository, gated, pendingStore, clock, timing) { "tx-${++ids}" }
 
             checkout.events.test {
                 startCheckout(checkout)
@@ -581,7 +595,7 @@ class PaymentViewModelTest {
     fun `a void in flight is sent once, blocks every exit and stops the success countdown`() =
         runTest(main.dispatcher) {
             val gated = GatedPayments()
-            val checkout = PaymentViewModel(processor, repository, gated, timing) { "tx-${++ids}" }
+            val checkout = PaymentViewModel(processor, repository, gated, pendingStore, clock, timing) { "tx-${++ids}" }
 
             gated.saleAnswer.complete(RecordingPayments.approvedSale())
 
@@ -641,9 +655,14 @@ class PaymentViewModelTest {
     fun `a void repository that throws is an unconfirmed void`() =
         runTest(main.dispatcher) {
             val checkout =
-                PaymentViewModel(processor, repository, FailingPayments(failSale = false), timing) {
-                    "tx-${++ids}"
-                }
+                PaymentViewModel(
+                    processor,
+                    repository,
+                    FailingPayments(failSale = false),
+                    pendingStore,
+                    clock,
+                    timing,
+                ) { "tx-${++ids}" }
 
             startCheckout(checkout)
             runCurrent()
@@ -707,7 +726,7 @@ class PaymentViewModelTest {
                         requestId: String,
                     ): IdentificationOutcome = answer.await()
                 }
-            val checkout = PaymentViewModel(processor, slow, payments, timing) { "tx" }
+            val checkout = PaymentViewModel(processor, slow, payments, pendingStore, clock, timing) { "tx" }
 
             checkout.begin(amount, mirrored = true)
             processor.enqueue(completed())

@@ -10,6 +10,9 @@ import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.CertificatePins
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
+import com.company.pos.data.network.WallClock
+import com.company.pos.data.pending.PendingPaymentStore
+import com.company.pos.data.pending.SharedPreferencesPendingPaymentStore
 import com.company.pos.data.repository.GatewayIdentificationRepository
 import com.company.pos.data.repository.GatewayPaymentRepository
 import com.company.pos.data.repository.IdentificationRepository
@@ -82,6 +85,14 @@ class AppContainer(
     val paymentRepository: PaymentRepository by lazy {
         GatewayPaymentRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
     }
+
+    val pendingPaymentStore: PendingPaymentStore by lazy {
+        SharedPreferencesPendingPaymentStore(
+            context.getSharedPreferences(SharedPreferencesPendingPaymentStore.FILE_NAME, Context.MODE_PRIVATE),
+        )
+    }
+
+    val wallClock: WallClock by lazy { SystemWallClock() }
 
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 

@@ -72,6 +72,10 @@ data class ScanStatus(
                     ScanStatus(R.string.phase_paying_title, R.string.phase_paying_subtitle, Tone.ACTIVE)
                 }
 
+                Phase.Resuming -> {
+                    ScanStatus(R.string.phase_resuming_title, R.string.phase_resuming_subtitle, Tone.ACTIVE)
+                }
+
                 Phase.Voiding -> {
                     ScanStatus(R.string.phase_voiding_title, R.string.phase_voiding_subtitle, Tone.ACTIVE)
                 }
@@ -143,7 +147,7 @@ private fun Phase.icon(): ImageVector? =
             }
         }
 
-        Phase.Processing, Phase.Paying, Phase.Voiding -> {
+        Phase.Processing, Phase.Paying, Phase.Resuming, Phase.Voiding -> {
             null
         }
 

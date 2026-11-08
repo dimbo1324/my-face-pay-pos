@@ -64,6 +64,8 @@
     <string name="phase_paying_subtitle">Esperá la confirmación</string>
     <string name="phase_voiding_title">Anulando el pago…</string>
     <string name="phase_voiding_subtitle">Esperá la confirmación</string>
+    <string name="phase_resuming_title">Recuperando el pago…</string>
+    <string name="phase_resuming_subtitle">Hay un cobro sin confirmar. Consultando su estado, esperá</string>
     <string name="action_void">Anular</string>
     <string name="voided_title">Pago anulado</string>
     <string name="voided_subtitle">El cobro fue anulado. Ref. %1$s</string>

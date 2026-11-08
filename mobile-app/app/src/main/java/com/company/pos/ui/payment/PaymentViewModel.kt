@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
+import com.company.pos.data.network.WallClock
+import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.domain.CustomerReference
@@ -12,6 +14,7 @@ import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
 import com.company.pos.domain.PaymentId
+import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.VoidOutcome
@@ -43,13 +46,17 @@ data class PaymentTiming(
 
 /**
  * One face checkout: frames → alignment hints → best shot → server decision → charge → result.
- * The sale is sent exactly once per matched identification. The screen is closed through
- * [events]; the terminal decides what comes next.
+ * The sale is sent exactly once per matched identification, and is written to [pendingPayments]
+ * first: a sale whose outcome is not final stays there, and [resume] asks the gateway about it
+ * under the same request id instead of charging again. The screen is closed through [events];
+ * the terminal decides what comes next.
  */
 class PaymentViewModel(
     private val processor: FaceFrameProcessor,
     private val identifications: IdentificationRepository,
     private val payments: PaymentRepository,
+    private val pendingPayments: PendingPaymentStore,
+    private val clock: WallClock,
     private val timing: PaymentTiming = PaymentTiming(),
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
@@ -84,6 +91,35 @@ class PaymentViewModel(
         }
 
         startAttempt(amount)
+    }
+
+    /**
+     * Continues an unresolved sale from a previous run: the same request is sent again and the
+     * gateway answers from the stored result. Nothing new is identified or charged.
+     */
+    fun resume(
+        pending: PendingPayment,
+        mirrored: Boolean,
+    ) {
+        this.mirrored = mirrored
+
+        if (active) {
+            Timber.i("checkout already running, resume ignored: request=%s", pending.request.requestId)
+
+            return
+        }
+
+        resetForAttempt(pending.request.identificationRequestId)
+        saleRequestId = pending.request.requestId
+        mutableState.value = PaymentUiState(amount = pending.amount, phase = Phase.Resuming)
+        active = true
+        Timber.w(
+            "resuming an unresolved payment: request=%s age_seconds=%d",
+            pending.request.requestId,
+            clock.now().epochSecond - pending.createdAtEpochSeconds,
+        )
+
+        viewModelScope.launch { settle(pending.request, displayName = null) }
     }
 
     fun retry() {
@@ -234,19 +270,50 @@ class PaymentViewModel(
             return
         }
 
-        val requestId = newTransactionId()
+        val request = SaleRequest(newTransactionId(), transactionId, amount)
 
-        saleRequestId = requestId
+        saleRequestId = request.requestId
         mutableState.update { it.copy(phase = Phase.Paying, face = null) }
-        Timber.i("charging the identified customer: request=%s identification=%s", requestId, transactionId)
+        Timber.i("charging the identified customer: request=%s identification=%s", request.requestId, transactionId)
 
-        val outcome =
+        if (!persistBeforeSending(request)) {
+            showResult(Phase.Failure(FailureReason.UNAVAILABLE))
+
+            return
+        }
+
+        settle(request, customer.displayName)
+    }
+
+    private suspend fun persistBeforeSending(request: SaleRequest): Boolean {
+        val saved =
             try {
-                payments.pay(SaleRequest(requestId, transactionId, amount))
+                pendingPayments.save(PendingPayment(request, clock.now().epochSecond))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: RuntimeException) {
-                Timber.e(error, "payment failed unexpectedly: request=%s", requestId)
+                Timber.e(error, "pending payment could not be saved: request=%s", request.requestId)
+                false
+            }
+
+        if (!saved) {
+            Timber.e("sale not sent, its attempt could not be persisted: request=%s", request.requestId)
+        }
+
+        return saved
+    }
+
+    private suspend fun settle(
+        request: SaleRequest,
+        displayName: String?,
+    ) {
+        val outcome =
+            try {
+                payments.pay(request)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: RuntimeException) {
+                Timber.e(error, "payment failed unexpectedly: request=%s", request.requestId)
                 SaleOutcome.NotConfirmed
             }
 
@@ -254,7 +321,25 @@ class PaymentViewModel(
             approvedPayment = outcome.paymentId
         }
 
-        showResult(PaymentOutcome.toPhase(outcome, customer))
+        val shown = showResult(PaymentOutcome.toPhase(outcome, displayName))
+
+        if (shown && outcome !is SaleOutcome.NotConfirmed) {
+            forgetPending(request.requestId)
+        } else {
+            Timber.w("payment attempt stays pending: request=%s shown=%s", request.requestId, shown)
+        }
+    }
+
+    private suspend fun forgetPending(requestId: String) {
+        try {
+            if (!pendingPayments.clear(requestId)) {
+                Timber.e("pending payment stays stored, the next start asks about it again: request=%s", requestId)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: RuntimeException) {
+            Timber.e(error, "pending payment could not be cleared: request=%s", requestId)
+        }
     }
 
     private fun isChargeLocked(action: String): Boolean {
@@ -267,7 +352,7 @@ class PaymentViewModel(
         return locked
     }
 
-    private fun showResult(phase: Phase) {
+    private fun showResult(phase: Phase): Boolean {
         if (!active) {
             Timber.w(
                 "result after the checkout was closed ignored: request=%s phase=%s",
@@ -275,7 +360,7 @@ class PaymentViewModel(
                 phase.javaClass.simpleName,
             )
 
-            return
+            return false
         }
 
         mutableState.update { it.copy(phase = phase, face = null) }
@@ -297,16 +382,22 @@ class PaymentViewModel(
                     close(PaymentEvent.Closed(paid))
                 }
             }
+
+        return true
     }
 
-    private fun startAttempt(amount: Money) {
+    private fun resetForAttempt(identificationRequestId: String) {
         timeoutJob?.cancel()
         hintStabilizer.reset()
         processor.startNewTransaction()
-        transactionId = newTransactionId()
+        transactionId = identificationRequestId
         saleRequestId = null
         approvedPayment = null
         voidRequestId = null
+    }
+
+    private fun startAttempt(amount: Money) {
+        resetForAttempt(newTransactionId())
         mutableState.value = PaymentUiState(amount = amount)
         active = true
         Timber.i("checkout started: request=%s currency=%s", transactionId, amount.currency.code)

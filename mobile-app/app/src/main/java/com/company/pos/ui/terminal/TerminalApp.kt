@@ -95,9 +95,16 @@ fun TerminalApp(
                                 }
 
                                 is TerminalScreen.Checkout -> {
-                                    LaunchedEffect(
-                                        screen,
-                                    ) { payment.begin(screen.amount, settings.cameraLens.mirrorsPreview) }
+                                    LaunchedEffect(screen) {
+                                        val unresolved = screen.resuming
+                                        val mirrored = settings.cameraLens.mirrorsPreview
+
+                                        if (unresolved == null) {
+                                            payment.begin(screen.amount, mirrored)
+                                        } else {
+                                            payment.resume(unresolved, mirrored)
+                                        }
+                                    }
 
                                     PaymentScreen(
                                         state = checkout,

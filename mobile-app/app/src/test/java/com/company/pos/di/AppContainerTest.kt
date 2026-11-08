@@ -3,10 +3,12 @@ package com.company.pos.di
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.company.pos.data.pending.SharedPreferencesPendingPaymentStore
 import com.company.pos.data.repository.GatewayIdentificationRepository
 import com.company.pos.data.repository.GatewayPaymentRepository
 import com.company.pos.domain.TerminalSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +37,16 @@ class AppContainerTest {
 
         assertTrue(container.paymentRepository is GatewayPaymentRepository)
         assertSame(container.paymentRepository, container.paymentRepository)
+    }
+
+    @Test
+    fun `the pending payment store is wired, shared and starts empty`() {
+        val container = AppContainer(context, config())
+
+        assertTrue(container.pendingPaymentStore is SharedPreferencesPendingPaymentStore)
+        assertSame(container.pendingPaymentStore, container.pendingPaymentStore)
+        assertNull(container.pendingPaymentStore.pending.value)
+        assertSame(container.wallClock, container.wallClock)
     }
 
     @Test

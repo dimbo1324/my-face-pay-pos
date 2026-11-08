@@ -3,6 +3,7 @@ package com.company.pos.ui.terminal
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.settings.SettingsStore
 import com.company.pos.domain.AmountInput
 import com.company.pos.domain.AppLanguage
@@ -11,6 +12,7 @@ import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
+import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.domain.TerminalSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,8 +27,10 @@ import timber.log.Timber
 sealed interface TerminalScreen {
     data object AmountEntry : TerminalScreen
 
+    /** [resuming] is set when this checkout continues an unresolved sale instead of starting one. */
     data class Checkout(
         val amount: Money,
+        val resuming: PendingPayment? = null,
     ) : TerminalScreen
 
     /** The customer chose card, phone or QR: the terminal's standard payment flow continues. */
@@ -48,17 +52,25 @@ data class TerminalUiState(
         get() = !amount.isZero
 }
 
-/** The cashier side of the terminal: amount entry, preferences and screen flow. */
+/**
+ * The cashier side of the terminal: amount entry, preferences and screen flow. While a sale is
+ * unresolved in [pendingPayments] no new sale can start: the terminal opens that sale again.
+ */
 class TerminalViewModel(
     private val settingsStore: SettingsStore,
+    private val pendingPayments: PendingPaymentStore,
     private val classicPayment: ClassicPaymentHook = StandardFlowPayment(),
 ) : ViewModel() {
     private val input = MutableStateFlow(AmountInput())
-    private val screen = MutableStateFlow<TerminalScreen>(TerminalScreen.AmountEntry)
+    private val screen = MutableStateFlow(startScreen())
 
     val state: StateFlow<TerminalUiState> =
         combine(settingsStore.settings, input, screen, ::TerminalUiState)
-            .stateIn(viewModelScope, SharingStarted.Eagerly, TerminalUiState(settings = settingsStore.settings.value))
+            .stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                TerminalUiState(settings = settingsStore.settings.value, screen = screen.value),
+            )
 
     fun onKey(key: KeypadKey) {
         input.update { it.press(key) }
@@ -84,11 +96,27 @@ class TerminalViewModel(
         settingsStore.update { it.copy(showFaceFrame = visible) }
     }
 
-    /** Opens the face checkout for the entered amount; ignored while the amount is zero. */
+    /**
+     * Opens the face checkout for the entered amount; ignored while the amount is zero. An
+     * unresolved sale takes precedence: its checkout opens instead, with its own amount.
+     */
     fun charge() {
         val current = TerminalUiState(settingsStore.settings.value, input.value, screen.value)
 
-        if (!current.canCharge || current.screen != TerminalScreen.AmountEntry) {
+        if (current.screen != TerminalScreen.AmountEntry) {
+            return
+        }
+
+        val unresolved = pendingPayments.pending.value
+
+        if (unresolved != null) {
+            Timber.w("charge requested with an unresolved sale, resuming it: request=%s", unresolved.request.requestId)
+            screen.value = TerminalScreen.Checkout(unresolved.amount, unresolved)
+
+            return
+        }
+
+        if (!current.canCharge) {
             return
         }
 
@@ -114,6 +142,14 @@ class TerminalViewModel(
         Timber.i("classic payment chosen: currency=%s", checkout.amount.currency.code)
         classicPayment.onClassicPaymentRequested(checkout.amount)
         screen.value = TerminalScreen.ClassicPayment(checkout.amount)
+    }
+
+    private fun startScreen(): TerminalScreen {
+        val unresolved = pendingPayments.pending.value ?: return TerminalScreen.AmountEntry
+
+        Timber.w("starting on an unresolved sale: request=%s", unresolved.request.requestId)
+
+        return TerminalScreen.Checkout(unresolved.amount, unresolved)
     }
 
     /** Back to amount entry from the classic payment notice. */
