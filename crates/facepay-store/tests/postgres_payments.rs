@@ -1,0 +1,485 @@
+//! The payment store on a real PostgreSQL in Docker: the reconciliation migration, the
+//! atomic claim and the immutability trigger. Needs a running Docker daemon.
+
+// Test code: panicking is how a failure is reported.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+use facepay_platform::testing::TestLogging;
+use facepay_store::Admission;
+use facepay_store::Currency;
+use facepay_store::NewPayment;
+use facepay_store::PaymentStatus;
+use facepay_store::PaymentStore;
+use facepay_store::PaymentUpdate;
+use facepay_store::PostgresDirectory;
+use facepay_store::ReconcileWindow;
+use sqlx::PgPool;
+use sqlx::Row;
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+use std::time::SystemTime;
+use testcontainers::ContainerAsync;
+use testcontainers::GenericImage;
+use testcontainers::ImageExt;
+use testcontainers::core::IntoContainerPort;
+use testcontainers::core::WaitFor;
+use testcontainers::runners::AsyncRunner;
+use uuid::Uuid;
+
+const DOWN: &str =
+    include_str!("../../../db/migrations/20261109110000_payment_reconciliation.down.sql");
+const UP: &str =
+    include_str!("../../../db/migrations/20261109110000_payment_reconciliation.up.sql");
+
+struct Database {
+    _container: ContainerAsync<GenericImage>,
+    pool: PgPool,
+    store: Arc<PostgresDirectory>,
+    tenant: Uuid,
+    terminal: Uuid,
+    user: Uuid,
+}
+
+impl Database {
+    async fn start() -> Self {
+        let container = GenericImage::new("postgres", "18.6-alpine")
+            .with_exposed_port(5432.tcp())
+            .with_wait_for(WaitFor::message_on_stderr(
+                "database system is ready to accept connections",
+            ))
+            .with_env_var("POSTGRES_PASSWORD", "test")
+            .start()
+            .await
+            .expect("PostgreSQL starts");
+        let url = format!(
+            "postgres://postgres:test@127.0.0.1:{}/postgres",
+            container.get_host_port_ipv4(5432.tcp()).await.unwrap()
+        );
+        let pool = Self::connect(&url).await;
+
+        sqlx::migrate!("../../db/migrations")
+            .run(&pool)
+            .await
+            .expect("migrations apply");
+
+        let tenant: Uuid = sqlx::query(
+            "INSERT INTO tenants (name, show_display_name) VALUES ('Demo', true) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("id");
+        let terminal: Uuid = sqlx::query(
+            "INSERT INTO terminals (tenant_id, name, certificate_fingerprint) \
+             VALUES ($1, 'till', $2) RETURNING id",
+        )
+        .bind(tenant)
+        .bind("a".repeat(64))
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("id");
+        let user: Uuid = sqlx::query("INSERT INTO users (tenant_id) VALUES ($1) RETURNING id")
+            .bind(tenant)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("id");
+
+        Self {
+            _container: container,
+            store: Arc::new(PostgresDirectory::from_pool(pool.clone())),
+            pool,
+            tenant,
+            terminal,
+            user,
+        }
+    }
+
+    async fn connect(url: &str) -> PgPool {
+        for _ in 0..120 {
+            if let Ok(pool) = PgPool::connect(url).await {
+                return pool;
+            }
+
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+
+        panic!("PostgreSQL never became ready");
+    }
+
+    async fn admit(
+        &self,
+        key: &str,
+    ) -> Uuid {
+        let payment = NewPayment {
+            id: Uuid::new_v4(),
+            tenant_id: self.tenant,
+            terminal_id: self.terminal,
+            user_id: self.user,
+            idempotency_key: key.to_owned(),
+            request_hash: "0".repeat(64),
+            amount_minor: 1_000,
+            currency: Currency::Uyu,
+            merchant_reference: None,
+        };
+
+        assert!(matches!(
+            self.store.admit(&payment).await.expect("admit"),
+            Admission::Created(_)
+        ));
+
+        payment.id
+    }
+
+    async fn columns(&self) -> HashSet<String> {
+        sqlx::query(
+            "SELECT column_name::text AS name FROM information_schema.columns \
+             WHERE table_name = 'payments'",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.get("name"))
+        .collect()
+    }
+}
+
+fn now_unix() -> i64 {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap()
+}
+
+fn window(
+    now_unix: i64,
+    limit: u32,
+) -> ReconcileWindow {
+    ReconcileWindow {
+        now_unix,
+        grace_secs: 60,
+        retry_after_secs: 300,
+        max_attempts: 2,
+        max_age_secs: 86_400,
+        limit,
+    }
+}
+
+#[tokio::test]
+async fn the_migration_applies_reverts_and_applies_again() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let added = [
+        "reconcile_attempts",
+        "reconcile_next_at",
+        "reconcile_given_up_at",
+    ];
+
+    for column in added {
+        assert!(
+            database.columns().await.contains(column),
+            "{column} after up"
+        );
+    }
+
+    sqlx::raw_sql(DOWN)
+        .execute(&database.pool)
+        .await
+        .expect("down applies");
+
+    for column in added {
+        assert!(
+            !database.columns().await.contains(column),
+            "{column} after down"
+        );
+    }
+
+    sqlx::raw_sql(UP)
+        .execute(&database.pool)
+        .await
+        .expect("up applies again");
+
+    for column in added {
+        assert!(
+            database.columns().await.contains(column),
+            "{column} after up again"
+        );
+    }
+}
+
+#[tokio::test]
+async fn concurrent_claims_never_hand_out_one_payment_twice() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let mut expected = HashSet::new();
+
+    for index in 0..12 {
+        expected.insert(database.admit(&format!("k{index}")).await);
+    }
+
+    let later = now_unix() + 3_600;
+    let mut tasks = Vec::new();
+
+    for _ in 0..6 {
+        let store = Arc::clone(&database.store);
+
+        tasks.push(tokio::spawn(async move {
+            store
+                .claim_unresolved(&window(later, 5))
+                .await
+                .expect("claim")
+        }));
+    }
+
+    let mut claimed = Vec::new();
+
+    for task in tasks {
+        claimed.extend(task.await.unwrap());
+    }
+
+    claimed.extend(
+        database
+            .store
+            .claim_unresolved(&window(later, 100))
+            .await
+            .expect("claim"),
+    );
+
+    let ids: Vec<Uuid> = claimed.iter().map(|item| item.record.id).collect();
+    let unique: HashSet<Uuid> = ids.iter().copied().collect();
+
+    assert_eq!(ids.len(), unique.len(), "no payment was handed out twice");
+    assert_eq!(
+        unique, expected,
+        "every payment was handed out exactly once"
+    );
+    assert!(claimed.iter().all(|item| item.attempts == 1));
+}
+
+#[tokio::test]
+async fn a_claim_leases_counts_and_respects_grace_and_limit() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+
+    for index in 0..3 {
+        database.admit(&format!("k{index}")).await;
+    }
+
+    let now = now_unix();
+
+    assert!(
+        database
+            .store
+            .claim_unresolved(&window(now, 10))
+            .await
+            .unwrap()
+            .is_empty(),
+        "just created: inside the grace period"
+    );
+
+    let later = now + 3_600;
+    let first = database
+        .store
+        .claim_unresolved(&window(later, 2))
+        .await
+        .unwrap();
+
+    assert_eq!(first.len(), 2);
+    assert!(first.iter().all(|item| item.attempts == 1));
+
+    let rest = database
+        .store
+        .claim_unresolved(&window(later, 10))
+        .await
+        .unwrap();
+
+    assert_eq!(rest.len(), 1);
+
+    let after_lease = database
+        .store
+        .claim_unresolved(&window(later + 301, 10))
+        .await
+        .unwrap();
+
+    assert_eq!(after_lease.len(), 3);
+    assert!(after_lease.iter().all(|item| item.attempts == 2));
+
+    let exhausted = database
+        .store
+        .claim_unresolved(&window(later + 1_000, 10))
+        .await
+        .unwrap();
+
+    assert!(exhausted.is_empty(), "max attempts reached");
+}
+
+#[tokio::test]
+async fn giving_up_marks_each_payment_once_and_keeps_its_status() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let id = database.admit("k").await;
+    let later = now_unix() + 3_600;
+
+    database
+        .store
+        .claim_unresolved(&window(later, 10))
+        .await
+        .unwrap();
+    database
+        .store
+        .claim_unresolved(&window(later + 301, 10))
+        .await
+        .unwrap();
+
+    assert!(
+        database
+            .store
+            .give_up_unresolved(&window(later + 400, 10))
+            .await
+            .unwrap()
+            .is_empty(),
+        "the last attempt is still leased"
+    );
+
+    let concurrent = {
+        let first = Arc::clone(&database.store);
+        let second = Arc::clone(&database.store);
+        let at = window(later + 700, 10);
+
+        let (a, b) = tokio::join!(
+            async move { first.give_up_unresolved(&at).await.unwrap() },
+            async move { second.give_up_unresolved(&at).await.unwrap() },
+        );
+
+        [a, b].concat()
+    };
+
+    assert_eq!(concurrent.len(), 1, "exactly one caller reports it");
+    assert_eq!(concurrent[0].record.id, id);
+    assert_eq!(concurrent[0].record.status, PaymentStatus::Pending);
+    assert!(
+        database
+            .store
+            .give_up_unresolved(&window(later + 800, 10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        database
+            .store
+            .claim_unresolved(&window(later + 5_000, 10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_status_change_resets_the_bookkeeping_and_settled_payments_are_not_claimed() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let id = database.admit("k").await;
+    let later = now_unix() + 3_600;
+
+    database
+        .store
+        .claim_unresolved(&window(later, 10))
+        .await
+        .unwrap();
+    database
+        .store
+        .transition(database.tenant, id, &PaymentUpdate::unknown())
+        .await
+        .unwrap()
+        .expect("pending becomes unknown");
+
+    let attempts: i32 = sqlx::query("SELECT reconcile_attempts FROM payments WHERE id = $1")
+        .bind(id)
+        .fetch_one(&database.pool)
+        .await
+        .unwrap()
+        .get(0);
+
+    assert_eq!(attempts, 0);
+
+    database
+        .store
+        .transition(
+            database.tenant,
+            id,
+            &PaymentUpdate::approved(Some("ref".to_owned())),
+        )
+        .await
+        .unwrap()
+        .expect("unknown becomes approved");
+
+    assert!(
+        database
+            .store
+            .claim_unresolved(&window(later + 10_000, 10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        database
+            .store
+            .give_up_unresolved(&window(later + 10_000, 10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn the_guard_still_protects_identity_and_money_and_forbids_deletes() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let id = database.admit("k").await;
+
+    for statement in [
+        "UPDATE payments SET amount_minor = 1 WHERE id = $1",
+        "UPDATE payments SET currency = 'USD' WHERE id = $1",
+        "UPDATE payments SET idempotency_key = 'other' WHERE id = $1",
+        "UPDATE payments SET created_at = now() - interval '1 day' WHERE id = $1",
+        "DELETE FROM payments WHERE id = $1",
+    ] {
+        let result = sqlx::query(statement)
+            .bind(id)
+            .execute(&database.pool)
+            .await;
+
+        assert!(result.is_err(), "`{statement}` must be rejected");
+    }
+
+    sqlx::query(
+        "UPDATE payments SET reconcile_attempts = 3, reconcile_next_at = now(), \
+         reconcile_given_up_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&database.pool)
+    .await
+    .expect("the bookkeeping columns stay writable");
+
+    assert!(
+        sqlx::query("UPDATE payments SET reconcile_attempts = -1 WHERE id = $1")
+            .bind(id)
+            .execute(&database.pool)
+            .await
+            .is_err(),
+        "the attempt counter cannot go negative"
+    );
+}

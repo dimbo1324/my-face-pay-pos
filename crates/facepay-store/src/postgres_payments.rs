@@ -7,6 +7,8 @@ use crate::PaymentStatus;
 use crate::PaymentStore;
 use crate::PaymentUpdate;
 use crate::PostgresDirectory;
+use crate::ReconcileItem;
+use crate::ReconcileWindow;
 use crate::StoreError;
 use async_trait::async_trait;
 use sqlx::Row;
@@ -53,6 +55,24 @@ fn record(row: &PgRow) -> Result<PaymentRecord, StoreError> {
         processor_reference: row.try_get("processor_reference")?,
         created_at_unix: created_at.unix_timestamp(),
         updated_at_unix: updated_at.unix_timestamp(),
+    })
+}
+
+fn instant(unix: i64) -> Result<OffsetDateTime, StoreError> {
+    OffsetDateTime::from_unix_timestamp(unix)
+        .map_err(|_| StoreError::Database(format!("{unix} is not a valid Unix time")))
+}
+
+fn attempts_limit(max_attempts: u32) -> i32 {
+    i32::try_from(max_attempts).unwrap_or(i32::MAX)
+}
+
+fn item(row: &PgRow) -> Result<ReconcileItem, StoreError> {
+    let attempts: i32 = row.try_get("reconcile_attempts")?;
+
+    Ok(ReconcileItem {
+        record: record(row)?,
+        attempts: u32::try_from(attempts).map_err(|_| corrupt("reconcile_attempts", "negative"))?,
     })
 }
 
@@ -139,7 +159,9 @@ impl PaymentStore for PostgresDirectory {
         sqlx::query(concat!(
             "UPDATE payments \
              SET status = $3, reason = $4, \
-                 processor_reference = COALESCE($5, processor_reference), updated_at = now() \
+                 processor_reference = COALESCE($5, processor_reference), updated_at = now(), \
+                 reconcile_attempts = 0, reconcile_next_at = NULL, \
+                 reconcile_given_up_at = NULL \
              WHERE tenant_id = $1 AND id = $2 AND status = ANY($6) \
              RETURNING ",
             columns!()
@@ -155,5 +177,69 @@ impl PaymentStore for PostgresDirectory {
         .as_ref()
         .map(record)
         .transpose()
+    }
+
+    async fn claim_unresolved(
+        &self,
+        window: &ReconcileWindow,
+    ) -> Result<Vec<ReconcileItem>, StoreError> {
+        let rows = sqlx::query(concat!(
+            "WITH due AS ( \
+                 SELECT id FROM payments \
+                 WHERE status IN ('pending', 'unknown', 'void_unknown') \
+                   AND reconcile_given_up_at IS NULL \
+                   AND (reconcile_next_at IS NULL OR reconcile_next_at <= $1) \
+                   AND reconcile_attempts < $2 \
+                   AND updated_at <= $3 \
+                   AND created_at > $4 \
+                 ORDER BY updated_at, id \
+                 LIMIT $5 \
+                 FOR UPDATE SKIP LOCKED) \
+             UPDATE payments \
+             SET reconcile_attempts = reconcile_attempts + 1, reconcile_next_at = $6 \
+             WHERE id IN (SELECT id FROM due) \
+             RETURNING ",
+            columns!(),
+            ", reconcile_attempts"
+        ))
+        .bind(instant(window.now_unix)?)
+        .bind(attempts_limit(window.max_attempts))
+        .bind(instant(window.now_unix.saturating_sub(window.grace_secs))?)
+        .bind(instant(
+            window.now_unix.saturating_sub(window.max_age_secs),
+        )?)
+        .bind(i64::from(window.limit))
+        .bind(instant(
+            window.now_unix.saturating_add(window.retry_after_secs),
+        )?)
+        .fetch_all(self.pool())
+        .await?;
+
+        rows.iter().map(item).collect()
+    }
+
+    async fn give_up_unresolved(
+        &self,
+        window: &ReconcileWindow,
+    ) -> Result<Vec<ReconcileItem>, StoreError> {
+        let rows = sqlx::query(concat!(
+            "UPDATE payments SET reconcile_given_up_at = $1 \
+             WHERE status IN ('pending', 'unknown', 'void_unknown') \
+               AND reconcile_given_up_at IS NULL \
+               AND (reconcile_next_at IS NULL OR reconcile_next_at <= $1) \
+               AND (reconcile_attempts >= $2 OR created_at <= $3) \
+             RETURNING ",
+            columns!(),
+            ", reconcile_attempts"
+        ))
+        .bind(instant(window.now_unix)?)
+        .bind(attempts_limit(window.max_attempts))
+        .bind(instant(
+            window.now_unix.saturating_sub(window.max_age_secs),
+        )?)
+        .fetch_all(self.pool())
+        .await?;
+
+        rows.iter().map(item).collect()
     }
 }

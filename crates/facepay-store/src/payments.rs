@@ -1,8 +1,5 @@
-use crate::RegistryClock;
 use crate::StoreError;
 use async_trait::async_trait;
-use std::collections::HashMap;
-use std::sync::Mutex;
 use uuid::Uuid;
 
 /// Currencies a payment may be made in.
@@ -223,6 +220,33 @@ impl PaymentUpdate {
     }
 }
 
+/// Which unresolved payments the reconciler may look at, and how long to leave one alone
+/// after looking. All times are Unix seconds; the caller owns the clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconcileWindow {
+    pub now_unix: i64,
+    /// Only payments whose status last changed at least this long ago are looked at, so a
+    /// sale still in flight is left to the request that started it.
+    pub grace_secs: i64,
+    /// A payment that was looked at is not looked at again for this long. This is also the
+    /// lease that keeps two callers off the same payment.
+    pub retry_after_secs: i64,
+    /// At most this many looks per status; after that the payment is given up.
+    pub max_attempts: u32,
+    /// A payment older than this is given up, whatever the attempts.
+    pub max_age_secs: i64,
+    /// At most this many payments per claim.
+    pub limit: u32,
+}
+
+/// An unresolved payment together with how many times the reconciler has looked at it
+/// (including the look just claimed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReconcileItem {
+    pub record: PaymentRecord,
+    pub attempts: u32,
+}
+
 /// The answer to recording a sale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Admission {
@@ -259,119 +283,22 @@ pub trait PaymentStore: Send + Sync + 'static {
         payment_id: Uuid,
         update: &PaymentUpdate,
     ) -> Result<Option<PaymentRecord>, StoreError>;
-}
 
-/// [`PaymentStore`] in memory, for unit tests of the services that use it.
-pub struct InMemoryPaymentStore {
-    payments: Mutex<HashMap<Uuid, PaymentRecord>>,
-    clock: RegistryClock,
-}
-
-impl std::fmt::Debug for InMemoryPaymentStore {
-    fn fmt(
+    /// Atomically leases up to `window.limit` unresolved payments that are due for a look:
+    /// each one gets its attempt count raised and is not offered again before
+    /// `window.retry_after_secs` has passed, so concurrent callers never receive the same
+    /// payment. Payments that were given up, ran out of attempts or are too old are not
+    /// offered. Never changes the status.
+    async fn claim_unresolved(
         &self,
-        formatter: &mut std::fmt::Formatter<'_>,
-    ) -> std::fmt::Result {
-        formatter.write_str("InMemoryPaymentStore")
-    }
-}
+        window: &ReconcileWindow,
+    ) -> Result<Vec<ReconcileItem>, StoreError>;
 
-impl InMemoryPaymentStore {
-    pub fn new(clock: RegistryClock) -> Self {
-        Self {
-            payments: Mutex::new(HashMap::new()),
-            clock,
-        }
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<Uuid, PaymentRecord>>, StoreError> {
-        self.payments
-            .lock()
-            .map_err(|_| StoreError::Database("lock poisoned".to_owned()))
-    }
-}
-
-#[async_trait]
-impl PaymentStore for InMemoryPaymentStore {
-    async fn admit(
+    /// Marks, once, the unresolved payments that ran out of attempts or are too old and are
+    /// not leased, and returns exactly those that were newly marked. They keep their
+    /// uncertain status; this only tells an operator they need attention.
+    async fn give_up_unresolved(
         &self,
-        payment: &NewPayment,
-    ) -> Result<Admission, StoreError> {
-        let mut payments = self.lock()?;
-
-        if let Some(existing) = payments.values().find(|record| {
-            record.tenant_id == payment.tenant_id
-                && record.idempotency_key == payment.idempotency_key
-        }) {
-            return Ok(if existing.request_hash == payment.request_hash {
-                Admission::Existing(existing.clone())
-            } else {
-                Admission::Conflict
-            });
-        }
-
-        let now = (self.clock)();
-        let record = PaymentRecord {
-            id: payment.id,
-            tenant_id: payment.tenant_id,
-            terminal_id: payment.terminal_id,
-            user_id: payment.user_id,
-            idempotency_key: payment.idempotency_key.clone(),
-            request_hash: payment.request_hash.clone(),
-            amount_minor: payment.amount_minor,
-            currency: payment.currency,
-            merchant_reference: payment.merchant_reference.clone(),
-            status: PaymentStatus::Pending,
-            reason: None,
-            processor_reference: None,
-            created_at_unix: now,
-            updated_at_unix: now,
-        };
-
-        payments.insert(record.id, record.clone());
-
-        Ok(Admission::Created(record))
-    }
-
-    async fn payment(
-        &self,
-        tenant_id: Uuid,
-        payment_id: Uuid,
-    ) -> Result<Option<PaymentRecord>, StoreError> {
-        Ok(self
-            .lock()?
-            .get(&payment_id)
-            .filter(|record| record.tenant_id == tenant_id)
-            .cloned())
-    }
-
-    async fn transition(
-        &self,
-        tenant_id: Uuid,
-        payment_id: Uuid,
-        update: &PaymentUpdate,
-    ) -> Result<Option<PaymentRecord>, StoreError> {
-        let mut payments = self.lock()?;
-        let Some(record) = payments
-            .get_mut(&payment_id)
-            .filter(|record| record.tenant_id == tenant_id)
-        else {
-            return Ok(None);
-        };
-
-        if !record.status.can_become(update.status) {
-            return Ok(None);
-        }
-
-        record.status = update.status;
-        record.reason = update.reason;
-
-        if let Some(reference) = &update.processor_reference {
-            record.processor_reference = Some(reference.clone());
-        }
-
-        record.updated_at_unix = (self.clock)();
-
-        Ok(Some(record.clone()))
-    }
+        window: &ReconcileWindow,
+    ) -> Result<Vec<ReconcileItem>, StoreError>;
 }
