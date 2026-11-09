@@ -7,11 +7,15 @@
 # and, in .env, FACEPAY_BANK_TENANT_ID (an existing tenant) and FACEPAY_BANK_API_KEY (256
 # random bits: `openssl rand -hex 32`). The API key authenticates the partner and is rendered
 # into the gateway's credentials file, never into its environment. To also demand a client
-# certificate from the partner, put FACEPAY_GATEWAY__BANK__TLS__CLIENT_CA_FILE in .env (the
-# CA mounted at /etc/facepay/pki/ca.crt, or another one you mount).
+# certificate from the partner, create out/gateway-bank.env (untracked, not a secret) with the
+# line FACEPAY_GATEWAY__BANK__TLS__CLIENT_CA_FILE=<path in the container of a CA you mount>;
+# .env itself is not loaded into the gateway in the secure profile.
 
 services:
   gateway:
+    env_file:
+      - path: ./out/gateway-bank.env
+        required: false
     environment:
       FACEPAY_GATEWAY__BANK__BIND_ADDRESS: 0.0.0.0:8090
       FACEPAY_GATEWAY__BANK__TLS__CERT_FILE: /etc/facepay/pki/bank.crt

@@ -10,12 +10,25 @@
 # docs/architecture/secure-deployment.md for the variables, the certificate requirements and
 # what stays insecure.
 #
-# Secrets never travel in a service's environment (`docker inspect` would show them):
-#   * a service that talks to PostgreSQL or NATS with a password reads
+# Secrets stay out of the containers' environments (`docker inspect` would show them):
+#   * a service that talks to PostgreSQL, NATS or Qdrant with a secret reads
 #     `/etc/facepay/credentials.toml`, a file injected into the container at start from the
-#     `*_credentials` configs below, readable by the service user only. It holds the
-#     role-specific `database_url` and the NATS login, rendered from .env;
-#   * the PostgreSQL role passwords reach the database's init script as mounted secret files.
+#     `*_credentials` configs below. It holds the
+#     role-specific `database_url`, the NATS login and (identity-service) the Qdrant API key,
+#     rendered from .env;
+#   * the gateway's enrollment digest key is a file as well (`FACEPAY_GATEWAY__ENROLLMENT_
+#     DIGEST_KEY_FILE`), and Qdrant reads its API key from a mounted config file;
+#   * the PostgreSQL role passwords and the bootstrap password reach the database as mounted
+#     secret files (`POSTGRES_PASSWORD_FILE`, `FACEPAY_DB_*_PASSWORD_FILE`);
+#   * `.env` is NOT loaded into the services (`env_file` is reset): every variable of it would
+#     otherwise land in every container's environment.
+# What still sits in an environment, and why: the bcrypt HASHES of the NATS passwords in the
+# `nats` container (`NATS_PASSWORD_HASH_*`; the server substitutes them into its config, a hash
+# is not a login credential) and nothing else secret. The rendered files themselves are readable
+# by anyone with `exec` into that container (and by the Docker daemon's operator): that is the
+# boundary of this mechanism. Compose outside Swarm ignores the uid, gid and mode of a config
+# (it warns): the files are world-readable inside the container, so the isolation is the
+# container boundary, not file permissions.
 # Nothing here is baked into an image or written to the repository.
 
 services:
@@ -41,8 +54,12 @@ services:
       retries: 10
 
   qdrant:
+    # The API key is in a config file (`configs`), not in the environment. Qdrant merges
+    # config/local.yaml over its defaults.
+    configs:
+      - source: qdrant_credentials
+        target: /qdrant/config/local.yaml
     environment:
-      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY, see docs/architecture/secure-deployment.md}
       QDRANT__SERVICE__ENABLE_TLS: "true"
       QDRANT__TLS__CERT: /qdrant/tls/server.crt
       QDRANT__TLS__KEY: /qdrant/tls/server.key
@@ -84,12 +101,15 @@ services:
     # The init script creates the per-service roles when the data directory is first
     # initialised; see deploy/postgres/init/10-facepay-roles.sh for an existing volume.
     environment:
+      POSTGRES_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_bootstrap_password
       FACEPAY_DB_MIGRATOR_PASSWORD_FILE: /run/secrets/postgres_migrator_password
       FACEPAY_DB_IDENTITY_PASSWORD_FILE: /run/secrets/postgres_identity_password
       FACEPAY_DB_AUDIT_PASSWORD_FILE: /run/secrets/postgres_audit_password
       FACEPAY_DB_GATEWAY_PASSWORD_FILE: /run/secrets/postgres_gateway_password
       FACEPAY_DB_PAYMENTS_PASSWORD_FILE: /run/secrets/postgres_payments_password
     secrets:
+      - postgres_bootstrap_password
       - postgres_migrator_password
       - postgres_identity_password
       - postgres_audit_password
@@ -108,8 +128,10 @@ services:
   # the network; the client certificate is the only credential), health on loopback. The bank
   # channel is off; docker-compose.secure.bank.yml turns it on.
   gateway:
+    env_file: !reset []
     environment:
       FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
+      FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY_FILE: /run/facepay/enrollment_digest_key
       FACEPAY_GATEWAY__NATS_URL: nats:4222
       FACEPAY_GATEWAY__REQUIRE_TLS: "true"
       FACEPAY_GATEWAY__NATS_TLS__CA_FILE: /etc/facepay/pki/ca.crt
@@ -129,16 +151,22 @@ services:
         uid: "65532"
         gid: "65532"
         mode: 0400
+      - source: gateway_enrollment_digest_key
+        target: /run/facepay/enrollment_digest_key
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
     ports: !override
       - "127.0.0.1:8080:8080"
       - "8443:8443"
     volumes:
       - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
-      - ${FACEPAY_TERMINAL_CA_FILE:-./out/pki/ca.crt}:/etc/facepay/pki/terminal-ca.crt:ro
+      - ${FACEPAY_TERMINAL_CA_FILE:-./out/pki/terminal-ca.crt}:/etc/facepay/pki/terminal-ca.crt:ro
       - ./out/pki/server-gateway.crt:/etc/facepay/pki/tls.crt:ro
       - ./out/pki/server-gateway.key:/etc/facepay/pki/tls.key:ro
 
   identity-service:
+    env_file: !reset []
     environment:
       FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
       FACEPAY_IDENTITY_SERVICE__DATABASE_URL: !reset null
@@ -148,7 +176,6 @@ services:
       FACEPAY_IDENTITY_SERVICE__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
       FACEPAY_IDENTITY_SERVICE__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
       FACEPAY_IDENTITY_SERVICE__QDRANT_URL: https://qdrant:6334
-      FACEPAY_IDENTITY_SERVICE__QDRANT_API_KEY: ${QDRANT_API_KEY:?see docs/architecture/secure-deployment.md}
       SSL_CERT_FILE: /etc/facepay/pki/ca.crt
     configs:
       - source: identity_credentials
@@ -164,13 +191,19 @@ services:
       - ./out/pki/server-identity-service.key:/etc/facepay/pki/tls.key:ro
 
   biometric-worker:
+    env_file: !reset []
     environment:
+      FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
       FACEPAY_BIOMETRIC_WORKER__REQUIRE_TLS: "true"
       FACEPAY_BIOMETRIC_WORKER__TLS__CA_FILE: /etc/facepay/pki/ca.crt
       FACEPAY_BIOMETRIC_WORKER__TLS__CLIENT_CERT_FILE: /etc/facepay/pki/tls.crt
       FACEPAY_BIOMETRIC_WORKER__TLS__CLIENT_KEY_FILE: /etc/facepay/pki/tls.key
-      FACEPAY_BIOMETRIC_WORKER__NATS_AUTH__USER: biometric-worker
-      FACEPAY_BIOMETRIC_WORKER__NATS_AUTH__PASSWORD: ${NATS_PASSWORD_WORKER:?see docs/architecture/secure-deployment.md}
+    configs:
+      - source: worker_credentials
+        target: /etc/facepay/credentials.toml
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
     ports: !override
       - "127.0.0.1:8082:8080"
     volumes:
@@ -179,6 +212,7 @@ services:
       - ./out/pki/server-biometric-worker.key:/etc/facepay/pki/tls.key:ro
 
   audit-service:
+    env_file: !reset []
     environment:
       FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
       FACEPAY_AUDIT_SERVICE__DATABASE_URL: !reset null
@@ -203,6 +237,7 @@ services:
   # Sales and voids for the gateway; asks the customer's processor on `bank.payments.*`, the
   # only service the NATS configuration lets publish there.
   payment-adapter:
+    env_file: !reset []
     environment:
       FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
       FACEPAY_PAYMENT_ADAPTER__DATABASE_URL: !reset null
@@ -236,9 +271,21 @@ configs:
       [gateway.nats_auth]
       user = "gateway"
       password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}"
+  gateway_enrollment_digest_key:
+    content: ${FACEPAY_ENROLLMENT_DIGEST_KEY:?set FACEPAY_ENROLLMENT_DIGEST_KEY (openssl rand -base64 32), see docs/architecture/secure-deployment.md}
+  qdrant_credentials:
+    content: |
+      service:
+        api_key: "${QDRANT_API_KEY:?set QDRANT_API_KEY, see docs/architecture/secure-deployment.md}"
+  worker_credentials:
+    content: |
+      [biometric-worker.nats_auth]
+      user = "biometric-worker"
+      password = "${NATS_PASSWORD_WORKER:?see docs/architecture/secure-deployment.md}"
   identity_credentials:
     content: |
       [identity-service]
+      qdrant_api_key = "${QDRANT_API_KEY:?see docs/architecture/secure-deployment.md}"
       database_url = "postgres://facepay_identity:${POSTGRES_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
 
       [identity-service.nats_auth]
@@ -262,6 +309,8 @@ configs:
       password = "${NATS_PASSWORD_PAYMENT_ADAPTER:?see docs/architecture/secure-deployment.md}"
 
 secrets:
+  postgres_bootstrap_password:
+    environment: POSTGRES_PASSWORD
   postgres_migrator_password:
     environment: POSTGRES_PASSWORD_MIGRATOR
   postgres_identity_password:

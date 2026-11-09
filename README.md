@@ -75,6 +75,11 @@ cargo xtask pki init
 docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile app up -d --build
 ```
 
+The secure stack also needs `FACEPAY_ENROLLMENT_DIGEST_KEY` (`openssl rand -base64 32`; the
+gateway refuses to start without it) and a terminal CA: the gateway trusts
+`out/pki/terminal-ca.crt` for terminals by default, never the service CA. `.env` is not loaded
+into the services of the secure stack; their secrets reach them as mounted files.
+
 In the secure stack migrations run as the owner role: set `DATABASE_URL` to
 `postgres://facepay_migrator:<password>@localhost:5432/<db>?sslmode=verify-full&sslrootcert=out/pki/ca.crt`
 before `cargo xtask db-migrate`.
