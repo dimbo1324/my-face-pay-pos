@@ -6,6 +6,7 @@
 //! decisions behind [`DecisionStore`] and events waiting to be published behind [`OutboxStore`]
 //! (JetStream key-value in production).
 
+mod bounded;
 mod bus;
 mod decision;
 mod error;

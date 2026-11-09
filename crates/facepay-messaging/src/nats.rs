@@ -2,6 +2,8 @@ use crate::ConnectOptions;
 use crate::Handler;
 use crate::MessagingError;
 use crate::Transport;
+use crate::bounded::BoundedDispatcher;
+use crate::bounded::DEFAULT_MAX_CONCURRENT_HANDLERS;
 use crate::options::redact_url;
 use async_nats::jetstream;
 use async_nats::jetstream::context::PublishErrorKind;
@@ -9,7 +11,6 @@ use async_nats::jetstream::stream;
 use async_trait::async_trait;
 use bytes::Bytes;
 use facepay_proto::JetStreamStream;
-use futures::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -115,6 +116,7 @@ pub struct NatsTransport {
     jetstream: jetstream::Context,
     ack_timeout: Duration,
     request_timeout: Duration,
+    max_concurrent_handlers: usize,
 }
 
 impl std::fmt::Debug for NatsTransport {
@@ -133,7 +135,21 @@ impl NatsTransport {
             client,
             ack_timeout: ACK_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            max_concurrent_handlers: DEFAULT_MAX_CONCURRENT_HANDLERS,
         }
+    }
+
+    /// Changes how many handlers [`Self::serve`] runs at once per served subject (256 by
+    /// default; at least 1). Over the limit the loop stops reading, so further requests wait
+    /// in the subscription and their requesters time out instead of the service growing
+    /// without bound.
+    #[must_use]
+    pub fn with_max_concurrent_handlers(
+        mut self,
+        limit: usize,
+    ) -> Self {
+        self.max_concurrent_handlers = limit.max(1);
+        self
     }
 
     /// Changes how long [`Transport::request`] waits for the reply (5 s by default). A caller
@@ -216,38 +232,42 @@ impl NatsTransport {
     }
 
     /// Serves `subject` until the subscription ends: every request is answered by
-    /// `handler`, concurrently.
+    /// `handler`, concurrently but never more than the configured number at once (see
+    /// [`Self::with_max_concurrent_handlers`]).
     pub async fn serve(
         &self,
         subject: &str,
         handler: Handler,
     ) -> Result<tokio::task::JoinHandle<()>, MessagingError> {
-        let mut subscription = self
+        let subscription = self
             .client
             .subscribe(subject.to_owned())
             .await
             .map_err(|error| MessagingError::JetStream(error.to_string()))?;
         let client = self.client.clone();
         let subject = subject.to_owned();
+        let dispatcher = BoundedDispatcher::new(self.max_concurrent_handlers);
 
         Ok(tokio::spawn(async move {
-            while let Some(message) = subscription.next().await {
-                let Some(reply) = message.reply else {
-                    tracing::warn!(subject, "request without a reply subject ignored");
+            dispatcher
+                .run(&subject, subscription, |message| {
+                    let handler = Arc::clone(&handler);
+                    let client = client.clone();
 
-                    continue;
-                };
-                let handler = Arc::clone(&handler);
-                let client = client.clone();
+                    async move {
+                        let Some(reply) = message.reply else {
+                            tracing::warn!("request without a reply subject ignored");
 
-                tokio::spawn(async move {
-                    let answer = handler(message.payload).await;
+                            return;
+                        };
+                        let answer = handler(message.payload).await;
 
-                    if let Err(error) = client.publish(reply, answer).await {
-                        tracing::error!(%error, "reply could not be published");
+                        if let Err(error) = client.publish(reply, answer).await {
+                            tracing::error!(%error, "reply could not be published");
+                        }
                     }
-                });
-            }
+                })
+                .await;
         }))
     }
 }
