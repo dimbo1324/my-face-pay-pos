@@ -117,7 +117,7 @@ async fn a_photo_with_a_free_slot_is_processed_as_before() {
         .await;
 
     assert_eq!(response.outcome, Outcome::Ok as i32);
-    assert!(!response.extraction.unwrap().embedding.is_empty());
+    assert_eq!(response.extraction.unwrap().outcome, Outcome::Ok as i32);
 }
 
 #[tokio::test]

@@ -172,7 +172,15 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
   the listener serves TLS 1.3 when a `bank.tls` block is present (a client certificate is
   demanded only if `client_ca_file` is set) and otherwise plain HTTP on a loopback address
   or with `allow_plaintext_http`. The channel is off unless the `bank` config block is
-  present.
+  present. The plain listener holds at most 256 connections and has no idle timeout.
+- Denial-of-service limits of the gateway: a TLS connection is closed at
+  `tls.max_connection_seconds` (default 600) however busy it is, and both routers answer 408
+  after `request_timeout_seconds` / `bank.request_timeout_seconds` (default 60, 5 to 600); the
+  terminal value must exceed `payment_timeout_ms` plus 5 s. `NatsTransport::serve` runs at most
+  256 handlers per subject (`with_max_concurrent_handlers`); `biometric-worker` lets
+  `max_waiting_photos` (default 8) photos wait at most `photo_queue_timeout_ms` (default 5000,
+  1 to 60000) for a slot and refuses the rest with `unavailable`
+  (`FACEPAY_BIOMETRIC_WORKER__MAX_WAITING_PHOTOS`, `..__PHOTO_QUEUE_TIMEOUT_MS`).
 - The bank sends a photo. `biometric-worker` detects exactly one face (YuNet, `tract`),
   aligns it to 112x112 (`extract_photo` subject) and continues through the normal
   extraction path; the photo exists in memory for one request only.
