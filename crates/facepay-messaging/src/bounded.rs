@@ -1,3 +1,4 @@
+use crate::metrics::DispatcherMetrics;
 use futures::Stream;
 use futures::StreamExt;
 use std::future::Future;
@@ -18,13 +19,18 @@ pub(crate) const DEFAULT_MAX_CONCURRENT_HANDLERS: usize = 256;
 pub(crate) struct BoundedDispatcher {
     permits: Arc<Semaphore>,
     limit: usize,
+    metrics: DispatcherMetrics,
 }
 
 impl BoundedDispatcher {
-    pub(crate) fn new(limit: usize) -> Self {
+    pub(crate) fn new(
+        limit: usize,
+        metrics: DispatcherMetrics,
+    ) -> Self {
         Self {
             permits: Arc::new(Semaphore::new(limit)),
             limit,
+            metrics,
         }
     }
 
@@ -43,6 +49,7 @@ impl BoundedDispatcher {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let mut saturated = false;
+        let label = DispatcherMetrics::subject_label(subject);
 
         loop {
             let permit = match Arc::clone(&self.permits).try_acquire_owned() {
@@ -60,6 +67,7 @@ impl BoundedDispatcher {
                         );
 
                         saturated = true;
+                        self.metrics.saturated(label);
                     }
 
                     match Arc::clone(&self.permits).acquire_owned().await {
@@ -73,10 +81,13 @@ impl BoundedDispatcher {
                 return;
             };
             let work = handle(message);
+            let metrics = self.metrics.clone();
 
+            metrics.handler_started(label);
             tokio::spawn(async move {
                 work.await;
 
+                metrics.handler_finished(label);
                 drop(permit);
             });
         }
@@ -96,7 +107,9 @@ mod tests {
     async fn at_most_the_limit_run_at_once_and_no_message_is_lost() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let dispatcher = BoundedDispatcher::new(2);
+        let metrics = DispatcherMetrics::detached();
+        let dispatcher = BoundedDispatcher::new(2, metrics.clone());
+        let subject = facepay_proto::Subject::IDENTIFY.name();
         let running = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
         let finished = Arc::new(AtomicUsize::new(0));
@@ -110,7 +123,7 @@ mod tests {
 
             tokio::spawn(async move {
                 dispatcher
-                    .run("test.subject", incoming, move |_| {
+                    .run(subject, incoming, move |_| {
                         let running = Arc::clone(&running);
                         let peak = Arc::clone(&peak);
                         let finished = Arc::clone(&finished);
@@ -133,6 +146,8 @@ mod tests {
 
         assert_eq!(running.load(Ordering::SeqCst), 2, "the limit is reached");
         assert_eq!(finished.load(Ordering::SeqCst), 0);
+        assert_eq!(metrics.in_flight(subject), 2);
+        assert_eq!(metrics.saturations(subject), 1, "one saturation episode");
 
         for _ in 0..200 {
             if finished.load(Ordering::SeqCst) == 6 {
@@ -149,6 +164,20 @@ mod tests {
         assert!(
             peak.load(Ordering::SeqCst) <= 2,
             "never more than the limit"
+        );
+
+        for _ in 0..100 {
+            if metrics.in_flight(subject) == 0 {
+                break;
+            }
+
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        assert_eq!(
+            metrics.in_flight(subject),
+            0,
+            "every handler is counted out"
         );
     }
 }
