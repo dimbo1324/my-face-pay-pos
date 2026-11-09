@@ -24,6 +24,8 @@ use testcontainers::core::IntoContainerPort;
 use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
 
+const EVENTS: usize = 3_000;
+
 const EVENT_ID: &str = "0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a10:payment:settled";
 
 fn event() -> AuditEvent {
@@ -179,4 +181,83 @@ async fn the_outbox_delivers_to_the_audit_stream_once_per_event_id() {
     .unwrap();
 
     assert_eq!(stored.kind, EventKind::Payment as i32);
+}
+
+#[tokio::test]
+async fn removed_events_leave_no_lasting_markers_in_the_bucket() {
+    TestLogging::install("facepay-e2e-outbox-nats");
+
+    let nats = GenericImage::new("nats", "2.15.2-alpine")
+        .with_exposed_port(4222.tcp())
+        .with_wait_for(WaitFor::message_on_stderr("Server is ready"))
+        .with_cmd(["--jetstream"])
+        .start()
+        .await
+        .expect("NATS starts");
+    let client = connect(&nats).await;
+    let store = KvOutboxStore::open_with_marker_ttl(client.clone(), 1, Duration::from_secs(2))
+        .await
+        .expect("the bucket is created");
+    let bucket = async_nats::jetstream::new(client.clone())
+        .get_stream(format!("KV_{}", JetStreamStream::AUDIT_OUTBOX_BUCKET))
+        .await
+        .expect("the bucket stream exists");
+
+    for index in 0..EVENTS {
+        let id = format!("0b6b2f0e-6a5c-4f0e-9d1c-{index:012}:payment:settled");
+
+        store.put(&id, vec![7; 256]).await.unwrap();
+        store.remove(&id).await.unwrap();
+    }
+
+    assert_eq!(store.pending(10).await.unwrap().total, 0);
+
+    let during = bucket.get_info().await.unwrap().state;
+
+    assert!(
+        during.messages > 0,
+        "removal markers exist right after the removals"
+    );
+
+    let mut after = during.clone();
+
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        after = bucket.get_info().await.unwrap().state;
+
+        if after.messages == 0 {
+            break;
+        }
+    }
+
+    assert_eq!(
+        after.messages, 0,
+        "the markers expired (there were {} right after the removals)",
+        during.messages
+    );
+    assert!(after.bytes < 1024, "the bucket is empty again");
+}
+
+#[tokio::test]
+async fn an_undecodable_entry_is_quarantined_and_leaves_the_pending_list() {
+    TestLogging::install("facepay-e2e-outbox-nats");
+
+    let nats = GenericImage::new("nats", "2.15.2-alpine")
+        .with_exposed_port(4222.tcp())
+        .with_wait_for(WaitFor::message_on_stderr("Server is ready"))
+        .with_cmd(["--jetstream"])
+        .start()
+        .await
+        .expect("NATS starts");
+    let client = connect(&nats).await;
+    let store = KvOutboxStore::open(client, 1).await.unwrap();
+
+    store.put(EVENT_ID, vec![0xff; 4]).await.unwrap();
+    store.put("a-good:enrollment", vec![1]).await.unwrap();
+    store.quarantine(EVENT_ID).await.unwrap();
+
+    let page = store.pending(10).await.unwrap();
+
+    assert_eq!((page.total, page.dead), (1, 1));
+    assert_eq!(page.items[0].id, "a-good:enrollment");
 }

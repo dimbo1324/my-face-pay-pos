@@ -726,7 +726,7 @@ mod tests {
     }
 
     fn digest_key(byte: u8) -> DigestKey {
-        DigestKey::from_bytes(vec![byte; DigestKey::MINIMUM_BYTES]).unwrap()
+        DigestKey::from_bytes((0_u8..32).map(|index| index.wrapping_add(byte)).collect()).unwrap()
     }
 
     fn rig(key_byte: u8) -> Rig {

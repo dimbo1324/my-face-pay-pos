@@ -239,7 +239,7 @@ mod tests {
     use sha2::Sha256;
 
     fn key(byte: u8) -> DigestKey {
-        DigestKey::from_bytes(vec![byte; DigestKey::MINIMUM_BYTES]).unwrap()
+        DigestKey::from_bytes((0_u8..32).map(|index| index.wrapping_add(byte)).collect()).unwrap()
     }
 
     fn enrollment(photo: &[u8]) -> ValidEnrollment {

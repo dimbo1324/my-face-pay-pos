@@ -6,10 +6,25 @@ use facepay_proto::JetStreamStream;
 use futures::TryStreamExt;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// The largest the outbox bucket may grow, in bytes. A full bucket refuses new entries, which
 /// the caller reports loudly; it never evicts an event that has not been delivered.
 const OUTBOX_MAX_BYTES: i64 = 64 * 1024 * 1024;
+
+/// How long the marker a removal leaves behind lives. A removed key keeps one marker so that
+/// the removal is visible to watchers; event ids are unique, so without an expiry the markers
+/// would fill the bucket for good. Needs nats-server 2.11 or newer (per-message TTL).
+const MARKER_TTL: Duration = Duration::from_secs(300);
+
+/// Bucket usage (percent of `max_bytes`) from which the outbox warns, and from which it
+/// reports an error.
+const USAGE_WARN_PERCENT: u64 = 50;
+
+const USAGE_ERROR_PERCENT: u64 = 80;
+
+/// Keys with this prefix hold dead-lettered entries: never retried, never listed as pending.
+const DEAD_PREFIX: &str = "dead.";
 
 /// One undelivered event: the id it is published under and its encoded payload.
 #[derive(Clone, PartialEq, Eq)]
@@ -34,8 +49,10 @@ impl std::fmt::Debug for OutboxItem {
 /// A bounded read of the outbox.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct OutboxPage {
-    /// How many events are waiting in total.
+    /// How many events are waiting in total (dead-lettered entries are not counted).
     pub total: usize,
+    /// How many entries were dead-lettered and are kept for an operator.
+    pub dead: usize,
     /// At most the requested number of them.
     pub items: Vec<OutboxItem>,
 }
@@ -64,6 +81,14 @@ pub trait OutboxStore: Send + Sync + 'static {
         &self,
         id: &str,
     ) -> Result<(), MessagingError>;
+
+    /// Moves an entry that can never be delivered (it does not decode) out of the pending
+    /// list into a dead-letter area, where it is kept for an operator and never retried.
+    /// Quarantining an absent id is not an error.
+    async fn quarantine(
+        &self,
+        id: &str,
+    ) -> Result<(), MessagingError>;
 }
 
 fn jetstream_error(error: impl std::fmt::Display) -> MessagingError {
@@ -84,7 +109,7 @@ impl OutboxKey {
                 byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'=' | b':')
             });
 
-        if !valid {
+        if !valid || id.starts_with("dead:") {
             return Err(jetstream_error("the event id cannot be an outbox key"));
         }
 
@@ -96,9 +121,12 @@ impl OutboxKey {
     }
 }
 
-/// [`OutboxStore`] on a JetStream key-value bucket with file storage and no expiry.
+/// [`OutboxStore`] on a JetStream key-value bucket with file storage and no expiry for
+/// entries. Removal leaves a marker that expires after `MARKER_TTL`.
 pub struct KvOutboxStore {
     bucket: kv::Store,
+    expiring_markers: bool,
+    marker_ttl: Duration,
 }
 
 impl std::fmt::Debug for KvOutboxStore {
@@ -118,10 +146,21 @@ impl KvOutboxStore {
         client: async_nats::Client,
         replicas: usize,
     ) -> Result<Self, MessagingError> {
+        Self::open_with_marker_ttl(client, replicas, MARKER_TTL).await
+    }
+
+    /// [`Self::open`] with another lifetime for the removal markers (at least one second).
+    /// Meant for tests that watch the markers expire.
+    #[tracing::instrument(skip_all, fields(replicas = replicas, marker_ttl_seconds = marker_ttl.as_secs()))]
+    pub async fn open_with_marker_ttl(
+        client: async_nats::Client,
+        replicas: usize,
+        marker_ttl: Duration,
+    ) -> Result<Self, MessagingError> {
         let context = jetstream::new(client);
         let name = JetStreamStream::AUDIT_OUTBOX_BUCKET.to_owned();
         let bucket = match context.get_key_value(&name).await {
-            Ok(existing) => existing,
+            Ok(existing) => Self::with_marker_expiry(&context, existing, marker_ttl).await,
             Err(_) => context
                 .create_key_value(kv::Config {
                     bucket: name,
@@ -129,13 +168,88 @@ impl KvOutboxStore {
                     max_bytes: OUTBOX_MAX_BYTES,
                     storage: jetstream::stream::StorageType::File,
                     num_replicas: replicas.max(1),
+                    limit_markers: Some(marker_ttl),
                     ..kv::Config::default()
                 })
                 .await
                 .map_err(jetstream_error)?,
         };
 
-        Ok(Self { bucket })
+        let expiring_markers = bucket.stream.cached_info().config.allow_message_ttl;
+
+        if !expiring_markers {
+            tracing::error!(
+                "the audit outbox bucket cannot expire removal markers (it predates the setting and could not be updated); removed entries leave permanent markers until the bucket is recreated"
+            );
+        }
+
+        Ok(Self {
+            bucket,
+            expiring_markers,
+            marker_ttl,
+        })
+    }
+
+    async fn with_marker_expiry(
+        context: &jetstream::Context,
+        existing: kv::Store,
+        marker_ttl: Duration,
+    ) -> kv::Store {
+        let info = existing.stream.cached_info();
+
+        if info.config.allow_message_ttl {
+            return existing;
+        }
+
+        let config = kv::Config {
+            bucket: JetStreamStream::AUDIT_OUTBOX_BUCKET.to_owned(),
+            history: 1,
+            max_bytes: info.config.max_bytes,
+            storage: info.config.storage,
+            num_replicas: info.config.num_replicas,
+            limit_markers: Some(marker_ttl),
+            ..kv::Config::default()
+        };
+
+        match context.update_key_value(config).await {
+            Ok(updated) => updated,
+            Err(error) => {
+                tracing::warn!(%error, "the audit outbox bucket could not be updated to expire removal markers");
+
+                existing
+            }
+        }
+    }
+
+    /// Warns or errors when the bucket is filling up. A failure to read the usage is not an
+    /// error of the caller.
+    async fn report_usage(&self) {
+        let Ok(info) = self.bucket.stream.get_info().await else {
+            return;
+        };
+        let limit = u64::try_from(info.config.max_bytes).unwrap_or(0);
+
+        if limit == 0 {
+            return;
+        }
+
+        let percent = info.state.bytes.saturating_mul(100) / limit;
+
+        if percent >= USAGE_ERROR_PERCENT {
+            tracing::error!(
+                usage_percent = percent,
+                bytes = info.state.bytes,
+                messages = info.state.messages,
+                "the audit outbox bucket is nearly full; new events will be refused"
+            );
+        } else if percent >= USAGE_WARN_PERCENT {
+            tracing::warn!(
+                usage_percent = percent,
+                bytes = info.state.bytes,
+                messages = info.state.messages,
+                "the audit outbox bucket is filling up"
+            );
+        }
     }
 }
 
@@ -165,6 +279,13 @@ impl OutboxStore for KvOutboxStore {
             .try_collect()
             .await
             .map_err(jetstream_error)?;
+        let dead = keys
+            .iter()
+            .filter(|key| key.starts_with(DEAD_PREFIX))
+            .count();
+
+        keys.retain(|key| !key.starts_with(DEAD_PREFIX));
+
         let total = keys.len();
 
         keys.sort();
@@ -181,17 +302,39 @@ impl OutboxStore for KvOutboxStore {
             }
         }
 
-        Ok(OutboxPage { total, items })
+        self.report_usage().await;
+
+        Ok(OutboxPage { total, dead, items })
     }
 
     async fn remove(
         &self,
         id: &str,
     ) -> Result<(), MessagingError> {
-        self.bucket
-            .purge(OutboxKey::encode(id)?)
-            .await
-            .map_err(jetstream_error)
+        let key = OutboxKey::encode(id)?;
+        let purged = if self.expiring_markers {
+            self.bucket.purge_with_ttl(key, self.marker_ttl).await
+        } else {
+            self.bucket.purge(key).await
+        };
+
+        purged.map_err(jetstream_error)
+    }
+
+    async fn quarantine(
+        &self,
+        id: &str,
+    ) -> Result<(), MessagingError> {
+        let key = OutboxKey::encode(id)?;
+
+        if let Some(payload) = self.bucket.get(&key).await.map_err(jetstream_error)? {
+            self.bucket
+                .put(format!("{DEAD_PREFIX}{key}"), payload)
+                .await
+                .map_err(jetstream_error)?;
+        }
+
+        self.remove(id).await
     }
 }
 
@@ -200,6 +343,7 @@ impl OutboxStore for KvOutboxStore {
 #[derive(Debug, Default)]
 pub struct InMemoryOutboxStore {
     entries: Mutex<BTreeMap<String, Vec<u8>>>,
+    dead: Mutex<BTreeMap<String, Vec<u8>>>,
     failing: Mutex<OutboxFailures>,
 }
 
@@ -232,6 +376,14 @@ impl InMemoryOutboxStore {
         if let Ok(mut failing) = self.failing.lock() {
             failing.removes = count;
         }
+    }
+
+    /// The ids that were dead-lettered, in order.
+    pub fn dead_ids(&self) -> Vec<String> {
+        self.dead
+            .lock()
+            .map(|dead| dead.keys().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// The ids waiting now, in order.
@@ -298,8 +450,15 @@ impl OutboxStore for InMemoryOutboxStore {
     ) -> Result<OutboxPage, MessagingError> {
         let entries = self.locked()?;
 
+        let dead = self
+            .dead
+            .lock()
+            .map_err(|_| jetstream_error("lock poisoned"))?
+            .len();
+
         Ok(OutboxPage {
             total: entries.len(),
+            dead,
             items: entries
                 .iter()
                 .take(limit)
@@ -320,6 +479,22 @@ impl OutboxStore for InMemoryOutboxStore {
         }
 
         self.locked()?.remove(id);
+
+        Ok(())
+    }
+
+    async fn quarantine(
+        &self,
+        id: &str,
+    ) -> Result<(), MessagingError> {
+        let moved = self.locked()?.remove(id);
+
+        if let Some(payload) = moved {
+            self.dead
+                .lock()
+                .map_err(|_| jetstream_error("lock poisoned"))?
+                .insert(id.to_owned(), payload);
+        }
 
         Ok(())
     }
@@ -346,7 +521,7 @@ mod tests {
     fn an_id_that_is_no_valid_key_is_refused() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        for id in ["", ":a", "a:", "a.b", "a b", "a*", "a>b"] {
+        for id in ["", ":a", "a:", "a.b", "a b", "a*", "a>b", "dead:x"] {
             assert!(OutboxKey::encode(id).is_err(), "{id:?}");
         }
     }
@@ -369,6 +544,24 @@ mod tests {
         store.remove(ID).await.unwrap();
 
         assert_eq!(store.pending(10).await.unwrap().total, 0);
+    }
+
+    #[tokio::test]
+    async fn a_quarantined_entry_leaves_the_pending_list() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = InMemoryOutboxStore::new();
+
+        store.put("bad", vec![9]).await.unwrap();
+        store.put("good", vec![1]).await.unwrap();
+        store.quarantine("bad").await.unwrap();
+        store.quarantine("absent").await.unwrap();
+
+        let page = store.pending(10).await.unwrap();
+
+        assert_eq!((page.total, page.dead), (1, 1));
+        assert_eq!(page.items[0].id, "good");
+        assert_eq!(store.dead_ids(), ["bad"]);
     }
 
     #[tokio::test]
