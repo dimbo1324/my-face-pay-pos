@@ -214,7 +214,12 @@ impl Handshaker {
             return self.failed(remote, "no client certificate after the handshake");
         }
 
-        let connection = TlsConnection::new(stream, self.limits.idle_timeout, slot);
+        let connection = TlsConnection::new(
+            stream,
+            self.limits.idle_timeout,
+            self.limits.max_connection_age,
+            slot,
+        );
         let peer = TlsPeer {
             address: remote,
             certificate,

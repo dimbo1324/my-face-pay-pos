@@ -37,6 +37,16 @@ pub enum TerminalAccessError {
         margin_ms: u64,
         idle_timeout_seconds: u64,
     },
+    #[error("request_timeout_seconds ({0}) must be between 5 and 600")]
+    RequestTimeoutOutOfRange(u64),
+    #[error(
+        "request_timeout_seconds ({request_timeout_seconds}) must exceed payment_timeout_ms ({payment_timeout_ms}) plus a margin of {margin_ms} ms: the request is cut off while the gateway still waits for the processor"
+    )]
+    PaymentTimeoutExceedsRequest {
+        payment_timeout_ms: u64,
+        margin_ms: u64,
+        request_timeout_seconds: u64,
+    },
     #[error(transparent)]
     Tls(#[from] TlsError),
     #[error(transparent)]
@@ -57,6 +67,8 @@ impl TerminalAccess {
     /// Decides from the configuration alone, before anything is connected. A `tls` block
     /// wins and refuses `dev_fingerprint`; with neither, nothing starts.
     pub(crate) fn from_config(config: &ServiceConfig) -> Result<Self, TerminalAccessError> {
+        Self::check_request_timeout(config)?;
+
         match (&config.tls, &config.dev_fingerprint) {
             (Some(_), Some(_)) => Err(TerminalAccessError::DevelopmentWithTls),
             (Some(tls), None) => {
@@ -79,6 +91,26 @@ impl TerminalAccess {
             (None, Some(fingerprint)) => Self::development(config, fingerprint),
             (None, None) => Err(TerminalAccessError::TlsMissing),
         }
+    }
+
+    fn check_request_timeout(config: &ServiceConfig) -> Result<(), TerminalAccessError> {
+        if !crate::bank::REQUEST_TIMEOUT_RANGE_SECONDS.contains(&config.request_timeout_seconds) {
+            return Err(TerminalAccessError::RequestTimeoutOutOfRange(
+                config.request_timeout_seconds,
+            ));
+        }
+
+        let request_ms = config.request_timeout_seconds.saturating_mul(1_000);
+
+        if config.payment_timeout_ms.saturating_add(IDLE_MARGIN_MS) >= request_ms {
+            return Err(TerminalAccessError::PaymentTimeoutExceedsRequest {
+                payment_timeout_ms: config.payment_timeout_ms,
+                margin_ms: IDLE_MARGIN_MS,
+                request_timeout_seconds: config.request_timeout_seconds,
+            });
+        }
+
+        Ok(())
     }
 
     #[cfg(debug_assertions)]

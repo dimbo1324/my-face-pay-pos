@@ -92,6 +92,9 @@ pub struct BankSettings {
     pub max_photo_bytes: usize,
     /// Requests handled at the same time; more are refused with `rate_limited`.
     pub max_concurrent_requests: usize,
+    /// Total time one request may take, body read and handler together; after it the router
+    /// answers 408.
+    pub request_timeout: std::time::Duration,
 }
 
 /// The result of an enrollment: the pseudonymous user id, and whether it is an earlier
@@ -153,6 +156,10 @@ impl BankService {
 
     pub(crate) fn max_photo_bytes(&self) -> usize {
         self.settings.max_photo_bytes
+    }
+
+    pub(crate) fn request_timeout(&self) -> std::time::Duration {
+        self.settings.request_timeout
     }
 
     /// Takes one of the concurrent-request slots, or refuses at once.
@@ -740,6 +747,7 @@ mod tests {
                 tenant_id: tenant,
                 max_photo_bytes: 1024,
                 max_concurrent_requests: 4,
+                request_timeout: Duration::from_secs(60),
             },
             BankAccess::new(
                 ApiKeyAuth::new(&Secret::new(API_KEY)).unwrap(),

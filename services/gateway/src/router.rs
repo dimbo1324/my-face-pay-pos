@@ -18,6 +18,7 @@ use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
 use std::sync::Arc;
+use tower_http::timeout::TimeoutLayer;
 
 /// Largest accepted request body: a 112×112 crop is 50 KiB as base64.
 pub const MAX_BODY_BYTES: usize = 128 * 1024;
@@ -31,6 +32,8 @@ type Fingerprint = Option<Extension<ClientCertFingerprint>>;
 /// `with_fingerprint` for development and tests, debug builds only); a request without one is
 /// refused.
 pub fn router(service: Arc<GatewayService>) -> Router {
+    let request_timeout = service.request_timeout();
+
     Router::new()
         .route("/api/v1/identifications", post(identify))
         .route("/api/v1/enrollments", post(enroll))
@@ -39,6 +42,10 @@ pub fn router(service: Arc<GatewayService>) -> Router {
         .route("/api/v1/users/{user_id}", delete(erase))
         .route("/api/v1/health", get(health))
         .with_state(service)
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            request_timeout,
+        ))
 }
 
 /// Adds a fixed client certificate fingerprint to every request. For development and

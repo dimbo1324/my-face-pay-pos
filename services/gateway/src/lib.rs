@@ -15,9 +15,13 @@ mod guard;
 mod idempotency;
 mod payments;
 mod problem;
+#[cfg(test)]
+mod request_timeout_tests;
 mod router;
 mod service;
 mod terminal;
+#[cfg(test)]
+mod terminal_tests;
 mod tls;
 
 pub use audit_outbox::AuditOutbox;
@@ -88,6 +92,11 @@ pub struct ServiceConfig {
     /// adapter's own bank timeouts, or a slow bank turns every sale into `unknown`.
     #[serde(default = "default_payment_timeout_ms")]
     pub payment_timeout_ms: u64,
+    /// Total time one terminal request may take, body read and handler together, in seconds
+    /// (`FACEPAY_GATEWAY__REQUEST_TIMEOUT_SECONDS`, 5 to 600); a slower one is answered with
+    /// 408. It must exceed `payment_timeout_ms` plus 5 seconds, or the gateway refuses to start.
+    #[serde(default = "bank::default_request_timeout_seconds")]
+    pub request_timeout_seconds: u64,
     /// The terminal listener. With a `tls` block it speaks mutual TLS; without one it is a
     /// debug-build development listener (`dev_fingerprint`) and must be a loopback address
     /// unless `allow_plaintext_http` is set.
@@ -302,6 +311,7 @@ async fn open_service(
         clock.clone(),
     )
     .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
+    .with_request_timeout(Duration::from_secs(config.request_timeout_seconds))
     .with_payment_bus(facepay_messaging::Bus::new(Arc::new(
         facepay_messaging::NatsTransport::new(client.clone())
             .with_request_timeout(Duration::from_millis(config.payment_timeout_ms)),

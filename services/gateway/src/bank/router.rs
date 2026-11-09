@@ -19,6 +19,7 @@ use axum::routing::post;
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tower_http::timeout::TimeoutLayer;
 use uuid::Uuid;
 
 /// Room in a request body for everything that is not the photo.
@@ -34,6 +35,7 @@ type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 /// the partner API key inside [`BankService`], checked before any body is read; the number of
 /// requests in flight is capped by the service.
 pub fn bank_router(service: Arc<BankService>) -> Router {
+    let request_timeout = service.request_timeout();
     let router = Router::new()
         .route("/bank/v1/enrollments", post(enroll))
         .route(
@@ -44,7 +46,12 @@ pub fn bank_router(service: Arc<BankService>) -> Router {
     #[cfg(feature = "demo")]
     let router = router.route("/demo/bank", get(crate::bank::demo::page));
 
-    router.with_state(service)
+    router
+        .with_state(service)
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            request_timeout,
+        ))
 }
 
 /// The request id the bank supplied, or a fresh one. A malformed id is refused.

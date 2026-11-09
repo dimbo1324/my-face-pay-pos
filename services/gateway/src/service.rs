@@ -74,6 +74,9 @@ pub(crate) struct EnrollmentOutcome {
     pub(crate) replayed: bool,
 }
 
+/// The request timeout when none is configured.
+const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Tries an audit event this many times before giving up: the second try costs little and is
 /// safe, the stream drops duplicates.
 const AUDIT_ATTEMPTS: u32 = 2;
@@ -130,6 +133,7 @@ pub struct GatewayService {
     enrollments: EnrollmentLedger,
     pub(crate) decisions: DecisionLedger,
     audit_outbox: Arc<AuditOutbox>,
+    request_timeout: std::time::Duration,
 }
 
 impl std::fmt::Debug for GatewayService {
@@ -166,7 +170,23 @@ impl GatewayService {
             enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
             decisions: DecisionLedger::new(stores.decisions),
             audit_outbox: stores.audit_outbox,
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
         }
+    }
+
+    /// Sets how long one terminal request may take in total, body read and handler together;
+    /// the router answers 408 after that.
+    #[must_use]
+    pub fn with_request_timeout(
+        mut self,
+        request_timeout: std::time::Duration,
+    ) -> Self {
+        self.request_timeout = request_timeout;
+        self
+    }
+
+    pub(crate) fn request_timeout(&self) -> std::time::Duration {
+        self.request_timeout
     }
 
     /// The outbox whose drain task the caller runs for the lifetime of the service.

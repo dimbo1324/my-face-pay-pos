@@ -7,6 +7,8 @@ mod config;
 mod connection;
 mod listener;
 mod peer;
+#[cfg(test)]
+mod tests;
 
 pub use config::TlsConfig;
 pub use config::TlsEndpoint;

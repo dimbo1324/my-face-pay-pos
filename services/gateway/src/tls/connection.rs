@@ -14,13 +14,15 @@ use tokio::time::Sleep;
 use tokio_rustls::server::TlsStream;
 
 /// An established TLS connection that closes itself after `idle_timeout` without a single
-/// byte moving in either direction, and that holds one of the listener's connection slots
-/// until it is dropped.
+/// byte moving in either direction, or once it is older than `max_age` however busy it is
+/// (reads and writes then fail with `TimedOut`), and that holds one of the listener's connection
+/// slots until it is dropped.
 #[derive(Debug)]
 pub struct TlsConnection {
     stream: TlsStream<TcpStream>,
     idle: Pin<Box<Sleep>>,
     idle_timeout: Duration,
+    expired: Pin<Box<Sleep>>,
     _slot: OwnedSemaphorePermit,
 }
 
@@ -28,23 +30,30 @@ impl TlsConnection {
     pub(crate) fn new(
         stream: TlsStream<TcpStream>,
         idle_timeout: Duration,
+        max_age: Duration,
         slot: OwnedSemaphorePermit,
     ) -> Self {
         Self {
             stream,
             idle: Box::pin(tokio::time::sleep(idle_timeout)),
             idle_timeout,
+            expired: Box::pin(tokio::time::sleep(max_age)),
             _slot: slot,
         }
     }
 
-    /// Passes a finished operation on, restarting the idle clock when it made progress. A
-    /// pending one fails once the idle clock has run out.
+    /// Passes a finished operation on, restarting the idle clock when it made progress. Past
+    /// the maximum age every operation fails; a pending one also fails once the idle clock
+    /// has run out.
     fn watch<T>(
         &mut self,
         context: &mut Context<'_>,
         poll: Poll<io::Result<T>>,
     ) -> Poll<io::Result<T>> {
+        if self.expired.as_mut().poll(context).is_ready() {
+            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        }
+
         match poll {
             Poll::Ready(result) => {
                 if result.is_ok() {

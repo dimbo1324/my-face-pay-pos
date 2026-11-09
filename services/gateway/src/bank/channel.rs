@@ -1,6 +1,9 @@
 use crate::BankConfig;
 use crate::bank::auth::ApiKeyAuth;
 use crate::bank::auth::FailureThrottle;
+use crate::bank::limited::LimitedListener;
+use crate::bank::limited::PlainPeer;
+use crate::bank::limited::with_plain_peer;
 use crate::bank::router::bank_router;
 use crate::bank::service::BankAccess;
 use crate::bank::service::BankService;
@@ -16,7 +19,6 @@ use crate::tls::with_tls_peer;
 use facepay_messaging::Bus;
 use facepay_platform::ShutdownSignal;
 use facepay_store::CustomerRegistry;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,8 +26,14 @@ use std::time::Duration;
 #[derive(Debug)]
 enum Listening {
     Tls(TlsListener),
-    Plain(tokio::net::TcpListener),
+    Plain(LimitedListener),
 }
+
+/// Connections the plain-HTTP listener holds at once. The plain listener is for development
+/// and for deployments that terminate TLS in front of the gateway, which has its own limits;
+/// it has no idle timeout or maximum connection age, so only this cap and the request
+/// timeout bound it.
+const PLAIN_MAX_CONNECTIONS: usize = 256;
 
 /// The bank channel, ready to serve: the service is built and its listener is bound.
 #[derive(Debug)]
@@ -60,6 +68,7 @@ impl BankChannel {
                 tenant_id: config.tenant_id,
                 max_photo_bytes: config.max_photo_bytes,
                 max_concurrent_requests: config.max_concurrent_requests,
+                request_timeout: Duration::from_secs(config.request_timeout_seconds),
             },
             access,
             BankStores {
@@ -74,7 +83,9 @@ impl BankChannel {
             Some(tls) => {
                 Listening::Tls(TlsListener::bind(&config.bind_address, tls.endpoint()?).await?)
             }
-            None => Listening::Plain(tokio::net::TcpListener::bind(&config.bind_address).await?),
+            None => Listening::Plain(
+                LimitedListener::bind(&config.bind_address, PLAIN_MAX_CONNECTIONS).await?,
+            ),
         };
 
         tracing::info!(address = %config.bind_address, tls = config.tls.is_some(), "bank channel is serving");
@@ -105,7 +116,7 @@ impl BankChannel {
             Listening::Plain(listener) => {
                 axum::serve(
                     listener,
-                    router.into_make_service_with_connect_info::<SocketAddr>(),
+                    with_plain_peer(router).into_make_service_with_connect_info::<PlainPeer>(),
                 )
                 .with_graceful_shutdown(shutdown.wait())
                 .await

@@ -58,6 +58,12 @@ pub struct TlsConfig {
     /// A connection that moves no data for this long is closed.
     #[serde(default = "TlsConfig::default_idle_timeout_seconds")]
     pub idle_timeout_seconds: u64,
+    /// Hard upper bound on the age of a connection, however active it is. A client that
+    /// trickles bytes (slow headers or slow body) keeps the idle clock running forever; this
+    /// bound closes it anyway. `axum::serve` has no header-read timeout, so this is the bound
+    /// for slow headers. Terminals simply reconnect. Must exceed `idle_timeout_seconds`.
+    #[serde(default = "TlsConfig::default_max_connection_seconds")]
+    pub max_connection_seconds: u64,
 }
 
 /// Connection bounds and timeouts of a TLS listener.
@@ -67,6 +73,7 @@ pub struct TlsLimits {
     pub(crate) max_handshakes: usize,
     pub(crate) handshake_timeout: Duration,
     pub(crate) idle_timeout: Duration,
+    pub(crate) max_connection_age: Duration,
 }
 
 /// A TLS listener's loaded and checked configuration: everything needed to accept
@@ -109,6 +116,10 @@ impl TlsConfig {
 
     const fn default_idle_timeout_seconds() -> u64 {
         60
+    }
+
+    const fn default_max_connection_seconds() -> u64 {
+        600
     }
 
     /// Reads the certificate files and builds the acceptor settings: TLS 1.3 only, no session
@@ -167,11 +178,16 @@ impl TlsConfig {
             return Err(TlsError::Setting("idle_timeout_seconds"));
         }
 
+        if self.max_connection_seconds <= self.idle_timeout_seconds {
+            return Err(TlsError::Setting("max_connection_seconds"));
+        }
+
         Ok(TlsLimits {
             max_connections: self.max_connections,
             max_handshakes: self.max_handshakes,
             handshake_timeout: Duration::from_secs(self.handshake_timeout_seconds),
             idle_timeout: Duration::from_secs(self.idle_timeout_seconds),
+            max_connection_age: Duration::from_secs(self.max_connection_seconds),
         })
     }
 

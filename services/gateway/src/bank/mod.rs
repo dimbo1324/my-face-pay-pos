@@ -8,6 +8,7 @@ mod channel;
 mod demo;
 mod error;
 mod json;
+mod limited;
 mod listen;
 mod router;
 mod service;
@@ -58,7 +59,19 @@ pub struct BankConfig {
     /// is set.
     #[serde(default)]
     pub allow_plaintext_http: bool,
+    /// Total time one request may take, body read and handler together, in seconds
+    /// (`FACEPAY_GATEWAY__BANK__REQUEST_TIMEOUT_SECONDS`, 5 to 600); a slower one is answered
+    /// with 408.
+    #[serde(default = "default_request_timeout_seconds")]
+    pub request_timeout_seconds: u64,
 }
+
+pub(crate) const fn default_request_timeout_seconds() -> u64 {
+    60
+}
+
+/// The allowed range of a request timeout, in seconds, for both listeners.
+pub(crate) const REQUEST_TIMEOUT_RANGE_SECONDS: std::ops::RangeInclusive<u64> = 5..=600;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BankConfigError {
@@ -100,6 +113,10 @@ impl BankConfig {
 
         if self.max_concurrent_requests == 0 {
             return Err(BankConfigError::Setting("max_concurrent_requests"));
+        }
+
+        if !REQUEST_TIMEOUT_RANGE_SECONDS.contains(&self.request_timeout_seconds) {
+            return Err(BankConfigError::Setting("request_timeout_seconds"));
         }
 
         if self.max_photo_bytes == 0 {
