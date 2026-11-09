@@ -31,6 +31,10 @@ const DOWN: &str =
     include_str!("../../../db/migrations/20261109110000_payment_reconciliation.down.sql");
 const UP: &str =
     include_str!("../../../db/migrations/20261109110000_payment_reconciliation.up.sql");
+const MACHINE_DOWN: &str =
+    include_str!("../../../db/migrations/20261109130000_payments_state_machine.down.sql");
+const MACHINE_UP: &str =
+    include_str!("../../../db/migrations/20261109130000_payments_state_machine.up.sql");
 
 struct Database {
     _container: ContainerAsync<GenericImage>,
@@ -131,6 +135,44 @@ impl Database {
         ));
 
         payment.id
+    }
+
+    async fn insert_raw(
+        &self,
+        key: &str,
+        status: &str,
+    ) -> Result<Uuid, sqlx::Error> {
+        let id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key,              request_hash, amount_minor, currency, status)              VALUES ($1, $2, $3, $4, $5, $6, 1000, 'UYU', $7)",
+        )
+        .bind(id)
+        .bind(self.tenant)
+        .bind(self.terminal)
+        .bind(self.user)
+        .bind(key)
+        .bind("0".repeat(64))
+        .bind(status)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(id)
+    }
+
+    async fn set_status(
+        &self,
+        id: Uuid,
+        status: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE payments SET status = $2,              reason = CASE WHEN $2 = 'declined' THEN 'not_permitted' END WHERE id = $1",
+        )
+        .bind(id)
+        .bind(status)
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
     }
 
     async fn columns(&self) -> HashSet<String> {
@@ -390,6 +432,77 @@ async fn giving_up_marks_each_payment_once_and_keeps_its_status() {
 }
 
 #[tokio::test]
+async fn the_age_counts_from_entering_the_status_and_one_query_precedes_giving_up() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let id = database.admit("k").await;
+
+    database
+        .store
+        .transition(database.tenant, id, &PaymentUpdate::approved(None))
+        .await
+        .unwrap()
+        .expect("pending becomes approved");
+    database
+        .store
+        .transition(database.tenant, id, &PaymentUpdate::void_unknown())
+        .await
+        .unwrap()
+        .expect("approved becomes void_unknown");
+
+    sqlx::query("UPDATE payments SET created_at = now() - interval '3 days' WHERE id = $1")
+        .bind(id)
+        .execute(&database.pool)
+        .await
+        .expect_err("the creation time stays immutable");
+
+    let soon = now_unix() + 3_600;
+
+    assert_eq!(
+        database
+            .store
+            .give_up_unresolved(&window(soon, 10))
+            .await
+            .unwrap()
+            .len(),
+        0
+    );
+
+    let outage = now_unix() + 3 * 86_400;
+
+    assert_eq!(
+        database
+            .store
+            .give_up_unresolved(&window(outage, 10))
+            .await
+            .unwrap()
+            .len(),
+        0,
+        "an old status that was never queried is not given up"
+    );
+
+    let claimed = database
+        .store
+        .claim_unresolved(&window(outage, 10))
+        .await
+        .unwrap();
+
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].record.status, PaymentStatus::VoidUnknown);
+    assert_eq!(
+        database
+            .store
+            .give_up_unresolved(&window(outage + 400, 10))
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "after the query and the lease the age decides"
+    );
+}
+
+#[tokio::test]
 async fn a_status_change_resets_the_bookkeeping_and_settled_payments_are_not_claimed() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
@@ -488,4 +601,138 @@ async fn the_guard_still_protects_identity_and_money_and_forbids_deletes() {
             .is_err(),
         "the attempt counter cannot go negative"
     );
+}
+
+#[tokio::test]
+async fn the_database_enforces_the_status_machine() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+
+    for status in ["approved", "declined", "unknown", "void_unknown", "voided"] {
+        assert!(
+            database
+                .insert_raw(&format!("direct-{status}"), status)
+                .await
+                .is_err(),
+            "a row cannot be inserted as {status}"
+        );
+    }
+
+    let allowed: [(&str, &[&str]); 4] = [
+        ("pending", &["approved", "declined", "unknown"]),
+        ("unknown", &["approved", "declined"]),
+        ("approved", &["void_unknown", "voided"]),
+        ("void_unknown", &["voided", "approved"]),
+    ];
+    let all = [
+        "pending",
+        "approved",
+        "declined",
+        "unknown",
+        "void_unknown",
+        "voided",
+    ];
+    let mut count = 0;
+
+    for from in all {
+        for to in all {
+            count += 1;
+
+            let id = database
+                .insert_raw(&format!("k{count}"), "pending")
+                .await
+                .unwrap();
+
+            for step in database_path(from) {
+                database.set_status(id, step).await.unwrap();
+            }
+
+            let permitted = from == to
+                || allowed
+                    .iter()
+                    .any(|(source, next)| *source == from && next.contains(&to));
+            let result = database.set_status(id, to).await;
+
+            assert_eq!(result.is_ok(), permitted, "{from} -> {to}");
+        }
+    }
+
+    let id = database.insert_raw("money", "pending").await.unwrap();
+
+    for statement in [
+        "UPDATE payments SET amount_minor = amount_minor + 1 WHERE id = $1",
+        "UPDATE payments SET currency = 'USD' WHERE id = $1",
+        "UPDATE payments SET user_id = gen_random_uuid() WHERE id = $1",
+        "DELETE FROM payments WHERE id = $1",
+    ] {
+        assert!(
+            sqlx::query(statement)
+                .bind(id)
+                .execute(&database.pool)
+                .await
+                .is_err(),
+            "`{statement}` must be rejected"
+        );
+    }
+
+    sqlx::query("UPDATE payments SET reconcile_attempts = 1, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&database.pool)
+        .await
+        .expect("a same-status bookkeeping update stays allowed");
+}
+
+fn database_path(status: &str) -> &'static [&'static str] {
+    match status {
+        "pending" => &[],
+        "unknown" => &["unknown"],
+        "approved" => &["approved"],
+        "void_unknown" => &["approved", "void_unknown"],
+        "declined" => &["declined"],
+        "voided" => &["approved", "voided"],
+        other => panic!("no path to {other}"),
+    }
+}
+
+#[tokio::test]
+async fn the_state_machine_migration_reverts_and_applies_again_with_data() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let id = database.insert_raw("kept", "pending").await.unwrap();
+
+    database.set_status(id, "approved").await.unwrap();
+    sqlx::raw_sql(MACHINE_DOWN)
+        .execute(&database.pool)
+        .await
+        .expect("down applies");
+
+    database
+        .insert_raw("loose", "approved")
+        .await
+        .expect("without the trigger an approved insert passes");
+    database
+        .set_status(id, "pending")
+        .await
+        .expect("without the machine the guard checks only identity and money");
+    assert!(
+        sqlx::query("UPDATE payments SET amount_minor = 5 WHERE id = $1")
+            .bind(id)
+            .execute(&database.pool)
+            .await
+            .is_err(),
+        "the previous guard still protects the money"
+    );
+    sqlx::raw_sql(MACHINE_UP)
+        .execute(&database.pool)
+        .await
+        .expect("up applies again over existing rows");
+
+    assert!(database.insert_raw("again", "approved").await.is_err());
+    assert!(database.set_status(id, "voided").await.is_err());
+    database
+        .set_status(id, "approved")
+        .await
+        .expect("pending to approved");
 }

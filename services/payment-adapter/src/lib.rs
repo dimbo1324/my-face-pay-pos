@@ -89,6 +89,13 @@ impl ServiceConfig {
 }
 
 impl ServiceConfig {
+    fn bank_for_validation(&self) -> Option<&BankConfig> {
+        match self.processor_mode {
+            ProcessorMode::Bank => self.bank.as_ref(),
+            ProcessorMode::Simulator => None,
+        }
+    }
+
     /// The reconciler the configuration asks for: `None` while it is switched off, which it
     /// is unless an operator enabled it. The settings are checked either way.
     pub fn build_reconciler(
@@ -96,7 +103,8 @@ impl ServiceConfig {
         engine: &Arc<PaymentEngine>,
         store: &Arc<dyn PaymentStore>,
     ) -> Result<Option<Arc<PaymentReconciler>>, ConfigError> {
-        self.reconciler.validate()?;
+        self.reconciler
+            .validate_against(self.bank_for_validation())?;
 
         if !self.reconciler.enabled {
             tracing::info!(
@@ -120,7 +128,9 @@ pub async fn run(
     config: ServiceConfig,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    config.reconciler.validate()?;
+    config
+        .reconciler
+        .validate_against(config.bank_for_validation())?;
 
     let transport = facepay_messaging::NatsTransport::new(
         facepay_messaging::connect_with(

@@ -191,7 +191,7 @@ impl PaymentStore for PostgresDirectory {
                    AND (reconcile_next_at IS NULL OR reconcile_next_at <= $1) \
                    AND reconcile_attempts < $2 \
                    AND updated_at <= $3 \
-                   AND created_at > $4 \
+                   AND (reconcile_attempts = 0 OR updated_at > $4) \
                  ORDER BY updated_at, id \
                  LIMIT $5 \
                  FOR UPDATE SKIP LOCKED) \
@@ -227,7 +227,7 @@ impl PaymentStore for PostgresDirectory {
              WHERE status IN ('pending', 'unknown', 'void_unknown') \
                AND reconcile_given_up_at IS NULL \
                AND (reconcile_next_at IS NULL OR reconcile_next_at <= $1) \
-               AND (reconcile_attempts >= $2 OR created_at <= $3) \
+               AND (reconcile_attempts >= $2 \n                    OR (reconcile_attempts >= 1 AND updated_at <= $3)) \
              RETURNING ",
             columns!(),
             ", reconcile_attempts"

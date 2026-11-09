@@ -70,6 +70,10 @@ pub struct ReconcilerConfig {
     pub max_attempts: u32,
     /// Age after which a payment is given up whatever the attempts.
     pub max_age_secs: u64,
+    /// The gateway's own timeout for a payment request. The adapter cannot read it, so it is
+    /// stated here; `grace_secs` must outlast it plus the longest bank timeout, otherwise a
+    /// status query could overtake a sale that is still in flight.
+    pub gateway_payment_timeout_ms: u64,
 }
 
 impl Default for ReconcilerConfig {
@@ -82,6 +86,7 @@ impl Default for ReconcilerConfig {
             batch_size: 20,
             max_attempts: 48,
             max_age_secs: 86_400,
+            gateway_payment_timeout_ms: 30_000,
         }
     }
 }
@@ -110,8 +115,37 @@ impl ReconcilerConfig {
             return Err(ConfigError::BadReconciler("max_attempts"));
         }
 
+        if !(1..=Self::MAX_SECS * 1_000).contains(&self.gateway_payment_timeout_ms) {
+            return Err(ConfigError::BadReconciler("gateway_payment_timeout_ms"));
+        }
+
         if self.max_age_secs <= self.grace_secs {
             return Err(ConfigError::BadReconciler("max_age_secs"));
+        }
+
+        Ok(())
+    }
+
+    /// `validate`, plus the tie between the grace period and the processor: the grace must be
+    /// strictly longer than the slowest bank call and the gateway's payment timeout together,
+    /// so a status query never races a sale still in flight.
+    pub fn validate_against(
+        &self,
+        bank: Option<&BankConfig>,
+    ) -> Result<(), ConfigError> {
+        self.validate()?;
+
+        let Some(bank) = bank else {
+            return Ok(());
+        };
+        let in_flight_ms =
+            u128::from(self.gateway_payment_timeout_ms) + bank.longest_timeout().as_millis();
+
+        if u128::from(self.grace_secs) * 1_000 <= in_flight_ms {
+            return Err(ConfigError::GraceTooShort {
+                grace_secs: self.grace_secs,
+                required_ms: in_flight_ms,
+            });
         }
 
         Ok(())
@@ -146,6 +180,11 @@ pub enum ConfigError {
 
     #[error("reconciler setting `{0}` is out of range")]
     BadReconciler(&'static str),
+
+    #[error(
+        "reconciler grace_secs ({grace_secs} s) must exceed the slowest bank timeout plus          the gateway payment timeout ({required_ms} ms)"
+    )]
+    GraceTooShort { grace_secs: u64, required_ms: u128 },
 }
 
 impl BankConfig {
