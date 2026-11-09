@@ -10,6 +10,14 @@
 # or in this file. The table privileges are granted by the migration
 # db/migrations/20261109100000_service_roles; run `SELECT facepay_grant_service_roles();`
 # afterwards if the database was migrated before these roles existed.
+#
+# Statement logging is switched off for the session: `ALTER ROLE ... PASSWORD '<literal>'` is
+# sent as SQL text, and a failing statement would otherwise be written to the server log,
+# password included.
+#
+# Trust boundary: pg_hba.secure.conf has `local all all trust`, so anyone who can `exec` into
+# this container is a PostgreSQL superuser without a password. `clientcert=verify-ca` on the
+# network lines is optional and off by default.
 
 set -eu
 
@@ -32,6 +40,10 @@ set -eu
     done
 
     psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<'SQL'
+SET log_min_error_statement = panic;
+SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_duration_sample = -1;
 \getenv migrator_password FACEPAY_DB_MIGRATOR_PASSWORD
 \getenv identity_password FACEPAY_DB_IDENTITY_PASSWORD
 \getenv audit_password FACEPAY_DB_AUDIT_PASSWORD
