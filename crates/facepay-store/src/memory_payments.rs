@@ -180,7 +180,8 @@ impl PaymentStore for InMemoryPaymentStore {
                     && !entry.leased(window.now_unix)
                     && entry.attempts < window.max_attempts
                     && entry.record.updated_at_unix <= window.now_unix - window.grace_secs
-                    && entry.record.created_at_unix > window.now_unix - window.max_age_secs
+                    && (entry.attempts == 0
+                        || entry.record.updated_at_unix > window.now_unix - window.max_age_secs)
             })
             .collect();
 
@@ -209,11 +210,13 @@ impl PaymentStore for InMemoryPaymentStore {
                 entry.open()
                     && !entry.leased(window.now_unix)
                     && (entry.attempts >= window.max_attempts
-                        || entry.record.created_at_unix <= window.now_unix - window.max_age_secs)
+                        || (entry.attempts >= 1
+                            && entry.record.updated_at_unix
+                                <= window.now_unix - window.max_age_secs))
             })
             .collect();
 
-        exhausted.sort_by_key(|entry| (entry.record.created_at_unix, entry.record.id));
+        exhausted.sort_by_key(|entry| (entry.record.updated_at_unix, entry.record.id));
 
         Ok(exhausted
             .into_iter()
@@ -392,7 +395,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_payment_older_than_the_maximum_age_is_given_up_not_claimed() {
+    async fn an_old_payment_is_asked_about_once_before_it_is_given_up() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
         let now = Arc::new(AtomicI64::new(0));
@@ -405,9 +408,91 @@ mod tests {
             ..WINDOW
         };
 
-        assert_eq!(store.claim_unresolved(&old).await.expect("claim").len(), 0);
         assert_eq!(
             store.give_up_unresolved(&old).await.expect("give up").len(),
+            0
+        );
+
+        let claimed = store.claim_unresolved(&old).await.expect("claim");
+
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].attempts, 1);
+        assert_eq!(
+            store.give_up_unresolved(&old).await.expect("give up").len(),
+            0
+        );
+
+        let later = ReconcileWindow {
+            now_unix: 20_000 + 301,
+            ..WINDOW
+        };
+
+        assert_eq!(
+            store.claim_unresolved(&later).await.expect("claim").len(),
+            0
+        );
+        assert_eq!(
+            store
+                .give_up_unresolved(&later)
+                .await
+                .expect("give up")
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn the_age_counts_from_entering_the_unresolved_status() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let now = Arc::new(AtomicI64::new(0));
+        let store = store_at(&now);
+        let id = admitted(&store, "a").await;
+
+        now.store(100, Ordering::SeqCst);
+        store
+            .transition(Uuid::nil(), id, &PaymentUpdate::approved(None))
+            .await
+            .expect("approve")
+            .expect("moved");
+
+        now.store(50_000, Ordering::SeqCst);
+        store
+            .transition(Uuid::nil(), id, &PaymentUpdate::void_unknown())
+            .await
+            .expect("void unknown")
+            .expect("moved");
+
+        let window = ReconcileWindow {
+            now_unix: 50_000 + 61,
+            ..WINDOW
+        };
+
+        assert_eq!(
+            store
+                .give_up_unresolved(&window)
+                .await
+                .expect("give up")
+                .len(),
+            0
+        );
+
+        let claimed = store.claim_unresolved(&window).await.expect("claim");
+
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].record.status, PaymentStatus::VoidUnknown);
+
+        let aged = ReconcileWindow {
+            now_unix: 50_000 + 10_000 + 301,
+            ..WINDOW
+        };
+
+        assert_eq!(
+            store
+                .give_up_unresolved(&aged)
+                .await
+                .expect("give up")
+                .len(),
             1
         );
     }

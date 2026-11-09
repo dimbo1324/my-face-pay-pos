@@ -328,6 +328,37 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
     assert_eq!(approved.status, PaymentStatus::Approved);
     assert!(payments.payment(tenant, sale.id).await.unwrap().is_some());
 
+    // The state machine holds for the payment role too: it may insert any column, yet the
+    // trigger refuses a row that starts anywhere but `pending` and any illegal transition.
+    assert!(
+        sqlx::query(
+            "INSERT INTO payments (tenant_id, terminal_id, user_id, idempotency_key,              request_hash, amount_minor, currency, status)              VALUES ($1, $2, $3, 'forged', $4, 1, 'UYU', 'approved')",
+        )
+        .bind(tenant)
+        .bind(terminal)
+        .bind(by_terminal)
+        .bind("c".repeat(64))
+        .execute(&payments_pool)
+        .await
+        .is_err(),
+        "a payment cannot be inserted as approved"
+    );
+    assert!(
+        sqlx::query("UPDATE payments SET status = 'pending' WHERE id = $1")
+            .bind(sale.id)
+            .execute(&payments_pool)
+            .await
+            .is_err(),
+        "an approved payment cannot go back to pending"
+    );
+    assert!(
+        payments
+            .transition(tenant, sale.id, &PaymentUpdate::void_unknown())
+            .await
+            .unwrap()
+            .is_some()
+    );
+
     // What each role must NOT be able to do. Every refusal is a privilege error (42501), so it
     // is the grant that stops the statement, not a trigger or a constraint behind it.
     assert!(denied(

@@ -1,4 +1,6 @@
+use crate::BankConfig;
 use crate::Clock;
+use crate::ConfigError;
 use crate::PaymentEngine;
 use crate::PaymentProcessor;
 use crate::PaymentReconciler;
@@ -253,6 +255,7 @@ fn config() -> ReconcilerConfig {
         batch_size: 10,
         max_attempts: 3,
         max_age_secs: 10_000,
+        gateway_payment_timeout_ms: 30_000,
     }
 }
 
@@ -582,7 +585,7 @@ async fn the_attempts_run_out_and_an_operator_is_told_once() {
 }
 
 #[tokio::test]
-async fn a_payment_that_is_too_old_is_reported_and_never_asked() {
+async fn a_payment_that_is_too_old_is_asked_once_and_then_reported() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
     let logs = LogCapture::default();
@@ -590,18 +593,21 @@ async fn a_payment_that_is_too_old_is_reported_and_never_asked() {
     let harness = Harness::new();
     let id = harness.payment("a", Seed::Pending).await;
 
-    harness.processor.answer(id, approved());
+    harness.processor.answer(id, StatusVerdict::Unknown);
     harness.advance(20_000);
 
-    let report = harness.reconciler.tick().await;
+    let first = harness.reconciler.tick().await;
 
-    assert_eq!(report.claimed, 0);
-    assert_eq!(report.given_up, 1);
+    assert_eq!(first.claimed, 1);
+    assert_eq!(first.given_up, 0);
+    assert_eq!(harness.processor.status_queries(), 1);
+
+    let second = harness.pass_after_retry().await;
+
+    assert_eq!(second.claimed, 0);
+    assert_eq!(second.given_up, 1);
     assert_eq!(logs.errors_containing("needs an operator"), 1);
-    assert!(
-        harness.processor.calls().is_empty(),
-        "an answer is not invented for an old payment"
-    );
+    assert_eq!(harness.processor.status_queries(), 1);
     assert_eq!(harness.status(id).await, PaymentStatus::Pending);
 }
 
@@ -750,6 +756,73 @@ fn nonsense_settings_are_refused() {
     assert!(bad(|c| c.max_attempts = 0));
     assert!(bad(|c| c.max_age_secs = c.grace_secs));
     assert!(bad(|c| c.max_age_secs = u64::MAX));
+}
+
+fn bank_with(
+    sale_ms: u64,
+    void_ms: u64,
+    status_ms: u64,
+) -> BankConfig {
+    BankConfig {
+        sale_subject: "bank.sale".to_owned(),
+        void_subject: "bank.void".to_owned(),
+        status_subject: "bank.status".to_owned(),
+        sale_timeout_ms: sale_ms,
+        void_timeout_ms: void_ms,
+        status_timeout_ms: status_ms,
+    }
+}
+
+#[test]
+fn grace_must_outlast_the_slowest_bank_call_and_the_gateway_timeout() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let grace = |secs: u64| ReconcilerConfig {
+        grace_secs: secs,
+        ..ReconcilerConfig::default()
+    };
+    let slow = bank_with(120_000, 10_000, 10_000);
+
+    assert!(matches!(
+        grace(120).validate_against(Some(&slow)),
+        Err(ConfigError::GraceTooShort { .. })
+    ));
+    assert!(matches!(
+        grace(150).validate_against(Some(&slow)),
+        Err(ConfigError::GraceTooShort { .. })
+    ));
+    assert_eq!(grace(151).validate_against(Some(&slow)), Ok(()));
+
+    let void_slowest = bank_with(1_000, 100_000, 1_000);
+
+    assert!(grace(130).validate_against(Some(&void_slowest)).is_err());
+    assert_eq!(grace(131).validate_against(Some(&void_slowest)), Ok(()));
+
+    let status_slowest = bank_with(1_000, 1_000, 119_000);
+
+    assert!(grace(149).validate_against(Some(&status_slowest)).is_err());
+    assert_eq!(grace(150).validate_against(Some(&status_slowest)), Ok(()));
+}
+
+#[test]
+fn the_default_grace_fits_typical_bank_timeouts_and_no_bank_means_no_tie() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let defaults = ReconcilerConfig::default();
+
+    assert_eq!(
+        defaults.validate_against(Some(&bank_with(30_000, 30_000, 30_000))),
+        Ok(())
+    );
+    assert_eq!(defaults.validate_against(None), Ok(()));
+    assert!(
+        ReconcilerConfig {
+            gateway_payment_timeout_ms: 0,
+            ..defaults
+        }
+        .validate()
+        .is_err()
+    );
 }
 
 #[tokio::test]
