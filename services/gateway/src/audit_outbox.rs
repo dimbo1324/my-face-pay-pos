@@ -3,6 +3,21 @@
 //! delivered later, under the same event id, until the audit stream has acknowledged them.
 //!
 //! Only the encoded audit event is stored: no request body, crop or embedding exists in it.
+//!
+//! What this is, and is not. The outbox is a retry buffer, not a transactional outbox. An
+//! event is stashed only after the acknowledged publish has failed (twice, see
+//! `audit_durable`), so it covers a transient audit-stream outage that ends while the gateway
+//! keeps running or restarts cleanly. It does not cover: a NATS outage that also fails the
+//! stash (the bucket lives in the same NATS), where the event is lost and reported loudly; a
+//! gateway crash between the irrevocable action and the stash, where the event is lost
+//! silently; or the stream's duplicate window (one hour), after which a redelivered event may
+//! be stored twice. Delivery is at-least-once.
+//!
+//! A pass handles at most `batch_size` entries in key order. Listing the keys is O(n) in the
+//! number of entries, which the bucket's size limit bounds. An entry that does not decode can
+//! never succeed, so it is moved to a dead-letter key and does not hold up the entries behind
+//! it. A publish that is merely not acknowledged is indistinguishable from an outage, so it is
+//! retried, never dead-lettered.
 
 use crate::service::Clock;
 use facepay_messaging::Bus;
@@ -89,6 +104,10 @@ pub struct DrainReport {
     pub delivered: usize,
     /// Events that stayed because the publish or the removal failed.
     pub failed: usize,
+    /// Entries moved to the dead-letter area in this pass because they do not decode.
+    pub dead_lettered: usize,
+    /// Dead-lettered entries kept for an operator after the pass (all passes so far).
+    pub dead: usize,
     /// Events still waiting after the pass.
     pub pending: usize,
     /// The age of the oldest event still waiting, from the moment it was created.
@@ -108,6 +127,7 @@ impl DrainReport {
 enum Delivery {
     Delivered,
     Failed,
+    DeadLettered,
     Interrupted,
 }
 
@@ -250,6 +270,7 @@ impl AuditOutbox {
                     report.delivered += 1;
                     consecutive_failures = 0;
                 }
+                Delivery::DeadLettered => report.dead_lettered += 1,
                 Delivery::Failed => {
                     report.failed += 1;
                     consecutive_failures += 1;
@@ -266,7 +287,10 @@ impl AuditOutbox {
             }
         }
 
-        report.pending = page.total.saturating_sub(report.delivered);
+        report.dead = page.dead + report.dead_lettered;
+        report.pending = page
+            .total
+            .saturating_sub(report.delivered + report.dead_lettered);
         report.oldest_age_seconds = oldest.map(|created| ((self.clock)() - created).max(0));
         Self::log(&report);
 
@@ -279,12 +303,7 @@ impl AuditOutbox {
         shutdown: &ShutdownSignal,
     ) -> Delivery {
         let Ok(event) = AuditEvent::decode(item.payload.as_slice()) else {
-            tracing::error!(
-                event_id = item.id,
-                "an audit outbox entry is not a valid audit event; it stays until an operator removes it"
-            );
-
-            return Delivery::Failed;
+            return self.dead_letter(item).await;
         };
         let published = tokio::select! {
             biased;
@@ -302,6 +321,28 @@ impl AuditOutbox {
             Ok(()) => Delivery::Delivered,
             Err(error) => {
                 tracing::error!(%error, event_id = item.id, "audit outbox event delivered but not removed; it will be published again under the same id");
+
+                Delivery::Failed
+            }
+        }
+    }
+
+    async fn dead_letter(
+        &self,
+        item: &OutboxItem,
+    ) -> Delivery {
+        match self.store.quarantine(&item.id).await {
+            Ok(()) => {
+                tracing::error!(
+                    event_id = item.id,
+                    payload_bytes = item.payload.len(),
+                    "an audit outbox entry is not a valid audit event; it was moved to the dead-letter area and will not be retried"
+                );
+
+                Delivery::DeadLettered
+            }
+            Err(error) => {
+                tracing::error!(%error, event_id = item.id, "an undecodable audit outbox entry could not be dead-lettered; it will be tried again");
 
                 Delivery::Failed
             }
@@ -326,6 +367,13 @@ impl AuditOutbox {
                 delivered = report.delivered,
                 pending = report.pending,
                 "audit events delivered from the outbox"
+            );
+        }
+
+        if report.dead > 0 {
+            tracing::error!(
+                dead = report.dead,
+                "the audit outbox holds dead-lettered entries awaiting an operator"
             );
         }
 
@@ -581,7 +629,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_entry_that_is_not_an_audit_event_stays_and_does_not_block_the_rest() {
+    async fn an_entry_that_is_not_an_audit_event_is_dead_lettered_and_does_not_block_the_rest() {
         let rig = rig();
         let (_stop, signal) = ShutdownSignal::manual();
 
@@ -593,8 +641,47 @@ mod tests {
 
         let report = rig.outbox.drain_once(&signal).await;
 
-        assert_eq!((report.delivered, report.failed, report.pending), (1, 1, 1));
-        assert_eq!(rig.store.ids(), ["a-garbage"]);
+        assert_eq!((report.delivered, report.failed, report.pending), (1, 0, 0));
+        assert_eq!((report.dead_lettered, report.dead), (1, 1));
+        assert_eq!(rig.store.ids().len(), 0);
+        assert_eq!(rig.store.dead_ids(), ["a-garbage"]);
+    }
+
+    #[tokio::test]
+    async fn three_garbage_entries_ahead_of_a_good_one_do_not_starve_it() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        for name in ["a-1", "a-2", "a-3"] {
+            rig.store.put(name, vec![0xff, 0xff, 0xff]).await.unwrap();
+        }
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((report.delivered, report.dead_lettered), (1, 3));
+        assert_eq!(rig.transport.published().len(), 1);
+        assert_eq!(rig.store.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn dead_lettered_entries_are_not_retried() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.store.put("a-garbage", vec![0xff; 3]).await.unwrap();
+
+        let first = rig.outbox.drain_once(&signal).await;
+        let second = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!(first.dead_lettered, 1);
+        assert_eq!(
+            (second.dead_lettered, second.failed, second.pending),
+            (0, 0, 0)
+        );
+        assert_eq!(second.dead, 1);
+        assert_eq!(rig.store.dead_ids(), ["a-garbage"]);
     }
 
     #[tokio::test]

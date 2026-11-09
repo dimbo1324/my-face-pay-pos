@@ -853,6 +853,11 @@ impl GatewayService {
     /// does not acknowledge is handed to the audit outbox, which delivers it later under the
     /// same id; only when the outbox cannot take it either is the event lost, and that is an
     /// error in the log, never silence.
+    ///
+    /// This is a retry buffer, not a transactional outbox. Covered: the acknowledged publish
+    /// failed twice and the outbox bucket accepted the event. Not covered: a NATS outage that
+    /// also fails the stash, and a gateway crash between the action and the stash (both lose
+    /// the event; the first is logged, the second cannot be).
     pub(crate) async fn audit_durable(
         &self,
         event: AuditEvent,
