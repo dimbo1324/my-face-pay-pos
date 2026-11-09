@@ -6,14 +6,14 @@ customer or other parties. Documentation only. `+` done, `-` not done (with a no
 
 ## Preparation
 
-[ ] Branch docs/security-hardening-backlog from main
+[+] Branch docs/security-hardening-backlog from main
 
 ## Documentation
 
-[ ] docs/__arch__/ROADMAP.md: stage S11 with the hardening backlog, split into own work and work that needs the customer or third parties
-[ ] docs/__arch__/open-questions.md: new questions for the customer meeting, linked to the existing items
+[+] docs/__arch__/ROADMAP.md: stage S11 with the hardening backlog, split into own work and work that needs the customer or third parties
+[+] docs/__arch__/open-questions.md: new questions 23 to 28 for the customer meeting, linked to the existing items
 
 ## Completion
 
-[ ] cargo xtask gate
-[ ] Merge into main
+[+] cargo xtask gate: all stages PASS on 2026-11-09T14:41:12Z
+[+] Merge into main (local, fast-forward); push waits for the owner
