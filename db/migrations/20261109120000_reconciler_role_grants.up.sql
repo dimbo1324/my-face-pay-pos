@@ -2,10 +2,12 @@
 -- through the payment-adapter's own role. That role may update only the columns it is
 -- granted, so the grant function of 20261109100000 is replaced with one that includes them.
 -- The money and identity columns stay out of reach; the `payments_guard` trigger is the
--- first line and this is the second.
+-- first line and this is the second. The function pins its `search_path`, so a schema a caller
+-- controls cannot shadow the tables it grants on.
 
 CREATE OR REPLACE FUNCTION facepay_grant_service_roles() RETURNS void
-    LANGUAGE plpgsql AS $$
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public AS $$
 BEGIN
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'facepay_identity') THEN
         GRANT SELECT ON tenants TO facepay_identity;

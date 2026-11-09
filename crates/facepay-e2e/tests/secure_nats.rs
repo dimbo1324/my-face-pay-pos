@@ -203,7 +203,7 @@ impl SecureNats {
                     async move { sink.record(event.to_string()) }
                 });
 
-        if let Some(prefix) = facepay.inbox_prefix() {
+        if let Some(prefix) = facepay.inbox_prefix().unwrap() {
             options = options.custom_inbox_prefix(prefix);
         }
 
@@ -445,6 +445,7 @@ async fn no_service_can_read_another_services_replies() {
                 Secret::new(password(user)),
             )))
             .inbox_prefix()
+            .unwrap()
             .unwrap();
 
         assert_eq!(own, format!("_INBOX_{user}"));

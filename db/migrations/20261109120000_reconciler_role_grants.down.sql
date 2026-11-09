@@ -11,7 +11,8 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION facepay_grant_service_roles() RETURNS void
-    LANGUAGE plpgsql AS $$
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public AS $$
 BEGIN
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'facepay_identity') THEN
         GRANT SELECT ON tenants TO facepay_identity;

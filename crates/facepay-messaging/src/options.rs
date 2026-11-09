@@ -177,25 +177,36 @@ impl ConnectOptions {
     /// its own prefix, so a compromised service cannot read another service's replies. An
     /// unauthenticated (development) client keeps the default, because the unsecured server
     /// has no permissions to satisfy.
-    pub fn inbox_prefix(&self) -> Option<String> {
-        let auth = self.auth.as_ref()?;
-        let name = auth
+    ///
+    /// # Errors
+    ///
+    /// A name with any character outside `[A-Za-z0-9-]` is refused rather than rewritten: a
+    /// rewrite would map different users (`a.b`, `a_b`) to one prefix and let them read each
+    /// other's replies.
+    pub fn inbox_prefix(&self) -> Result<Option<String>, MessagingError> {
+        let Some(auth) = self.auth.as_ref() else {
+            return Ok(None);
+        };
+        let Some(name) = auth
             .user
             .as_deref()
             .filter(|user| !user.is_empty())
-            .or_else(|| self.client_name.as_deref().filter(|name| !name.is_empty()))?;
-        let token: String = name
-            .chars()
-            .map(|character| {
-                if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
-                    character
-                } else {
-                    '_'
-                }
-            })
-            .collect();
+            .or_else(|| self.client_name.as_deref().filter(|name| !name.is_empty()))
+        else {
+            return Ok(None);
+        };
 
-        Some(format!("{INBOX_PREFIX_ROOT}_{token}"))
+        if !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+        {
+            return Err(MessagingError::Options {
+                reason: "NATS user name for the reply prefix may contain only letters, digits                          and '-'"
+                    .to_owned(),
+            });
+        }
+
+        Ok(Some(format!("{INBOX_PREFIX_ROOT}_{name}")))
     }
 
     pub(crate) fn auth_kind(&self) -> &'static str {
@@ -239,6 +250,8 @@ impl ConnectOptions {
                 reason: error.to_string(),
             })?;
         }
+
+        self.inbox_prefix()?;
 
         if let Some(auth) = &self.auth {
             auth.validate()?;
@@ -303,7 +316,7 @@ mod tests {
 
         let options = ConnectOptions::new("nats:4222").client_name("gateway");
 
-        assert_eq!(options.inbox_prefix(), None);
+        assert_eq!(options.inbox_prefix().unwrap(), None);
     }
 
     #[test]
@@ -311,7 +324,10 @@ mod tests {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
         assert_eq!(
-            authenticated("payment-adapter").inbox_prefix().as_deref(),
+            authenticated("payment-adapter")
+                .inbox_prefix()
+                .unwrap()
+                .as_deref(),
             Some("_INBOX_payment-adapter")
         );
     }
@@ -322,7 +338,10 @@ mod tests {
 
         let options = authenticated("gateway").client_name("something-else");
 
-        assert_eq!(options.inbox_prefix().as_deref(), Some("_INBOX_gateway"));
+        assert_eq!(
+            options.inbox_prefix().unwrap().as_deref(),
+            Some("_INBOX_gateway")
+        );
     }
 
     #[test]
@@ -334,7 +353,7 @@ mod tests {
             .client_name("audit-service");
 
         assert_eq!(
-            options.inbox_prefix().as_deref(),
+            options.inbox_prefix().unwrap().as_deref(),
             Some("_INBOX_audit-service")
         );
     }
@@ -346,15 +365,37 @@ mod tests {
         let options = ConnectOptions::new("tls://nats:4222")
             .auth(Some(NatsAuth::creds_file("service.creds")));
 
-        assert_eq!(options.inbox_prefix(), None);
+        assert_eq!(options.inbox_prefix().unwrap(), None);
     }
 
     #[test]
-    fn characters_that_split_or_widen_a_subject_are_replaced() {
+    fn names_that_would_collide_or_widen_a_subject_are_refused() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let prefix = authenticated("a.b*c>d e").inbox_prefix();
+        for name in ["a.b", "a_b", "a b", "a*b", "a>b", "a	b"] {
+            let options = authenticated(name);
 
-        assert_eq!(prefix.as_deref(), Some("_INBOX_a_b_c_d_e"));
+            assert!(options.inbox_prefix().is_err(), "{name:?} must be refused");
+            assert!(options.validate().is_err(), "{name:?} must fail validation");
+        }
+    }
+
+    #[test]
+    fn shipped_users_map_to_distinct_prefixes() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let users = [
+            "gateway",
+            "identity-service",
+            "biometric-worker",
+            "audit-service",
+            "payment-adapter",
+        ];
+        let prefixes: std::collections::HashSet<String> = users
+            .iter()
+            .map(|user| authenticated(user).inbox_prefix().unwrap().unwrap())
+            .collect();
+
+        assert_eq!(prefixes.len(), users.len());
     }
 }
