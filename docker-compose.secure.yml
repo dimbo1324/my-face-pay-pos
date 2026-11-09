@@ -259,6 +259,23 @@ services:
       - ./out/pki/server-payment-adapter.crt:/etc/facepay/pki/tls.crt:ro
       - ./out/pki/server-payment-adapter.key:/etc/facepay/pki/tls.key:ro
 
+  # Backups (profile `backup`): pg_dump as the owner role over verified TLS, Qdrant over HTTPS
+  # with the API key from a secret file. A restore also needs CREATEDB, which the owner role
+  # lacks; see docs/architecture/backup-restore.md.
+  backup:
+    environment:
+      PGUSER: facepay_migrator
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/facepay/pki/ca.crt
+      FACEPAY_BACKUP_QDRANT_URL: https://qdrant:6333
+      FACEPAY_BACKUP_QDRANT_CA_FILE: /etc/facepay/pki/ca.crt
+      FACEPAY_BACKUP_QDRANT_API_KEY_FILE: /run/secrets/backup_qdrant_api_key
+    secrets:
+      - backup_db_password
+      - backup_qdrant_api_key
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+
 # The passwords are random hex strings (`openssl rand -hex 32`): they are placed in a URL and in
 # TOML strings without escaping. Compose renders them from .env when it creates the container;
 # the files exist only inside the container.
@@ -321,3 +338,8 @@ secrets:
     environment: POSTGRES_PASSWORD_GATEWAY
   postgres_payments_password:
     environment: POSTGRES_PASSWORD_PAYMENTS
+  # Replaces the bootstrap password of the base file: backups run as the owner role.
+  backup_db_password:
+    environment: POSTGRES_PASSWORD_MIGRATOR
+  backup_qdrant_api_key:
+    environment: QDRANT_API_KEY

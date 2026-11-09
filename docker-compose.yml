@@ -3,6 +3,7 @@
 #   docker compose up -d                          infrastructure: NATS, Qdrant, PostgreSQL
 #   docker compose --profile app up -d --build    + the five FacePay services
 #   docker compose --profile observability up -d  + Prometheus and Grafana
+#   docker compose --profile backup up -d         + scheduled encrypted backups (out/backups/)
 #
 # DEVELOPMENT ONLY. NATS, PostgreSQL and Qdrant accept anonymous plain-text connections and
 # every service shares the one PostgreSQL account of .env; anyone who can reach these ports
@@ -191,6 +192,44 @@ services:
     ports:
       - "8084:8080"
 
+  # Encrypted backups of PostgreSQL and Qdrant into ./out/backups (FACEPAY_BACKUP_HOST_DIR):
+  # `docker compose --profile backup up -d` runs one every FACEPAY_BACKUP_INTERVAL_SECONDS;
+  # `cargo xtask backup` and `cargo xtask restore` run the same image once. Only the PUBLIC age
+  # keys are configured here (FACEPAY_BACKUP_AGE_RECIPIENTS); the private key is mounted by
+  # `cargo xtask restore` for the restore alone. See docs/architecture/backup-restore.md.
+  backup:
+    profiles: ["backup"]
+    build:
+      context: deploy/backup
+      dockerfile: ../docker/backup.Dockerfile
+    image: facepay/backup:dev
+    command: ["facepay-backup-loop"]
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?copy .env.example to .env}
+      PGDATABASE: ${POSTGRES_DB:?copy .env.example to .env}
+      FACEPAY_BACKUP_PG_PASSWORD_FILE: /run/secrets/backup_db_password
+      FACEPAY_BACKUP_QDRANT_URL: http://qdrant:6333
+      FACEPAY_BACKUP_AGE_RECIPIENTS: ${FACEPAY_BACKUP_AGE_RECIPIENTS:-}
+      FACEPAY_BACKUP_INTERVAL_SECONDS: ${FACEPAY_BACKUP_INTERVAL_SECONDS:-86400}
+      FACEPAY_BACKUP_FIRST_DELAY_SECONDS: ${FACEPAY_BACKUP_FIRST_DELAY_SECONDS:-300}
+      FACEPAY_BACKUP_KEEP_COUNT: ${FACEPAY_BACKUP_KEEP_COUNT:-14}
+      FACEPAY_BACKUP_MAX_AGE_DAYS: ${FACEPAY_BACKUP_MAX_AGE_DAYS:-35}
+      FACEPAY_BACKUP_PRUNE: ${FACEPAY_BACKUP_PRUNE:-true}
+    secrets:
+      - backup_db_password
+    tmpfs:
+      - /work:mode=0700,uid=65532,gid=65532
+    volumes:
+      - ${FACEPAY_BACKUP_HOST_DIR:-./out/backups}:/backups
+      - ./out/logs/docker:/var/log/facepay
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
   prometheus:
     image: prom/prometheus:v3.16.0
     profiles: ["observability"]
@@ -214,6 +253,12 @@ services:
       - grafana-data:/var/lib/grafana
     depends_on:
       - prometheus
+
+secrets:
+  # The bootstrap password of the development stand, as a file: never an argument or a
+  # variable of the backup container.
+  backup_db_password:
+    environment: POSTGRES_PASSWORD
 
 volumes:
   nats-data:

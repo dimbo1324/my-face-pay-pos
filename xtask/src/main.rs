@@ -5,6 +5,7 @@
 
 mod agents;
 mod android_logs;
+mod backup;
 mod commit_message;
 mod database;
 mod device_report;
@@ -41,6 +42,9 @@ Commands:
   db-migrate [--revert]  Apply (or revert the last) PostgreSQL migration from db/migrations
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
+  backup [--list]         Encrypted backup of PostgreSQL and Qdrant into out/backups/ (or list them)
+  restore --identity <key> (--erasures <file> | --no-later-erasures) [--backup <stamp>] [--replace]
+                          Verified restore with erasures re-applied (docs/architecture/backup-restore.md)
 
 Every command writes a transcript to out/logs/xtask/.
 ";
@@ -78,6 +82,8 @@ fn main() -> ExitCode {
         "db-migrate" => database::Database::new(&workspace).migrate(has("--revert")),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
         "pki" => pki::Pki::new(&workspace).run(options),
+        "backup" => backup::Backups::new(&workspace).backup(options),
+        "restore" => backup::Backups::new(&workspace).restore(options),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
 
