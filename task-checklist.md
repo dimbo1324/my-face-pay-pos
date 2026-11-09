@@ -40,9 +40,9 @@ done (with a note), `[ ]` still to be filled by the lead.
 
 ## Completion
 
-[ ] cargo xtask gate on the integration branch
-[ ] Merge into main
-[ ] Push to origin/main (owner asked for it with the task of 2026-11-08, repeat on confirmation)
+[+] cargo xtask gate on security/wave1: all stages PASS on 2026-11-09T01:17:29Z (Rust tests, cargo deny, Android unit tests and lint, clippy, buf, formatting, agents in sync)
+[+] Merge into main (local, fast-forward)
+[-] Push to origin/main: not done, the owner did not ask for a publish in this task; branches security/s7-debt-and-reliability and security/wave1 are pushed
 
 ## Not in this task (stays recorded debt)
 
