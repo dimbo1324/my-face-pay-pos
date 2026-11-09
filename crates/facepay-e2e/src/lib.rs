@@ -163,8 +163,10 @@ impl Stack {
             GatewayStores {
                 directory: parts.directory,
                 idempotency: Arc::new(InMemoryIdempotencyStore::new()),
-                enrollment_digest_key: DigestKey::from_bytes(vec![0x5a; DigestKey::MINIMUM_BYTES])
-                    .expect("a 32-byte key is long enough"),
+                enrollment_digest_key: DigestKey::from_bytes(
+                    (0_u8..32).map(|index| index ^ 0x5a).collect(),
+                )
+                .expect("a 32-byte key is long enough"),
                 decisions: Arc::new(InMemoryDecisionStore::new()),
                 audit_outbox: Arc::clone(&audit_outbox),
             },

@@ -126,7 +126,12 @@ mod tests {
     fn ledger(key_byte: u8) -> EnrollmentLedger {
         EnrollmentLedger::new(
             Arc::new(InMemoryIdempotencyStore::new()),
-            DigestKey::from_bytes(vec![key_byte; DigestKey::MINIMUM_BYTES]).unwrap(),
+            DigestKey::from_bytes(
+                (0_u8..32)
+                    .map(|index| index.wrapping_add(key_byte))
+                    .collect(),
+            )
+            .unwrap(),
         )
     }
 

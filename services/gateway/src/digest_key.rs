@@ -7,10 +7,17 @@ use hmac::Mac;
 use sha2::Sha256;
 use std::path::Path;
 use std::path::PathBuf;
+use zeroize::Zeroizing;
 
 /// Marks a digest written by [`DigestKey`]. An entry without it (the unkeyed SHA-256 that
 /// older gateways stored) can never match.
 const DIGEST_PREFIX: &str = "hmac-sha256.v1:";
+
+/// Domain separation: the label is the first length-prefixed field of every MAC input, so a
+/// digest made for one use can never verify for the other under the same key.
+const TERMINAL_LABEL: &[u8] = b"facepay/terminal-enrollment/v1";
+
+const BANK_LABEL: &[u8] = b"facepay/bank-enrollment/v1";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DigestKeyError {
@@ -22,6 +29,8 @@ pub enum DigestKeyError {
     Ambiguous,
     #[error("the enrollment digest key must be at least {minimum} bytes")]
     TooShort { minimum: usize },
+    #[error("the enrollment digest key is trivially weak: all its bytes are equal")]
+    Weak,
     #[error("the enrollment digest key must be standard base64")]
     NotBase64,
     #[error("the enrollment digest key file {path} cannot be read: {source}")]
@@ -39,7 +48,7 @@ pub enum DigestKeyError {
 /// makes digests that are still in the store (at most 24 hours old) stop matching: a retry
 /// of such a request is refused as a key reuse.
 #[derive(Clone)]
-pub struct DigestKey(Vec<u8>);
+pub struct DigestKey(Zeroizing<Vec<u8>>);
 
 impl DigestKey {
     /// The shortest accepted key, the size of the SHA-256 output.
@@ -51,6 +60,12 @@ impl DigestKey {
             return Err(DigestKeyError::TooShort {
                 minimum: Self::MINIMUM_BYTES,
             });
+        }
+
+        let bytes = Zeroizing::new(bytes);
+
+        if bytes.windows(2).all(|pair| pair[0] == pair[1]) {
+            return Err(DigestKeyError::Weak);
         }
 
         Ok(Self(bytes))
@@ -87,8 +102,23 @@ impl DigestKey {
         })
     }
 
-    fn keyed(&self) -> Option<Hmac<Sha256>> {
-        Hmac::<Sha256>::new_from_slice(&self.0).ok()
+    fn keyed(
+        &self,
+        label: &[u8],
+    ) -> Option<Hmac<Sha256>> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).ok()?;
+
+        Self::feed(&mut mac, label);
+
+        Some(mac)
+    }
+
+    fn feed(
+        mac: &mut Hmac<Sha256>,
+        field: &[u8],
+    ) {
+        mac.update(&(field.len() as u64).to_be_bytes());
+        mac.update(field);
     }
 
     fn stored_form(mac: Hmac<Sha256>) -> String {
@@ -104,9 +134,9 @@ impl DigestKey {
         &self,
         body: &[u8],
     ) -> Option<String> {
-        let mut mac = self.keyed()?;
+        let mut mac = self.keyed(TERMINAL_LABEL)?;
 
-        mac.update(body);
+        Self::feed(&mut mac, body);
 
         Some(Self::stored_form(mac))
     }
@@ -125,11 +155,10 @@ impl DigestKey {
         &self,
         fields: &[&[u8]],
     ) -> Option<Hmac<Sha256>> {
-        let mut mac = self.keyed()?;
+        let mut mac = self.keyed(BANK_LABEL)?;
 
         for field in fields {
-            mac.update(&(field.len() as u64).to_be_bytes());
-            mac.update(field);
+            Self::feed(&mut mac, field);
         }
 
         Some(mac)
@@ -143,11 +172,11 @@ impl DigestKey {
         body: &[u8],
         stored: &str,
     ) -> bool {
-        let Some(mut mac) = self.keyed() else {
+        let Some(mut mac) = self.keyed(TERMINAL_LABEL) else {
             return false;
         };
 
-        mac.update(body);
+        Self::feed(&mut mac, body);
 
         Self::verifies(mac, stored)
     }
@@ -193,8 +222,37 @@ mod tests {
     use facepay_platform::testing::TestLogging;
     use sha2::Digest;
 
+    fn varied() -> [u8; 32] {
+        std::array::from_fn(|index| u8::try_from(index).unwrap_or(0) ^ 0xa5)
+    }
+
     fn key(byte: u8) -> DigestKey {
-        DigestKey::from_bytes(vec![byte; DigestKey::MINIMUM_BYTES]).unwrap()
+        let bytes = (0_u8..32).map(|index| byte.wrapping_add(index)).collect();
+
+        DigestKey::from_bytes(bytes).unwrap()
+    }
+
+    #[test]
+    fn the_two_uses_digest_the_same_input_differently() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let terminal = key(1).digest(b"body").unwrap();
+        let bank = key(1).digest_fields(&[b"body"]).unwrap();
+
+        assert_ne!(terminal, bank);
+        assert!(!key(1).matches(b"body", &bank));
+        assert!(!key(1).matches_fields(&[b"body"], &terminal));
+    }
+
+    #[test]
+    fn a_trivially_weak_key_is_rejected() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for byte in [0_u8, 0x5a, 0xff] {
+            let error = DigestKey::from_bytes(vec![byte; 64]).unwrap_err();
+
+            assert!(matches!(error, DigestKeyError::Weak));
+        }
     }
 
     #[test]
@@ -277,7 +335,7 @@ mod tests {
     fn base64_keys_are_parsed_and_checked() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let long = STANDARD.encode([9_u8; 32]);
+        let long = STANDARD.encode(varied());
         let short = STANDARD.encode([9_u8; 16]);
 
         assert!(DigestKey::from_base64(&format!("{long}\n")).is_ok());
@@ -295,7 +353,7 @@ mod tests {
     fn settings_need_exactly_one_source() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let value = Secret::new(STANDARD.encode([5_u8; 32]));
+        let value = Secret::new(STANDARD.encode(varied()));
         let file = PathBuf::from("unused");
 
         assert!(DigestKey::from_settings(Some(&value), None).is_ok());
@@ -316,7 +374,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("digest.key");
 
-        std::fs::write(&path, format!("{}\n", STANDARD.encode([4_u8; 32]))).unwrap();
+        std::fs::write(&path, format!("{}\n", STANDARD.encode(varied()))).unwrap();
 
         assert!(DigestKey::from_settings(None, Some(&path)).is_ok());
         assert!(matches!(
