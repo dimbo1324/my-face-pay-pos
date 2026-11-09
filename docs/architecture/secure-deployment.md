@@ -132,6 +132,14 @@ Add to `.env` (never commit it). Shell-style single quotes keep `$` in bcrypt ha
 | `FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE`, `..._TIMESTAMP_WINDOW_SECONDS`, `..._PAYMENT_TIMEOUT_MS`                                 | optional gateway tuning (defaults 60, 60, 30000)                                                   |
 | `FACEPAY_BANK_TENANT_ID`, `FACEPAY_BANK_API_KEY`                                                                                  | bank overlay only: an existing tenant, and 256 random bits as 64 hex characters                    |
 | `FACEPAY_BANK_RATE_LIMIT_PER_MINUTE`, `..._MAX_PHOTO_BYTES`, `..._WORKER_MAX_PHOTO_BYTES`, `..._MAX_CONCURRENT_REQUESTS`          | optional bank-channel tuning                                                                       |
+| `FACEPAY_BACKUP_AGE_RECIPIENTS`                                                                                                   | profile `backup`: age PUBLIC keys the backups are encrypted to; the private key stays offline      |
+| `FACEPAY_BACKUP_HOST_DIR`, `..._INTERVAL_SECONDS`, `..._KEEP_COUNT`, `..._MAX_AGE_DAYS`, `..._PRUNE`                              | profile `backup`: destination, schedule and retention (optional, see backup-restore.md)            |
+
+With the profile `backup` the overlay runs backups as `facepay_migrator` (`PGSSLMODE=verify-full`
+against `out/pki/ca.crt`, password from the `backup_db_password` secret, which the overlay maps
+to `POSTGRES_PASSWORD_MIGRATOR`) and reads Qdrant over HTTPS with `QDRANT_API_KEY` as the secret
+file `backup_qdrant_api_key`. A restore also needs `CREATEDB` for that role, granted for the
+restore only; see [backup and restore](backup-restore.md).
 
 Generate a password and its hash in one go:
 `nats server passwd -g` prints a passphrase and its bcrypt hash.
