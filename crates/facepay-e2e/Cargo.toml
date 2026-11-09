@@ -28,7 +28,9 @@ uuid.workspace = true
 
 [dev-dependencies]
 async-nats.workspace = true
+async-trait.workspace = true
 futures.workspace = true
+payment-adapter = { path = "../../services/payment-adapter" }
 sqlx.workspace = true
 testcontainers.workspace = true
 

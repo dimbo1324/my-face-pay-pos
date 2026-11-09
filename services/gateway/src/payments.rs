@@ -26,6 +26,8 @@ use facepay_proto::facepay::payments::v1::DeclineReason;
 use facepay_proto::facepay::payments::v1::PaymentStatus;
 use facepay_proto::facepay::payments::v1::SaleRequest;
 use facepay_proto::facepay::payments::v1::SaleResponse;
+use facepay_proto::facepay::payments::v1::StatusRequest;
+use facepay_proto::facepay::payments::v1::StatusResponse;
 use facepay_proto::facepay::payments::v1::VoidRequest;
 use facepay_proto::facepay::payments::v1::VoidResponse;
 use facepay_proto::facepay::payments::v1::VoidResult;
@@ -111,6 +113,14 @@ pub(crate) struct VoidResponseJson {
 struct Settlement {
     request_text: String,
     payer: Uuid,
+    started: Instant,
+}
+
+/// What a sale asks for, before it is authorised.
+struct SaleIntent<'a> {
+    identification_request_id: Uuid,
+    request_id: Uuid,
+    terms: Terms<'a>,
     started: Instant,
 }
 
@@ -203,12 +213,15 @@ impl GatewayService {
         let payer = match self
             .authorise_payer(
                 &terminal,
-                order.identification_request_id,
-                request_id,
-                Terms {
-                    amount_minor: order.amount_minor,
-                    currency: order.currency,
-                    reference: &order.reference,
+                SaleIntent {
+                    identification_request_id: order.identification_request_id,
+                    request_id,
+                    terms: Terms {
+                        amount_minor: order.amount_minor,
+                        currency: order.currency,
+                        reference: &order.reference,
+                    },
+                    started,
                 },
             )
             .await
@@ -290,10 +303,14 @@ impl GatewayService {
     async fn authorise_payer(
         &self,
         terminal: &TerminalRecord,
-        identification_request_id: Uuid,
-        request_id: Uuid,
-        terms: Terms<'_>,
+        intent: SaleIntent<'_>,
     ) -> Result<Result<Uuid, PaymentResponseJson>, ApiErrorKind> {
+        let SaleIntent {
+            identification_request_id,
+            request_id,
+            terms,
+            started,
+        } = intent;
         let request_text = request_id.to_string();
         let attempt = Attempt {
             payment_request_id: request_id,
@@ -306,7 +323,11 @@ impl GatewayService {
             .await?
         {
             Ok(standing) => standing,
-            Err(refusal) => return Ok(Err(self.refuse(terminal, &request_text, refusal).await)),
+            Err(refusal) => {
+                return Ok(Err(self
+                    .known_sale_or_refuse(terminal, &request_text, refusal, started)
+                    .await));
+            }
         };
         let payer = standing.user_id();
 
@@ -331,7 +352,9 @@ impl GatewayService {
                 .spend(terminal, identification_request_id, payer, attempt)
                 .await?
         {
-            return Ok(Err(self.refuse(terminal, &request_text, refusal).await));
+            return Ok(Err(self
+                .known_sale_or_refuse(terminal, &request_text, refusal, started)
+                .await));
         }
 
         Ok(Ok(payer))
@@ -433,6 +456,71 @@ impl GatewayService {
             reason: reason.to_owned(),
             ..self.audit(terminal, request_id, EventKind::Payment)
         }
+    }
+
+    /// A decision that cannot pay a NEW sale may still belong to a sale the processor already
+    /// knows (the terminal lost power and resumes after the resume window). Whatever the
+    /// decision window says, the stored result of that request id is the answer: answering
+    /// `declined` for a sale that was approved would make the terminal charge again. Only an
+    /// explicit "never seen" from the adapter lets the refusal stand; any other failure to ask
+    /// is `unknown`, never `declined`.
+    async fn known_sale_or_refuse(
+        &self,
+        terminal: &TerminalRecord,
+        request_text: &str,
+        refusal: Refusal,
+        started: Instant,
+    ) -> PaymentResponseJson {
+        let answer: Result<StatusResponse, MessagingError> = self
+            .payment_bus
+            .call(
+                &Subject::PAYMENT_STATUS,
+                &StatusRequest {
+                    envelope: Some(Envelope::new(request_text, SERVICE)),
+                    tenant_id: terminal.tenant_id.to_string(),
+                    terminal_id: terminal.id.to_string(),
+                    payment_id: String::new(),
+                    idempotency_key: request_text.to_owned(),
+                },
+            )
+            .await;
+        let report = match answer {
+            Ok(response) if Outcome::try_from(response.outcome) == Ok(Outcome::Rejected) => {
+                return self.refuse(terminal, request_text, refusal).await;
+            }
+            Ok(response) if Outcome::try_from(response.outcome) == Ok(Outcome::Ok) => {
+                Self::sale_report(
+                    request_text,
+                    Ok(SaleResponse {
+                        outcome: response.outcome,
+                        status: response.status,
+                        payment_id: response.payment_id,
+                        reason: response.reason,
+                        processor_reference: response.processor_reference,
+                        ..SaleResponse::default()
+                    }),
+                )
+                .unwrap_or_else(|_| SaleReport::unknown(request_text, None))
+            }
+            Ok(_) => SaleReport::unknown(request_text, None),
+            Err(error) => {
+                tracing::error!(%error, "payment status of a refused sale could not be read");
+
+                SaleReport::unknown(request_text, None)
+            }
+        };
+
+        tracing::info!(
+            status = report.body.status,
+            "stored payment found for a refused sale"
+        );
+
+        let event = self.payment_event(terminal, request_text, None, &report.audit_reason);
+
+        self.audit_durable(event, started, Some(report.body.status))
+            .await;
+
+        report.body
     }
 
     /// The terminal is told the decision cannot pay, and the refusal is audited with the

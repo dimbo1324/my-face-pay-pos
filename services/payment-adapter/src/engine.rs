@@ -250,17 +250,31 @@ impl PaymentEngine {
             ..StatusResponse::default()
         };
 
-        let Some(target) = PaymentRef::parse(
-            &request.tenant_id,
-            &request.terminal_id,
-            &request.payment_id,
-        ) else {
-            return failure(Outcome::Rejected);
+        let found = if request.payment_id.is_empty() && !request.idempotency_key.is_empty() {
+            let (Ok(tenant), Ok(terminal)) = (
+                Uuid::parse_str(&request.tenant_id),
+                Uuid::parse_str(&request.terminal_id),
+            ) else {
+                return failure(Outcome::Rejected);
+            };
+
+            self.find_by_key(tenant, terminal, &request.idempotency_key)
+                .await
+        } else {
+            let Some(target) = PaymentRef::parse(
+                &request.tenant_id,
+                &request.terminal_id,
+                &request.payment_id,
+            ) else {
+                return failure(Outcome::Rejected);
+            };
+
+            tracing::Span::current().record("payment_id", tracing::field::display(target.payment));
+
+            self.find(&target).await
         };
 
-        tracing::Span::current().record("payment_id", tracing::field::display(target.payment));
-
-        let record = match self.find(&target).await {
+        let record = match found {
             Ok(Some(record)) => self.resolve(record).await,
             Ok(None) => return failure(Outcome::Rejected),
             Err(()) => return failure(Outcome::Unavailable),
@@ -286,6 +300,24 @@ impl PaymentEngine {
     ) -> Result<Option<PaymentRecord>, ()> {
         match self.store.payment(target.tenant, target.payment).await {
             Ok(record) => Ok(record.filter(|record| record.terminal_id == target.terminal)),
+            Err(error) => {
+                tracing::error!(%error, "payment could not be read");
+
+                Err(())
+            }
+        }
+    }
+
+    /// The sale of this terminal recorded under an idempotency key, without creating one.
+    /// Another terminal's sale is indistinguishable from a missing one.
+    async fn find_by_key(
+        &self,
+        tenant: Uuid,
+        terminal: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentRecord>, ()> {
+        match self.store.payment_by_key(tenant, idempotency_key).await {
+            Ok(record) => Ok(record.filter(|record| record.terminal_id == terminal)),
             Err(error) => {
                 tracing::error!(%error, "payment could not be read");
 
