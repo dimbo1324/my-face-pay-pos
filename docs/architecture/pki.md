@@ -23,7 +23,8 @@ Other components rely on these names.
 
 Keys are PKCS#8 PEM. `<name>` and `<id>` are 1-64 characters of `[A-Za-z0-9._-]`.
 Server names in use: `gateway` (terminal listener), `bank` (bank listener), `nats`,
-`postgres`, `qdrant`. The terminal subject is `CN=terminal-<id>`.
+`postgres`, `qdrant`, `identity-service`, `biometric-worker`, `audit-service`,
+`payment-adapter`. The terminal subject is `CN=terminal-<id>`.
 
 ## Two CAs, two trust anchors
 

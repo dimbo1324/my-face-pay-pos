@@ -55,3 +55,35 @@ Changing an entry here requires the owner's explicit approval (see
     channel, of other terminals or tenants, and unknown users are refused alike.
 20. **A blocked or erased user neither matches nor pays.** Identification ignores the
     templates of such a user, and a payment is refused if its payer is no longer active.
+
+## Proposed additions (2026-11-08, owner to confirm)
+
+Entries 21 to 25 were added by the first security wave (branch `security/wave1`) as a proposal.
+They are not in force as invariants until the owner confirms them; entries 1 to 20 are
+unchanged.
+
+21. **An audit result is acked, stashed, or loudly logged** (added 2026-11-08, owner to
+    confirm). The audit events of an enrollment and of the result of a sale or void are
+    published with an acknowledgement or kept in the audit outbox until acknowledged; the
+    gateway answers either way. The outbox is a retry buffer, not a transactional outbox: if
+    neither publish nor stash works (a NATS outage), or the gateway crashes between the action
+    and the stash, the event is lost, and where detectable that is logged at `error` level. Identification, erasure and the intent of a sale or void are refused
+    unless their event is stored. `ACCESS_DENIED` events are best effort, by design.
+22. **The audit outbox holds only audit events and removes one only after the acknowledgement**
+    (added 2026-11-08, owner to confirm). `FACEPAY_AUDIT_OUTBOX` stores encoded `AuditEvent`
+    messages, which have no field for an image, crop, embedding or amount, and an entry leaves
+    the bucket only after the audit stream has acknowledged its publish.
+23. **A re-published audit event keeps its original event id** (added 2026-11-08, owner to
+    confirm). A retry, whether inside one request or from the outbox, uses the `Nats-Msg-Id`
+    of the first attempt, so the stream's duplicate window can drop the copy. The window is
+    one hour; deduplication beyond it is not implemented (recorded debt).
+24. **The payment reconciler never sends a sale or a void** (added 2026-11-08, owner to
+    confirm). It asks the processor for a status only, and moves a payment out of `pending`,
+    `unknown` or `void_unknown` only on an explicit processor answer, along the transitions the
+    state machine allows; when its attempts or the payment's age run out it leaves the status
+    and reports to an operator.
+25. **No new sale starts while a previous attempt is unresolved on the terminal** (added
+    2026-11-08, owner to confirm). The terminal persists the attempt before sending the sale,
+    clears it only after an approved or declined result is shown (never on `unknown` or a
+    timeout), refuses a second request id while one is stored, and re-sends the same request
+    after a restart.
