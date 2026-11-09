@@ -1,12 +1,28 @@
-# Task: complete `.env.example` for the base compose stack
+# Task: S11 waves 1 and 2 — operations foundation and audit integrity
 
-The CI step "Validate docker-compose.yml" failed because `.env.example` lacked the
-biometric-worker variables that docker-compose.yml requires. The owner edited the file
-(assistants may not read it) and asked for the commit and push on 2026-11-09.
-`+` done, `-` not done (with a note).
+Owner instruction 2026-11-09: implement waves 1 and 2 of stage S11 in
+docs/__arch__/ROADMAP.md at once. Agents work on separate branches; the lead reviews and
+merges into feat/s11-ops-and-audit. `+` done, `-` not done or partly done (with a note).
 
-[+] Branch chore/env-example-worker-vars from main
-[+] Commit the owner's `.env.example` edit (seven worker variables; the file was not opened by the assistant)
-[+] cargo xtask gate: all stages PASS on 2026-11-09T14:45:30Z
-[+] Merge into main and push
-[-] Compose configuration on GitHub green: waits for the run, checked by the owner
+## Preparation
+
+[ ] Integration branch feat/s11-ops-and-audit from main
+[ ] Agent briefs with disjoint file ownership
+
+## Wave 1 — operations foundation
+
+[ ] Metrics: Prometheus endpoint on every service, instrumentation (liveness refusals, mTLS failures, stuck payments, outbox size, latencies, B6/E4 limit hits), Grafana dashboards and alert rules
+[ ] Backups: encrypted PostgreSQL and Qdrant backups, verified restore, erasures re-applied after a restore
+
+## Wave 2 — audit integrity
+
+[ ] Bank-channel audit through the acknowledged publish and the outbox; audit dedup by event_id (proto, column, ON CONFLICT DO NOTHING)
+[ ] Tamper evidence: hash chain over audit rows, verification command, export of chain segments to write-once storage
+[ ] Terminal admin API (register, block, revoke) with audit and operator identity; bank operator attribution in bank-channel audit events
+
+## Review and completion
+
+[ ] Security review of the combined diff, fixes
+[ ] Docs: overview, threat model, contracts, secure deployment, ROADMAP S11 status
+[ ] cargo xtask gate
+[ ] Merge into main
