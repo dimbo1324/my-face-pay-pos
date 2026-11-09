@@ -82,6 +82,12 @@ fn bank_app() -> Router {
             registry: Arc::new(InMemoryCustomerRegistry::new(Arc::new(|| NOW))),
             idempotency: Arc::new(InMemoryIdempotencyStore::new()),
             digest_key: digest_key(),
+            audit_outbox: Arc::new(AuditOutbox::new(
+                Arc::new(InMemoryOutboxStore::new()),
+                Bus::new(Arc::new(InMemoryTransport::new())),
+                Arc::new(|| NOW),
+                AuditOutboxPolicy::default(),
+            )),
         },
         Bus::new(Arc::new(InMemoryTransport::new())),
         Arc::new(|| NOW),

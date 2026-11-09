@@ -38,4 +38,11 @@ message AuditEvent {
   facepay.common.v1.LivenessVerdict liveness = 12;
   // End-to-end latency measured by the gateway.
   uint32 latency_ms = 13;
+  // Stable server-side id of this event, minted by the producer and reused on every retry,
+  // including redeliveries from the gateway's audit outbox (for example
+  // "<uuid>:enrollment" or "<uuid>:payment:settled"). It is also the JetStream `Nats-Msg-Id`.
+  // audit-service stores an event id once: a repeat is acknowledged and not stored again.
+  // Empty only from producers older than this field; audit-service then derives an id from
+  // the SHA-256 of the encoded event. At most 200 ASCII characters.
+  string event_id = 14;
 }

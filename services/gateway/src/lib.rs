@@ -7,6 +7,7 @@
 compile_error!("the `demo` feature serves a demo page and is allowed in debug builds only");
 
 mod api;
+mod audit;
 mod audit_outbox;
 mod bank;
 mod decision;
@@ -38,6 +39,7 @@ pub use bank::BankErrorKind;
 pub use bank::BankService;
 pub use bank::BankSettings;
 pub use bank::BankStores;
+pub use bank::BankWiring;
 pub use bank::FailureThrottle;
 pub use bank::ListenAddress;
 pub use bank::ListenError;
@@ -162,18 +164,7 @@ pub async fn run(
         config.enrollment_digest_key_file.as_ref(),
     )?;
 
-    if !PAYMENT_TIMEOUT_RANGE_MS.contains(&config.payment_timeout_ms) {
-        return Err(format!(
-            "payment_timeout_ms must be between {} and {} milliseconds",
-            PAYMENT_TIMEOUT_RANGE_MS.start(),
-            PAYMENT_TIMEOUT_RANGE_MS.end()
-        )
-        .into());
-    }
-
-    if let Some(bank) = &config.bank {
-        bank.validate()?;
-    }
+    validate_settings(&config)?;
 
     let client = facepay_messaging::connect_with(
         facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
@@ -201,12 +192,17 @@ pub async fn run(
     ))
     .await?;
     let drain = service.audit_outbox().spawn_drain(shutdown.clone());
+    let wiring = BankWiring {
+        registry: directory,
+        client,
+        clock,
+        digest_key: enrollment_key,
+        audit_outbox: Arc::clone(service.audit_outbox()),
+    };
     let bank_config = config.bank;
     let served: Result<(), Box<dyn std::error::Error + Send + Sync>> = Box::pin(async {
         let bank = match bank_config {
-            Some(bank) => {
-                Some(BankChannel::start(bank, directory, client, clock, enrollment_key).await?)
-            }
+            Some(bank) => Some(BankChannel::start(bank, wiring).await?),
             None => None,
         };
         let terminal =
@@ -240,6 +236,27 @@ pub async fn run(
     }
 
     served
+}
+
+/// Checks the settings that need no connection: the payment timeout range and the bank
+/// channel block.
+fn validate_settings(
+    config: &ServiceConfig
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if !PAYMENT_TIMEOUT_RANGE_MS.contains(&config.payment_timeout_ms) {
+        return Err(format!(
+            "payment_timeout_ms must be between {} and {} milliseconds",
+            PAYMENT_TIMEOUT_RANGE_MS.start(),
+            PAYMENT_TIMEOUT_RANGE_MS.end()
+        )
+        .into());
+    }
+
+    if let Some(bank) = &config.bank {
+        bank.validate()?;
+    }
+
+    Ok(())
 }
 
 /// Opens the stores the terminal API keeps its state in and assembles the service. The

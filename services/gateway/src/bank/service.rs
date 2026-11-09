@@ -1,4 +1,6 @@
 use crate::SERVICE;
+use crate::audit::AuditPublisher;
+use crate::audit_outbox::AuditOutbox;
 use crate::bank::auth::ApiKeyAuth;
 use crate::bank::auth::Failure;
 use crate::bank::auth::FailureThrottle;
@@ -73,6 +75,9 @@ pub struct BankStores {
     /// Keys the request digest kept in `idempotency`, so the store alone cannot confirm a
     /// guessed photo. There is no default; the caller supplies it.
     pub digest_key: DigestKey,
+    /// The gateway's audit outbox, shared with the terminal API: bank-channel results the
+    /// audit stream does not acknowledge wait there.
+    pub audit_outbox: Arc<AuditOutbox>,
 }
 
 impl std::fmt::Debug for BankStores {
@@ -114,6 +119,7 @@ pub struct BankService {
     idempotency: Arc<dyn IdempotencyStore>,
     digest_key: DigestKey,
     bus: Bus,
+    audit: AuditPublisher,
     clock: Clock,
     permits: Arc<Semaphore>,
 }
@@ -149,6 +155,7 @@ impl BankService {
             registry: stores.registry,
             idempotency: stores.idempotency,
             digest_key: stores.digest_key,
+            audit: AuditPublisher::new(bus.clone(), stores.audit_outbox),
             bus,
             clock,
         }
@@ -686,16 +693,18 @@ impl BankService {
         }
     }
 
+    /// Every bank-channel result is recorded after its step has happened (a template stored,
+    /// linked, rolled back or erased; a refusal decided), so it is durable: acknowledged, or
+    /// kept in the audit outbox until it is. None is fail-closed: refusing an erasure because
+    /// the audit stream is down would keep biometric data the customer asked to delete, and the
+    /// link is already gone, so a retry would answer `enrollment_not_found` and never be
+    /// audited at all.
     async fn publish(
         &self,
-        mut event: AuditEvent,
+        event: AuditEvent,
         started: Instant,
     ) {
-        event.latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-
-        if let Err(error) = self.bus.emit(&Subject::AUDIT_EVENT, &event).await {
-            tracing::error!(%error, "audit event could not be published");
-        }
+        self.audit.durable(event, started, None).await;
     }
 
     async fn deny(
@@ -705,14 +714,16 @@ impl BankService {
     ) {
         let event = self.event(request_id, EventKind::AccessDenied, reason);
 
-        self.publish(event, Instant::now()).await;
+        self.audit.best_effort(event, Instant::now(), None).await;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audit_outbox::AuditOutboxPolicy;
     use facepay_messaging::InMemoryIdempotencyStore;
+    use facepay_messaging::InMemoryOutboxStore;
     use facepay_messaging::InMemoryTransport;
     use facepay_platform::Secret;
     use facepay_platform::testing::TestLogging;
@@ -728,6 +739,8 @@ mod tests {
         service: BankService,
         idempotency: Arc<InMemoryIdempotencyStore>,
         registry: Arc<InMemoryCustomerRegistry>,
+        transport: Arc<InMemoryTransport>,
+        outbox: Arc<InMemoryOutboxStore>,
         tenant: Uuid,
         key: Uuid,
     }
@@ -742,6 +755,8 @@ mod tests {
         let tenant = Uuid::new_v4();
         let idempotency = Arc::new(InMemoryIdempotencyStore::new());
         let registry = Arc::new(InMemoryCustomerRegistry::new(Arc::new(|| NOW)));
+        let transport = Arc::new(InMemoryTransport::new());
+        let outbox = Arc::new(InMemoryOutboxStore::new());
         let service = BankService::new(
             BankSettings {
                 tenant_id: tenant,
@@ -758,8 +773,14 @@ mod tests {
                 registry: registry.clone(),
                 idempotency: idempotency.clone(),
                 digest_key: digest_key(key_byte),
+                audit_outbox: Arc::new(AuditOutbox::new(
+                    outbox.clone(),
+                    Bus::new(transport.clone()),
+                    Arc::new(|| NOW),
+                    AuditOutboxPolicy::default(),
+                )),
             },
-            Bus::new(Arc::new(InMemoryTransport::new())),
+            Bus::new(transport.clone()),
             Arc::new(|| NOW),
         );
 
@@ -767,6 +788,8 @@ mod tests {
             service,
             idempotency,
             registry,
+            transport,
+            outbox,
             tenant,
             key: Uuid::new_v4(),
         }
@@ -883,5 +906,84 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.kind(), BankErrorKind::IdempotencyKeyReused);
+    }
+
+    fn audited(rig: &Rig) -> Vec<AuditEvent> {
+        rig.transport
+            .published()
+            .iter()
+            .map(|(_, payload)| prost::Message::decode(payload.clone()).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_bank_result_the_stream_refuses_is_kept_in_the_outbox_and_delivered_later() {
+        let rig = rig(1);
+
+        rig.transport
+            .fail_next_acks(2, facepay_messaging::AckFailure::Refused);
+
+        let error = rig
+            .service
+            .enroll(Uuid::new_v4(), &HeaderMap::new(), &body())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind(), BankErrorKind::InvalidRequest);
+        assert_eq!(audited(&rig).len(), 0);
+
+        let waiting = rig.outbox.ids();
+
+        assert_eq!(waiting.len(), 1, "the refused event waits in the outbox");
+        assert!(waiting[0].ends_with(":enrollment"));
+
+        let (_stop, signal) = facepay_platform::ShutdownSignal::manual();
+        let report = rig.service.audit.outbox().drain_once(&signal).await;
+        let stored = audited(&rig);
+
+        assert_eq!(report.delivered, 1);
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].event_id, waiting[0]);
+        assert_eq!(stored[0].reason, "BANK_ENROLLMENT_INVALID_REQUEST");
+        assert_eq!(rig.outbox.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn every_bank_event_carries_a_server_event_id() {
+        let rig = rig(1);
+
+        rig.service
+            .enroll(Uuid::new_v4(), &HeaderMap::new(), &body())
+            .await
+            .unwrap_err();
+
+        let stored = audited(&rig);
+
+        assert_eq!(stored.len(), 1);
+
+        let (server_id, kind) = stored[0].event_id.split_once(':').unwrap();
+
+        assert!(Uuid::parse_str(server_id).is_ok());
+        assert_eq!(kind, "enrollment");
+    }
+
+    #[tokio::test]
+    async fn a_refused_api_key_is_audited_best_effort_and_never_enters_the_outbox() {
+        let rig = rig(1);
+        let mut headers = HeaderMap::new();
+
+        headers.insert("x-api-key", "wrong".parse().unwrap());
+        rig.transport
+            .fail_next_acks(2, facepay_messaging::AckFailure::Refused);
+
+        let error = rig
+            .service
+            .admit(Uuid::new_v4(), &headers, None)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind(), BankErrorKind::ApiKeyInvalid);
+        assert_eq!(rig.outbox.ids().len(), 0);
+        assert_eq!(audited(&rig).len(), 0);
     }
 }
