@@ -13,6 +13,9 @@ mod liveness;
 mod models;
 mod onnx;
 mod photo;
+mod photo_queue;
+#[cfg(test)]
+mod photo_queue_tests;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
@@ -82,6 +85,22 @@ pub struct ServiceConfig {
     pub min_face_side: f32,
     /// Photos decoded and detected at the same time (at least 1).
     pub photo_concurrency: usize,
+    /// Photos allowed to wait for a free processing slot (`MAX_WAITING_PHOTOS`, 0 or more);
+    /// further ones are refused at once with the `unavailable` outcome.
+    #[serde(default = "default_max_waiting_photos")]
+    pub max_waiting_photos: usize,
+    /// Longest a photo waits for a free slot, in milliseconds (`PHOTO_QUEUE_TIMEOUT_MS`, 1 to
+    /// 60000); after that it is refused with the `unavailable` outcome.
+    #[serde(default = "default_photo_queue_timeout_ms")]
+    pub photo_queue_timeout_ms: u64,
+}
+
+const fn default_max_waiting_photos() -> usize {
+    photo_queue::DEFAULT_MAX_WAITING_PHOTOS
+}
+
+const fn default_photo_queue_timeout_ms() -> u64 {
+    5_000
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -113,6 +132,10 @@ impl ServiceConfig {
 
         if self.photo_concurrency == 0 {
             return Err(ConfigError::Setting("photo_concurrency"));
+        }
+
+        if !(1..=60_000).contains(&self.photo_queue_timeout_ms) {
+            return Err(ConfigError::Setting("photo_queue_timeout_ms"));
         }
 
         Ok(())
@@ -180,7 +203,11 @@ pub async fn run(
                 min_sharpness: config.min_sharpness,
             },
         )
-        .with_normalizer(Arc::new(normalizer), config.photo_concurrency),
+        .with_normalizer(Arc::new(normalizer), config.photo_concurrency)
+        .with_photo_queue(
+            config.max_waiting_photos,
+            std::time::Duration::from_millis(config.photo_queue_timeout_ms),
+        ),
     );
     let client = facepay_messaging::connect_with(
         facepay_messaging::ConnectOptions::new(config.nats_url.as_str())

@@ -3,6 +3,10 @@ use crate::FaceNormalizer;
 use crate::LivenessChecker;
 use crate::NormalizeError;
 use crate::SERVICE;
+use crate::photo_queue::DEFAULT_MAX_WAITING_PHOTOS;
+use crate::photo_queue::DEFAULT_QUEUE_TIMEOUT;
+use crate::photo_queue::PhotoQueue;
+use crate::photo_queue::QueueRefusal;
 use facepay_proto::facepay::biometrics::v1::ExtractPhotoRequest;
 use facepay_proto::facepay::biometrics::v1::ExtractPhotoResponse;
 use facepay_proto::facepay::biometrics::v1::ExtractRequest;
@@ -16,7 +20,6 @@ use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
 use std::sync::Arc;
-use tokio::sync::Semaphore;
 
 const CROP_SIDE: u32 = 112;
 const CROP_BYTES: usize = 112 * 112 * 3;
@@ -32,8 +35,9 @@ pub struct QualityLimits {
 /// Turns photos into crops; absent on a worker that was not given a face detector.
 struct PhotoPipeline {
     normalizer: Arc<dyn FaceNormalizer>,
-    /// Decoding and detection hold large buffers, so only a few run at once.
-    permits: Arc<Semaphore>,
+    /// Decoding and detection hold large buffers, so only a few run at once, and only a few
+    /// more may wait for their turn.
+    queue: PhotoQueue,
 }
 
 /// Validates the crop, re-checks liveness, then computes the reference embedding.
@@ -80,7 +84,28 @@ impl WorkerEngine {
     ) -> Self {
         self.photos = Some(PhotoPipeline {
             normalizer,
-            permits: Arc::new(Semaphore::new(concurrency.max(1))),
+            queue: PhotoQueue::new(
+                concurrency,
+                DEFAULT_MAX_WAITING_PHOTOS,
+                DEFAULT_QUEUE_TIMEOUT,
+            ),
+        });
+
+        self
+    }
+
+    /// Bounds the line in front of the photo slots: at most `max_waiting` photos wait, each for
+    /// at most `timeout`; any other is refused with `Outcome::Unavailable`. Call after
+    /// [`WorkerEngine::with_normalizer`]; without a normalizer it changes nothing.
+    #[must_use]
+    pub fn with_photo_queue(
+        mut self,
+        max_waiting: usize,
+        timeout: std::time::Duration,
+    ) -> Self {
+        self.photos = self.photos.map(|pipeline| PhotoPipeline {
+            queue: pipeline.queue.with_waiting(max_waiting, timeout),
+            ..pipeline
         });
 
         self
@@ -110,8 +135,12 @@ impl WorkerEngine {
 
             return answer(Outcome::Unavailable);
         };
-        let Ok(permit) = Arc::clone(&pipeline.permits).acquire_owned().await else {
-            return answer(Outcome::InternalError);
+        let permit = match pipeline.queue.admit().await {
+            Ok(permit) => permit,
+            Err(QueueRefusal::Full | QueueRefusal::TimedOut) => {
+                return answer(Outcome::Unavailable);
+            }
+            Err(QueueRefusal::Closed) => return answer(Outcome::InternalError),
         };
         let normalizer = Arc::clone(&pipeline.normalizer);
         let format = PhotoFormat::try_from(request.format).unwrap_or(PhotoFormat::Unspecified);
