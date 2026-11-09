@@ -23,6 +23,10 @@ env:
   CARGO_TERM_COLOR: always
   BUF_VERSION: "1.75.0"
   DPRINT_VERSION: "0.64.3"
+  # Debug info and incremental state are most of `target/`; CI never debugs, so the gate
+  # keeps the runner disk for the containers and Gradle.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   gate:
@@ -33,6 +37,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # The hosted runner has about 14 GB free; the Rust tests, their containers and Gradle
+      # need more. These preinstalled toolchains are never used by this workflow.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup             /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium             /usr/local/lib/heroku /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy             /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/go
+          sudo docker image prune --all --force
+          df -h /
 
       - name: Install Rust toolchains
         run: |
@@ -131,18 +144,17 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
-      - name: Smoke test health endpoint
+      # Every service needs NATS and its own configuration before it serves health, so a
+      # lone container cannot pass a health probe. The smoke test proves what the image can
+      # prove on its own: the binary runs on the distroless base (libraries, user, log
+      # directory) up to the platform runtime, then stops on the missing configuration
+      # instead of crashing. The behaviour behind health is covered by the gate's e2e tests.
+      - name: Smoke test the binary
         run: |
-          docker run --detach --name probe --publish 18080:8080 facepay/${{ matrix.service }}:ci
-          for attempt in $(seq 1 20); do
-            if curl --fail --silent http://localhost:18080/health/live; then
-              docker rm --force probe
-              exit 0
-            fi
-            sleep 1
-          done
-          docker logs probe
-          exit 1
+          timeout 30 docker run --name probe facepay/${{ matrix.service }}:ci > probe.log 2>&1 || true
+          docker rm --force probe > /dev/null 2>&1 || true
+          cat probe.log
+          grep -q '"service bootstrapped"' probe.log
 
   compose:
     name: Compose configuration
