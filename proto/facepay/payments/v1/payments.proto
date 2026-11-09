@@ -98,6 +98,9 @@ message StatusRequest {
   string tenant_id = 2;
   string terminal_id = 3;
   string payment_id = 4;
+  // Used instead of `payment_id` when the caller knows only the sale's idempotency key (the
+  // gateway resuming a sale). Read-only: a key never seen is REJECTED, nothing is created.
+  string idempotency_key = 5;
 }
 
 message StatusResponse {

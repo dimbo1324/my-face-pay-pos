@@ -143,6 +143,25 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    async fn payment_by_key(
+        &self,
+        tenant_id: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentRecord>, StoreError> {
+        sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM payments WHERE tenant_id = $1 AND idempotency_key = $2"
+        ))
+        .bind(tenant_id)
+        .bind(idempotency_key)
+        .fetch_optional(self.pool())
+        .await?
+        .as_ref()
+        .map(record)
+        .transpose()
+    }
+
     async fn transition(
         &self,
         tenant_id: Uuid,

@@ -274,6 +274,13 @@ pub trait PaymentStore: Send + Sync + 'static {
         payment_id: Uuid,
     ) -> Result<Option<PaymentRecord>, StoreError>;
 
+    /// The payment recorded under this tenant and idempotency key, if any. Never writes.
+    async fn payment_by_key(
+        &self,
+        tenant_id: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentRecord>, StoreError>;
+
     /// Applies `update` if the payment is in a state that may become the new one, as one
     /// atomic step. `None` means the payment is missing or already moved on: nothing was
     /// written and the caller should read the payment again.

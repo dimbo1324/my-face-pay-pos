@@ -155,6 +155,14 @@ impl PaymentStore for DownStore {
         Err(StoreError::Database("down".to_owned()))
     }
 
+    async fn payment_by_key(
+        &self,
+        _tenant_id: Uuid,
+        _idempotency_key: &str,
+    ) -> Result<Option<facepay_store::PaymentRecord>, StoreError> {
+        Err(StoreError::Database("down".to_owned()))
+    }
+
     async fn transition(
         &self,
         _tenant_id: Uuid,

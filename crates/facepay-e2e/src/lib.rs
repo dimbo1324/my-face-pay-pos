@@ -84,6 +84,8 @@ pub struct Call {
     pub nonce: Option<String>,
     pub timestamp_offset_seconds: i64,
     pub idempotency_key: Option<Uuid>,
+    /// The `X-Request-Id` to send; a fresh one when unset. A resumed sale reuses its id.
+    pub request_id: Option<Uuid>,
 }
 
 impl Call {
@@ -93,6 +95,7 @@ impl Call {
             nonce: None,
             timestamp_offset_seconds: 0,
             idempotency_key: None,
+            request_id: None,
         }
     }
 }
@@ -184,6 +187,14 @@ impl Stack {
         }
     }
 
+    /// Moves the gateway's clock forward, so a test can let a decision grow old.
+    pub fn advance_clock(
+        &self,
+        seconds: i64,
+    ) {
+        self.clock.fetch_add(seconds, Ordering::SeqCst);
+    }
+
     /// The audit outbox of the gateway, so a test can run a delivery pass by hand.
     pub fn audit_outbox(&self) -> &Arc<AuditOutbox> {
         &self.audit_outbox
@@ -228,7 +239,10 @@ impl Stack {
         let mut builder = Request::builder()
             .method(method)
             .uri(path)
-            .header("x-request-id", Uuid::new_v4().to_string())
+            .header(
+                "x-request-id",
+                call.request_id.unwrap_or_else(Uuid::new_v4).to_string(),
+            )
             .header("x-nonce", nonce)
             .header("x-timestamp", timestamp)
             .header(CONTENT_TYPE, "application/json");

@@ -135,6 +135,21 @@ impl PaymentStore for InMemoryPaymentStore {
             .cloned())
     }
 
+    async fn payment_by_key(
+        &self,
+        tenant_id: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentRecord>, StoreError> {
+        Ok(self
+            .lock()?
+            .values()
+            .map(|entry| &entry.record)
+            .find(|record| {
+                record.tenant_id == tenant_id && record.idempotency_key == idempotency_key
+            })
+            .cloned())
+    }
+
     async fn transition(
         &self,
         tenant_id: Uuid,
