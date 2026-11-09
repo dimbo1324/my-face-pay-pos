@@ -26,9 +26,10 @@ second, optional overlay that turns on the gateway's bank enrollment channel ove
    (and `bank` for the bank overlay). An explicit `--san` replaces the default `localhost`
    names, so name both. There is no command that issues them all.
 2. Copy `.env.example` to `.env`, append the variables of `deploy/secure.env.example` and
-   replace every placeholder. Add the gateway's enrollment digest key (it is not in the
-   example file; see "Gateway settings") and set
-   `FACEPAY_TERMINAL_CA_FILE=./out/pki/terminal-ca.crt`.
+   replace every placeholder, including `FACEPAY_ENROLLMENT_DIGEST_KEY`
+   (`openssl rand -base64 32`): compose fails at config time without it. The gateway's client
+   CA defaults to `./out/pki/terminal-ca.crt`; set `FACEPAY_TERMINAL_CA_FILE` only to use
+   another terminal CA.
 3. Start the infrastructure. PostgreSQL creates its roles on the first start with an empty
    data directory:
 
@@ -104,9 +105,9 @@ Requirements the certificates must meet:
 Service and terminal certificates come from different CAs, so that no service certificate can
 open the terminal port. The gateway's `tls.client_ca_file` must be `terminal-ca.crt`:
 
-- The overlay mounts `${FACEPAY_TERMINAL_CA_FILE:-./out/pki/ca.crt}` as the client CA. **The
-  default is still the service CA**, which defeats the separation (service certificates carry
-  `clientAuth`). Set `FACEPAY_TERMINAL_CA_FILE=./out/pki/terminal-ca.crt` in `.env`.
+- The overlay mounts `${FACEPAY_TERMINAL_CA_FILE:-./out/pki/terminal-ca.crt}` as the client
+  CA. Never point the variable at `ca.crt`: service certificates carry `clientAuth`, so the
+  service CA would let any service open the terminal port.
 - An environment that has only `ca.crt`: `cargo xtask pki init` creates the missing terminal
   CA and leaves the service CA and its certificates alone. Terminal certificates issued
   before the split are signed by the service CA, so every terminal needs a new certificate
@@ -126,7 +127,8 @@ Add to `.env` (never commit it). Shell-style single quotes keep `$` in bcrypt ha
 | `NATS_PASSWORD_HASH_GATEWAY`, `..._IDENTITY`, `..._WORKER`, `..._AUDIT`, `..._PAYMENT_ADAPTER`                                    | bcrypt hashes of the same passwords, read by the NATS server: `nats server passwd -p '<password>'` |
 | `QDRANT_API_KEY`                                                                                                                  | API key of Qdrant and of identity-service (at least 32 random characters)                          |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                                               | as in the base stand; the bootstrap account is reachable only through the local socket             |
-| `FACEPAY_TERMINAL_CA_FILE`                                                                                                        | CA that signs terminal certificates; set it to `./out/pki/terminal-ca.crt`                         |
+| `FACEPAY_ENROLLMENT_DIGEST_KEY`                                                                                                   | gateway digest key, base64 of at least 32 random bytes (`openssl rand -base64 32`); required       |
+| `FACEPAY_TERMINAL_CA_FILE`                                                                                                        | optional: CA that signs terminal certificates; default `./out/pki/terminal-ca.crt`, never `ca.crt` |
 | `FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE`, `..._TIMESTAMP_WINDOW_SECONDS`, `..._PAYMENT_TIMEOUT_MS`                                 | optional gateway tuning (defaults 60, 60, 30000)                                                   |
 | `FACEPAY_BANK_TENANT_ID`, `FACEPAY_BANK_API_KEY`                                                                                  | bank overlay only: an existing tenant, and 256 random bits as 64 hex characters                    |
 | `FACEPAY_BANK_RATE_LIMIT_PER_MINUTE`, `..._MAX_PHOTO_BYTES`, `..._WORKER_MAX_PHOTO_BYTES`, `..._MAX_CONCURRENT_REQUESTS`          | optional bank-channel tuning                                                                       |
@@ -155,22 +157,24 @@ old plain-text behaviour for local development):
 The overlay sets these for the gateway (`FACEPAY_GATEWAY__` prefix); the gateway's NATS block is
 `NATS_TLS__*` and `NATS_AUTH__*` because `TLS__*` is the terminal listener.
 
-| Variable                                                                                      | Meaning                                                                                                                                               |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `REQUIRE_TLS`                                                                                 | `true`: NATS and PostgreSQL links must be encrypted and verified                                                                                      |
-| `NATS_TLS__CA_FILE`, `..__CLIENT_CERT_FILE`, `..__CLIENT_KEY_FILE`                            | CA and client certificate for NATS                                                                                                                    |
-| `NATS_AUTH__USER`, `..__PASSWORD` (or `..__CREDS_FILE`)                                       | NATS login, user `gateway` (from the credentials file in the overlay)                                                                                 |
-| `DATABASE_TLS__CA_FILE` (+ client cert/key)                                                   | PostgreSQL, forces `verify-full`                                                                                                                      |
-| `TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE`                                        | terminal listener: server certificate, key, CA of terminal certificates                                                                               |
-| `TLS__MAX_CONNECTIONS`, `MAX_HANDSHAKES`, `HANDSHAKE_TIMEOUT_SECONDS`, `IDLE_TIMEOUT_SECONDS` | listener bounds (optional)                                                                                                                            |
-| `BANK__TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE`                                  | bank listener TLS; the client CA is optional                                                                                                          |
-| `PAYMENT_TIMEOUT_MS`                                                                          | wait for the payment adapter; default 30 000, 1 000 to 130 000                                                                                        |
-| `ENROLLMENT_DIGEST_KEY` or `ENROLLMENT_DIGEST_KEY_FILE`                                       | **required, exactly one**: base64 of at least 32 random bytes (`openssl rand -base64 32`); the gateway does not start without it, in debug builds too |
-| `AUDIT_OUTBOX_REPLICAS`                                                                       | replicas of the `FACEPAY_AUDIT_OUTBOX` bucket; 1 (default), 3 on a three-node cluster; read when the bucket is created                                |
+| Variable                                                                                      | Meaning                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REQUIRE_TLS`                                                                                 | `true`: NATS and PostgreSQL links must be encrypted and verified                                                                                                                                                |
+| `NATS_TLS__CA_FILE`, `..__CLIENT_CERT_FILE`, `..__CLIENT_KEY_FILE`                            | CA and client certificate for NATS                                                                                                                                                                              |
+| `NATS_AUTH__USER`, `..__PASSWORD` (or `..__CREDS_FILE`)                                       | NATS login, user `gateway` (from the credentials file in the overlay)                                                                                                                                           |
+| `DATABASE_TLS__CA_FILE` (+ client cert/key)                                                   | PostgreSQL, forces `verify-full`                                                                                                                                                                                |
+| `TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE`                                        | terminal listener: server certificate, key, CA of terminal certificates                                                                                                                                         |
+| `TLS__MAX_CONNECTIONS`, `MAX_HANDSHAKES`, `HANDSHAKE_TIMEOUT_SECONDS`, `IDLE_TIMEOUT_SECONDS` | listener bounds (optional)                                                                                                                                                                                      |
+| `BANK__TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE`                                  | bank listener TLS; the client CA is optional                                                                                                                                                                    |
+| `PAYMENT_TIMEOUT_MS`                                                                          | wait for the payment adapter; default 30 000, 1 000 to 130 000                                                                                                                                                  |
+| `ENROLLMENT_DIGEST_KEY` or `ENROLLMENT_DIGEST_KEY_FILE`                                       | **required, exactly one**: base64 of at least 32 random bytes that are not all equal (`openssl rand -base64 32`); the gateway does not start without it, in debug builds too. The overlay sets the `_FILE` form |
+| `AUDIT_OUTBOX_REPLICAS`                                                                       | replicas of the `FACEPAY_AUDIT_OUTBOX` bucket; 1 (default), 3 on a three-node cluster; read when the bucket is created                                                                                          |
 
-The digest key keys the HMAC of an enrollment body in the idempotency store. Prefer the `_FILE`
-form with a mounted secret; the value from `.env` is a container environment variable and shows
-in `docker inspect`. Rotating the key makes the digests still stored (at most 24 hours old) stop
+The digest key keys the HMAC of an enrollment body in the idempotency store. In the secure
+overlay it arrives as a file from the compose config `gateway_enrollment_digest_key`, rendered
+from `FACEPAY_ENROLLMENT_DIGEST_KEY`, so it is not in the container's environment. The MAC
+starts with a domain label (`facepay/terminal-enrollment/v1`, `facepay/bank-enrollment/v1`),
+and the key is held zeroized. Rotating the key makes the digests still stored (at most 24 hours old) stop
 matching: a retry of such an enrollment is answered `409 idempotency_key_reused` until they
 expire. The same happens once for entries written by a gateway that predates the key. The bank
 channel uses the same key.
@@ -184,8 +188,12 @@ The reconciler of stuck payments is **off**. To enable it, set
 `FACEPAY_PAYMENT_ADAPTER__RECONCILER__ENABLED=true` in `.env`, after the conditions in
 [payments](payments.md) (authenticated processor status channel, voided-sale semantics
 confirmed). The other keys (`INTERVAL_SECS`, `GRACE_SECS`, `RETRY_AFTER_SECS`, `BATCH_SIZE`,
-`MAX_ATTEMPTS`, `MAX_AGE_SECS`) are listed there. Alert on the log message "no longer retried;
-it needs an operator".
+`MAX_ATTEMPTS`, `MAX_AGE_SECS`, `GATEWAY_PAYMENT_TIMEOUT_MS`) are listed there; they are
+optional `FACEPAY_PAYMENT_ADAPTER__RECONCILER__*` variables, which the overlay does not set. In
+bank mode the adapter does not start unless `GRACE_SECS * 1000` exceeds
+`GATEWAY_PAYMENT_TIMEOUT_MS` (default 30000, keep it equal to the gateway's
+`FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS`) plus the slowest bank timeout. Alert on the log message
+"no longer retried; it needs an operator".
 
 Behaviour worth knowing:
 
@@ -199,16 +207,34 @@ Behaviour worth knowing:
 
 ## How credentials reach the services
 
-The gateway, identity-service, audit-service and payment-adapter read
+The gateway, identity-service, biometric-worker, audit-service and payment-adapter read
 `/etc/facepay/credentials.toml`, a file that compose injects at container start from the
-`*_credentials` configs, rendered from `.env` (mode 0400, uid 65532). It holds the
-role-specific `database_url` and the NATS login (and, in the bank overlay, the partner API
-key), so none of them is in the container's environment or in `docker inspect`. Passwords must
-be hex strings, because they are placed in a URL and in TOML strings without escaping. The
-PostgreSQL role passwords reach the database's init script as mounted secret files.
+`*_credentials` configs, rendered from `.env`. It holds the role-specific `database_url`, the
+NATS login, the Qdrant API key (identity-service) and, in the bank overlay, the partner API
+key, so none of them is in the container's environment or in `docker inspect`. Passwords must
+be hex strings, because they are placed in a URL and in TOML strings without escaping.
 
-Not yet moved to a file: the biometric-worker's NATS password and identity-service's Qdrant
-API key are still environment variables of their containers.
+Where the other secrets go:
+
+- `env_file` is reset in the secure overlay for all five services: the base file would
+  otherwise load all of `.env` into every container. The bank overlay's optional partner
+  client-CA variable (`FACEPAY_GATEWAY__BANK__TLS__CLIENT_CA_FILE`) goes in an untracked
+  `out/gateway-bank.env`, which only the bank overlay reads.
+- Qdrant reads its API key from a config file (`local.yaml`, the compose config
+  `qdrant_credentials`).
+- The bootstrap PostgreSQL password reaches the server through `POSTGRES_PASSWORD_FILE`, and
+  the role passwords through `FACEPAY_DB_*_PASSWORD_FILE`, all mounted secret files. The roles
+  init script turns statement logging off for its session, so a failing `ALTER ROLE` cannot
+  write a password to the server log.
+- The enrollment digest key is a file from the compose config
+  `gateway_enrollment_digest_key`.
+- The only secrets left in an environment are the bcrypt hashes `NATS_PASSWORD_HASH_*` in the
+  `nats` container: the server substitutes them into its configuration, and a hash is not a
+  login credential.
+
+Limit: compose outside Swarm ignores the `uid`, `gid` and `mode` of a config (it warns). The
+rendered files are readable by anyone with `exec` into that container and by the Docker
+daemon's operator; the protection is the container boundary, not file permissions.
 
 Precedence: a value in the file named by `FACEPAY_CONFIG_FILE` overrides an environment
 variable for the same key, contrary to the doc comment in
@@ -283,8 +309,21 @@ Reply isolation. A client with a NATS user uses the inbox prefix `_INBOX_<user>`
 (`ConnectOptions::inbox_prefix`), and a requester may subscribe only to its own prefix, so no
 service can read another's replies. The user name, the prefix and the grant must stay
 identical; a service that connects as another user never receives its replies. Responders have
-no inbox grant: `allow_responses` lets them send one reply to the request they just received.
-Only `payment-adapter` can publish the bank subjects.
+no inbox grant: `allow_responses: {max: 1, expires: "5s"}` lets them send one reply to the request they just
+received. Only `payment-adapter` can publish the bank subjects.
+
+Constraints and residual risks:
+
+- A NATS user name must match `[A-Za-z0-9-]`; `inbox_prefix` returns an error for any other
+  name rather than mapping two users to one prefix.
+- `allow_responses` is not checked against the deny lists, and the server honours the reply
+  subject the requester chose. A compromised requester can therefore name a protected subject
+  (`bank.payments.sale`, `facepay.audit.v1.event`) as its reply-to and make a responder
+  publish one message there. The deny lists stop a user from publishing to those subjects, not
+  a responder from being tricked into one reply; the consumers of those subjects must
+  authenticate the payload itself.
+- The `deny: ["bank.payments.>"]` lists of the gateway and audit-service use the default
+  subject names; when the bank subjects are renamed they must be changed too.
 
 The KV buckets of the gateway are `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY`, `FACEPAY_DECISIONS`,
 `FACEPAY_DECISION_RECEIPTS` and `FACEPAY_AUDIT_OUTBOX` (stream info, create, get and `$KV`
@@ -311,7 +350,14 @@ fails closed, except for the outbox cases below).
 The gateway keeps audit events of an enrollment and of the result of a sale or void in the
 JetStream KV bucket `FACEPAY_AUDIT_OUTBOX` when the stream does not acknowledge them, and
 re-publishes them under the same event id until acknowledged; an entry is removed only after the
-acknowledgement. The bucket has no expiry; on a three-node cluster set
+acknowledgement. The bucket has no expiry and a 64 MiB cap; a removal leaves a marker that
+expires after 300 s (`limit_markers`, `purge_with_ttl`), which needs nats-server 2.11 or newer
+(the stack runs 2.15). An older bucket is updated on open when the gateway may do so; it has no
+`STREAM.UPDATE` permission, so it then falls back to a plain purge and logs an error: recreate
+such a bucket instead. The gateway logs usage at 50 percent (`warn`) and 80 percent
+(`error`) of the cap. An entry that cannot be decoded is moved to a `dead.<id>` key, logged
+once at `error` without its payload and never retried; ids beginning with `dead:` are refused.
+The outbox is a retry buffer, not a transactional outbox. On a three-node cluster set
 `FACEPAY_GATEWAY__AUDIT_OUTBOX_REPLICAS=3` before its first creation. The gateway logs `error`
 when the oldest waiting event is older than the stream's one-hour duplicate window: from then
 on a re-publish after a lost acknowledgement can be stored twice, because the audit-service
@@ -333,9 +379,10 @@ inserts without deduplicating by event id (recorded debt). Alert on that message
   `clientcert=verify-ca` above. There is no encryption at rest.
 - The `local` socket line in `pg_hba.secure.conf` is `trust`; the socket exists only inside
   the container.
-- The overlay's default for the gateway's client CA is the service CA (see "The terminal
-  CA"); the biometric-worker's NATS password, identity-service's Qdrant API key and the
-  enrollment digest key from `.env` are container environment variables.
+- The bcrypt hashes of the NATS passwords are environment variables of the `nats` container;
+  the rendered credential files are readable by anyone with `exec` into their container.
+- A compromised NATS requester can still choose a protected subject as its reply-to (see
+  "NATS authorisation").
 - The development CA and its keys live in `out/pki/` on the developer machine. They are for
   the stand only; production needs a managed CA, short-lived certificates and a secret store
   for passwords and the API key.

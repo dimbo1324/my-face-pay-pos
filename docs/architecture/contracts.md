@@ -54,8 +54,12 @@ Rules that follow from the invariants:
   `Idempotency-Key` (bucket `FACEPAY_IDEMPOTENCY`, shared by all gateway instances, 24 hours,
   scoped by tenant and terminal). The first answer is stored with a digest of the request
   body, `hmac-sha256.v1:<base64>`: an HMAC-SHA-256 under the gateway's server key
-  (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY` or `..._KEY_FILE`, base64, at least 32 bytes;
-  the gateway does not start without it), so the store alone cannot confirm a guessed crop.
+  (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY` or `..._KEY_FILE`, base64, at least 32 bytes and
+  not all equal bytes; the gateway does not start without a usable key), so the store alone
+  cannot confirm a guessed crop. The first length-prefixed MAC field is a domain label,
+  `facepay/terminal-enrollment/v1` for this channel and `facepay/bank-enrollment/v1` for the
+  bank channel, so one channel's digest never matches the other's. Entries written under the
+  earlier format never match and expire within 24 hours.
   A retry must repeat the body byte for byte and gets the first answer with
   `Idempotent-Replayed: true`, another body under the same key is `409 idempotency_key_reused`.
   An entry written by a gateway without the key never matches and expires within 24 hours, and
@@ -85,6 +89,11 @@ Rules that follow from the invariants:
   of the same terminal by the adapter. There is no terminal status endpoint: an `unknown` sale
   is resolved by repeating the same request (the terminal does this by itself after a restart,
   see [payments](payments.md)) or, in the background, by the payment adapter's reconciler.
+  A repeat after the 120 s decision window is answered from the stored payment: on every
+  refusal of a sale the gateway first asks the adapter for the payment stored under the request
+  id (`StatusRequest.idempotency_key`); an approved sale stays `approved`, a pending or unknown
+  one is `unknown`, and only a request id the adapter has never seen keeps the refusal
+  (`declined decision_invalid`). If the adapter cannot be asked the answer is `unknown`.
 - Audit is acknowledged by JetStream (`Nats-Msg-Id` `<request id>:<kind>[:<stage>]`, so a
   retry inside the stream's one-hour duplicate window never stores an event twice).
   Identification and erasure fail with `503` when the event cannot be stored; a sale or void
@@ -94,7 +103,8 @@ Rules that follow from the invariants:
   (JetStream key-value bucket `FACEPAY_AUDIT_OUTBOX`) and published again under the same
   event id until acknowledged, and only when the outbox cannot take it either is it logged at
   `error` level as lost. Refusals (`ACCESS_DENIED`) are best effort: logged at `error` level
-  when not stored, never kept in the outbox. The audit service does not deduplicate by event
+  when not stored, never kept in the outbox. The bank channel's audit events still use the
+  plain, non-acknowledged publish. The audit service does not deduplicate by event
   id (`AuditEvent` carries none), so an outbox event older than the duplicate window that is
   published again after a lost acknowledgement can be stored twice.
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
@@ -153,18 +163,18 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
 
 ## NATS
 
-| Subject                               | Kind          | Request → response                             |
-| ------------------------------------- | ------------- | ---------------------------------------------- |
-| `facepay.biometrics.v1.extract`       | request-reply | `ExtractRequest` → `ExtractResponse`           |
-| `facepay.biometrics.v1.extract_photo` | request-reply | `ExtractPhotoRequest` → `ExtractPhotoResponse` |
-| `facepay.identity.v1.identify`        | request-reply | `IdentifyRequest` → `IdentifyResponse`         |
-| `facepay.identity.v1.enroll`          | request-reply | `EnrollRequest` → `EnrollResponse`             |
-| `facepay.identity.v1.revoke`          | request-reply | `RevokeRequest` → `RevokeResponse`             |
-| `facepay.identity.v1.erase`           | request-reply | `EraseRequest` → `EraseResponse`               |
-| `facepay.payments.v1.sale`            | request-reply | `SaleRequest` → `SaleResponse`                 |
-| `facepay.payments.v1.void`            | request-reply | `VoidRequest` → `VoidResponse`                 |
-| `facepay.payments.v1.status`          | request-reply | `StatusRequest` → `StatusResponse`             |
-| `facepay.audit.v1.event`              | JetStream     | `AuditEvent` into stream `AUDIT` (365 days)    |
+| Subject                               | Kind          | Request → response                                                                     |
+| ------------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
+| `facepay.biometrics.v1.extract`       | request-reply | `ExtractRequest` → `ExtractResponse`                                                   |
+| `facepay.biometrics.v1.extract_photo` | request-reply | `ExtractPhotoRequest` → `ExtractPhotoResponse`                                         |
+| `facepay.identity.v1.identify`        | request-reply | `IdentifyRequest` → `IdentifyResponse`                                                 |
+| `facepay.identity.v1.enroll`          | request-reply | `EnrollRequest` → `EnrollResponse`                                                     |
+| `facepay.identity.v1.revoke`          | request-reply | `RevokeRequest` → `RevokeResponse`                                                     |
+| `facepay.identity.v1.erase`           | request-reply | `EraseRequest` → `EraseResponse`                                                       |
+| `facepay.payments.v1.sale`            | request-reply | `SaleRequest` → `SaleResponse`                                                         |
+| `facepay.payments.v1.void`            | request-reply | `VoidRequest` → `VoidResponse`                                                         |
+| `facepay.payments.v1.status`          | request-reply | `StatusRequest` → `StatusResponse` (by `payment_id`, or by `idempotency_key`, field 5) |
+| `facepay.audit.v1.event`              | JetStream     | `AuditEvent` into stream `AUDIT` (365 days)                                            |
 
 Every message starts with an `Envelope` (request id, producer, time, schema version). A
 breaking change gets a new version segment (`v2`) and a new subject, never an in-place edit.
@@ -184,7 +194,9 @@ are not agreed (see [payments](payments.md)).
   terminal that enrolled a user through the terminal API (empty for the bank channel).
   `payments` holds the payment id, tenant, terminal, payer, amount, currency, status and the
   processor's reference; a trigger forbids deleting a row or changing its identity and money
-  fields. Three bookkeeping columns serve the reconciler (`reconcile_attempts`,
+  fields, and the database enforces the payment state machine (a row is inserted only as
+  `pending`; only the transitions listed in [payments](payments.md) are allowed; migration
+  `20261109130000`). Three bookkeeping columns serve the reconciler (`reconcile_attempts`,
   `reconcile_next_at`, `reconcile_given_up_at`, migration `20261109110000`); they never
   decide an outcome.
 - In the secure profile each service connects with its own PostgreSQL role, and the grants
@@ -194,7 +206,9 @@ are not agreed (see [payments](payments.md)).
 - JetStream key-value buckets (names in `crates/facepay-proto/src/subjects.rs`):
   `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY` (24 h), `FACEPAY_DECISIONS` (120 s),
   `FACEPAY_DECISION_RECEIPTS` (24 h) and `FACEPAY_AUDIT_OUTBOX` (no expiry: an entry stays
-  until the audit stream has acknowledged it); one history entry, expiry by `max_age`.
+  until the audit stream has acknowledged it; 64 MiB cap; a removal leaves a marker that
+  expires after 300 s, which needs nats-server 2.11 or newer); one history entry, expiry by
+  `max_age`.
 - Qdrant has one collection per model version, named
   `face_templates__<model_id>__<model_version>`, cosine distance, tenant-aware payload
   index. The point id equals `templates.id`. Payload holds only `tenant_id`, `user_id`,

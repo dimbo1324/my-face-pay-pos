@@ -71,8 +71,12 @@ The contract has no status endpoint; the terminal asks about a sale by sending i
 - On start, and on the next charge, the app posts the same request again (same `X-Request-Id`,
   same body, a fresh nonce) and shows a "resuming" state. The gateway answers from the stored
   result, so a sale that was charged is not charged again.
-- The only explicit "not charged" answer for a sale the gateway never saw is `declined` with
-  `decision_invalid` (the identification record is gone after 120 s), which clears the record.
+- A request id the gateway has stored never gets a non-authoritative `declined`. When the
+  identification record is gone (older than 120 s, or already spent) the gateway first asks the
+  adapter for the stored payment by idempotency key (next section). Only a sale the adapter has
+  never seen is answered `declined` with `decision_invalid` (or the other refusal reason), and
+  that answer clears the record. The terminal's clear-on-`declined` is therefore sound: a
+  `declined` for a known request id is the stored, authoritative result.
 - A payment that stays unknown for good keeps the record, and so keeps face sales blocked on
   that terminal until the gateway gives a final answer; the classic payment path (card, phone,
   QR) stays available. There is no operator override yet (open question).
@@ -80,20 +84,41 @@ The contract has no status endpoint; the terminal asks about a sale by sending i
 `POST /api/v1/payments/{paymentId}/void` answers `200`
 `{ "paymentId": "<uuid>", "status": "voided | void_failed | unknown" }`.
 
+### A resumed sale after the decision window
+
+`known_sale_or_refuse` (`services/gateway/src/payments.rs`) runs on every refusal of a sale
+(identification record unknown, expired, spent or of another terminal). Before the refusal is
+answered it asks the adapter what is stored for the sale: a `StatusRequest` with the sale's
+request id as `idempotency_key` and an empty `payment_id`. The stored result wins whatever the
+decision window says:
+
+| Adapter answer to the lookup                             | Terminal sees                                                |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| `OK` with `approved`                                     | `approved` (stays approved)                                  |
+| `OK` with `declined`                                     | `declined` with the stored reason                            |
+| `OK` with `pending`, `unknown` or any other status       | `unknown`, never `declined`                                  |
+| `REJECTED` (the key was never seen in this lookup)       | the original refusal stands: `declined` + `decision_invalid` |
+| no responder, timeout, decode failure or any other error | `unknown`                                                    |
+
+The lookup is read-only: the adapter creates nothing for an unknown key. Upgrade the adapter
+before the gateway: an old adapter ignores `idempotency_key`, sees an empty `payment_id` and
+answers `REJECTED`, which the gateway would read as "never seen". Test:
+`crates/facepay-e2e/tests/payment_resume.rs`.
+
 ### How the gateway maps the adapter's answers
 
-| Adapter answer                                                      | Terminal sees                                                             |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `outcome = OK`, `status = APPROVED`                                 | `approved`                                                                |
-| `outcome = OK`, `status = DECLINED`, `reason`                       | `declined` + the reason in lower case                                     |
-| `outcome = OK`, `status = UNKNOWN`                                  | `unknown` (with `paymentId`)                                              |
-| `outcome = OK`, any other status (`VOIDED`, `VOID_UNKNOWN`, 0)      | `unknown` (never `approved`)                                              |
-| `outcome = UNAVAILABLE`                                             | `declined` + `processor_unavailable`; safe to retry with a new request id |
-| `outcome = REJECTED`, `INVALID_REQUEST`                             | a `4xx` problem document                                                  |
-| `outcome = REJECTED`, `IDEMPOTENCY_CONFLICT`                        | `409` problem (key reused for another body)                               |
-| NATS timeout, decode failure or any other error calling the adapter | `unknown` (the sale may have been processed)                              |
-| `NoResponders` from NATS (the adapter is not running)               | `declined` + `processor_unavailable`                                      |
-| `decision_invalid`                                                  | produced by the gateway itself when the identification is not usable      |
+| Adapter answer                                                      | Terminal sees                                                                                                            |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `outcome = OK`, `status = APPROVED`                                 | `approved`                                                                                                               |
+| `outcome = OK`, `status = DECLINED`, `reason`                       | `declined` + the reason in lower case                                                                                    |
+| `outcome = OK`, `status = UNKNOWN`                                  | `unknown` (with `paymentId`)                                                                                             |
+| `outcome = OK`, any other status (`VOIDED`, `VOID_UNKNOWN`, 0)      | `unknown` (never `approved`)                                                                                             |
+| `outcome = UNAVAILABLE`                                             | `declined` + `processor_unavailable`; safe to retry with a new request id                                                |
+| `outcome = REJECTED`, `INVALID_REQUEST`                             | a `4xx` problem document                                                                                                 |
+| `outcome = REJECTED`, `IDEMPOTENCY_CONFLICT`                        | `409` problem (key reused for another body)                                                                              |
+| NATS timeout, decode failure or any other error calling the adapter | `unknown` (the sale may have been processed)                                                                             |
+| `NoResponders` from NATS (the adapter is not running)               | `declined` + `processor_unavailable`                                                                                     |
+| `decision_invalid`                                                  | produced by the gateway itself when the identification is not usable and the adapter has no payment under the request id |
 
 For a void: `result = VOIDED` is `voided`, `VOID_FAILED` is `void_failed`, `UNKNOWN` is
 `unknown`; a non-OK outcome is `unknown`.
@@ -108,6 +133,11 @@ For a void: `result = VOIDED` is `voided`, `VOID_FAILED` is `void_failed`, `UNKN
 | `facepay.payments.v1.sale`   | `SaleRequest` → `SaleResponse`     |
 | `facepay.payments.v1.void`   | `VoidRequest` → `VoidResponse`     |
 | `facepay.payments.v1.status` | `StatusRequest` → `StatusResponse` |
+
+`StatusRequest` identifies the payment by `payment_id` or, when that is empty, by
+`idempotency_key` (field 5, an additive change to `payments.v1`; `buf breaking` against `main`
+is clean). The lookup by key (`PaymentStore::payment_by_key`) never creates a row; an unknown
+key is `REJECTED`.
 
 `SaleRequest` carries `tenant_id`, `terminal_id`, `user_id`, `idempotency_key` (the
 terminal's request id), `amount_minor` (> 0), `currency` (`UYU`/`USD`) and an optional
@@ -137,7 +167,15 @@ the `status` subject, a retry of the sale (same key), and the reconciler (below)
 
 Rules enforced in the store (`PaymentStatus::sources`) and by a compare-and-set update:
 a transition from any other state is not applied. `declined` and `voided` are final. The
-database also forbids changing a payment's identity or money fields and deleting a row.
+database enforces the same machine as a second line behind the engine (migration
+`20261109130000_payments_state_machine`): the `payments_insert_guard` BEFORE INSERT trigger
+accepts only status `pending`, and `payments_guard` allows exactly the transitions above and
+still forbids changing a payment's identity or money fields and deleting a row. A compromised
+adapter role can therefore neither insert an already approved payment nor revive a declined
+one. If the engine's transitions change, a new migration must change the trigger too. The
+earlier migration `20261109120000_reconciler_role_grants` lets the `facepay_payments` role
+update the `reconcile_*` columns (and pins `SET search_path = pg_catalog, public` on
+`facepay_grant_service_roles()`).
 
 Only `approved` means money was taken. `pending` is reported to callers as `UNKNOWN`.
 
@@ -188,26 +226,40 @@ turned into a decline either:
   and leaves `void_unknown` on `voided` (to `voided`) or `approved` (back to `approved`), each
   by compare-and-set along the transitions above. `not_found`, a timeout, garbage or a
   mismatched payment id change nothing.
-- Claim and lease. A pass claims up to `BATCH_SIZE` payments that are older than `GRACE_SECS`
-  (measured from the last status change), not yet given up, with fewer than `MAX_ATTEMPTS`
-  attempts and younger than `MAX_AGE_SECS`, using `FOR UPDATE SKIP LOCKED`. The claim counts the
-  attempt and sets `reconcile_next_at` to now plus `RETRY_AFTER_SECS`, which is also the lease
-  that keeps two adapter instances off one payment.
-- Giving up. When the attempts or the age run out the payment keeps its status,
+- Claim and lease. A pass claims up to `BATCH_SIZE` payments that are older than `GRACE_SECS`,
+  not yet given up, with fewer than `MAX_ATTEMPTS` attempts, and either never asked
+  (`reconcile_attempts = 0`) or younger than `MAX_AGE_SECS`, using `FOR UPDATE SKIP LOCKED`.
+  Age and grace are measured from `updated_at`, the moment the payment entered its current
+  status, not from creation. The claim counts the attempt and sets `reconcile_next_at` to now
+  plus `RETRY_AFTER_SECS`, which is also the lease that keeps two adapter instances off one
+  payment.
+- At least one query. Every unresolved payment gets at least one status query before it is
+  given up, however old it is when the reconciler first sees it.
+- Giving up. A payment is given up when `reconcile_attempts >= MAX_ATTEMPTS`, or when
+  `reconcile_attempts >= 1` and `updated_at <= now - MAX_AGE_SECS`. It keeps its status,
   `reconcile_given_up_at` is set, and the adapter logs one `error` line: "payment is still not
   settled and is no longer retried; it needs an operator". **Alert on that message.** A
   given-up payment is not asked about again by the reconciler (a status request or a retry
   of the sale still can).
 - Schema: migration `20261109110000_payment_reconciliation` adds `reconcile_attempts`,
   `reconcile_next_at`, `reconcile_given_up_at` and the partial index `payments_reconcile_idx`;
-  the `payments_guard` trigger is unchanged.
+  `20261109120000_reconciler_role_grants` lets the payment role update them; the transition
+  triggers are described under "State machine".
+- Startup validation. When `PROCESSOR_MODE` is `bank`, `GRACE_SECS * 1000` must be strictly
+  greater than `RECONCILER__GATEWAY_PAYMENT_TIMEOUT_MS` plus the slowest of the bank sale, void
+  and status timeouts, so that a status query never overtakes a sale still in flight; otherwise
+  the adapter does not start (`ConfigError::GraceTooShort`). The check runs whether or not the
+  reconciler is enabled. The adapter cannot read the gateway's timeout, so it is stated in the
+  adapter's own configuration: keep it equal to the gateway's
+  `FACEPAY_GATEWAY__PAYMENT_TIMEOUT_MS`.
 - Before enabling it:
   - the processor's status channel must be authenticated (it is not agreed yet; an
     unauthenticated channel lets anyone on it settle payments);
   - confirm with the customer that a voided sale is reported as `voided`: for `void_unknown`
     an `approved` status answer returns the payment to `approved`, which assumes the processor
     would have said `voided` had the void taken effect;
-  - keep `GRACE_SECS` above the gateway's payment timeout and the bank timeouts.
+  - keep `GRACE_SECS` above the gateway's payment timeout and the bank timeouts (enforced at
+    start in bank mode).
 
 ## Simulator (demos only)
 
@@ -257,20 +309,21 @@ The reference is stored as `payments.processor_reference`.
 
 Service `payment-adapter`, prefix `FACEPAY_PAYMENT_ADAPTER__`, no defaults:
 
-| Variable                                                                    | Meaning                                                   |
-| --------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `NATS_URL`                                                                  | NATS server                                               |
-| `DATABASE_URL`                                                              | PostgreSQL (a `Secret`, never logged)                     |
-| `PROCESSOR_MODE`                                                            | `bank` or `simulator` (simulator needs the cargo feature) |
-| `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                |
-| `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                          |
-| `RECONCILER__ENABLED`                                                       | `false` by default; turns the reconciler on               |
-| `RECONCILER__INTERVAL_SECS`                                                 | pause between passes, default 30                          |
-| `RECONCILER__GRACE_SECS`                                                    | a payment is left alone until its status is this old, 120 |
-| `RECONCILER__RETRY_AFTER_SECS`                                              | pause before the same payment is asked again, 300         |
-| `RECONCILER__BATCH_SIZE`                                                    | payments per pass, default 20 (1 to 1000)                 |
-| `RECONCILER__MAX_ATTEMPTS`                                                  | status queries per payment, default 48 (1 to 10000)       |
-| `RECONCILER__MAX_AGE_SECS`                                                  | age after which a payment is given up, 86400; above grace |
+| Variable                                                                    | Meaning                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NATS_URL`                                                                  | NATS server                                                                                                                                                        |
+| `DATABASE_URL`                                                              | PostgreSQL (a `Secret`, never logged)                                                                                                                              |
+| `PROCESSOR_MODE`                                                            | `bank` or `simulator` (simulator needs the cargo feature)                                                                                                          |
+| `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                                                                                                                         |
+| `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                                                                                                                                   |
+| `RECONCILER__ENABLED`                                                       | `false` by default; turns the reconciler on                                                                                                                        |
+| `RECONCILER__INTERVAL_SECS`                                                 | pause between passes, default 30                                                                                                                                   |
+| `RECONCILER__GRACE_SECS`                                                    | a payment is left alone until its status is this old, 120; in bank mode `GRACE_SECS * 1000` must exceed `GATEWAY_PAYMENT_TIMEOUT_MS` plus the slowest bank timeout |
+| `RECONCILER__GATEWAY_PAYMENT_TIMEOUT_MS`                                    | the gateway's payment timeout as the adapter must assume it, default 30000                                                                                         |
+| `RECONCILER__RETRY_AFTER_SECS`                                              | pause before the same payment is asked again, 300                                                                                                                  |
+| `RECONCILER__BATCH_SIZE`                                                    | payments per pass, default 20 (1 to 1000)                                                                                                                          |
+| `RECONCILER__MAX_ATTEMPTS`                                                  | status queries per payment, default 48 (1 to 10000)                                                                                                                |
+| `RECONCILER__MAX_AGE_SECS`                                                  | age (from entering the current status) after which an already queried payment is given up, 86400; above grace                                                      |
 
 Optional, as in the other services: `REQUIRE_TLS`, `TLS__CA_FILE` (+ `TLS__CLIENT_CERT_FILE`,
 `TLS__CLIENT_KEY_FILE`) for NATS, `NATS_AUTH__USER`/`NATS_AUTH__PASSWORD` or
