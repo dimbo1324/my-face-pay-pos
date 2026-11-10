@@ -805,7 +805,7 @@ async fn terminal_administration_runs_under_the_gateway_role_and_the_guards_hold
         Err(TerminalAdminError::UnknownTenant)
     ));
     assert_eq!(gateway.list(tenant).await.unwrap().len(), 2);
-    assert!(gateway.list(other_tenant).await.unwrap().is_empty());
+    assert_eq!(gateway.list(other_tenant).await.unwrap().len(), 0);
     assert!(
         gateway
             .find(other_tenant, registered.id)

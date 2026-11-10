@@ -8,7 +8,7 @@ use crate::admin::AdminConfig;
 use crate::admin::AdminConfigError;
 use crate::admin::AdminServer;
 use crate::admin::AdminWiring;
-use crate::admin::Neighbour;
+use crate::admin::config::Neighbour;
 use crate::tls::TlsConfig;
 use crate::tls::TlsListener;
 use axum::Router;
@@ -102,7 +102,7 @@ impl Authority {
 }
 
 struct Site {
-    _directory: TempDir,
+    directory: TempDir,
     certificate: PathBuf,
     key: PathBuf,
     server_der: CertificateDer<'static>,
@@ -119,7 +119,7 @@ impl Site {
         std::fs::write(&key, generated.signing_key.serialize_pem()).unwrap();
 
         Self {
-            _directory: directory,
+            directory,
             certificate,
             key,
             server_der: generated.cert.der().clone(),
@@ -131,7 +131,7 @@ impl Site {
         name: &str,
         authority: &Authority,
     ) -> PathBuf {
-        let path = self._directory.path().join(name);
+        let path = self.directory.path().join(name);
 
         std::fs::write(&path, &authority.certificate_pem).unwrap();
 

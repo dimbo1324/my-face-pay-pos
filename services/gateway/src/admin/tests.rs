@@ -8,6 +8,7 @@ use crate::admin::AdminOperatorEntry;
 use crate::admin::AdminService;
 use crate::admin::OperatorRegistry;
 use crate::admin::admin_router;
+use crate::admin::service::AdminParts;
 use crate::audit::AuditPublisher;
 use crate::router::router;
 use crate::router::with_fingerprint;
@@ -64,9 +65,9 @@ impl Rig {
             fingerprint: ALICE.to_owned(),
         }])
         .unwrap();
-        let service = AdminService::new(
-            directory.clone(),
-            AuditPublisher::new(
+        let service = AdminService::new(AdminParts {
+            terminals: directory.clone(),
+            audit: AuditPublisher::new(
                 Bus::new(transport.clone()),
                 Arc::new(AuditOutbox::new(
                     Arc::new(InMemoryOutboxStore::new()),
@@ -76,10 +77,10 @@ impl Rig {
                 )),
             ),
             operators,
-            RateLimiter::new(limit, Duration::from_secs(60)),
-            Arc::new(|| NOW),
-            Duration::from_secs(30),
-        );
+            limiter: RateLimiter::new(limit, Duration::from_secs(60)),
+            clock: Arc::new(|| NOW),
+            request_timeout: Duration::from_secs(30),
+        });
 
         Self {
             service: Arc::new(service),
@@ -107,26 +108,32 @@ impl Rig {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        self.call_as(Some(ALICE), method, uri, body, &[]).await
+        self.call_as(Some(ALICE), Self::request(method, uri, body, &[]))
+            .await
     }
 
-    async fn call_as(
-        &self,
-        fingerprint: Option<&str>,
+    fn request(
         method: &str,
         uri: &str,
         body: Option<Value>,
         headers: &[(&str, &str)],
-    ) -> (StatusCode, Value) {
+    ) -> Request<Body> {
         let mut request = Request::builder().method(method).uri(uri);
 
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
 
-        let request = request
+        request
             .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
-            .unwrap();
+            .unwrap()
+    }
+
+    async fn call_as(
+        &self,
+        fingerprint: Option<&str>,
+        request: Request<Body>,
+    ) -> (StatusCode, Value) {
         let response = self.app_as(fingerprint).oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
@@ -143,7 +150,7 @@ impl Rig {
         format!("/admin/v1/tenants/{}/terminals", self.tenant)
     }
 
-    fn registration(&self) -> Value {
+    fn registration() -> Value {
         json!({
             "name": "till 7",
             "certificateFingerprint": TERMINAL_FINGERPRINT,
@@ -153,7 +160,7 @@ impl Rig {
 
     async fn register(&self) -> String {
         let (status, body) = self
-            .call("POST", &self.terminals_uri(), Some(self.registration()))
+            .call("POST", &self.terminals_uri(), Some(Self::registration()))
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -272,7 +279,7 @@ async fn registration_refuses_duplicates_unknown_tenants_and_bad_input() {
     rig.register().await;
 
     let (status, body) = rig
-        .call("POST", &rig.terminals_uri(), Some(rig.registration()))
+        .call("POST", &rig.terminals_uri(), Some(Rig::registration()))
         .await;
 
     assert_eq!(status, StatusCode::CONFLICT);
@@ -308,7 +315,7 @@ async fn registration_refuses_duplicates_unknown_tenants_and_bad_input() {
         rig.call(
             "POST",
             "/admin/v1/tenants/not-a-uuid/terminals",
-            Some(rig.registration())
+            Some(Rig::registration())
         )
         .await
         .0,
@@ -326,7 +333,7 @@ async fn a_terminal_of_another_tenant_is_invisible_and_untouchable() {
     let (status, listed) = rig.call("GET", &foreign, None).await;
 
     assert_eq!(status, StatusCode::OK);
-    assert!(listed["terminals"].as_array().unwrap().is_empty());
+    assert_eq!(listed["terminals"], json!([]));
 
     for (method, suffix) in [
         ("GET", ""),
@@ -421,10 +428,12 @@ async fn the_operator_is_the_certificate_never_a_header() {
     let (status, _) = rig
         .call_as(
             Some(ALICE),
-            "POST",
-            &rig.terminals_uri(),
-            Some(rig.registration()),
-            &spoofed,
+            Rig::request(
+                "POST",
+                &rig.terminals_uri(),
+                Some(Rig::registration()),
+                &spoofed,
+            ),
         )
         .await;
 
@@ -443,10 +452,12 @@ async fn a_certificate_no_operator_owns_is_refused_and_audited() {
     let (status, body) = rig
         .call_as(
             Some(stranger),
-            "POST",
-            &rig.terminals_uri(),
-            Some(rig.registration()),
-            &[("x-operator-id", "alice")],
+            Rig::request(
+                "POST",
+                &rig.terminals_uri(),
+                Some(Rig::registration()),
+                &[("x-operator-id", "alice")],
+            ),
         )
         .await;
 
@@ -465,12 +476,12 @@ async fn a_certificate_no_operator_owns_is_refused_and_audited() {
 async fn a_request_without_a_verified_certificate_is_unauthenticated() {
     let rig = Rig::new();
     let (status, body) = rig
-        .call_as(None, "GET", &rig.terminals_uri(), None, &[])
+        .call_as(None, Rig::request("GET", &rig.terminals_uri(), None, &[]))
         .await;
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["code"], "unauthenticated");
-    assert!(rig.audited().is_empty());
+    assert_eq!(rig.audited().len(), 0);
 }
 
 #[tokio::test]
@@ -494,13 +505,13 @@ async fn registration_is_refused_when_its_intent_cannot_be_stored() {
     rig.transport.fail_next_acks(2, AckFailure::Refused);
 
     let (status, body) = rig
-        .call("POST", &rig.terminals_uri(), Some(rig.registration()))
+        .call("POST", &rig.terminals_uri(), Some(Rig::registration()))
         .await;
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["code"], "temporarily_unavailable");
     assert!(!rig.lookup().await, "no audit, no registration");
-    assert!(rig.directory.list(rig.tenant).await.unwrap().is_empty());
+    assert_eq!(rig.directory.list(rig.tenant).await.unwrap().len(), 0);
 }
 
 #[tokio::test]

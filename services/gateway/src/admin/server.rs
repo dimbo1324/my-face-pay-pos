@@ -1,7 +1,10 @@
 use crate::AuditOutbox;
+use crate::BankConfig;
+use crate::ServiceConfig;
 use crate::admin::config::AdminConfig;
 use crate::admin::config::Neighbour;
 use crate::admin::router::admin_router;
+use crate::admin::service::AdminParts;
 use crate::admin::service::AdminService;
 use crate::audit::AuditPublisher;
 use crate::guard::RateLimiter;
@@ -41,14 +44,14 @@ impl AdminServer {
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let (endpoint, operators) = config.prepare(others)?;
         let operator_count = operators.len();
-        let service = AdminService::new(
-            wiring.terminals,
-            AuditPublisher::new(wiring.bus, wiring.audit_outbox),
+        let service = AdminService::new(AdminParts {
+            terminals: wiring.terminals,
+            audit: AuditPublisher::new(wiring.bus, wiring.audit_outbox),
             operators,
-            RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
-            wiring.clock,
-            Duration::from_secs(config.request_timeout_seconds),
-        );
+            limiter: RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
+            clock: wiring.clock,
+            request_timeout: Duration::from_secs(config.request_timeout_seconds),
+        });
         let listener = TlsListener::bind(&config.bind_address, endpoint).await?;
 
         tracing::info!(address = %config.bind_address, operators = operator_count, "admin API is serving");
@@ -57,6 +60,39 @@ impl AdminServer {
             listener,
             service: Arc::new(service),
         })
+    }
+
+    /// Starts the admin listener when the gateway is configured with one: the other listeners
+    /// are named so the admin one can be refused when it shares their address or client CA.
+    pub(crate) async fn start_configured(
+        config: &ServiceConfig,
+        bank: Option<&BankConfig>,
+        wiring: AdminWiring,
+    ) -> Result<Option<Self>, Box<dyn std::error::Error + Send + Sync>> {
+        let Some(admin) = &config.admin else {
+            return Ok(None);
+        };
+        let neighbours = [
+            Neighbour {
+                name: "terminal listener",
+                address: &config.bind_address,
+                client_ca: config
+                    .tls
+                    .as_ref()
+                    .and_then(|tls| tls.client_ca_file.as_deref()),
+            },
+            Neighbour {
+                name: "bank channel",
+                address: bank.map_or("", |bank| bank.bind_address.as_str()),
+                client_ca: bank
+                    .and_then(|bank| bank.tls.as_ref())
+                    .and_then(|tls| tls.client_ca_file.as_deref()),
+            },
+        ];
+
+        Box::pin(Self::start(admin, &neighbours, wiring))
+            .await
+            .map(Some)
     }
 
     /// The address the listener is bound to.

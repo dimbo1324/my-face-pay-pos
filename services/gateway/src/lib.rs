@@ -15,6 +15,7 @@ mod decision;
 mod digest_key;
 mod guard;
 mod idempotency;
+mod listeners;
 mod operator_id;
 mod payments;
 mod problem;
@@ -208,9 +209,14 @@ pub async fn run(
     ))
     .await?;
     let drain = service.audit_outbox().spawn_drain(shutdown.clone());
-    let directory_admin: Arc<dyn facepay_store::TerminalAdmin> = directory.clone();
-    let admin_client = client.clone();
-    let admin_clock = clock.clone();
+    let admin_wiring = admin::AdminWiring {
+        terminals: directory.clone(),
+        bus: facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+            client.clone(),
+        ))),
+        audit_outbox: Arc::clone(service.audit_outbox()),
+        clock: clock.clone(),
+    };
     let wiring = BankWiring {
         registry: directory,
         client,
@@ -218,44 +224,8 @@ pub async fn run(
         digest_key: enrollment_key,
         audit_outbox: Arc::clone(service.audit_outbox()),
     };
+    let admin = AdminServer::start_configured(&config, config.bank.as_ref(), admin_wiring).await?;
     let bank_config = config.bank;
-    let admin = match &config.admin {
-        Some(admin) => Some(
-            Box::pin(AdminServer::start(
-                admin,
-                &[
-                    admin::Neighbour {
-                        name: "terminal listener",
-                        address: &config.bind_address,
-                        client_ca: config
-                            .tls
-                            .as_ref()
-                            .and_then(|tls| tls.client_ca_file.as_deref()),
-                    },
-                    admin::Neighbour {
-                        name: "bank channel",
-                        address: bank_config
-                            .as_ref()
-                            .map_or("", |bank| bank.bind_address.as_str()),
-                        client_ca: bank_config
-                            .as_ref()
-                            .and_then(|bank| bank.tls.as_ref())
-                            .and_then(|tls| tls.client_ca_file.as_deref()),
-                    },
-                ],
-                admin::AdminWiring {
-                    terminals: directory_admin,
-                    bus: facepay_messaging::Bus::new(Arc::new(
-                        facepay_messaging::NatsTransport::new(admin_client),
-                    )),
-                    audit_outbox: Arc::clone(service.audit_outbox()),
-                    clock: admin_clock,
-                },
-            ))
-            .await?,
-        ),
-        None => None,
-    };
     let served: Result<(), Box<dyn std::error::Error + Send + Sync>> = Box::pin(async {
         let bank = match bank_config {
             Some(bank) => Some(BankChannel::start(bank, wiring).await?),
@@ -266,29 +236,13 @@ pub async fn run(
 
         tracing::info!(address = %config.bind_address, "gateway is serving");
 
-        let bank_serving = async {
-            match bank {
-                Some(bank) => bank.serve(shutdown.clone()).await,
-                None => Ok(()),
-            }
-        };
-        let admin_serving = async {
-            match admin {
-                Some(admin) => admin.serve(shutdown.clone()).await,
-                None => Ok(()),
-            }
-        };
-        let (terminal, bank, admin) = tokio::join!(
-            terminal.serve(shutdown.clone()),
-            bank_serving,
-            admin_serving
-        );
-
-        terminal?;
-        bank?;
-        admin?;
-
-        Ok(())
+        listeners::Listeners {
+            terminal,
+            bank,
+            admin,
+        }
+        .serve(shutdown)
+        .await
     })
     .await;
 

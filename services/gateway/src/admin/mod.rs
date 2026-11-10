@@ -19,7 +19,6 @@ mod tls_tests;
 
 pub use config::AdminConfig;
 pub use config::AdminConfigError;
-pub(crate) use config::Neighbour;
 pub use error::AdminError;
 pub use error::AdminErrorKind;
 pub use operator::AdminOperatorEntry;

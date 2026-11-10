@@ -18,6 +18,8 @@ use facepay_store::StatusChange;
 use facepay_store::StoreError;
 use facepay_store::TerminalAdmin;
 use facepay_store::TerminalAdminError;
+use facepay_store::TerminalEntry;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -25,7 +27,7 @@ use uuid::Uuid;
 
 /// An action an operator can ask for. Its name is the first word of the audit reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
+enum Action {
     Register,
     List,
     Show,
@@ -45,20 +47,71 @@ impl Action {
     }
 }
 
-/// What an audit reason says about the target, in fixed `key=value` form after the operator.
+/// What an audit event says about the target: the tenant, and the terminal and certificate
+/// fingerprint once they are known.
 #[derive(Debug, Default, Clone)]
 struct Target {
+    tenant: Option<Uuid>,
     terminal: Option<Uuid>,
     fingerprint: Option<String>,
 }
 
 impl Target {
-    fn of(entry: &facepay_store::TerminalEntry) -> Self {
+    fn tenant(tenant_id: Uuid) -> Self {
         Self {
+            tenant: Some(tenant_id),
+            ..Self::default()
+        }
+    }
+
+    fn of(entry: &TerminalEntry) -> Self {
+        Self {
+            tenant: Some(entry.tenant_id),
             terminal: Some(entry.id),
             fingerprint: Some(entry.certificate_fingerprint.clone()),
         }
     }
+}
+
+/// Who asks, for which request and which tenant: the facts every step of a call shares.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Call<'a> {
+    pub operator: &'a OperatorId,
+    pub request_id: Uuid,
+    pub tenant_id: Uuid,
+    started: Instant,
+}
+
+impl<'a> Call<'a> {
+    pub(crate) fn new(
+        operator: &'a OperatorId,
+        request_id: Uuid,
+        tenant_id: Uuid,
+    ) -> Self {
+        Self {
+            operator,
+            request_id,
+            tenant_id,
+            started: Instant::now(),
+        }
+    }
+
+    fn error(
+        &self,
+        kind: AdminErrorKind,
+    ) -> AdminError {
+        AdminError::new(kind, &self.request_id.to_string())
+    }
+}
+
+/// Everything an [`AdminService`] is built from.
+pub(crate) struct AdminParts {
+    pub terminals: Arc<dyn TerminalAdmin>,
+    pub audit: AuditPublisher,
+    pub operators: OperatorRegistry,
+    pub limiter: RateLimiter,
+    pub clock: Clock,
+    pub request_timeout: Duration,
 }
 
 /// The admin API's logic: identify the operator, rate-limit, audit before and after, call the
@@ -82,21 +135,14 @@ impl std::fmt::Debug for AdminService {
 }
 
 impl AdminService {
-    pub(crate) fn new(
-        terminals: Arc<dyn TerminalAdmin>,
-        audit: AuditPublisher,
-        operators: OperatorRegistry,
-        limiter: RateLimiter,
-        clock: Clock,
-        request_timeout: Duration,
-    ) -> Self {
+    pub(crate) fn new(parts: AdminParts) -> Self {
         Self {
-            terminals,
-            audit,
-            operators,
-            limiter,
-            clock,
-            request_timeout,
+            terminals: parts.terminals,
+            audit: parts.audit,
+            operators: parts.operators,
+            limiter: parts.limiter,
+            clock: parts.clock,
+            request_timeout: parts.request_timeout,
         }
     }
 
@@ -140,106 +186,54 @@ impl AdminService {
 
     /// Registers a terminal: refuses a malformed body, stores the intent, registers, stores
     /// the result.
-    #[tracing::instrument(skip_all, fields(request_id = %request_id, operator = %operator, tenant_id = %tenant_id))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, tenant_id = %call.tenant_id))]
     pub(crate) async fn register(
         &self,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
         body: &[u8],
     ) -> Result<TerminalJson, AdminError> {
-        let text = request_id.to_string();
-        let started = Instant::now();
-        let request: RegisterTerminalJson = match serde_json::from_slice(body) {
-            Ok(request) => request,
-            Err(_) => return Err(self.invalid(operator, request_id, tenant_id).await),
+        let Ok(request) = serde_json::from_slice::<RegisterTerminalJson>(body) else {
+            return Err(self.invalid(call).await);
         };
         let Ok(new) = NewTerminal::new(
-            tenant_id,
+            call.tenant_id,
             &request.name,
             &request.certificate_fingerprint,
             request.can_enroll,
         ) else {
-            return Err(self.invalid(operator, request_id, tenant_id).await);
+            return Err(self.invalid(call).await);
         };
         let target = Target {
-            terminal: None,
             fingerprint: Some(request.certificate_fingerprint.clone()),
+            ..Target::tenant(call.tenant_id)
         };
 
-        self.require(
-            Action::Register,
-            operator,
-            request_id,
-            tenant_id,
-            &target,
-            started,
-        )
-        .await?;
+        self.require(Action::Register, call, &target).await?;
 
-        let outcome = self.terminals.register(&new).await;
-
-        match outcome {
+        match self.terminals.register(&new).await {
             Ok(entry) => {
-                self.record(
-                    Action::Register,
-                    "DONE",
-                    operator,
-                    request_id,
-                    tenant_id,
-                    &Target::of(&entry),
-                    started,
-                )
-                .await;
+                self.record(Action::Register, "DONE", call, &Target::of(&entry))
+                    .await;
 
                 Ok(TerminalJson::from(&entry))
             }
-            Err(error) => {
-                let kind = Self::kind_of(&error);
-
-                self.record(
-                    Action::Register,
-                    &format!("FAILED_{}", kind.code().to_uppercase()),
-                    operator,
-                    request_id,
-                    tenant_id,
-                    &target,
-                    started,
-                )
-                .await;
-
-                Err(AdminError::new(kind, &text))
-            }
+            Err(error) => Err(self.failed(Action::Register, call, &target, &error).await),
         }
     }
 
     /// Lists the terminals of a tenant. The listing is audited before it is read.
-    #[tracing::instrument(skip_all, fields(request_id = %request_id, operator = %operator, tenant_id = %tenant_id))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, tenant_id = %call.tenant_id))]
     pub(crate) async fn list(
         &self,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
     ) -> Result<TerminalListJson, AdminError> {
-        let started = Instant::now();
+        self.require(Action::List, call, &Target::tenant(call.tenant_id))
+            .await?;
 
-        self.require(
-            Action::List,
-            operator,
-            request_id,
-            tenant_id,
-            &Target::default(),
-            started,
-        )
-        .await?;
-
-        let found = self.terminals.list(tenant_id).await.map_err(|error| {
+        let found = self.terminals.list(call.tenant_id).await.map_err(|error| {
             tracing::error!(%error, "terminal listing failed");
 
-            AdminError::new(
-                AdminErrorKind::TemporarilyUnavailable,
-                &request_id.to_string(),
-            )
+            call.error(AdminErrorKind::TemporarilyUnavailable)
         })?;
 
         Ok(TerminalListJson {
@@ -248,83 +242,46 @@ impl AdminService {
     }
 
     /// One terminal, audited before it is read.
-    #[tracing::instrument(skip_all, fields(request_id = %request_id, operator = %operator, terminal_id = %terminal_id))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, terminal_id = %terminal_id))]
     pub(crate) async fn show(
         &self,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
         terminal_id: Uuid,
     ) -> Result<TerminalJson, AdminError> {
-        let started = Instant::now();
-        let entry = self
-            .existing(operator, request_id, tenant_id, terminal_id)
-            .await?;
+        let entry = self.existing(call, terminal_id).await?;
 
-        self.require(
-            Action::Show,
-            operator,
-            request_id,
-            tenant_id,
-            &Target::of(&entry),
-            started,
-        )
-        .await?;
+        self.require(Action::Show, call, &Target::of(&entry))
+            .await?;
 
         Ok(TerminalJson::from(&entry))
     }
 
     /// Blocks, unblocks or revokes a terminal. The intent is stored first and the change is
     /// made only if it was; the result is stored afterwards (durably: the change has happened).
-    #[tracing::instrument(skip_all, fields(request_id = %request_id, operator = %operator, terminal_id = %terminal_id, change = change.name()))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, terminal_id = %terminal_id, change = change.name()))]
     pub(crate) async fn change(
         &self,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
         terminal_id: Uuid,
         change: StatusChange,
     ) -> Result<TerminalJson, AdminError> {
-        let text = request_id.to_string();
-        let started = Instant::now();
-        let entry = self
-            .existing(operator, request_id, tenant_id, terminal_id)
-            .await?;
+        let entry = self.existing(call, terminal_id).await?;
         let target = Target::of(&entry);
         let action = Action::Change(change);
 
-        self.require(action, operator, request_id, tenant_id, &target, started)
-            .await?;
+        self.require(action, call, &target).await?;
 
         match self
             .terminals
-            .change_status(tenant_id, terminal_id, change)
+            .change_status(call.tenant_id, terminal_id, change)
             .await
         {
             Ok(changed) => {
-                self.record(
-                    action, "DONE", operator, request_id, tenant_id, &target, started,
-                )
-                .await;
+                self.record(action, "DONE", call, &target).await;
 
                 Ok(TerminalJson::from(&changed))
             }
-            Err(error) => {
-                let kind = Self::kind_of(&error);
-
-                self.record(
-                    action,
-                    &format!("FAILED_{}", kind.code().to_uppercase()),
-                    operator,
-                    request_id,
-                    tenant_id,
-                    &target,
-                    started,
-                )
-                .await;
-
-                Err(AdminError::new(kind, &text))
-            }
+            Err(error) => Err(self.failed(action, call, &target, &error).await),
         }
     }
 
@@ -332,35 +289,34 @@ impl AdminService {
     /// tenant.
     async fn existing(
         &self,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
         terminal_id: Uuid,
-    ) -> Result<facepay_store::TerminalEntry, AdminError> {
-        let text = request_id.to_string();
-
-        match self.terminals.find(tenant_id, terminal_id).await {
+    ) -> Result<TerminalEntry, AdminError> {
+        match self.terminals.find(call.tenant_id, terminal_id).await {
             Ok(Some(entry)) => Ok(entry),
             Ok(None) => {
+                let target = Target {
+                    terminal: Some(terminal_id),
+                    ..Target::tenant(call.tenant_id)
+                };
                 let event = self.event(
                     EventKind::AccessDenied,
-                    request_id,
-                    Some(tenant_id),
-                    Some(terminal_id),
-                    format!("ADMIN_TERMINAL_NOT_FOUND op={operator} terminal={terminal_id}"),
+                    call.request_id,
+                    &target,
+                    format!(
+                        "ADMIN_TERMINAL_NOT_FOUND op={} terminal={terminal_id}",
+                        call.operator
+                    ),
                 );
 
                 self.audit.best_effort(event, Instant::now(), None).await;
 
-                Err(AdminError::new(AdminErrorKind::NotFound, &text))
+                Err(call.error(AdminErrorKind::NotFound))
             }
             Err(error) => {
                 tracing::error!(%error, "terminal lookup failed");
 
-                Err(AdminError::new(
-                    AdminErrorKind::TemporarilyUnavailable,
-                    &text,
-                ))
+                Err(call.error(AdminErrorKind::TemporarilyUnavailable))
             }
         }
     }
@@ -370,71 +326,77 @@ impl AdminService {
     async fn require(
         &self,
         action: Action,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
         target: &Target,
-        started: Instant,
     ) -> Result<(), AdminError> {
         let event = self.event(
             EventKind::TerminalAdmin,
-            request_id,
-            Some(tenant_id),
-            target.terminal,
-            Self::reason(action, "REQUESTED", operator, target),
+            call.request_id,
+            target,
+            Self::reason(action, "REQUESTED", call.operator, target),
         );
 
         self.audit
-            .required(event, started, Some("requested"))
+            .required(event, call.started, Some("requested"))
             .await
-            .map_err(|_| {
-                AdminError::new(
-                    AdminErrorKind::TemporarilyUnavailable,
-                    &request_id.to_string(),
-                )
-            })
+            .map_err(|_| call.error(AdminErrorKind::TemporarilyUnavailable))
     }
 
     /// Stores the result of an action that has already happened or failed.
-    #[allow(clippy::too_many_arguments)]
     async fn record(
         &self,
         action: Action,
         step: &str,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
         target: &Target,
-        started: Instant,
     ) {
         let event = self.event(
             EventKind::TerminalAdmin,
-            request_id,
-            Some(tenant_id),
-            target.terminal,
-            Self::reason(action, step, operator, target),
+            call.request_id,
+            target,
+            Self::reason(action, step, call.operator, target),
         );
 
-        self.audit.durable(event, started, Some("result")).await;
+        self.audit
+            .durable(event, call.started, Some("result"))
+            .await;
+    }
+
+    /// Stores the failed result of an action and turns the store's error into the answer.
+    async fn failed(
+        &self,
+        action: Action,
+        call: &Call<'_>,
+        target: &Target,
+        error: &TerminalAdminError,
+    ) -> AdminError {
+        let kind = Self::kind_of(error);
+
+        self.record(
+            action,
+            &format!("FAILED_{}", kind.code().to_uppercase()),
+            call,
+            target,
+        )
+        .await;
+
+        call.error(kind)
     }
 
     async fn invalid(
         &self,
-        operator: &OperatorId,
-        request_id: Uuid,
-        tenant_id: Uuid,
+        call: &Call<'_>,
     ) -> AdminError {
         let event = self.event(
             EventKind::AccessDenied,
-            request_id,
-            Some(tenant_id),
-            None,
-            format!("ADMIN_INVALID_REQUEST op={operator}"),
+            call.request_id,
+            &Target::tenant(call.tenant_id),
+            format!("ADMIN_INVALID_REQUEST op={}", call.operator),
         );
 
         self.audit.best_effort(event, Instant::now(), None).await;
 
-        AdminError::new(AdminErrorKind::InvalidRequest, &request_id.to_string())
+        call.error(AdminErrorKind::InvalidRequest)
     }
 
     async fn deny(
@@ -445,8 +407,7 @@ impl AdminService {
         let event = self.event(
             EventKind::AccessDenied,
             request_id,
-            None,
-            None,
+            &Target::default(),
             reason.to_owned(),
         );
 
@@ -457,8 +418,7 @@ impl AdminService {
         &self,
         kind: EventKind,
         request_id: Uuid,
-        tenant_id: Option<Uuid>,
-        terminal_id: Option<Uuid>,
+        target: &Target,
         reason: String,
     ) -> AuditEvent {
         AuditEvent {
@@ -468,8 +428,8 @@ impl AdminService {
                 seconds: (self.clock)(),
                 nanos: 0,
             }),
-            tenant_id: tenant_id.map(|id| id.to_string()).unwrap_or_default(),
-            terminal_id: terminal_id.map(|id| id.to_string()).unwrap_or_default(),
+            tenant_id: target.tenant.map(|id| id.to_string()).unwrap_or_default(),
+            terminal_id: target.terminal.map(|id| id.to_string()).unwrap_or_default(),
             reason,
             ..AuditEvent::default()
         }
@@ -487,11 +447,11 @@ impl AdminService {
         let mut reason = format!("{}_{step} op={operator}", action.name());
 
         if let Some(terminal) = target.terminal {
-            reason.push_str(&format!(" terminal={terminal}"));
+            let _ = write!(reason, " terminal={terminal}");
         }
 
         if let Some(fingerprint) = &target.fingerprint {
-            reason.push_str(&format!(" fp={}", Self::prefix(fingerprint)));
+            let _ = write!(reason, " fp={}", Self::prefix(fingerprint));
         }
 
         reason

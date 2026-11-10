@@ -45,6 +45,12 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+/// What a bank customer reference is linked with: the reference and the consent given for it.
+struct Link<'a> {
+    customer_ref: &'a str,
+    consent: &'a facepay_store::Consent,
+}
+
 /// Who may call the bank channel and how often.
 #[derive(Debug)]
 pub struct BankAccess {
@@ -407,6 +413,47 @@ impl BankService {
         }
     }
 
+    /// Links the customer reference to the new user; a template that cannot be linked is erased
+    /// again, so no template exists without an owner the bank can revoke.
+    async fn link_or_discard(
+        &self,
+        request_id: &str,
+        link: &Link<'_>,
+        user_id: Uuid,
+        operator: Option<&OperatorId>,
+    ) -> Result<(), BankErrorKind> {
+        match self
+            .registry
+            .bind(
+                self.settings.tenant_id,
+                link.customer_ref,
+                user_id,
+                link.consent,
+            )
+            .await
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                self.discard(request_id, user_id, operator).await;
+
+                Err(BankErrorKind::CustomerAlreadyEnrolled)
+            }
+            Err(error) => {
+                tracing::error!(%error, %user_id, "customer link may or may not be stored");
+                self.audit_for_user(
+                    request_id,
+                    "BANK_ENROLLMENT_BIND_UNCERTAIN",
+                    user_id,
+                    operator,
+                )
+                .await;
+                self.discard(request_id, user_id, operator).await;
+
+                Err(BankErrorKind::TemporarilyUnavailable)
+            }
+        }
+    }
+
     async fn enroll_admitted(
         &self,
         request_id: &str,
@@ -462,31 +509,13 @@ impl BankService {
         let extraction = self.extract_face(request_id, photo, format as i32).await?;
         let user_id = self.enroll_template(request_id, extraction).await?;
 
-        match self
-            .registry
-            .bind(self.settings.tenant_id, &customer_ref, user_id, &consent)
-            .await
-        {
-            Ok(true) => {}
-            Ok(false) => {
-                self.discard(request_id, user_id, operator).await;
+        let link = Link {
+            customer_ref: &customer_ref,
+            consent: &consent,
+        };
 
-                return Err(BankErrorKind::CustomerAlreadyEnrolled);
-            }
-            Err(error) => {
-                tracing::error!(%error, %user_id, "customer link may or may not be stored");
-                self.audit_for_user(
-                    request_id,
-                    "BANK_ENROLLMENT_BIND_UNCERTAIN",
-                    user_id,
-                    operator,
-                )
-                .await;
-                self.discard(request_id, user_id, operator).await;
-
-                return Err(BankErrorKind::TemporarilyUnavailable);
-            }
-        }
+        self.link_or_discard(request_id, &link, user_id, operator)
+            .await?;
 
         let stored = StoredEnrollment {
             customer_ref,

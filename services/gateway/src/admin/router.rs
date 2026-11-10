@@ -2,6 +2,7 @@ use crate::ClientCertFingerprint;
 use crate::admin::error::AdminError;
 use crate::admin::error::AdminErrorKind;
 use crate::admin::service::AdminService;
+use crate::admin::service::Call;
 use crate::operator_id::OperatorId;
 use axum::Extension;
 use axum::Json;
@@ -117,7 +118,7 @@ async fn register(
             })?;
 
         service
-            .register(&operator, request_id, tenant, &bytes)
+            .register(&Call::new(&operator, request_id, tenant), &bytes)
             .await
     }
     .await;
@@ -141,7 +142,9 @@ async fn list(
         let operator = operator_of(&service, &fingerprint, request_id).await?;
         let tenant = identifier(&tenant_id, request_id)?;
 
-        service.list(&operator, request_id, tenant).await
+        service
+            .list(&Call::new(&operator, request_id, tenant))
+            .await
     }
     .await;
 
@@ -165,7 +168,9 @@ async fn show(
         let tenant = identifier(&tenant_id, request_id)?;
         let terminal = identifier(&terminal_id, request_id)?;
 
-        service.show(&operator, request_id, tenant, terminal).await
+        service
+            .show(&Call::new(&operator, request_id, tenant), terminal)
+            .await
     }
     .await;
 
@@ -191,7 +196,7 @@ async fn change(
         let terminal = identifier(&ids.1, request_id)?;
 
         service
-            .change(&operator, request_id, tenant, terminal, change)
+            .change(&Call::new(&operator, request_id, tenant), terminal, change)
             .await
     }
     .await;
