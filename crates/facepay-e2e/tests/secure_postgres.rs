@@ -48,6 +48,8 @@ const SERVICE_ROLES: [&str; 4] = [
 
 const LAST_OLD_MIGRATION: i64 = 20_261_108_120_100;
 
+const BEFORE: i64 = 20_261_109_130_000;
+
 const TERMINAL_FINGERPRINT: &str =
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -249,6 +251,7 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
 
     audit
         .record_audit(&AuditRecord {
+            event_id: "0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a10:identification".to_owned(),
             request_id: Uuid::new_v4(),
             kind: "identification".to_owned(),
             tenant_id: Some(tenant),
@@ -261,6 +264,21 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
         })
         .await
         .unwrap();
+
+    // The same event id again: ON CONFLICT DO NOTHING needs nothing beyond INSERT.
+    assert_eq!(
+        audit
+            .record_audit(&AuditRecord {
+                event_id: "0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a10:identification".to_owned(),
+                request_id: Uuid::new_v4(),
+                kind: "identification".to_owned(),
+                occurred_at_unix: 1_790_000_000,
+                ..AuditRecord::default()
+            })
+            .await
+            .unwrap(),
+        facepay_store::AuditWrite::Duplicate
+    );
 
     // gateway: terminals, users, the bank-channel link tables.
     let gateway = PostgresDirectory::from_pool(gateway_pool.clone());
@@ -367,6 +385,16 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
             .await
     ));
     assert!(denied(
+        sqlx::query("SELECT 1 FROM audit_chain_head")
+            .execute(&audit_pool)
+            .await
+    ));
+    assert!(denied(
+        sqlx::query("UPDATE audit_chain_head SET seq = seq + 1")
+            .execute(&audit_pool)
+            .await
+    ));
+    assert!(denied(
         sqlx::query("UPDATE audit_events SET reason = 'x'")
             .execute(&audit_pool)
             .await
@@ -393,7 +421,7 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
         ("payments", &payments_pool),
     ] {
         assert!(
-            denied(sqlx::query("INSERT INTO audit_events (occurred_at, request_id, kind) VALUES (now(), gen_random_uuid(), 'access_denied')")
+            denied(sqlx::query("INSERT INTO audit_events (occurred_at, request_id, kind, event_id) VALUES (now(), gen_random_uuid(), 'access_denied', 'x')")
                 .execute(pool)
                 .await),
             "{name} can write the audit trail"
@@ -644,4 +672,85 @@ async fn the_grants_apply_to_an_existing_database_and_revert_cleanly() {
         .await
         .expect("the migration applies again after a revert");
     assert!(privileges("facepay_audit", "audit_events", "INSERT").await);
+}
+
+#[tokio::test]
+async fn the_audit_integrity_migration_applies_on_data_reverts_and_applies_again() {
+    TestLogging::install("facepay-e2e-secure-postgres");
+
+    let server = Server::start(false).await;
+    let pool = server.pool("postgres", "test").await;
+    let migrations = sqlx::migrate!("../../db/migrations");
+
+    migrations
+        .run_to(BEFORE, &pool)
+        .await
+        .expect("the earlier migrations apply");
+
+    let (tenant, terminal) = seed(&pool).await;
+
+    for _ in 0..3 {
+        sqlx::query(
+            "INSERT INTO audit_events (occurred_at, request_id, kind, tenant_id, terminal_id)              VALUES (now(), gen_random_uuid(), 'access_denied', $1, $2)",
+        )
+        .bind(tenant)
+        .bind(terminal)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    migrations
+        .run(&pool)
+        .await
+        .expect("the migration applies on a database that has audit rows");
+
+    let head = sqlx::query("SELECT legacy_rows, seq FROM audit_chain_head")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(head.get::<i64, _>("legacy_rows"), 3);
+    assert_eq!(head.get::<i64, _>("seq"), 0);
+
+    sqlx::query(
+        "INSERT INTO audit_events (occurred_at, request_id, kind, event_id)          VALUES (now(), gen_random_uuid(), 'access_denied', 'one')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        sqlx::query(
+            "INSERT INTO audit_events (occurred_at, request_id, kind)              VALUES (now(), gen_random_uuid(), 'access_denied')",
+        )
+        .execute(&pool)
+        .await
+        .is_err(),
+        "a new row needs an event id"
+    );
+
+    migrations
+        .undo(&pool, BEFORE)
+        .await
+        .expect("the migration reverts");
+
+    let rows: i64 = sqlx::query("SELECT count(*) AS n FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("n");
+
+    assert_eq!(rows, 4, "the revert kept every audit row");
+
+    migrations
+        .run(&pool)
+        .await
+        .expect("the migration applies again after a revert");
+
+    let head = sqlx::query("SELECT legacy_rows, seq FROM audit_chain_head")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(head.get::<i64, _>("legacy_rows"), 4);
 }

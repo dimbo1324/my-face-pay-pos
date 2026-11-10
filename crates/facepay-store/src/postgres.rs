@@ -1,4 +1,5 @@
 use crate::AuditRecord;
+use crate::AuditWrite;
 use crate::Directory;
 use crate::NewTemplate;
 use crate::PostgresSecurity;
@@ -351,19 +352,25 @@ impl Directory for PostgresDirectory {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, fields(event_id = %record.event_id, kind = %record.kind))]
     async fn record_audit(
         &self,
         record: &AuditRecord,
-    ) -> Result<(), StoreError> {
+    ) -> Result<AuditWrite, StoreError> {
+        record.check()?;
+
         let occurred_at = time::OffsetDateTime::from_unix_timestamp(record.occurred_at_unix)
             .map_err(|error| StoreError::Database(error.to_string()))?;
 
-        sqlx::query(
+        // The chain trigger skips a repeated event id under the chain lock; the conflict clause
+        // is the second line. Either way no row is written and the result is `Duplicate`.
+        let written = sqlx::query(
             "INSERT INTO audit_events \
              (occurred_at, request_id, kind, tenant_id, terminal_id, user_id, template_id, decision, \
-              reason, model_id, model_version, score, liveness, latency_ms) \
+              reason, model_id, model_version, score, liveness, latency_ms, event_id) \
              VALUES ($1, $2, $3::audit_kind, $4, $5, $6, $7, $8::decision, $9, $10, $11, $12, \
-                     $13::liveness_verdict, $14)",
+                     $13::liveness_verdict, $14, $15) \
+             ON CONFLICT DO NOTHING",
         )
         .bind(occurred_at)
         .bind(record.request_id)
@@ -379,9 +386,14 @@ impl Directory for PostgresDirectory {
         .bind(record.score)
         .bind(&record.liveness)
         .bind(record.latency_ms)
+        .bind(&record.event_id)
         .execute(&self.pool)
         .await?;
 
-        Ok(())
+        if written.rows_affected() == 0 {
+            return Ok(AuditWrite::Duplicate);
+        }
+
+        Ok(AuditWrite::Stored)
     }
 }

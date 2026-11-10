@@ -103,10 +103,16 @@ Rules that follow from the invariants:
   (JetStream key-value bucket `FACEPAY_AUDIT_OUTBOX`) and published again under the same
   event id until acknowledged, and only when the outbox cannot take it either is it logged at
   `error` level as lost. Refusals (`ACCESS_DENIED`) are best effort: logged at `error` level
-  when not stored, never kept in the outbox. The bank channel's audit events still use the
-  plain, non-acknowledged publish. The audit service does not deduplicate by event
-  id (`AuditEvent` carries none), so an outbox event older than the duplicate window that is
-  published again after a lost acknowledgement can be stored twice.
+  when not stored, never kept in the outbox. The bank channel uses the same publisher: its
+  results (`BANK_ENROLLMENT*`, `BANK_ERASURE*`) are durable, its refusals (`ACCESS_DENIED`)
+  best effort; none is fail-closed (see the threat model, 7.7).
+- `AuditEvent.event_id` (field 14, additive) is the producer's stable id, `<uuid>:<kind>[:<stage>]`,
+  the same string as the `Nats-Msg-Id`, reused on every retry and outbox redelivery. The audit
+  service stores an id once (`audit_events.event_id` UNIQUE, `INSERT ... ON CONFLICT DO
+  NOTHING`): a repeat is acknowledged without a second row, whatever the stream's duplicate
+  window. An event without a usable id (older producer; empty, over 200 characters or not
+  printable ASCII) is stored under `sha256:<hex of the encoded event>`, which is stable for a
+  redelivery of the same message.
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
   biometric values.
 - Payload limit: 128 KiB. A crop is 37 632 bytes (50 176 base64 characters).
@@ -189,7 +195,14 @@ are not agreed (see [payments](payments.md)).
 ## Data
 
 - PostgreSQL holds tenants, terminals, users, template metadata, payments and the
-  append-only audit trail (a trigger rejects `UPDATE` and `DELETE`). Erasing a user clears the
+  append-only audit trail (a trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`).
+  Migration `20261109140000` adds to `audit_events`: `event_id` (UNIQUE, NULL only for rows
+  from before the migration), `chain_seq` (UNIQUE), `chain_format`, `recorded_at`, `prev_hash`
+  and `row_hash` (SHA-256, written by a trigger, never by the client), and the one-row table
+  `audit_chain_head` (genesis hash of the legacy rows, position and hash of the last row; it
+  can only advance by one). The row hash covers a versioned, length-prefixed encoding of the
+  previous hash, the position, the event id and every stored field (format 1,
+  `audit_chain_row_hash` in the migration and `crates/facepay-store/src/audit_chain.rs`). Erasing a user clears the
   name and keeps the row so audit history stays valid. `users.created_by_terminal` names the
   terminal that enrolled a user through the terminal API (empty for the bank channel).
   `payments` holds the payment id, tenant, terminal, payer, amount, currency, status and the

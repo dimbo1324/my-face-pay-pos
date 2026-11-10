@@ -1,4 +1,5 @@
 use crate::BankConfig;
+use crate::audit_outbox::AuditOutbox;
 use crate::bank::auth::ApiKeyAuth;
 use crate::bank::auth::FailureThrottle;
 use crate::bank::limited::LimitedListener;
@@ -42,16 +43,39 @@ pub struct BankChannel {
     service: Arc<BankService>,
 }
 
+/// What the bank channel shares with the rest of the gateway.
+pub struct BankWiring {
+    pub registry: Arc<dyn CustomerRegistry>,
+    pub client: async_nats::Client,
+    pub clock: Clock,
+    pub digest_key: DigestKey,
+    /// The gateway's audit outbox; its drain task is run by the caller.
+    pub audit_outbox: Arc<AuditOutbox>,
+}
+
+impl std::fmt::Debug for BankWiring {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter.write_str("BankWiring")
+    }
+}
+
 impl BankChannel {
     /// Builds the service from an already validated `config` and binds its listener.
     #[tracing::instrument(skip_all, fields(address = %config.bind_address, tls = config.tls.is_some()))]
     pub async fn start(
         config: BankConfig,
-        registry: Arc<dyn CustomerRegistry>,
-        client: async_nats::Client,
-        clock: Clock,
-        digest_key: DigestKey,
+        wiring: BankWiring,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let BankWiring {
+            registry,
+            client,
+            clock,
+            digest_key,
+            audit_outbox,
+        } = wiring;
         let window = Duration::from_secs(60);
         let access = BankAccess::new(
             ApiKeyAuth::new(&config.api_key)?,
@@ -75,6 +99,7 @@ impl BankChannel {
                 registry,
                 idempotency: Arc::new(idempotency),
                 digest_key,
+                audit_outbox,
             },
             Bus::new(Arc::new(facepay_messaging::NatsTransport::new(client))),
             clock,

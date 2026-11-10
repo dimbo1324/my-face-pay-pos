@@ -4,6 +4,7 @@
 //! idempotency and a guarded state machine). All have in-memory implementations for
 //! unit tests of the services that use them.
 
+mod audit_chain;
 mod customers;
 mod directory;
 mod error;
@@ -12,17 +13,26 @@ mod memory;
 mod memory_payments;
 mod payments;
 mod postgres;
+mod postgres_audit_chain;
 mod postgres_customers;
 mod postgres_payments;
 mod qdrant;
 mod security;
 
+pub use audit_chain::AuditChainSource;
+pub use audit_chain::CHAIN_FORMAT;
+pub use audit_chain::ChainHash;
+pub use audit_chain::ChainHead;
+pub use audit_chain::ChainedAuditRow;
+pub use audit_chain::GENESIS_SEED;
+pub use audit_chain::InMemoryAuditChain;
 pub use customers::Consent;
 pub use customers::CustomerRecord;
 pub use customers::CustomerRegistry;
 pub use customers::InMemoryCustomerRegistry;
 pub use customers::RegistryClock;
 pub use directory::AuditRecord;
+pub use directory::AuditWrite;
 pub use directory::Directory;
 pub use directory::NewTemplate;
 pub use directory::TemplateRecord;
@@ -47,6 +57,7 @@ pub use payments::PaymentUpdate;
 pub use payments::ReconcileItem;
 pub use payments::ReconcileWindow;
 pub use postgres::PostgresDirectory;
+pub use postgres_audit_chain::PostgresAuditChain;
 pub use qdrant::QdrantIndex;
 pub use security::PostgresSecurity;
 pub use security::QdrantSecurity;

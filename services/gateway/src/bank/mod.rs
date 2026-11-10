@@ -19,6 +19,7 @@ pub use auth::ApiKeyAuth;
 pub use auth::ApiKeyError;
 pub use auth::FailureThrottle;
 pub use channel::BankChannel;
+pub use channel::BankWiring;
 pub use error::BankError;
 pub use error::BankErrorKind;
 use facepay_platform::Secret;

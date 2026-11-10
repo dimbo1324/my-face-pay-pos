@@ -37,6 +37,9 @@ pub struct TemplateRecord {
 /// One append-only audit row. No image, crop or embedding exists in this type.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AuditRecord {
+    /// The producer's stable id of the event (1 to 200 characters). A second record with an
+    /// id already stored is not stored again ([`AuditWrite::Duplicate`]).
+    pub event_id: String,
     pub request_id: Uuid,
     pub kind: String,
     pub tenant_id: Option<Uuid>,
@@ -51,6 +54,32 @@ pub struct AuditRecord {
     pub liveness: Option<String>,
     pub latency_ms: Option<i32>,
     pub occurred_at_unix: i64,
+}
+
+impl AuditRecord {
+    /// The longest event id the audit table accepts.
+    pub const MAX_EVENT_ID_LENGTH: usize = 200;
+
+    /// Refuses a record whose event id the table would refuse, before any database work.
+    pub fn check(&self) -> Result<(), StoreError> {
+        let length = self.event_id.chars().count();
+
+        if length == 0 || length > Self::MAX_EVENT_ID_LENGTH {
+            return Err(StoreError::Invalid(
+                "audit event id must have 1 to 200 characters",
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+/// What writing an audit record did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditWrite {
+    Stored,
+    /// A record with the same event id is already stored; nothing was written.
+    Duplicate,
 }
 
 /// Relational data of the platform.
@@ -153,8 +182,10 @@ pub trait Directory: Send + Sync + 'static {
         template_ids: &[Uuid],
     ) -> Result<(), StoreError>;
 
+    /// Appends an audit row, once per event id: a repeated id is [`AuditWrite::Duplicate`],
+    /// not an error.
     async fn record_audit(
         &self,
         record: &AuditRecord,
-    ) -> Result<(), StoreError>;
+    ) -> Result<AuditWrite, StoreError>;
 }

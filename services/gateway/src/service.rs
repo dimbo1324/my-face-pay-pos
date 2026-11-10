@@ -5,6 +5,7 @@ use crate::api::IdentificationRequestJson;
 use crate::api::IdentificationResponseJson;
 use crate::api::PersonJson;
 use crate::api::decision_name;
+use crate::audit::AuditPublisher;
 use crate::audit_outbox::AuditOutbox;
 use crate::decision::DECISION_VALIDITY_SECONDS;
 use crate::decision::DecisionLedger;
@@ -18,7 +19,6 @@ use axum::http::HeaderMap;
 use facepay_messaging::Bus;
 use facepay_messaging::DecisionStore;
 use facepay_messaging::IdempotencyStore;
-use facepay_messaging::MessagingError;
 use facepay_proto::Subject;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
@@ -77,10 +77,6 @@ pub(crate) struct EnrollmentOutcome {
 /// The request timeout when none is configured.
 const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Tries an audit event this many times before giving up: the second try costs little and is
-/// safe, the stream drops duplicates.
-const AUDIT_ATTEMPTS: u32 = 2;
-
 /// Seconds since the Unix epoch; injectable so tests control the clock.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -132,7 +128,7 @@ pub struct GatewayService {
     pub(crate) clock: Clock,
     enrollments: EnrollmentLedger,
     pub(crate) decisions: DecisionLedger,
-    audit_outbox: Arc<AuditOutbox>,
+    audit: AuditPublisher,
     request_timeout: std::time::Duration,
 }
 
@@ -163,13 +159,13 @@ impl GatewayService {
         Self {
             directory: stores.directory,
             payment_bus: bus.clone(),
+            audit: AuditPublisher::new(bus.clone(), stores.audit_outbox),
             bus,
             replay,
             limiter,
             clock,
             enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
             decisions: DecisionLedger::new(stores.decisions),
-            audit_outbox: stores.audit_outbox,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
         }
     }
@@ -191,7 +187,7 @@ impl GatewayService {
 
     /// The outbox whose drain task the caller runs for the lifetime of the service.
     pub fn audit_outbox(&self) -> &Arc<AuditOutbox> {
-        &self.audit_outbox
+        self.audit.outbox()
     }
 
     /// Tells the decision ledger how long the payment adapter is awaited, so a retry of a
@@ -789,58 +785,6 @@ impl GatewayService {
         }
     }
 
-    /// Gives the event its server-side id and latency. The id is `<server uuid>:<kind>` plus
-    /// `stage` when one request leaves several events of a kind. The UUID is minted here,
-    /// never taken from the terminal: the stream drops a second event with the same id, and a
-    /// terminal that repeats its `X-Request-Id` must not be able to make the gateway lose the
-    /// audit trail of the repeat. The terminal's request id stays in the event envelope for
-    /// correlation.
-    fn stamp(
-        mut event: AuditEvent,
-        started: Instant,
-        stage: Option<&str>,
-    ) -> (String, AuditEvent) {
-        event.latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-
-        let server_id = Uuid::new_v4();
-        let kind = EventKind::try_from(event.kind)
-            .map_or("unspecified", |kind| kind.as_str_name())
-            .trim_start_matches("EVENT_KIND_")
-            .to_ascii_lowercase();
-        let event_id = match stage {
-            Some(stage) => format!("{server_id}:{kind}:{stage}"),
-            None => format!("{server_id}:{kind}"),
-        };
-
-        (event_id, event)
-    }
-
-    /// Publishes an audit event and waits until JetStream has stored it. The retry inside this
-    /// call reuses the id, so a lost acknowledgement never writes the event twice.
-    async fn publish_audit(
-        &self,
-        event_id: &str,
-        event: &AuditEvent,
-    ) -> Result<(), MessagingError> {
-        let mut attempt = 1;
-
-        loop {
-            match self
-                .bus
-                .emit_acked(&Subject::AUDIT_EVENT, event_id, event)
-                .await
-            {
-                Ok(()) => return Ok(()),
-                Err(error) if attempt < AUDIT_ATTEMPTS => {
-                    tracing::warn!(%error, event_id, attempt, "audit event not acknowledged; retrying");
-
-                    attempt += 1;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-    }
-
     /// For events whose operation must not go ahead, or be reported as done, without a trace:
     /// an unacknowledged event becomes `temporarily_unavailable`.
     pub(crate) async fn audit_required(
@@ -857,69 +801,31 @@ impl GatewayService {
         started: Instant,
         stage: Option<&str>,
     ) -> Result<(), ApiErrorKind> {
-        let (event_id, event) = Self::stamp(event, started, stage);
-
-        self.publish_audit(&event_id, &event)
+        self.audit
+            .required(event, started, stage)
             .await
-            .map_err(|error| {
-                tracing::error!(%error, "audit event could not be stored; the operation is refused");
-
-                ApiErrorKind::TemporarilyUnavailable
-            })
+            .map_err(|_| ApiErrorKind::TemporarilyUnavailable)
     }
 
     /// For events written after something irrevocable has already happened (an enrollment, a
-    /// payment answer): the answer goes out whatever happens to the event. One that the stream
-    /// does not acknowledge is handed to the audit outbox, which delivers it later under the
-    /// same id; only when the outbox cannot take it either is the event lost, and that is an
-    /// error in the log, never silence.
-    ///
-    /// This is a retry buffer, not a transactional outbox. Covered: the acknowledged publish
-    /// failed twice and the outbox bucket accepted the event. Not covered: a NATS outage that
-    /// also fails the stash, and a gateway crash between the action and the stash (both lose
-    /// the event; the first is logged, the second cannot be).
+    /// payment answer): see [`AuditPublisher::durable`].
     pub(crate) async fn audit_durable(
         &self,
         event: AuditEvent,
         started: Instant,
         stage: Option<&str>,
     ) {
-        let (event_id, event) = Self::stamp(event, started, stage);
-
-        let Err(error) = self.publish_audit(&event_id, &event).await else {
-            return;
-        };
-
-        match self.audit_outbox.stash(&event_id, &event).await {
-            Ok(()) => {
-                tracing::warn!(%error, event_id, "audit event not acknowledged; kept in the outbox for delivery");
-            }
-            Err(outbox_error) => {
-                tracing::error!(
-                    %error,
-                    %outbox_error,
-                    event_id,
-                    "audit event could not be stored and could not be kept in the outbox; it is lost"
-                );
-            }
-        }
+        self.audit.durable(event, started, stage).await;
     }
 
-    /// For refusals (`ACCESS_DENIED`): a failure is logged as an error, never swallowed
-    /// silently, and the refusal still goes out. These events are not kept in the outbox: a
-    /// flood of refused requests during an outage must not fill the space that enrollment and
-    /// payment results need.
+    /// For refusals (`ACCESS_DENIED`): see [`AuditPublisher::best_effort`].
     pub(crate) async fn audit_best_effort(
         &self,
         event: AuditEvent,
         started: Instant,
         stage: Option<&str>,
     ) {
-        let (event_id, event) = Self::stamp(event, started, stage);
-
-        if let Err(error) = self.publish_audit(&event_id, &event).await {
-            tracing::error!(%error, event_id, "audit event could not be stored");
-        }
+        self.audit.best_effort(event, started, stage).await;
     }
 
     pub(crate) async fn deny(

@@ -12,6 +12,7 @@ description = "PostgreSQL directory and Qdrant vector index behind traits."
 async-trait.workspace = true
 facepay-platform.workspace = true
 qdrant-client.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 time.workspace = true

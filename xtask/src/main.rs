@@ -5,6 +5,7 @@
 
 mod agents;
 mod android_logs;
+mod audit_chain;
 mod backup;
 mod commit_message;
 mod database;
@@ -40,6 +41,8 @@ Commands:
   doctor                  Read-only diagnostics of the installed toolchain
   device-report [--serial id]  Collect the device passport (S2) through adb into out/reports/devices/
   db-migrate [--revert]  Apply (or revert the last) PostgreSQL migration from db/migrations
+  audit-verify            Walk the audit hash chain; non-zero exit on the first broken link
+  audit-export            Write new audit chain segments to FACEPAY_AUDIT_CHAIN__EXPORT_DIRECTORY
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
   backup [--list]         Encrypted backup of PostgreSQL and Qdrant into out/backups/ (or list them)
@@ -80,6 +83,8 @@ fn main() -> ExitCode {
         "doctor" => doctor::Doctor::new(&workspace).run(),
         "device-report" => device_report::DeviceReport::new(&workspace).run(options),
         "db-migrate" => database::Database::new(&workspace).migrate(has("--revert")),
+        "audit-verify" => audit_chain::AuditChain::new(&workspace).run("verify"),
+        "audit-export" => audit_chain::AuditChain::new(&workspace).run("export"),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
         "pki" => pki::Pki::new(&workspace).run(options),
         "backup" => backup::Backups::new(&workspace).backup(options),

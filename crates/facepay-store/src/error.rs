@@ -11,6 +11,9 @@ pub enum StoreError {
 
     #[error("{0} not found")]
     NotFound(&'static str),
+
+    #[error("invalid input: {0}")]
+    Invalid(&'static str),
 }
 
 impl From<sqlx::Error> for StoreError {
