@@ -20,12 +20,12 @@ impl DispatcherMetrics {
         Self {
             saturations: registry.counter_vec(
                 "nats_handler_saturations",
-                "Times a served subject reached its concurrent handler limit (once per episode).",
+                "Times a served subject reached its concurrent handler limit (once per episode)",
                 ["subject"],
             ),
             in_flight: registry.gauge_vec(
                 "nats_handlers_in_flight",
-                "Handlers running now on a served subject.",
+                "Handlers running now on a served subject",
                 ["subject"],
             ),
         }

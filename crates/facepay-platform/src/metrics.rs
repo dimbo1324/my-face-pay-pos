@@ -432,11 +432,8 @@ mod tests {
         let depth = registry.gauge("probe_queue_depth", "Items waiting.");
         let in_flight = registry.gauge_vec("probe_in_flight", "Work running.", ["subject"]);
         let latency = registry.latency("probe_latency_seconds", "How long a probe takes.");
-        let routes = registry.latency_vec(
-            "probe_route_latency_seconds",
-            "Latency by route.",
-            ["route"],
-        );
+        let routes =
+            registry.latency_vec("probe_route_latency_seconds", "Latency by route", ["route"]);
 
         plain.inc();
         split.inc(["matched"]);
