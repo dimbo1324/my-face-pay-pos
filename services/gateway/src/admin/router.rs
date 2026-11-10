@@ -1,8 +1,8 @@
 use crate::ClientCertFingerprint;
 use crate::admin::error::AdminError;
 use crate::admin::error::AdminErrorKind;
-use crate::admin::operator::OperatorId;
 use crate::admin::service::AdminService;
+use crate::operator_id::OperatorId;
 use axum::Extension;
 use axum::Json;
 use axum::Router;

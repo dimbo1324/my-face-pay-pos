@@ -212,7 +212,7 @@ async fn erase(
 
     answer(
         id,
-        match service.erase(id, &customer_ref).await {
+        match service.erase(id, &headers, &customer_ref).await {
             Ok(()) => StatusCode::NO_CONTENT.into_response(),
             Err(error) => error.into_response(),
         },

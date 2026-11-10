@@ -21,7 +21,6 @@ pub(crate) use config::Neighbour;
 pub use error::AdminError;
 pub use error::AdminErrorKind;
 pub use operator::AdminOperatorEntry;
-pub use operator::OperatorId;
 pub use operator::OperatorRegistry;
 pub use router::admin_router;
 pub use server::AdminServer;

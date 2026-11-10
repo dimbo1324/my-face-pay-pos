@@ -103,7 +103,8 @@ impl BankChannel {
             },
             Bus::new(Arc::new(facepay_messaging::NatsTransport::new(client))),
             clock,
-        );
+        )
+        .with_required_operator_id(config.require_operator_id);
         let listener = match &config.tls {
             Some(tls) => {
                 Listening::Tls(TlsListener::bind(&config.bind_address, tls.endpoint()?).await?)

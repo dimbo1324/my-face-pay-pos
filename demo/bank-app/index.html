@@ -183,6 +183,9 @@
         <label for="api-key">API key</label>
         <input id="api-key" type="password" autocomplete="off" spellcheck="false" />
         <p class="hint">The key stays in this page's memory only and is cleared on reload.</p>
+        <label for="operator-id">Operator id (optional)</label>
+        <input id="operator-id" type="text" autocomplete="off" maxlength="64" spellcheck="false" pattern="[A-Za-z0-9._@\-]+" />
+        <p class="hint">Your staff identifier, sent as X-Operator-Id and recorded in the audit trail.</p>
       </section>
 
       <section aria-labelledby="photo-title">
@@ -292,8 +295,9 @@
       }
 
       class BankApi {
-        constructor(apiKeyProvider) {
+        constructor(apiKeyProvider, operatorProvider) {
           this.apiKeyProvider = apiKeyProvider;
+          this.operatorProvider = operatorProvider;
         }
 
         enroll(customerRef, photoBase64, consentAt) {
@@ -323,13 +327,18 @@
           return "/bank/v1/enrollments/" + encodeURIComponent(customerRef);
         }
 
+        operatorHeader() {
+          const operator = this.operatorProvider();
+          return operator === "" ? {} : { "X-Operator-Id": operator };
+        }
+
         async send(method, path, extraHeaders, body) {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
           try {
             const response = await fetch(path, {
               method: method,
-              headers: Object.assign({ "X-Api-Key": this.apiKeyProvider() }, extraHeaders),
+              headers: Object.assign({ "X-Api-Key": this.apiKeyProvider() }, this.operatorHeader(), extraHeaders),
               body: body,
               cache: "no-store",
               credentials: "omit",
@@ -438,6 +447,7 @@
         constructor() {
           this.customerRef = document.getElementById("customer-ref");
           this.apiKey = document.getElementById("api-key");
+          this.operatorId = document.getElementById("operator-id");
           this.consent = document.getElementById("consent");
           this.startButton = document.getElementById("start-camera");
           this.captureButton = document.getElementById("capture");
@@ -450,7 +460,7 @@
             document.getElementById("preview"),
             document.getElementById("still"),
           );
-          this.api = new BankApi(() => this.apiKey.value.trim());
+          this.api = new BankApi(() => this.apiKey.value.trim(), () => this.operatorId.value.trim());
           this.photoBase64 = null;
           this.consentAt = null;
           this.busy = false;

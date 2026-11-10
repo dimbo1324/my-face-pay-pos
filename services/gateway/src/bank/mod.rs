@@ -46,6 +46,11 @@ pub struct BankConfig {
     pub tenant_id: uuid::Uuid,
     /// The partner API key: 256 random bits, as 43 base64url or 64 hex characters.
     pub api_key: Secret,
+    /// Refuse enrollments and erasures that carry no `X-Operator-Id` header
+    /// (`FACEPAY_GATEWAY__BANK__REQUIRE_OPERATOR_ID`). Off by default: bank-v1 documents the
+    /// header as optional, so turning it on is a per-deployment agreement with the bank.
+    #[serde(default)]
+    pub require_operator_id: bool,
     /// Valid requests per minute, and wrong-key attempts per minute before a lockout.
     pub rate_limit_per_minute: u32,
     /// Largest accepted photo before base64, in bytes. It must not exceed the worker's own
