@@ -14,6 +14,8 @@ mod server;
 mod service;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tls_tests;
 
 pub use config::AdminConfig;
 pub use config::AdminConfigError;
