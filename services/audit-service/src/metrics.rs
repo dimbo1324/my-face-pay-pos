@@ -11,6 +11,7 @@ pub struct AuditMetrics {
     stored: CounterVec<1>,
     store_failures: Counter,
     dropped: Counter,
+    duplicates: Counter,
 }
 
 impl AuditMetrics {
@@ -24,6 +25,10 @@ impl AuditMetrics {
             store_failures: registry.counter(
                 "audit_store_failures",
                 "Audit events that could not be written and wait for redelivery",
+            ),
+            duplicates: registry.counter(
+                "audit_duplicate_events",
+                "Audit events acknowledged without a row because the event id was already stored",
             ),
             dropped: registry.counter(
                 "audit_events_dropped",
@@ -49,6 +54,7 @@ impl AuditMetrics {
             "erasure",
             "access_denied",
             "payment",
+            "terminal_admin",
         ]
         .into_iter()
         .find(|known| *known == kind)
@@ -59,6 +65,10 @@ impl AuditMetrics {
 
     pub(crate) fn store_failed(&self) {
         self.store_failures.inc();
+    }
+
+    pub(crate) fn duplicate(&self) {
+        self.duplicates.inc();
     }
 
     pub(crate) fn dropped(&self) {
