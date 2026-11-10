@@ -140,7 +140,10 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 
 - `xtask`: gate, fmt (rustfmt nightly + item spacing, ktlint, buf, dprint), lint, test
   (nextest + Gradle), deny, sync-agents, install-hooks, commit-msg, doctor, android-logs,
-  device-report, db-migrate, pki (development certificates in `out/pki/`).
+  device-report, db-migrate, pki (development certificates in `out/pki/`), backup and
+  restore (age-encrypted PostgreSQL dump and Qdrant snapshots with a checksum manifest;
+  verified restore that re-applies later erasures before the database goes online; compose
+  profile `backup` for a daily schedule; see `backup-restore.md`).
 - Git hooks in `.githooks/`: pre-commit formats staged files, commit-msg enforces
   Conventional Commits, pre-push runs the quick gate.
 - Docker: one multi-stage image for every service (distroless, non-root); compose runs

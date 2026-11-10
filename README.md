@@ -105,6 +105,13 @@ first); then `./gradlew assembleDebug`, then install
 | `cargo xtask pki`           | development CA and certificates in `out/pki/` (not for production) |
 | `cargo xtask device-report` | collect a connected terminal's passport through adb                |
 | `cargo xtask android-logs`  | pull the app's logs from a connected terminal into `out/`          |
+| `cargo xtask backup`        | encrypted backup of PostgreSQL and Qdrant (`--list` lists them)    |
+| `cargo xtask restore`       | verified restore that re-applies later erasures                    |
+
+Backups need `FACEPAY_BACKUP_AGE_RECIPIENTS` (an age public key) in `.env`; the private key is
+kept offline and given only to `cargo xtask restore --identity <file>`.
+`docker compose --profile backup up -d` takes one every day. Details:
+[backup and restore](docs/architecture/backup-restore.md).
 
 ## Working with AI assistants
 
