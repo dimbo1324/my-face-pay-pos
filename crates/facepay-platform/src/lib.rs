@@ -7,6 +7,7 @@
 mod config;
 mod error;
 mod health;
+pub mod metrics;
 mod runtime;
 mod secret;
 mod shutdown;
@@ -21,6 +22,7 @@ pub use config::PlatformConfig;
 pub use config::load_service_config;
 pub use error::PlatformError;
 pub use health::HealthServer;
+pub use metrics::MetricsRegistry;
 pub use runtime::ServiceDescriptor;
 pub use runtime::ServiceRuntime;
 pub use secret::Secret;

@@ -736,3 +736,49 @@ async fn the_state_machine_migration_reverts_and_applies_again_with_data() {
         .await
         .expect("pending to approved");
 }
+
+#[tokio::test]
+async fn stuck_payments_are_counted_per_uncertain_status_past_the_moment() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+
+    database.admit("stuck-pending").await;
+
+    let unknown = database.admit("stuck-unknown").await;
+    let approved = database.admit("settled").await;
+
+    database
+        .store
+        .transition(database.tenant, unknown, &PaymentUpdate::unknown())
+        .await
+        .unwrap()
+        .expect("pending may become unknown");
+    database
+        .store
+        .transition(
+            database.tenant,
+            approved,
+            &PaymentUpdate::approved(Some("ref".to_owned())),
+        )
+        .await
+        .unwrap()
+        .expect("pending may become approved");
+
+    let later = database
+        .store
+        .count_stuck(now_unix() + 3_600)
+        .await
+        .unwrap();
+    let earlier = database
+        .store
+        .count_stuck(now_unix() - 3_600)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (later.pending, later.unknown, later.void_unknown),
+        (1, 1, 0)
+    );
+    assert_eq!(earlier, facepay_store::StuckPayments::default());
+}

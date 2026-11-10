@@ -13,7 +13,8 @@ is in `docs/__arch__/BLUEPRINT.md`.
   - `Telemetry`: `tracing` with a JSON-lines daily-rotated file sink in
     `out/logs/services/<service>/` (spans record their duration on close) and a console
     sink; panics are logged;
-  - `HealthServer`: `GET /health/live`, `GET /health/ready`;
+  - `HealthServer`: `GET /health/live`, `GET /health/ready` and `GET /metrics` (Prometheus
+    text, typed facade `MetricsRegistry`; internal listener only, see `observability.md`);
   - `ShutdownSignal`: Ctrl+C and SIGTERM, graceful;
   - `testing::TestLogging`: test logs in `out/logs/tests/<crate>.jsonl`.
 - `crates/facepay-proto` — prost types generated from `proto/` at build time (needs

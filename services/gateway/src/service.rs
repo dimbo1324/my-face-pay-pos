@@ -13,6 +13,7 @@ use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::guard::ReplayGuard;
 use crate::idempotency::EnrollmentLedger;
+use crate::metrics::GatewayMetrics;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use axum::http::HeaderMap;
@@ -130,6 +131,7 @@ pub struct GatewayService {
     pub(crate) decisions: DecisionLedger,
     audit: AuditPublisher,
     request_timeout: std::time::Duration,
+    pub(crate) metrics: GatewayMetrics,
 }
 
 impl std::fmt::Debug for GatewayService {
@@ -167,7 +169,19 @@ impl GatewayService {
             enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
             decisions: DecisionLedger::new(stores.decisions),
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            metrics: GatewayMetrics::detached(),
         }
+    }
+
+    /// Records requests, outcomes and refusals into `metrics` (unexported by default).
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        metrics: GatewayMetrics,
+    ) -> Self {
+        self.audit = self.audit.with_metrics(metrics.clone());
+        self.metrics = metrics;
+        self
     }
 
     /// Sets how long one terminal request may take in total, body read and handler together;
@@ -258,6 +272,7 @@ impl GatewayService {
 
             audit.decision = decision as i32;
             self.audit_required(audit, started).await.map_err(fail)?;
+            self.metrics.identified(decision_name(decision));
 
             return Ok(IdentificationResponseJson {
                 request_id,
@@ -301,6 +316,8 @@ impl GatewayService {
             display_name: (!identified.display_name.is_empty())
                 .then(|| identified.display_name.clone()),
         });
+
+        self.metrics.identified(decision_name(decision));
 
         Ok(IdentificationResponseJson {
             request_id,
@@ -643,7 +660,11 @@ impl GatewayService {
         needs_enroll: bool,
     ) -> Result<(TerminalRecord, RequestMeta), ApiError> {
         let unauthorized = || ApiError::new(ApiErrorKind::TerminalUnauthorized);
-        let fingerprint = fingerprint.ok_or_else(unauthorized)?;
+        let fingerprint = fingerprint.ok_or_else(|| {
+            self.metrics.admission_refused("unauthorized");
+
+            unauthorized()
+        })?;
         let terminal = self
             .directory
             .terminal_by_fingerprint(&fingerprint.0)
@@ -653,12 +674,17 @@ impl GatewayService {
 
                 ApiError::new(ApiErrorKind::TemporarilyUnavailable)
             })?
-            .ok_or_else(unauthorized)?;
+            .ok_or_else(|| {
+                self.metrics.admission_refused("unauthorized");
+
+                unauthorized()
+            })?;
         let meta = Self::meta(headers)?;
         let request_id = meta.request_id.to_string();
         let denied = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_id);
 
         if needs_enroll && !terminal.can_enroll {
+            self.metrics.admission_refused("forbidden");
             self.deny(&terminal, &request_id, "TERMINAL_FORBIDDEN")
                 .await;
 
@@ -670,6 +696,7 @@ impl GatewayService {
             .check(terminal.id, &meta.nonce, meta.timestamp, (self.clock)())
             .await
         {
+            self.metrics.admission_refused("replay");
             self.deny(&terminal, &request_id, &kind.code().to_uppercase())
                 .await;
 
@@ -677,6 +704,7 @@ impl GatewayService {
         }
 
         if let Err(error) = self.limiter.check(terminal.id, Instant::now()) {
+            self.metrics.admission_refused("rate_limited");
             self.deny(&terminal, &request_id, "RATE_LIMITED").await;
 
             return Err(error.for_request(&request_id));

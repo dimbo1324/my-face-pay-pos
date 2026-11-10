@@ -2,6 +2,7 @@
 //! PostgreSQL directory and the Qdrant vector index.
 
 mod engine;
+mod metrics;
 
 pub use engine::IdentityConfig;
 pub use engine::IdentityEngine;
@@ -13,6 +14,7 @@ use facepay_proto::facepay::identity::v1::EnrollResponse;
 use facepay_proto::facepay::identity::v1::EraseResponse;
 use facepay_proto::facepay::identity::v1::IdentifyResponse;
 use facepay_proto::facepay::identity::v1::RevokeResponse;
+pub use metrics::IdentityMetrics;
 use std::sync::Arc;
 
 pub const SERVICE: &str = "identity-service";
@@ -40,9 +42,11 @@ pub struct ServiceConfig {
     pub identity: IdentityConfig,
 }
 
-/// Connects the stores and NATS, then answers identity requests until `shutdown`.
+/// Connects the stores and NATS, then answers identity requests until `shutdown`. Metrics go
+/// to `registry`, served on the internal health listener.
 pub async fn run(
     config: ServiceConfig,
+    registry: facepay_platform::MetricsRegistry,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let transport = facepay_messaging::NatsTransport::new(
@@ -54,7 +58,8 @@ pub async fn run(
                 .client_name(SERVICE),
         )
         .await?,
-    );
+    )
+    .with_metrics(facepay_messaging::DispatcherMetrics::new(&registry));
     let directory = facepay_store::PostgresDirectory::connect_with(
         config.database_url.expose(),
         &facepay_store::PostgresSecurity::new()
@@ -68,11 +73,10 @@ pub async fn run(
             .api_key(config.qdrant_api_key.clone())
             .require_tls(config.require_tls),
     )?;
-    let engine = Arc::new(IdentityEngine::new(
-        Arc::new(directory),
-        Arc::new(index),
-        config.identity,
-    ));
+    let engine = Arc::new(
+        IdentityEngine::new(Arc::new(directory), Arc::new(index), config.identity)
+            .with_metrics(IdentityMetrics::new(&registry)),
+    );
 
     engine.prepare().await?;
 

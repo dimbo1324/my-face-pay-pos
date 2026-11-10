@@ -1,3 +1,4 @@
+use crate::metrics::TlsMetrics;
 use rustls::RootCertStore;
 use rustls::ServerConfig;
 use rustls::pki_types::CertificateDer;
@@ -83,6 +84,7 @@ pub struct TlsEndpoint {
     pub(crate) server: Arc<ServerConfig>,
     pub(crate) limits: TlsLimits,
     pub(crate) client_certificate_required: bool,
+    pub(crate) metrics: TlsMetrics,
 }
 
 impl std::fmt::Debug for TlsEndpoint {
@@ -98,6 +100,18 @@ impl std::fmt::Debug for TlsEndpoint {
                 &self.client_certificate_required,
             )
             .finish_non_exhaustive()
+    }
+}
+
+impl TlsEndpoint {
+    /// Reports handshake failures, connection-cap waits and closes of this listener.
+    #[must_use]
+    pub(crate) fn with_metrics(
+        mut self,
+        metrics: TlsMetrics,
+    ) -> Self {
+        self.metrics = metrics;
+        self
     }
 }
 
@@ -158,6 +172,7 @@ impl TlsConfig {
             server: Arc::new(server),
             limits,
             client_certificate_required: self.client_ca_file.is_some(),
+            metrics: TlsMetrics::detached("unlabelled"),
         })
     }
 

@@ -10,8 +10,9 @@ const SERVICE: ServiceDescriptor =
 async fn main() -> Result<(), PlatformError> {
     let runtime = ServiceRuntime::bootstrap(SERVICE)?;
     let config = load_service_config(SERVICE.name())?;
+    let metrics = runtime.metrics();
 
     runtime
-        .run_with(move |shutdown| biometric_worker::run(config, shutdown))
+        .run_with(move |shutdown| biometric_worker::run(config, metrics, shutdown))
         .await
 }

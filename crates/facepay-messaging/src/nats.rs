@@ -4,6 +4,7 @@ use crate::MessagingError;
 use crate::Transport;
 use crate::bounded::BoundedDispatcher;
 use crate::bounded::DEFAULT_MAX_CONCURRENT_HANDLERS;
+use crate::metrics::DispatcherMetrics;
 use crate::options::redact_url;
 use async_nats::jetstream;
 use async_nats::jetstream::context::PublishErrorKind;
@@ -117,6 +118,7 @@ pub struct NatsTransport {
     ack_timeout: Duration,
     request_timeout: Duration,
     max_concurrent_handlers: usize,
+    dispatcher_metrics: DispatcherMetrics,
 }
 
 impl std::fmt::Debug for NatsTransport {
@@ -136,7 +138,19 @@ impl NatsTransport {
             ack_timeout: ACK_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_concurrent_handlers: DEFAULT_MAX_CONCURRENT_HANDLERS,
+            dispatcher_metrics: DispatcherMetrics::detached(),
         }
+    }
+
+    /// Reports the dispatch loops of [`Self::serve`] (handlers in flight, saturation) into
+    /// `metrics`; without it they are counted but not exported.
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        metrics: DispatcherMetrics,
+    ) -> Self {
+        self.dispatcher_metrics = metrics;
+        self
     }
 
     /// Changes how many handlers [`Self::serve`] runs at once per served subject (256 by
@@ -246,7 +260,10 @@ impl NatsTransport {
             .map_err(|error| MessagingError::JetStream(error.to_string()))?;
         let client = self.client.clone();
         let subject = subject.to_owned();
-        let dispatcher = BoundedDispatcher::new(self.max_concurrent_handlers);
+        let dispatcher = BoundedDispatcher::new(
+            self.max_concurrent_handlers,
+            self.dispatcher_metrics.clone(),
+        );
 
         Ok(tokio::spawn(async move {
             dispatcher

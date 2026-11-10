@@ -228,7 +228,11 @@ impl GatewayService {
             .map_err(|kind| ApiError::new(kind).for_request(&request_text))?
         {
             Ok(payer) => payer,
-            Err(refusal) => return Ok(refusal),
+            Err(refusal) => {
+                self.metrics.paid(refusal.status);
+
+                return Ok(refusal);
+            }
         };
         let service = Arc::clone(self);
         let settlement = Settlement {
@@ -241,11 +245,17 @@ impl GatewayService {
                 .instrument(tracing::Span::current()),
         );
 
-        task.await.unwrap_or_else(|error| {
+        let answer = task.await.unwrap_or_else(|error| {
             tracing::error!(%error, "sale task failed; the sale may have gone through");
 
             Ok(SaleReport::unknown(&request_text, None).body)
-        })
+        });
+
+        if let Ok(body) = &answer {
+            self.metrics.paid(body.status);
+        }
+
+        answer
     }
 
     /// The part of a sale that follows the spending of the decision: the intent, the
@@ -531,6 +541,7 @@ impl GatewayService {
         request_id: &str,
         refusal: Refusal,
     ) -> PaymentResponseJson {
+        self.metrics.decision_refused(refusal.audit_reason());
         self.deny(terminal, request_id, refusal.audit_reason())
             .await;
 

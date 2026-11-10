@@ -11,6 +11,7 @@ description = "Shared service runtime: configuration, structured logging, health
 [dependencies]
 axum.workspace = true
 figment.workspace = true
+prometheus-client.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

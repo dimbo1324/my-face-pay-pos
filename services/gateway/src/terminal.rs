@@ -163,9 +163,9 @@ impl TerminalServer {
         service: Arc<GatewayService>,
     ) -> Result<Self, std::io::Error> {
         let listener = match access {
-            TerminalAccess::Mtls(endpoint) => {
-                Listening::Mtls(TlsListener::bind(address, endpoint).await?)
-            }
+            TerminalAccess::Mtls(endpoint) => Listening::Mtls(
+                TlsListener::bind(address, endpoint.with_metrics(service.metrics.tls())).await?,
+            ),
             #[cfg(debug_assertions)]
             TerminalAccess::Development(fingerprint) => {
                 Listening::Development(tokio::net::TcpListener::bind(address).await?, fingerprint)

@@ -399,7 +399,7 @@ unexported tail is acceptable, and `verify` after it.
 
 ## What is still insecure
 
-- Health endpoints (`/health/live`, `/health/ready`) of all services are plain HTTP on port
+- Health endpoints (`/health/live`, `/health/ready`, `/metrics`) of all services are plain HTTP on port
   8080 inside the network; the overlay publishes them on `127.0.0.1` only. The NATS
   monitoring port (8222) is bound to the container's loopback. The gateway's terminal port
   8443 is published on every interface by design: terminals come over the network.

@@ -3,6 +3,7 @@ use crate::PlatformConfig;
 use crate::PlatformError;
 use crate::ShutdownSignal;
 use crate::Telemetry;
+use crate::metrics::MetricsRegistry;
 
 /// The identity a service reports in logs and health responses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +18,7 @@ pub struct ServiceRuntime {
     descriptor: ServiceDescriptor,
     config: PlatformConfig,
     telemetry: Telemetry,
+    metrics: MetricsRegistry,
 }
 
 impl ServiceDescriptor {
@@ -53,6 +55,7 @@ impl ServiceRuntime {
             descriptor,
             config,
             telemetry,
+            metrics: MetricsRegistry::new(),
         })
     }
 
@@ -62,6 +65,12 @@ impl ServiceRuntime {
 
     pub fn config(&self) -> &PlatformConfig {
         &self.config
+    }
+
+    /// The registry served at `/metrics` on the health listener; a service builds its typed
+    /// metrics from it before its work starts.
+    pub fn metrics(&self) -> MetricsRegistry {
+        self.metrics.clone()
     }
 
     pub async fn run_until_shutdown(self) -> Result<(), PlatformError> {
@@ -85,7 +94,8 @@ impl ServiceRuntime {
         Done: Future<Output = Result<(), Box<dyn std::error::Error + Send + Sync>>>,
     {
         let shutdown = ShutdownSignal::from_os();
-        let health = HealthServer::bind(&self.config.health, self.descriptor).await?;
+        let health =
+            HealthServer::bind(&self.config.health, self.descriptor, self.metrics.clone()).await?;
 
         tracing::info!(address = ?health.local_address(), "health endpoint listening");
 

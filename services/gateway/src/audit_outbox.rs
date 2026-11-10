@@ -19,6 +19,7 @@
 //! it. A publish that is merely not acknowledged is indistinguishable from an outage, so it is
 //! retried, never dead-lettered.
 
+use crate::metrics::OutboxMetrics;
 use crate::service::Clock;
 use facepay_messaging::Bus;
 use facepay_messaging::MessagingError;
@@ -138,6 +139,7 @@ pub struct AuditOutbox {
     clock: Clock,
     policy: AuditOutboxPolicy,
     wake: Notify,
+    metrics: OutboxMetrics,
 }
 
 impl std::fmt::Debug for AuditOutbox {
@@ -162,7 +164,18 @@ impl AuditOutbox {
             clock,
             policy,
             wake: Notify::new(),
+            metrics: OutboxMetrics::detached(),
         }
+    }
+
+    /// Reports the outbox size and the age of its oldest event after every drain pass.
+    #[must_use]
+    pub(crate) fn with_metrics(
+        mut self,
+        metrics: OutboxMetrics,
+    ) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// Keeps `event` for later delivery under `event_id`, the id the failed publish used. An
@@ -201,6 +214,8 @@ impl AuditOutbox {
 
         loop {
             let report = self.drain_once(&shutdown).await;
+
+            self.metrics.drained(&report);
 
             if report.interrupted {
                 break;

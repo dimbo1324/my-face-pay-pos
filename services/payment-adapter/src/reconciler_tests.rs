@@ -185,6 +185,13 @@ impl PaymentStore for DownStore {
     ) -> Result<Vec<ReconcileItem>, StoreError> {
         Err(StoreError::Database("down".to_owned()))
     }
+
+    async fn count_stuck(
+        &self,
+        _unchanged_since_unix: i64,
+    ) -> Result<facepay_store::StuckPayments, StoreError> {
+        Err(StoreError::Database("down".to_owned()))
+    }
 }
 
 /// Collects the events of the current thread, so a test can assert on what was logged.
@@ -884,4 +891,80 @@ async fn the_run_loop_reconciles_periodically_until_shutdown() {
 
     assert_eq!(harness.status(id).await, PaymentStatus::Approved);
     assert!(harness.processor.only_status_queries());
+}
+
+#[tokio::test]
+async fn metrics_follow_stuck_payments_reconciler_results_and_transitions_without_identifiers() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let harness = Harness::new();
+    let registry = facepay_platform::MetricsRegistry::new();
+    let metrics = crate::PaymentMetrics::new(&registry);
+    let store: Arc<dyn PaymentStore> = harness.store.clone();
+    let processor: Arc<dyn PaymentProcessor> = Arc::new(crate::MeteredProcessor::new(
+        harness.processor.clone(),
+        metrics.clone(),
+    ));
+    let clock = || Arc::new(ManualClock(Arc::clone(&harness.now)));
+    let engine =
+        Arc::new(PaymentEngine::new(Arc::clone(&store), processor).with_metrics(metrics.clone()));
+    let reconciler = PaymentReconciler::new(engine, Arc::clone(&store), clock(), config())
+        .with_metrics(metrics.clone());
+    let monitor = crate::StuckPaymentMonitor::new(store, clock(), metrics.clone(), 60);
+    let settled = harness.payment("settled", Seed::Pending).await;
+    let silent = harness.payment("silent", Seed::Unknown).await;
+
+    harness.processor.answer(settled, approved());
+    monitor.check().await.unwrap();
+
+    assert_eq!(metrics.stuck_count("pending"), 0, "inside the grace period");
+
+    harness.advance(61);
+    monitor.check().await.unwrap();
+
+    assert_eq!(metrics.stuck_count("pending"), 1);
+    assert_eq!(metrics.stuck_count("unknown"), 1);
+
+    reconciler.tick().await;
+    monitor.check().await.unwrap();
+
+    assert_eq!(metrics.reconciler_results("resolved"), 1);
+    assert_eq!(metrics.reconciler_results("unresolved"), 1);
+    assert_eq!(metrics.transitions("pending", "approved"), 1);
+    assert_eq!(metrics.stuck_count("pending"), 0);
+    assert_eq!(metrics.stuck_count("unknown"), 1);
+
+    let text = registry.render().unwrap();
+
+    assert!(
+        text.contains(r#"operation="status",verdict="approved""#),
+        "{text}"
+    );
+
+    for forbidden in [
+        settled.to_string(),
+        silent.to_string(),
+        TENANT.to_string(),
+        AMOUNT_MINOR.to_string(),
+        "REF".to_owned(),
+        "BANK-1".to_owned(),
+    ] {
+        assert!(!text.contains(&forbidden), "{forbidden} leaked into {text}");
+    }
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_count_leaves_the_stuck_gauges_alone() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let metrics = crate::PaymentMetrics::new(&facepay_platform::MetricsRegistry::new());
+    let monitor = crate::StuckPaymentMonitor::new(
+        Arc::new(DownStore),
+        Arc::new(ManualClock(Arc::new(AtomicI64::new(START)))),
+        metrics.clone(),
+        60,
+    );
+
+    assert!(monitor.check().await.is_err());
+    assert_eq!(metrics.stuck_count("unknown"), 0);
 }

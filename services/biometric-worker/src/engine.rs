@@ -3,6 +3,10 @@ use crate::FaceNormalizer;
 use crate::LivenessChecker;
 use crate::NormalizeError;
 use crate::SERVICE;
+use crate::metrics::Inference;
+use crate::metrics::QualityRefusal;
+use crate::metrics::QueueRefusalKind;
+use crate::metrics::WorkerMetrics;
 use crate::photo_queue::DEFAULT_MAX_WAITING_PHOTOS;
 use crate::photo_queue::DEFAULT_QUEUE_TIMEOUT;
 use crate::photo_queue::PhotoQueue;
@@ -20,6 +24,7 @@ use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
 use std::sync::Arc;
+use std::time::Instant;
 
 const CROP_SIDE: u32 = 112;
 const CROP_BYTES: usize = 112 * 112 * 3;
@@ -46,6 +51,7 @@ pub struct WorkerEngine {
     liveness: Arc<dyn LivenessChecker>,
     limits: QualityLimits,
     photos: Option<PhotoPipeline>,
+    metrics: WorkerMetrics,
 }
 
 impl std::fmt::Debug for WorkerEngine {
@@ -71,7 +77,24 @@ impl WorkerEngine {
             liveness,
             limits,
             photos: None,
+            metrics: WorkerMetrics::detached(),
         }
+    }
+
+    /// Records refusals, the photo queue and model latency into `metrics` (unexported by
+    /// default). May be called before or after the photo pipeline is configured.
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        metrics: WorkerMetrics,
+    ) -> Self {
+        self.photos = self.photos.map(|pipeline| PhotoPipeline {
+            queue: pipeline.queue.with_depth(metrics.queue_depth()),
+            ..pipeline
+        });
+        self.metrics = metrics;
+
+        self
     }
 
     /// Enables [`WorkerEngine::extract_photo`]; at most `concurrency` photos are processed at
@@ -88,7 +111,8 @@ impl WorkerEngine {
                 concurrency,
                 DEFAULT_MAX_WAITING_PHOTOS,
                 DEFAULT_QUEUE_TIMEOUT,
-            ),
+            )
+            .with_depth(self.metrics.queue_depth()),
         });
 
         self
@@ -137,7 +161,14 @@ impl WorkerEngine {
         };
         let permit = match pipeline.queue.admit().await {
             Ok(permit) => permit,
-            Err(QueueRefusal::Full | QueueRefusal::TimedOut) => {
+            Err(QueueRefusal::Full) => {
+                self.metrics.queue_refused(QueueRefusalKind::Full);
+
+                return answer(Outcome::Unavailable);
+            }
+            Err(QueueRefusal::TimedOut) => {
+                self.metrics.queue_refused(QueueRefusalKind::Timeout);
+
                 return answer(Outcome::Unavailable);
             }
             Err(QueueRefusal::Closed) => return answer(Outcome::InternalError),
@@ -146,6 +177,7 @@ impl WorkerEngine {
         let format = PhotoFormat::try_from(request.format).unwrap_or(PhotoFormat::Unspecified);
         let selection =
             FaceSelection::try_from(request.selection).unwrap_or(FaceSelection::Unspecified);
+        let started = Instant::now();
         let processing = tokio::task::spawn_blocking(move || {
             let result = normalizer.normalize(&request.data, format, selection);
 
@@ -154,6 +186,9 @@ impl WorkerEngine {
             result
         })
         .await;
+
+        self.metrics
+            .inferred(Inference::PhotoDetection, started.elapsed());
 
         let face = match processing {
             Ok(Ok(face)) => face,
@@ -217,16 +252,23 @@ impl WorkerEngine {
         };
 
         let Some(crop) = request.crop.as_ref().filter(|crop| Self::is_valid(crop)) else {
+            self.metrics.quality_refused(QualityRefusal::InvalidCrop);
+
             return refuse(Decision::QualityRejected, "crop is not 112x112 RGB");
         };
 
         let Some(quality) = request.terminal_quality else {
+            self.metrics
+                .quality_refused(QualityRefusal::NoQualityReport);
+
             return refuse(Decision::QualityRejected, "no quality report");
         };
 
         if quality.face_confidence < self.limits.min_face_confidence
             || quality.sharpness < self.limits.min_sharpness
         {
+            self.metrics.quality_refused(QualityRefusal::BelowLimits);
+
             return refuse(Decision::QualityRejected, "quality below the limits");
         }
 
@@ -244,6 +286,8 @@ impl WorkerEngine {
         };
 
         if liveness.verdict != LivenessVerdict::Live as i32 {
+            self.metrics.liveness_refused(liveness.verdict);
+
             return ExtractResponse {
                 liveness: Some(liveness),
                 ..refuse(Decision::LivenessFailed, "not live")
@@ -252,7 +296,11 @@ impl WorkerEngine {
 
         let embedder = Arc::clone(&self.embedder);
         let crop = crop.clone();
+        let started = Instant::now();
         let embedding = tokio::task::spawn_blocking(move || embedder.embed(&crop)).await;
+
+        self.metrics
+            .inferred(Inference::Embedding, started.elapsed());
         let vector = match embedding {
             Ok(Ok(vector)) if !vector.is_empty() && vector.iter().all(|v| v.is_finite()) => {
                 Self::normalise(vector)
@@ -385,6 +433,30 @@ mod tests {
             assert_eq!(response.refusal, Decision::LivenessFailed as i32);
             assert_eq!(response.embedding, Vec::<f32>::new());
         }
+    }
+
+    #[tokio::test]
+    async fn refusals_and_model_runs_are_counted_by_reason() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let registry = facepay_platform::MetricsRegistry::new();
+        let metrics = WorkerMetrics::new(&registry);
+        let spoofed = engine(LivenessVerdict::Spoof).with_metrics(metrics.clone());
+        let live = engine(LivenessVerdict::Live).with_metrics(metrics.clone());
+
+        spoofed.extract(request(Some(crop(1)), 0.9)).await;
+        live.extract(request(Some(crop(1)), 0.1)).await;
+        live.extract(request(Some(crop(1)), 0.9)).await;
+
+        let text = registry.render().unwrap();
+
+        assert_eq!(metrics.liveness_refusals(), 1);
+        assert_eq!(metrics.quality_refusals(), 1);
+        assert!(text.contains(r#"facepay_worker_liveness_refusals_total{verdict="spoof"} 1"#));
+        assert!(text.contains(r#"facepay_worker_quality_refusals_total{reason="below_limits"} 1"#));
+        assert!(
+            text.contains(r#"facepay_worker_inference_duration_seconds_count{step="embedding"} 1"#)
+        );
     }
 
     #[tokio::test]

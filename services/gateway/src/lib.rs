@@ -14,6 +14,7 @@ mod decision;
 mod digest_key;
 mod guard;
 mod idempotency;
+mod metrics;
 mod payments;
 mod problem;
 #[cfg(test)]
@@ -48,6 +49,7 @@ pub use digest_key::DigestKey;
 pub use digest_key::DigestKeyError;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
+pub use metrics::GatewayMetrics;
 pub use problem::ApiError;
 pub use problem::ApiErrorKind;
 pub use problem::Problem;
@@ -150,10 +152,12 @@ const PAYMENT_TIMEOUT_RANGE_MS: std::ops::RangeInclusive<u64> = 1_000..=130_000;
 
 /// Connects the dependencies and serves the terminal API, and the bank channel when it is
 /// configured, until `shutdown`. Configuration (including the certificate files) is checked
-/// before anything is connected.
+/// before anything is connected. Metrics go to `registry`, which the platform serves on the
+/// internal health listener only.
 #[tracing::instrument(skip_all)]
 pub async fn run(
     config: ServiceConfig,
+    registry: facepay_platform::MetricsRegistry,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use std::sync::Arc;
@@ -189,6 +193,7 @@ pub async fn run(
         &client,
         &clock,
         enrollment_key.clone(),
+        GatewayMetrics::new(&registry),
     ))
     .await?;
     let drain = service.audit_outbox().spawn_drain(shutdown.clone());
@@ -266,6 +271,7 @@ async fn open_service(
     client: &async_nats::Client,
     clock: &Clock,
     enrollment_key: DigestKey,
+    metrics: GatewayMetrics,
 ) -> Result<
     (
         GatewayService,
@@ -304,14 +310,17 @@ async fn open_service(
         )
         .await?,
     );
-    let audit_outbox = Arc::new(AuditOutbox::new(
-        Arc::new(outbox_store),
-        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
-            client.clone(),
-        ))),
-        clock.clone(),
-        AuditOutboxPolicy::default(),
-    ));
+    let audit_outbox = Arc::new(
+        AuditOutbox::new(
+            Arc::new(outbox_store),
+            facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+                client.clone(),
+            ))),
+            clock.clone(),
+            AuditOutboxPolicy::default(),
+        )
+        .with_metrics(metrics.outbox()),
+    );
     let service = GatewayService::new(
         GatewayStores {
             directory: directory.clone(),
@@ -327,6 +336,7 @@ async fn open_service(
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
         clock.clone(),
     )
+    .with_metrics(metrics)
     .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
     .with_request_timeout(Duration::from_secs(config.request_timeout_seconds))
     .with_payment_bus(facepay_messaging::Bus::new(Arc::new(

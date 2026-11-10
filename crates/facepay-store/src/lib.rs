@@ -56,6 +56,7 @@ pub use payments::PaymentStore;
 pub use payments::PaymentUpdate;
 pub use payments::ReconcileItem;
 pub use payments::ReconcileWindow;
+pub use payments::StuckPayments;
 pub use postgres::PostgresDirectory;
 pub use postgres_audit_chain::PostgresAuditChain;
 pub use qdrant::QdrantIndex;

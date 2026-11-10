@@ -13,6 +13,7 @@
 //! event id once.
 
 use crate::audit_outbox::AuditOutbox;
+use crate::metrics::GatewayMetrics;
 use facepay_messaging::Bus;
 use facepay_messaging::MessagingError;
 use facepay_proto::Subject;
@@ -31,6 +32,7 @@ const AUDIT_ATTEMPTS: u32 = 2;
 pub(crate) struct AuditPublisher {
     bus: Bus,
     outbox: Arc<AuditOutbox>,
+    metrics: GatewayMetrics,
 }
 
 impl std::fmt::Debug for AuditPublisher {
@@ -47,7 +49,21 @@ impl AuditPublisher {
         bus: Bus,
         outbox: Arc<AuditOutbox>,
     ) -> Self {
-        Self { bus, outbox }
+        Self {
+            bus,
+            outbox,
+            metrics: GatewayMetrics::detached(),
+        }
+    }
+
+    /// Counts the events that could not be acknowledged after every try.
+    #[must_use]
+    pub(crate) fn with_metrics(
+        mut self,
+        metrics: GatewayMetrics,
+    ) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     pub(crate) fn outbox(&self) -> &Arc<AuditOutbox> {
@@ -101,7 +117,11 @@ impl AuditPublisher {
 
                     attempt += 1;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    self.metrics.audit_publish_failed();
+
+                    return Err(error);
+                }
             }
         }
     }

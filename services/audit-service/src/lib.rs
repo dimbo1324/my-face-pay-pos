@@ -4,6 +4,8 @@
 
 pub mod chain;
 
+mod metrics;
+
 use async_nats::jetstream;
 use async_nats::jetstream::consumer::pull;
 use facepay_messaging::MessagingError;
@@ -17,6 +19,7 @@ use facepay_store::AuditRecord;
 use facepay_store::AuditWrite;
 use facepay_store::Directory;
 use futures::StreamExt;
+pub use metrics::AuditMetrics;
 use prost::Message;
 use sha2::Digest;
 use sha2::Sha256;
@@ -53,9 +56,11 @@ const fn default_stream_replicas() -> usize {
     1
 }
 
-/// Connects NATS and PostgreSQL and writes audit events until `shutdown`.
+/// Connects NATS and PostgreSQL and writes audit events until `shutdown`. Metrics go to
+/// `registry`, served on the internal health listener.
 pub async fn serve(
     config: ServiceConfig,
+    registry: facepay_platform::MetricsRegistry,
     shutdown: ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let client = facepay_messaging::connect_with(
@@ -80,7 +85,13 @@ pub async fn serve(
     .await?;
 
     tracing::info!("audit-service is consuming");
-    run(client, Arc::new(directory), shutdown).await?;
+    run_metered(
+        client,
+        Arc::new(directory),
+        AuditMetrics::new(&registry),
+        shutdown,
+    )
+    .await?;
 
     Ok(())
 }
@@ -181,6 +192,16 @@ pub async fn run(
     directory: Arc<dyn Directory>,
     shutdown: ShutdownSignal,
 ) -> Result<(), MessagingError> {
+    run_metered(client, directory, AuditMetrics::detached(), shutdown).await
+}
+
+/// [`run`], counting stored, failed and dropped events into `metrics`.
+pub async fn run_metered(
+    client: async_nats::Client,
+    directory: Arc<dyn Directory>,
+    metrics: AuditMetrics,
+    shutdown: ShutdownSignal,
+) -> Result<(), MessagingError> {
     let audit = JetStreamStream::AUDIT;
     let stream = jetstream::new(client)
         .get_stream(audit.name())
@@ -216,6 +237,7 @@ pub async fn run(
                 if let Some(record) = record {
                     match directory.record_audit(&record).await {
                         Ok(AuditWrite::Stored) => {
+                            metrics.stored(&record.kind);
                             tracing::info!(request_id = %record.request_id, event_id = record.event_id, kind = record.kind, "audit event stored");
 
                             let _ = message.ack().await;
@@ -226,10 +248,12 @@ pub async fn run(
                             let _ = message.ack().await;
                         }
                         Err(error) => {
+                            metrics.store_failed();
                             tracing::error!(%error, "audit event not stored; it will be redelivered");
                         }
                     }
                 } else {
+                    metrics.dropped();
                     tracing::warn!("unusable audit event dropped");
 
                     let _ = message.ack().await;

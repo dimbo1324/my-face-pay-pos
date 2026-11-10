@@ -211,3 +211,97 @@ async fn an_identification_still_fails_closed_when_its_audit_is_not_acknowledged
         "required events are never outboxed"
     );
 }
+
+/// Serves `registry` the way a service does, on a health listener of its own, and reads
+/// `/metrics` over HTTP.
+async fn scrape(registry: &facepay_platform::MetricsRegistry) -> String {
+    let server = facepay_platform::HealthServer::bind(
+        &facepay_platform::HealthConfig {
+            bind_address: "127.0.0.1:0".to_owned(),
+        },
+        facepay_platform::ServiceDescriptor::new("e2e", "0.0.0"),
+        registry.clone(),
+    )
+    .await
+    .unwrap();
+    let address = server.local_address().unwrap();
+    let (stop, signal) = ShutdownSignal::manual();
+    let serving = tokio::spawn(server.serve(signal));
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let mut response = String::new();
+
+    tokio::io::AsyncWriteExt::write_all(
+        &mut stream,
+        b"GET /metrics HTTP/1.1\r\nHost: e2e\r\nConnection: close\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    tokio::io::AsyncReadExt::read_to_string(&mut stream, &mut response)
+        .await
+        .unwrap();
+    stop.fire();
+    serving.await.unwrap().unwrap();
+
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+
+    response
+}
+
+#[tokio::test]
+async fn the_metrics_endpoint_follows_the_journey_and_carries_no_identifier() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+    let before = scrape(world.stack.metrics()).await;
+
+    scenarios::journey(&world.stack).await;
+
+    let after = scrape(world.stack.metrics()).await;
+    let identifiers: Vec<String> = world
+        .transport
+        .published()
+        .into_iter()
+        .map(|(_, payload)| AuditEvent::decode(payload).expect("an audit event"))
+        .flat_map(|event| {
+            [
+                event.user_id,
+                event.template_id,
+                event.terminal_id,
+                event.tenant_id,
+                event
+                    .envelope
+                    .map(|envelope| envelope.request_id)
+                    .unwrap_or_default(),
+            ]
+        })
+        .filter(|value| !value.is_empty())
+        .collect();
+
+    assert!(!before.contains(r#"outcome="matched""#), "{before}");
+
+    for moved in [
+        r#"facepay_gateway_identifications_total{outcome="matched"} 1"#,
+        r#"facepay_gateway_identifications_total{outcome="not_found"}"#,
+        r#"facepay_gateway_http_requests_total{route="identify",status_class="2xx"}"#,
+        r#"facepay_gateway_http_requests_total{route="enroll",status_class="4xx"}"#,
+        r#"facepay_identity_answers_total{operation="identify",outcome="ok",decision="matched"}"#,
+        r#"facepay_identity_duration_seconds_count{operation="enroll"}"#,
+        r#"facepay_worker_inference_duration_seconds_count{step="embedding"}"#,
+    ] {
+        assert!(after.contains(moved), "{moved} missing from {after}");
+    }
+
+    assert!(
+        !identifiers.is_empty(),
+        "the journey produced identifiers to look for"
+    );
+
+    for forbidden in identifiers.iter().map(String::as_str).chain([
+        REGULAR_TERMINAL,
+        ENROLLING_TERMINAL,
+        "Martina",
+    ]) {
+        assert!(
+            !after.contains(forbidden),
+            "{forbidden} leaked into the metrics"
+        );
+    }
+}

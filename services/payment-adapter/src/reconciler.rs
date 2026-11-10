@@ -1,6 +1,7 @@
 use crate::PaymentEngine;
 use crate::ReconcilerConfig;
 use crate::clock::Clock;
+use crate::metrics::PaymentMetrics;
 use facepay_platform::ShutdownSignal;
 use facepay_store::PaymentStore;
 use facepay_store::ReconcileItem;
@@ -62,6 +63,7 @@ pub struct PaymentReconciler {
     clock: Arc<dyn Clock>,
     config: ReconcilerConfig,
     counters: Counters,
+    metrics: PaymentMetrics,
 }
 
 impl std::fmt::Debug for PaymentReconciler {
@@ -89,7 +91,18 @@ impl PaymentReconciler {
             clock,
             config,
             counters: Counters::default(),
+            metrics: PaymentMetrics::detached(),
         }
+    }
+
+    /// Counts resolved, unresolved and given-up payments into `metrics` as well.
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        metrics: PaymentMetrics,
+    ) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     pub fn totals(&self) -> ReconcilerTotals {
@@ -250,6 +263,8 @@ impl PaymentReconciler {
         add(&self.counters.resolved, report.resolved);
         add(&self.counters.unresolved, report.unresolved);
         add(&self.counters.given_up, report.given_up);
+        self.metrics
+            .reconciled(report.resolved, report.unresolved, report.given_up);
 
         let span = tracing::Span::current();
 
