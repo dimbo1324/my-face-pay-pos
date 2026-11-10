@@ -325,10 +325,15 @@ async fn the_database_chain_verifies_and_every_kind_of_tampering_is_found() {
     let reordered = server.database("reordered").await;
 
     reordered.store(6).await;
+    // The position is unique and checked row by row, so the exchange goes through free
+    // positions: both rows leave, then arrive at each other's place.
+    reordered
+        .tamper("UPDATE audit_events SET chain_seq = chain_seq + 1000000 WHERE chain_seq IN (2, 5)")
+        .await;
     reordered
         .tamper(
-            "UPDATE audit_events SET chain_seq = CASE chain_seq WHEN 2 THEN 5 ELSE 2 END \
-             WHERE chain_seq IN (2, 5)",
+            "UPDATE audit_events SET chain_seq = CASE chain_seq WHEN 1000002 THEN 5 ELSE 2 END \
+             WHERE chain_seq IN (1000002, 1000005)",
         )
         .await;
 
@@ -341,6 +346,36 @@ async fn the_database_chain_verifies_and_every_kind_of_tampering_is_found() {
     let slipped = server.database("slipped").await;
 
     slipped.store(3).await;
+
+    // The table refuses such a row even with the triggers off (`audit_events_chained`); an
+    // owner who drops that constraint as well is the case the verifier still has to catch.
+    let refused = {
+        let mut connection = slipped.pool.acquire().await.unwrap();
+
+        sqlx::query("ALTER TABLE audit_events DISABLE TRIGGER USER")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+
+        let outcome = sqlx::query(
+            "INSERT INTO audit_events (occurred_at, request_id, kind, event_id)              VALUES (now(), gen_random_uuid(), 'access_denied', 'forged')",
+        )
+        .execute(&mut *connection)
+        .await;
+
+        sqlx::query("ALTER TABLE audit_events ENABLE TRIGGER USER")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+
+        outcome
+    };
+
+    assert!(refused.is_err(), "the chain check refuses an unchained row");
+
+    slipped
+        .tamper("ALTER TABLE audit_events DROP CONSTRAINT audit_events_chained")
+        .await;
     slipped
         .tamper(
             "INSERT INTO audit_events (occurred_at, request_id, kind, event_id) \
@@ -564,12 +599,16 @@ async fn an_outbox_retry_after_the_duplicate_window_is_not_stored_twice() {
         .await
         .unwrap();
 
+    // The same bytes twice: the envelope carries a fresh message id on every construction, so
+    // the old producer's repeat has to be one encoded event published under two stream ids.
+    let legacy = audit_event("").encode_to_vec();
+
     for message_id in ["legacy-1", "legacy-2"] {
         transport
             .publish_acked(
                 Subject::AUDIT_EVENT.name(),
                 message_id,
-                audit_event("").encode_to_vec().into(),
+                legacy.clone().into(),
             )
             .await
             .unwrap();
