@@ -34,6 +34,7 @@ use facepay_messaging::InMemoryIdempotencyStore;
 use facepay_messaging::NonceStore;
 use facepay_messaging::OutboxStore;
 use facepay_messaging::Transport;
+use facepay_platform::MetricsRegistry;
 use facepay_proto::Subject;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
@@ -42,6 +43,7 @@ use facepay_store::VectorIndex;
 use gateway::AuditOutbox;
 use gateway::AuditOutboxPolicy;
 use gateway::DigestKey;
+use gateway::GatewayMetrics;
 use gateway::GatewayService;
 use gateway::GatewayStores;
 use gateway::RateLimiter;
@@ -114,6 +116,7 @@ pub struct Stack {
     audit_outbox: Arc<AuditOutbox>,
     clock: Arc<AtomicI64>,
     counter: AtomicU64,
+    metrics: MetricsRegistry,
 }
 
 impl Stack {
@@ -126,19 +129,22 @@ impl Stack {
     where
         Serve: AsyncFnMut(Subject, Handler),
     {
-        let worker = Arc::new(WorkerEngine::new(
-            Arc::new(DeterministicEmbedder::new()),
-            Arc::new(ScriptedLiveness::new(parts.liveness)),
-            QualityLimits {
-                min_face_confidence: 0.5,
-                min_sharpness: 20.0,
-            },
-        ));
-        let engine = Arc::new(IdentityEngine::new(
-            parts.directory.clone(),
-            parts.index.clone(),
-            identity,
-        ));
+        let metrics = MetricsRegistry::new();
+        let worker = Arc::new(
+            WorkerEngine::new(
+                Arc::new(DeterministicEmbedder::new()),
+                Arc::new(ScriptedLiveness::new(parts.liveness)),
+                QualityLimits {
+                    min_face_confidence: 0.5,
+                    min_sharpness: 20.0,
+                },
+            )
+            .with_metrics(biometric_worker::WorkerMetrics::new(&metrics)),
+        );
+        let engine = Arc::new(
+            IdentityEngine::new(parts.directory.clone(), parts.index.clone(), identity)
+                .with_metrics(identity_service::IdentityMetrics::new(&metrics)),
+        );
 
         engine
             .prepare()
@@ -177,14 +183,22 @@ impl Stack {
             ReplayGuard::new(parts.nonces, 60),
             RateLimiter::new(parts.rate_limit, Duration::from_secs(60)),
             Arc::new(move || clock_for_service.load(Ordering::SeqCst)),
-        );
+        )
+        .with_metrics(GatewayMetrics::new(&metrics));
 
         Self {
             app: gateway::router(Arc::new(service)),
             audit_outbox,
             clock,
             counter: AtomicU64::new(0),
+            metrics,
         }
+    }
+
+    /// The registry the gateway, the worker and the identity service of this stack record
+    /// into, as a service would serve it on its health listener.
+    pub fn metrics(&self) -> &MetricsRegistry {
+        &self.metrics
     }
 
     /// Moves the gateway's clock forward, so a test can let a decision grow old.

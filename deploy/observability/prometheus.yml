@@ -1,6 +1,13 @@
+# Scrapes the FacePay services on their internal health listener (container port 8080, the
+# `FACEPAY_HEALTH__BIND_ADDRESS` of every service). That listener serves /health/* and
+# /metrics only; it is never the terminal (mTLS) or bank listener and must stay on the private
+# network. Metrics carry no personal or biometric value; see docs/architecture/observability.md.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
 
 scrape_configs:
   - job_name: prometheus
@@ -11,3 +18,28 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["qdrant:6333"]
+
+  - job_name: facepay-gateway
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:8080"]
+
+  - job_name: facepay-identity-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["identity-service:8080"]
+
+  - job_name: facepay-biometric-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["biometric-worker:8080"]
+
+  - job_name: facepay-audit-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["audit-service:8080"]
+
+  - job_name: facepay-payment-adapter
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["payment-adapter:8080"]

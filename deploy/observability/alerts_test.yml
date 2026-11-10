@@ -1,0 +1,50 @@
+# Unit tests of alerts.yml:
+#   docker run --rm --entrypoint promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" \
+#     prom/prometheus:v3.16.0 test rules /etc/prometheus/alerts_test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'facepay_payments_stuck{job="facepay-payment-adapter",status="unknown"}'
+        values: "0 1x20"
+      - series: 'facepay_gateway_audit_outbox_oldest_age_seconds{job="facepay-gateway"}'
+        values: "0+120x30"
+      - series: 'up{job="facepay-identity-service"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: FacepayPaymentsStuck
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: FacepayPaymentsStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              status: unknown
+            exp_annotations:
+              summary: "Payments stuck in unknown"
+              description: "1 payments have stayed in an uncertain status past the reconciler grace for 10 minutes; check the reconciler and the processor."
+      - eval_time: 5m
+        alertname: FacepayServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: facepay-identity-service
+            exp_annotations:
+              summary: "facepay-identity-service is not answering on its health port"
+              description: "Prometheus could not scrape facepay-identity-service for 2 minutes."
+      - eval_time: 10m
+        alertname: FacepayAuditOutboxOld
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: FacepayAuditOutboxOld
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Audit outbox holds events older than 30 minutes"
+              description: "The oldest undelivered audit event is 44m 0s old; past the stream's duplicate window a retry may store it twice."

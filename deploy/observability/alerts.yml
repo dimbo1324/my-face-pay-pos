@@ -1,0 +1,138 @@
+# Alert rules for the FacePay services. Thresholds are starting values for the pilot and
+# must be tuned against real traffic; no rule uses a label that could identify a person,
+# a terminal or a payment. Routing (Alertmanager) is not configured in this repository.
+groups:
+  - name: facepay-availability
+    rules:
+      - alert: FacepayServiceDown
+        expr: up{job=~"facepay-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering on its health port"
+          description: "Prometheus could not scrape {{ $labels.job }} for 2 minutes."
+
+  - name: facepay-payments
+    rules:
+      - alert: FacepayPaymentsStuck
+        expr: sum by (status) (facepay_payments_stuck) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Payments stuck in {{ $labels.status }}"
+          description: "{{ $value }} payments have stayed in an uncertain status past the reconciler grace for 10 minutes; check the reconciler and the processor."
+
+      - alert: FacepayPaymentsStuckUnreadable
+        expr: increase(facepay_payments_stuck_check_failures_total[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The stuck-payment count cannot be read"
+          description: "The payment adapter could not count stuck payments; the stuck gauge may be stale."
+
+      - alert: FacepayPaymentUnknownRate
+        expr: |
+          (
+            sum(increase(facepay_gateway_payments_total{status="unknown"}[10m]))
+            / clamp_min(sum(increase(facepay_gateway_payments_total[10m])), 1)
+          ) > 0.05
+          and sum(increase(facepay_gateway_payments_total{status="unknown"}[10m])) >= 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of sales end as unknown"
+          description: "Terminals are told `unknown` for {{ $value | humanizePercentage }} of sales; the processor or the adapter is unhealthy."
+
+  - name: facepay-audit
+    rules:
+      - alert: FacepayAuditOutboxOld
+        expr: max(facepay_gateway_audit_outbox_oldest_age_seconds) > 1800
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit outbox holds events older than 30 minutes"
+          description: "The oldest undelivered audit event is {{ $value | humanizeDuration }} old; past the stream's duplicate window a retry may store it twice."
+
+      - alert: FacepayAuditOutboxDeadLetters
+        expr: max(facepay_gateway_audit_outbox_dead_lettered) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Audit outbox holds dead-lettered entries"
+          description: "Entries that do not decode were set aside for an operator."
+
+      - alert: FacepayAuditStoreFailures
+        expr: increase(facepay_audit_store_failures_total[10m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Audit events cannot be written to PostgreSQL"
+          description: "The audit service keeps failing to store events; they wait in the stream."
+
+  - name: facepay-security
+    rules:
+      - alert: FacepayLivenessRefusalSpike
+        expr: |
+          sum(rate(facepay_worker_liveness_refusals_total[5m]))
+            > 3 * sum(rate(facepay_worker_liveness_refusals_total[1h] offset 5m))
+          and sum(increase(facepay_worker_liveness_refusals_total[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Liveness refusals tripled against the last hour"
+          description: "A spoofing attempt or a broken camera; look at the refusals by verdict."
+
+      - alert: FacepayMtlsFailureSpike
+        expr: sum(increase(facepay_gateway_tls_handshake_failures_total{listener="terminal"}[5m])) > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Terminal TLS handshakes are failing"
+          description: "More than 50 failed or timed-out mTLS handshakes in 5 minutes: an expired certificate, a misconfigured terminal or a scan."
+
+  - name: facepay-limits
+    rules:
+      - alert: FacepayConnectionCapReached
+        expr: sum(increase(facepay_gateway_tls_connection_cap_reached_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The gateway is at its TLS connection cap (B6)"
+          description: "New terminal connections wait in the kernel backlog; raise max_connections or add a gateway."
+
+      - alert: FacepayRequestTimeouts
+        expr: sum(increase(facepay_gateway_request_timeouts_total[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Terminal requests time out with 408 (B6)"
+          description: "Requests exceed the gateway request timeout; a dependency is slow."
+
+      - alert: FacepayPhotoQueueRefusals
+        expr: sum(increase(facepay_worker_photo_queue_refusals_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The biometric worker refuses photos (E4)"
+          description: "The photo queue is full or photos wait too long; add workers or raise photo_concurrency."
+
+      - alert: FacepayNatsHandlerSaturation
+        expr: sum by (job, subject) (increase(facepay_nats_handler_saturations_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} reached its handler limit on {{ $labels.subject }} (E4)"
+          description: "Requests wait in the subscription and may time out; scale the service out."
