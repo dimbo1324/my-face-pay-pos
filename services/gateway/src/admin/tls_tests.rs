@@ -34,6 +34,7 @@ use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::pki_types::ServerName;
+use rustls::pki_types::pem::PemObject;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::path::PathBuf;
@@ -440,4 +441,82 @@ async fn the_admin_listener_refuses_to_start_unless_it_is_isolated() {
             Err(AdminConfigError::Setting(_))
         ));
     }
+}
+
+#[tokio::test]
+async fn a_reencoded_bundled_or_der_copy_of_another_ca_is_refused() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let site = Site::new();
+    let admin_ca = Authority::new("admin ca");
+    let terminal_ca = Authority::new("terminal ca");
+    let alice = admin_ca.client("admin-alice");
+    let admin_file = site.write_ca("admin.crt", &admin_ca);
+    let terminal_file = site.write_ca("terminal.crt", &terminal_ca);
+    let neighbour = |path: &PathBuf| {
+        site.admin_config(Some(&admin_file), &alice)
+            .prepare(&[Neighbour {
+                name: "terminal listener",
+                address: "127.0.0.1:8080",
+                client_ca: Some(path),
+            }])
+    };
+    let crlf = site.directory.path().join("crlf.crt");
+
+    std::fs::write(
+        &crlf,
+        format!(
+            "\r\n  \r\n{}\r\n",
+            admin_ca.certificate_pem.replace('\n', "\r\n")
+        ),
+    )
+    .unwrap();
+
+    assert!(matches!(
+        neighbour(&crlf),
+        Err(AdminConfigError::SharedClientCa { .. })
+    ));
+
+    let bundle = site.directory.path().join("bundle.crt");
+
+    std::fs::write(
+        &bundle,
+        format!(
+            "{}{}",
+            terminal_ca.certificate_pem, admin_ca.certificate_pem
+        ),
+    )
+    .unwrap();
+
+    assert!(matches!(
+        neighbour(&bundle),
+        Err(AdminConfigError::SharedClientCa { .. })
+    ));
+
+    let der = site.directory.path().join("admin.der");
+    let blob = CertificateDer::from_pem_slice(admin_ca.certificate_pem.as_bytes()).unwrap();
+
+    std::fs::write(&der, blob.as_ref()).unwrap();
+
+    assert!(matches!(
+        neighbour(&der),
+        Err(AdminConfigError::SharedClientCa { .. })
+    ));
+    assert!(neighbour(&terminal_file).is_ok());
+
+    let two = site.directory.path().join("two.crt");
+
+    std::fs::write(
+        &two,
+        format!(
+            "{}{}",
+            admin_ca.certificate_pem, terminal_ca.certificate_pem
+        ),
+    )
+    .unwrap();
+
+    assert!(matches!(
+        site.admin_config(Some(&two), &alice).prepare(&[]),
+        Err(AdminConfigError::MultipleClientCas)
+    ));
 }

@@ -213,7 +213,7 @@ impl TlsConfig {
         })
     }
 
-    fn certificates(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsError> {
+    pub(crate) fn certificates(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsError> {
         let bytes = Self::read(path)?;
         let certificates = CertificateDer::pem_slice_iter(&bytes)
             .collect::<Result<Vec<_>, _>>()

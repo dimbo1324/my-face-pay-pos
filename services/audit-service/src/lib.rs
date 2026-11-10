@@ -97,12 +97,14 @@ pub async fn serve(
 }
 
 /// The event id a row is stored under: the producer's `event_id`, or, for a producer older
-/// than that field (or one sending an id the table would refuse), `sha256:` and the hex
+/// than that field (or one sending an id the table would refuse, or one in the reserved
+/// `sha256:` namespace, which would let a producer shadow a derived id), `sha256:` and the hex
 /// SHA-256 of the encoded event. The derived id is the same on every redelivery of the same
 /// message, so those are stored once as well.
 pub fn event_id_of(event: &AuditEvent) -> String {
     let given = &event.event_id;
     let usable = !given.is_empty()
+        && !given.starts_with("sha256:")
         && given.len() <= AuditRecord::MAX_EVENT_ID_LENGTH
         && given.bytes().all(|byte| byte.is_ascii_graphic());
 
@@ -244,6 +246,7 @@ pub async fn run_metered(
                             let _ = message.ack().await;
                         }
                         Ok(AuditWrite::Duplicate) => {
+                            metrics.duplicate();
                             tracing::info!(request_id = %record.request_id, event_id = record.event_id, kind = record.kind, "audit event already stored; acknowledged without a second row");
 
                             let _ = message.ack().await;
@@ -339,7 +342,7 @@ mod tests {
         ] {
             let mut given = event();
 
-            given.event_id = bad;
+            given.event_id = bad.clone();
 
             assert!(to_record(&given).unwrap().event_id.starts_with("sha256:"));
         }

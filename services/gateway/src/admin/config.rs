@@ -13,6 +13,10 @@ pub enum AdminConfigError {
         "admin.tls.client_ca_file holds the same CA as {other}: the admin listener must trust the admin CA alone"
     )]
     SharedClientCa { other: &'static str },
+    #[error(
+        "admin.tls.client_ca_file holds more than one certificate: it must be the admin CA alone"
+    )]
+    MultipleClientCas,
     #[error("admin.bind_address equals the address of the {0}: the admin listener needs its own")]
     SharedAddress(&'static str),
     #[error("admin.operators must list at least one operator")]
@@ -68,13 +72,17 @@ impl AdminConfig {
             return Err(AdminConfigError::ClientCaMissing);
         };
 
+        if Self::der_blobs(ca)?.len() > 1 {
+            return Err(AdminConfigError::MultipleClientCas);
+        }
+
         for other in others {
             if other.address == self.bind_address {
                 return Err(AdminConfigError::SharedAddress(other.name));
             }
 
             if let Some(other_ca) = other.client_ca
-                && Self::same_file_content(ca, other_ca)?
+                && Self::share_certificate(ca, other_ca)?
             {
                 return Err(AdminConfigError::SharedClientCa { other: other.name });
             }
@@ -98,16 +106,32 @@ impl AdminConfig {
         Ok((self.tls.endpoint()?, registry))
     }
 
-    fn same_file_content(
+    /// Compares CA files by the certificates inside, so a bundle, a re-encoded copy or a DER
+    /// copy of another listener's CA is caught as well as a byte-identical file.
+    fn share_certificate(
         first: &Path,
         second: &Path,
     ) -> Result<bool, AdminConfigError> {
-        let read = |path: &Path| {
-            std::fs::read(path)
-                .map_err(|error| AdminConfigError::Read(format!("{}: {error}", path.display())))
-        };
+        let first = Self::der_blobs(first)?;
+        let second = Self::der_blobs(second)?;
 
-        Ok(read(first)? == read(second)?)
+        Ok(first.iter().any(|blob| second.contains(blob)))
+    }
+
+    fn der_blobs(path: &Path) -> Result<Vec<Vec<u8>>, AdminConfigError> {
+        let unreadable =
+            |error: String| AdminConfigError::Read(format!("{}: {error}", path.display()));
+        let bytes = std::fs::read(path).map_err(|error| unreadable(error.to_string()))?;
+
+        if bytes.starts_with(&[0x30]) {
+            return Ok(vec![bytes]);
+        }
+
+        Ok(TlsConfig::certificates(path)
+            .map_err(|error| unreadable(error.to_string()))?
+            .into_iter()
+            .map(|certificate| certificate.as_ref().to_vec())
+            .collect())
     }
 }
 
