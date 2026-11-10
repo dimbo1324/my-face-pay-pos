@@ -8,6 +8,7 @@ use crate::ReconcileItem;
 use crate::ReconcileWindow;
 use crate::RegistryClock;
 use crate::StoreError;
+use crate::StuckPayments;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -241,6 +242,29 @@ impl PaymentStore for InMemoryPaymentStore {
                 entry.item()
             })
             .collect())
+    }
+
+    async fn count_stuck(
+        &self,
+        unchanged_since_unix: i64,
+    ) -> Result<StuckPayments, StoreError> {
+        let payments = self.lock()?;
+        let mut stuck = StuckPayments::default();
+
+        for entry in payments.values() {
+            if entry.record.updated_at_unix > unchanged_since_unix {
+                continue;
+            }
+
+            match entry.record.status {
+                PaymentStatus::Pending => stuck.pending += 1,
+                PaymentStatus::Unknown => stuck.unknown += 1,
+                PaymentStatus::VoidUnknown => stuck.void_unknown += 1,
+                PaymentStatus::Approved | PaymentStatus::Declined | PaymentStatus::Voided => {}
+            }
+        }
+
+        Ok(stuck)
     }
 }
 

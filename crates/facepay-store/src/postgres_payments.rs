@@ -10,6 +10,7 @@ use crate::PostgresDirectory;
 use crate::ReconcileItem;
 use crate::ReconcileWindow;
 use crate::StoreError;
+use crate::StuckPayments;
 use async_trait::async_trait;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -260,5 +261,35 @@ impl PaymentStore for PostgresDirectory {
         .await?;
 
         rows.iter().map(item).collect()
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn count_stuck(
+        &self,
+        unchanged_since_unix: i64,
+    ) -> Result<StuckPayments, StoreError> {
+        let rows = sqlx::query(
+            "SELECT status, COUNT(*) AS stuck FROM payments \
+             WHERE status IN ('pending', 'unknown', 'void_unknown') AND updated_at <= $1 \
+             GROUP BY status",
+        )
+        .bind(instant(unchanged_since_unix)?)
+        .fetch_all(self.pool())
+        .await?;
+        let mut stuck = StuckPayments::default();
+
+        for row in &rows {
+            let status: String = row.try_get("status")?;
+            let count = u64::try_from(row.try_get::<i64, _>("stuck")?).unwrap_or(0);
+
+            match PaymentStatus::parse(&status) {
+                Some(PaymentStatus::Pending) => stuck.pending = count,
+                Some(PaymentStatus::Unknown) => stuck.unknown = count,
+                Some(PaymentStatus::VoidUnknown) => stuck.void_unknown = count,
+                _ => return Err(corrupt("status", &status)),
+            }
+        }
+
+        Ok(stuck)
     }
 }

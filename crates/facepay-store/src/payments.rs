@@ -239,6 +239,15 @@ pub struct ReconcileWindow {
     pub limit: u32,
 }
 
+/// How many payments sit in each uncertain status past a moment, given up or not: the
+/// payments an operator has to watch.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StuckPayments {
+    pub pending: u64,
+    pub unknown: u64,
+    pub void_unknown: u64,
+}
+
 /// An unresolved payment together with how many times the reconciler has looked at it
 /// (including the look just claimed).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -308,4 +317,12 @@ pub trait PaymentStore: Send + Sync + 'static {
         &self,
         window: &ReconcileWindow,
     ) -> Result<Vec<ReconcileItem>, StoreError>;
+
+    /// Counts the payments in `pending`, `unknown` or `void_unknown` whose status has not
+    /// changed since `unchanged_since_unix` or earlier, per status. Never writes; for
+    /// monitoring.
+    async fn count_stuck(
+        &self,
+        unchanged_since_unix: i64,
+    ) -> Result<StuckPayments, StoreError>;
 }

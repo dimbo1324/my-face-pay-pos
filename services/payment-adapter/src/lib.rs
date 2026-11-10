@@ -12,6 +12,7 @@ mod bank;
 mod clock;
 mod config;
 mod engine;
+mod metrics;
 mod processor;
 mod reconciler;
 #[cfg(test)]
@@ -40,6 +41,9 @@ use facepay_proto::facepay::payments::v1::SaleResponse;
 use facepay_proto::facepay::payments::v1::StatusResponse;
 use facepay_proto::facepay::payments::v1::VoidResponse;
 use facepay_store::PaymentStore;
+pub use metrics::MeteredProcessor;
+pub use metrics::PaymentMetrics;
+pub use metrics::StuckPaymentMonitor;
 pub use processor::PaymentProcessor;
 pub use processor::SaleOrder;
 pub use processor::SaleVerdict;
@@ -102,6 +106,7 @@ impl ServiceConfig {
         &self,
         engine: &Arc<PaymentEngine>,
         store: &Arc<dyn PaymentStore>,
+        metrics: &PaymentMetrics,
     ) -> Result<Option<Arc<PaymentReconciler>>, ConfigError> {
         self.reconciler
             .validate_against(self.bank_for_validation())?;
@@ -114,18 +119,23 @@ impl ServiceConfig {
             return Ok(None);
         }
 
-        Ok(Some(Arc::new(PaymentReconciler::new(
-            Arc::clone(engine),
-            Arc::clone(store),
-            Arc::new(SystemClock),
-            self.reconciler.clone(),
-        ))))
+        Ok(Some(Arc::new(
+            PaymentReconciler::new(
+                Arc::clone(engine),
+                Arc::clone(store),
+                Arc::new(SystemClock),
+                self.reconciler.clone(),
+            )
+            .with_metrics(metrics.clone()),
+        )))
     }
 }
 
-/// Connects the store and NATS, then answers payment requests until `shutdown`.
+/// Connects the store and NATS, then answers payment requests until `shutdown`. Metrics go
+/// to `registry`, served on the internal health listener.
 pub async fn run(
     config: ServiceConfig,
+    registry: facepay_platform::MetricsRegistry,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     config
@@ -141,7 +151,8 @@ pub async fn run(
                 .client_name(SERVICE),
         )
         .await?,
-    );
+    )
+    .with_metrics(facepay_messaging::DispatcherMetrics::new(&registry));
     let transport = match (config.processor_mode, &config.bank) {
         (ProcessorMode::Bank, Some(bank)) => {
             bank.validate()?;
@@ -150,7 +161,11 @@ pub async fn run(
         }
         _ => transport,
     };
-    let processor = config.processor(Arc::new(transport.clone()))?;
+    let metrics = PaymentMetrics::new(&registry);
+    let processor: Arc<dyn PaymentProcessor> = Arc::new(MeteredProcessor::new(
+        config.processor(Arc::new(transport.clone()))?,
+        metrics.clone(),
+    ));
     let store = facepay_store::PostgresDirectory::connect_with(
         config.database_url.expose(),
         &facepay_store::PostgresSecurity::new()
@@ -159,8 +174,15 @@ pub async fn run(
     )
     .await?;
     let store: Arc<dyn PaymentStore> = Arc::new(store);
-    let engine = Arc::new(PaymentEngine::new(Arc::clone(&store), processor));
-    let reconciler = config.build_reconciler(&engine, &store)?;
+    let engine =
+        Arc::new(PaymentEngine::new(Arc::clone(&store), processor).with_metrics(metrics.clone()));
+    let reconciler = config.build_reconciler(&engine, &store, &metrics)?;
+    let monitor = StuckPaymentMonitor::new(
+        Arc::clone(&store),
+        Arc::new(SystemClock),
+        metrics,
+        config.reconciler.grace_secs,
+    );
 
     for (subject, handler) in handlers(&engine) {
         transport.serve(subject.name(), handler).await?;
@@ -172,8 +194,18 @@ pub async fn run(
         tokio::spawn(async move { reconciler.run(shutdown).await })
     });
 
+    let monitoring = {
+        let shutdown = shutdown.clone();
+
+        tokio::spawn(async move { monitor.run(shutdown).await })
+    };
+
     tracing::info!(mode = ?config.processor_mode, "payment-adapter is serving");
     shutdown.wait().await;
+
+    if let Err(error) = monitoring.await {
+        tracing::error!(%error, "stuck payment monitor task failed");
+    }
 
     if let Some(task) = reconciling
         && let Err(error) = task.await

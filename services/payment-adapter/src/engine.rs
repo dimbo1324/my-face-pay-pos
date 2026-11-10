@@ -6,6 +6,7 @@ use crate::StatusQuery;
 use crate::StatusVerdict;
 use crate::VoidOrder;
 use crate::VoidVerdict;
+use crate::metrics::PaymentMetrics;
 use crate::validation::ValidSale;
 use crate::wire;
 use facepay_proto::facepay::common::v1::Envelope;
@@ -42,6 +43,7 @@ use uuid::Uuid;
 pub struct PaymentEngine {
     store: Arc<dyn PaymentStore>,
     processor: Arc<dyn PaymentProcessor>,
+    metrics: PaymentMetrics,
 }
 
 impl std::fmt::Debug for PaymentEngine {
@@ -94,7 +96,21 @@ impl PaymentEngine {
         store: Arc<dyn PaymentStore>,
         processor: Arc<dyn PaymentProcessor>,
     ) -> Self {
-        Self { store, processor }
+        Self {
+            store,
+            processor,
+            metrics: PaymentMetrics::detached(),
+        }
+    }
+
+    /// Counts every stored status change into `metrics` (unexported by default).
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        metrics: PaymentMetrics,
+    ) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     #[tracing::instrument(skip_all, fields(
@@ -151,6 +167,7 @@ impl PaymentEngine {
             }
             Ok(Admission::Created(record)) => {
                 tracing::Span::current().record("payment_id", tracing::field::display(record.id));
+                self.metrics.admitted();
 
                 let verdict = self.processor.sale(&order).await;
 
@@ -355,7 +372,11 @@ impl PaymentEngine {
             .transition(record.tenant_id, record.id, &update)
             .await
         {
-            Ok(Some(settled)) => settled,
+            Ok(Some(settled)) => {
+                self.metrics.transitioned(record.status, settled.status);
+
+                settled
+            }
             Ok(None) => {
                 tracing::warn!(
                     from = record.status.as_str(),
@@ -442,7 +463,11 @@ impl PaymentEngine {
             .transition(record.tenant_id, record.id, &PaymentUpdate::void_unknown())
             .await
         {
-            Ok(Some(marked)) => marked,
+            Ok(Some(marked)) => {
+                self.metrics.transitioned(record.status, marked.status);
+
+                marked
+            }
             Ok(None) => {
                 tracing::warn!("payment moved on before the void; reading it again");
 
