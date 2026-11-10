@@ -363,7 +363,31 @@ The outbox is a retry buffer, not a transactional outbox. On a three-node cluste
 `FACEPAY_GATEWAY__AUDIT_OUTBOX_REPLICAS=3` before its first creation. The gateway logs `error`
 when the oldest waiting event is older than the stream's one-hour duplicate window: from then
 on a re-publish after a lost acknowledgement can be stored twice, because the audit-service
-inserts without deduplicating by event id (recorded debt). Alert on that message.
+inserts once per event id (`ON CONFLICT`), so a late re-publish is harmless; the message
+still signals a long outage. Alert on it.
+
+### Audit chain verification and export
+
+The `audit-chain` binary of audit-service (`audit-chain verify | export`; in development
+`cargo xtask audit-verify` and `cargo xtask audit-export`) is a job, not part of the service: it
+reads `audit_events`, which the INSERT-only `facepay_audit` role must not be able to. Run it
+from cron or a scheduled job with the migrator (owner) or a read-only auditor role.
+
+| Variable                                                | Meaning                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------- |
+| `FACEPAY_AUDIT_CHAIN__DATABASE_URL`                     | role that can SELECT the audit tables (never `facepay_audit`) |
+| `FACEPAY_AUDIT_CHAIN__REQUIRE_TLS`, `__DATABASE_TLS__*` | as for the services                                           |
+| `FACEPAY_AUDIT_CHAIN__EXPORT_DIRECTORY`                 | mount point of write-once storage (S3 Object Lock, WORM)      |
+| `FACEPAY_AUDIT_CHAIN__SEGMENT_ROWS`                     | rows per segment file, 1 to 100000, default 10000             |
+
+`verify` exits 0 when the chain is intact (and, with the export directory set, still agrees with
+every exported segment), 1 on a broken link (the log names the position, row id and storage
+time), 2 when it could not run. `export` writes only what is new after the last complete
+segment (position read back from the directory), refuses to write when the chain is broken or no
+longer continues the last segment, and never overwrites a file. Make the directory write-once
+at the storage layer (for example an S3 bucket in Object Lock compliance mode mounted with a
+file gateway): the tool cannot enforce that itself. Schedule `export` often enough that the
+unexported tail is acceptable, and `verify` after it.
 
 ## What is still insecure
 

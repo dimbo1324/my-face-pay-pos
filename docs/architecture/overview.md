@@ -63,8 +63,8 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   re-measured on the server; the audit events of a refusal (`ACCESS_DENIED`) are best effort
   (logged at `error` level when lost); the audit events of an enrollment and of the result of
   a sale or void go to the audit outbox when the stream does not acknowledge them (see
-  "Security foundations"); the bank channel still publishes its audit events fire-and-forget;
-  the audit service does not deduplicate by event id; the payment reconciler is off by default.
+  "Security foundations"); the bank channel's results use the same outbox path and its refusals are best effort;
+  the audit service stores each event id once; the payment reconciler is off by default.
 
 ## Device passport (stage S2)
 
@@ -255,9 +255,15 @@ questions). The threat model with every finding and its status is
   decoded is moved to a `dead.<id>` key, logged once at `error` without its payload, never
   retried and counted; event ids beginning with `dead:` are refused. Listing the keys on each
   pass is still O(n), bounded by the bucket cap. `ACCESS_DENIED` events stay best
-  effort. The audit service does not deduplicate by event id: an event older than the
-  stream's one-hour duplicate window that is published again after a lost acknowledgement can
-  be stored twice (recorded debt).
+  effort. Every event carries its id in `AuditEvent.event_id`, and the audit service stores an
+  id once (`ON CONFLICT DO NOTHING`), so a redelivery beyond the stream's one-hour
+  window creates no second row. The bank channel publishes through the same `AuditPublisher`
+  (`services/gateway/src/audit.rs`): results durable, refusals best effort.
+- Audit tamper evidence: every stored row carries `prev_hash` and `row_hash`, computed by a
+  trigger under a lock on the one-row `audit_chain_head`, so any number of audit-service
+  instances write one chain. `cargo xtask audit-verify` (the `audit-chain` binary of
+  audit-service, owner connection) walks it and reports the first broken link; `audit-export`
+  writes JSON-lines segments to a write-once directory incrementally (threat model 7.7).
 - Ownership: `users.created_by_terminal` (migration `20261108120100`) records which terminal
   enrolled a user; a terminal may add a template to or erase only such a user. Users of the
   bank channel have no creator and are out of reach of every terminal.

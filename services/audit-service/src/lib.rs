@@ -1,5 +1,8 @@
 //! Writes every audit event from the JetStream stream `AUDIT` into the append-only
-//! `audit_events` table. Events carry no biometric data by construction.
+//! `audit_events` table, once per event id. Events carry no biometric data by construction.
+//! The table's hash chain is checked and exported by the `audit-chain` tool ([`chain`]).
+
+pub mod chain;
 
 use async_nats::jetstream;
 use async_nats::jetstream::consumer::pull;
@@ -11,9 +14,12 @@ use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::AuditRecord;
+use facepay_store::AuditWrite;
 use facepay_store::Directory;
 use futures::StreamExt;
 use prost::Message;
+use sha2::Digest;
+use sha2::Sha256;
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -79,6 +85,37 @@ pub async fn serve(
     Ok(())
 }
 
+/// The event id a row is stored under: the producer's `event_id`, or, for a producer older
+/// than that field (or one sending an id the table would refuse), `sha256:` and the hex
+/// SHA-256 of the encoded event. The derived id is the same on every redelivery of the same
+/// message, so those are stored once as well.
+pub fn event_id_of(event: &AuditEvent) -> String {
+    let given = &event.event_id;
+    let usable = !given.is_empty()
+        && given.len() <= AuditRecord::MAX_EVENT_ID_LENGTH
+        && given.bytes().all(|byte| byte.is_ascii_graphic());
+
+    if usable {
+        return given.clone();
+    }
+
+    if !given.is_empty() {
+        tracing::warn!(
+            event_id_bytes = given.len(),
+            "audit event id is not usable; an id is derived from the event"
+        );
+    }
+
+    let digest = Sha256::digest(event.encode_to_vec());
+    let hex: String = digest
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+        .map(|nibble| char::from_digit(u32::from(nibble), 16).unwrap_or('0'))
+        .collect();
+
+    format!("sha256:{hex}")
+}
+
 /// Converts an event to a table row. `None` when the event is unusable (no valid request id
 /// or kind): such an event is logged and dropped, never retried forever.
 pub fn to_record(event: &AuditEvent) -> Option<AuditRecord> {
@@ -97,6 +134,7 @@ pub fn to_record(event: &AuditEvent) -> Option<AuditRecord> {
     let text = |value: &str| (!value.is_empty()).then(|| value.to_owned());
 
     Some(AuditRecord {
+        event_id: event_id_of(event),
         request_id,
         kind: kind.to_owned(),
         tenant_id: id(&event.tenant_id),
@@ -177,8 +215,13 @@ pub async fn run(
 
                 if let Some(record) = record {
                     match directory.record_audit(&record).await {
-                        Ok(()) => {
-                            tracing::info!(request_id = %record.request_id, kind = record.kind, "audit event stored");
+                        Ok(AuditWrite::Stored) => {
+                            tracing::info!(request_id = %record.request_id, event_id = record.event_id, kind = record.kind, "audit event stored");
+
+                            let _ = message.ack().await;
+                        }
+                        Ok(AuditWrite::Duplicate) => {
+                            tracing::info!(request_id = %record.request_id, event_id = record.event_id, kind = record.kind, "audit event already stored; acknowledged without a second row");
 
                             let _ = message.ack().await;
                         }
@@ -199,6 +242,7 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
     use facepay_proto::facepay::common::v1::Envelope;
     use facepay_proto::facepay::common::v1::ModelRef;
 
@@ -231,6 +275,49 @@ mod tests {
         assert_eq!(record.model_id.as_deref(), Some("m"));
         assert_eq!(record.latency_ms, Some(120));
         assert!(record.terminal_id.is_none());
+    }
+
+    #[test]
+    fn the_producer_event_id_is_kept() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let mut given = event();
+
+        given.event_id = "0b6b2f0e-6a5c-4f0e-9d1c-1c1d3b6f9a10:payment:settled".to_owned();
+
+        assert_eq!(to_record(&given).unwrap().event_id, given.event_id);
+    }
+
+    #[test]
+    fn an_event_without_an_id_gets_one_derived_from_its_bytes() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let legacy = event();
+        let first = to_record(&legacy).unwrap().event_id;
+        let again = to_record(&legacy.clone()).unwrap().event_id;
+        let other = to_record(&event()).unwrap().event_id;
+
+        assert!(first.starts_with("sha256:"));
+        assert_eq!(first.len(), 7 + 64);
+        assert_eq!(first, again, "a redelivery gets the same id");
+        assert_ne!(first, other, "another event gets another id");
+    }
+
+    #[test]
+    fn an_id_the_table_would_refuse_is_replaced_by_a_derived_one() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for bad in [
+            "a".repeat(201),
+            "with space".to_owned(),
+            "line\nbreak".to_owned(),
+        ] {
+            let mut given = event();
+
+            given.event_id = bad;
+
+            assert!(to_record(&given).unwrap().event_id.starts_with("sha256:"));
+        }
     }
 
     #[test]

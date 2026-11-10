@@ -1,6 +1,7 @@
 //! In-memory [`Directory`] and [`VectorIndex`] for unit tests of the services.
 
 use crate::AuditRecord;
+use crate::AuditWrite;
 use crate::Directory;
 use crate::IndexedPoint;
 use crate::NewTemplate;
@@ -365,10 +366,22 @@ impl Directory for InMemoryDirectory {
     async fn record_audit(
         &self,
         record: &AuditRecord,
-    ) -> Result<(), StoreError> {
-        locked(&self.state)?.audit.push(record.clone());
+    ) -> Result<AuditWrite, StoreError> {
+        record.check()?;
 
-        Ok(())
+        let mut state = locked(&self.state)?;
+
+        if state
+            .audit
+            .iter()
+            .any(|stored| stored.event_id == record.event_id)
+        {
+            return Ok(AuditWrite::Duplicate);
+        }
+
+        state.audit.push(record.clone());
+
+        Ok(AuditWrite::Stored)
     }
 }
 
