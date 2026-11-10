@@ -371,6 +371,19 @@ impl BankService {
             event
         };
 
+        let mut intent = event_for("BANK_ERASURE_REQUESTED");
+
+        Self::attribute(&mut intent, operator);
+
+        if self
+            .audit
+            .required(intent, started, Some("requested"))
+            .await
+            .is_err()
+        {
+            return Err(fail(BankErrorKind::TemporarilyUnavailable));
+        }
+
         if let Err(kind) = self.erase_user(&id, record.user_id).await {
             self.publish(event_for("BANK_ERASURE_FAILED"), started, operator)
                 .await;
@@ -796,8 +809,9 @@ impl BankService {
     /// link is already gone, so a retry would answer `enrollment_not_found` and never be
     /// audited at all.
     ///
-    /// The operator the bank named is appended to the reason as ` op=<id>` (the id's charset
-    /// has no space or `=`, so the form parses back unambiguously). It is not a column: audit
+    /// The operator the bank named is appended to the reason as ` bank_op=<id>` (the id's charset
+    /// has no space or `=`, so the form parses back unambiguously; the name keeps it apart from
+    /// the administrators' ` op=`, which is a different namespace). It is not a column: audit
     /// rows are chained over their existing fields only.
     async fn publish(
         &self,
@@ -805,11 +819,18 @@ impl BankService {
         started: Instant,
         operator: Option<&OperatorId>,
     ) {
-        if let Some(operator) = operator {
-            event.reason = format!("{} op={operator}", event.reason);
-        }
+        Self::attribute(&mut event, operator);
 
         self.audit.durable(event, started, None).await;
+    }
+
+    fn attribute(
+        event: &mut AuditEvent,
+        operator: Option<&OperatorId>,
+    ) {
+        if let Some(operator) = operator {
+            event.reason = format!("{} bank_op={operator}", event.reason);
+        }
     }
 
     async fn deny(
@@ -1118,7 +1139,7 @@ mod tests {
         assert_eq!(stored.len(), 1);
         assert_eq!(
             stored[0].reason,
-            "BANK_ENROLLMENT_INVALID_REQUEST op=teller-17@branch.9"
+            "BANK_ENROLLMENT_INVALID_REQUEST bank_op=teller-17@branch.9"
         );
     }
 
@@ -1237,8 +1258,60 @@ mod tests {
             reasons,
             vec![
                 "BANK_OPERATOR_INVALID".to_owned(),
-                "BANK_ERASURE op=alice".to_owned()
+                "BANK_ERASURE_REQUESTED bank_op=alice".to_owned(),
+                "BANK_ERASURE bank_op=alice".to_owned()
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_erasure_whose_intent_cannot_be_stored_is_refused_and_erases_nothing() {
+        let rig = rig(1);
+        let erased = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&erased);
+
+        rig.registry
+            .bind(
+                rig.tenant,
+                CUSTOMER,
+                Uuid::new_v4(),
+                &Consent {
+                    version: "v1".to_owned(),
+                    granted_at_unix: NOW,
+                },
+            )
+            .await
+            .unwrap();
+        rig.transport.serve(
+            Subject::ERASE.name(),
+            Arc::new(move |_| {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+
+                Box::pin(async {
+                    bytes::Bytes::from(prost::Message::encode_to_vec(&EraseResponse {
+                        outcome: Outcome::Ok as i32,
+                        ..EraseResponse::default()
+                    }))
+                })
+            }),
+        );
+        rig.transport
+            .fail_next_acks(2, facepay_messaging::AckFailure::Refused);
+
+        let refused = rig
+            .service
+            .erase(Uuid::new_v4(), &operator_headers("alice"), CUSTOMER)
+            .await
+            .unwrap_err();
+
+        assert_eq!(refused.kind(), BankErrorKind::TemporarilyUnavailable);
+        assert!(!erased.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(
+            rig.registry
+                .customer(rig.tenant, CUSTOMER)
+                .await
+                .unwrap()
+                .is_some()
         );
     }
 }
