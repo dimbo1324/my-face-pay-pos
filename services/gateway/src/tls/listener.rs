@@ -1,4 +1,6 @@
 use crate::ClientCertFingerprint;
+use crate::metrics::HandshakeFailure;
+use crate::metrics::TlsMetrics;
 use crate::tls::config::TlsEndpoint;
 use crate::tls::config::TlsLimits;
 use crate::tls::connection::TlsConnection;
@@ -14,6 +16,7 @@ use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
+use tokio::sync::TryAcquireError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::task::JoinSet;
@@ -69,7 +72,9 @@ impl TlsListener {
         let accepting = AcceptLoop {
             tcp,
             connections: Arc::new(Semaphore::new(endpoint.limits.max_connections)),
+            metrics: endpoint.metrics.clone(),
             handshaker: Arc::new(Handshaker {
+                metrics: endpoint.metrics,
                 acceptor: TlsAcceptor::from(endpoint.server),
                 limits: endpoint.limits,
                 client_certificate_required: endpoint.client_certificate_required,
@@ -125,6 +130,7 @@ impl Listener for TlsListener {
 struct AcceptLoop {
     tcp: TcpListener,
     connections: Arc<Semaphore>,
+    metrics: TlsMetrics,
     handshaker: Arc<Handshaker>,
 }
 
@@ -137,8 +143,18 @@ impl AcceptLoop {
         loop {
             while running.try_join_next().is_some() {}
 
-            let Ok(slot) = Arc::clone(&self.connections).acquire_owned().await else {
-                return;
+            let slot = match Arc::clone(&self.connections).try_acquire_owned() {
+                Ok(slot) => slot,
+                Err(TryAcquireError::NoPermits) => {
+                    self.metrics.connection_cap_reached();
+
+                    let Ok(slot) = Arc::clone(&self.connections).acquire_owned().await else {
+                        return;
+                    };
+
+                    slot
+                }
+                Err(TryAcquireError::Closed) => return,
             };
 
             match self.tcp.accept().await {
@@ -175,6 +191,7 @@ struct Handshaker {
     handshakes: Semaphore,
     failures: AtomicU64,
     verified: mpsc::Sender<(TlsConnection, TlsPeer)>,
+    metrics: TlsMetrics,
 }
 
 impl Handshaker {
@@ -199,9 +216,13 @@ impl Handshaker {
         .await;
         let stream = match handshake {
             Ok(Some(Ok(stream))) => stream,
-            Ok(Some(Err(error))) => return self.failed(remote, &error.to_string()),
+            Ok(Some(Err(error))) => {
+                return self.failed(remote, HandshakeFailure::Error, &error.to_string());
+            }
             Ok(None) => return,
-            Err(_) => return self.failed(remote, "the handshake timed out"),
+            Err(_) => {
+                return self.failed(remote, HandshakeFailure::Timeout, "the handshake timed out");
+            }
         };
         let certificate = stream
             .get_ref()
@@ -211,7 +232,11 @@ impl Handshaker {
             .map(|der| ClientCertFingerprint::from_certificate_der(der.as_ref()));
 
         if self.client_certificate_required && certificate.is_none() {
-            return self.failed(remote, "no client certificate after the handshake");
+            return self.failed(
+                remote,
+                HandshakeFailure::NoClientCertificate,
+                "no client certificate after the handshake",
+            );
         }
 
         let connection = TlsConnection::new(
@@ -219,6 +244,7 @@ impl Handshaker {
             self.limits.idle_timeout,
             self.limits.max_connection_age,
             slot,
+            self.metrics.clone(),
         );
         let peer = TlsPeer {
             address: remote,
@@ -235,8 +261,11 @@ impl Handshaker {
     fn failed(
         &self,
         remote: SocketAddr,
+        failure: HandshakeFailure,
         reason: &str,
     ) {
+        self.metrics.handshake_failed(failure);
+
         let total = self.failures.fetch_add(1, Ordering::Relaxed) + 1;
 
         tracing::debug!(%remote, reason, "TLS handshake failed");

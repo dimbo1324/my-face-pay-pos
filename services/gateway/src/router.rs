@@ -1,5 +1,7 @@
 use crate::GatewayService;
 use crate::api::HealthJson;
+use crate::metrics::GatewayMetrics;
+use crate::metrics::Route;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use crate::service::ClientCertFingerprint;
@@ -8,10 +10,12 @@ use axum::Json;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Path;
+use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
+use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::delete;
@@ -33,6 +37,7 @@ type Fingerprint = Option<Extension<ClientCertFingerprint>>;
 /// refused.
 pub fn router(service: Arc<GatewayService>) -> Router {
     let request_timeout = service.request_timeout();
+    let metrics = service.metrics.clone();
 
     Router::new()
         .route("/api/v1/identifications", post(identify))
@@ -46,6 +51,23 @@ pub fn router(service: Arc<GatewayService>) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             request_timeout,
         ))
+        .layer(axum::middleware::from_fn_with_state(metrics, observe))
+}
+
+/// Counts every request by route and status class and records its latency, outside the
+/// request timeout so a 408 is seen. Only the route name is a label, never a path parameter.
+async fn observe(
+    State(metrics): State<GatewayMetrics>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let route = Route::of(request.uri().path());
+    let started = std::time::Instant::now();
+    let response = next.run(request).await;
+
+    metrics.request_finished(route, response.status().as_u16(), started.elapsed());
+
+    response
 }
 
 /// Adds a fixed client certificate fingerprint to every request. For development and

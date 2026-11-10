@@ -1,3 +1,5 @@
+use crate::metrics::ConnectionClose;
+use crate::metrics::TlsMetrics;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
@@ -24,6 +26,8 @@ pub struct TlsConnection {
     idle_timeout: Duration,
     expired: Pin<Box<Sleep>>,
     _slot: OwnedSemaphorePermit,
+    metrics: TlsMetrics,
+    closed: bool,
 }
 
 impl TlsConnection {
@@ -32,14 +36,33 @@ impl TlsConnection {
         idle_timeout: Duration,
         max_age: Duration,
         slot: OwnedSemaphorePermit,
+        metrics: TlsMetrics,
     ) -> Self {
+        metrics.connection_opened();
+
         Self {
             stream,
             idle: Box::pin(tokio::time::sleep(idle_timeout)),
             idle_timeout,
             expired: Box::pin(tokio::time::sleep(max_age)),
             _slot: slot,
+            metrics,
+            closed: false,
         }
+    }
+
+    /// Counts the first time this connection is cut by a limit; later failing polls of the
+    /// same connection are the same close.
+    fn cut(
+        &mut self,
+        close: ConnectionClose,
+    ) -> io::Error {
+        if !self.closed {
+            self.closed = true;
+            self.metrics.connection_closed(close);
+        }
+
+        io::ErrorKind::TimedOut.into()
     }
 
     /// Passes a finished operation on, restarting the idle clock when it made progress. Past
@@ -51,7 +74,7 @@ impl TlsConnection {
         poll: Poll<io::Result<T>>,
     ) -> Poll<io::Result<T>> {
         if self.expired.as_mut().poll(context).is_ready() {
-            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+            return Poll::Ready(Err(self.cut(ConnectionClose::MaxAge)));
         }
 
         match poll {
@@ -63,10 +86,16 @@ impl TlsConnection {
                 Poll::Ready(result)
             }
             Poll::Pending => match self.idle.as_mut().poll(context) {
-                Poll::Ready(()) => Poll::Ready(Err(io::ErrorKind::TimedOut.into())),
+                Poll::Ready(()) => Poll::Ready(Err(self.cut(ConnectionClose::Idle))),
                 Poll::Pending => Poll::Pending,
             },
         }
+    }
+}
+
+impl Drop for TlsConnection {
+    fn drop(&mut self) {
+        self.metrics.connection_released();
     }
 }
 
