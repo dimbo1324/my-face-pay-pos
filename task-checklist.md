@@ -24,8 +24,8 @@ merges into feat/s11-ops-and-audit. `+` done, `-` not done or partly done (with 
 
 [+] Security review of the combined diff, fixes (one High and four Medium findings; M3 stored-row comparison and the M4 enrollment intent are not done, see threat-model 7.9)
 [+] Docs: overview, threat model, contracts, secure deployment, ROADMAP S11 status
-[ ] cargo xtask gate
-[ ] Merge into main
+[+] cargo xtask gate: all stages PASS on 2026-11-10T02:32:37Z (313 Rust tests including the Docker ones)
+[+] Merge into main and push (owner: merge into main and push, last commit is the current project, 2026-11-09)
 
 ## Not done or not verified
 
