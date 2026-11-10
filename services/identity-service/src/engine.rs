@@ -1,4 +1,6 @@
 use crate::SERVICE;
+use crate::metrics::IdentityMetrics;
+use crate::metrics::Operation;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Envelope;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
@@ -24,6 +26,7 @@ use facepay_store::VectorIndex;
 use facepay_store::collection_name;
 use serde::Deserialize;
 use std::sync::Arc;
+use std::time::Instant;
 use uuid::Uuid;
 
 /// The model this deployment accepts, and the decision thresholds. Thresholds come from a
@@ -67,6 +70,7 @@ pub struct IdentityEngine {
     directory: Arc<dyn Directory>,
     index: Arc<dyn VectorIndex>,
     config: IdentityConfig,
+    metrics: IdentityMetrics,
 }
 
 impl std::fmt::Debug for IdentityEngine {
@@ -99,7 +103,18 @@ impl IdentityEngine {
             directory,
             index,
             config,
+            metrics: IdentityMetrics::detached(),
         }
+    }
+
+    /// Records the latency and the outcome of every identification and enrollment.
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        metrics: IdentityMetrics,
+    ) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// Creates the collection of the accepted model, so searches never meet a missing one.
@@ -111,6 +126,23 @@ impl IdentityEngine {
 
     #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
     pub async fn identify(
+        &self,
+        request: IdentifyRequest,
+    ) -> IdentifyResponse {
+        let started = Instant::now();
+        let response = self.decide_identity(request).await;
+
+        self.metrics.answered(
+            Operation::Identify,
+            response.outcome,
+            response.decision,
+            started.elapsed(),
+        );
+
+        response
+    }
+
+    async fn decide_identity(
         &self,
         request: IdentifyRequest,
     ) -> IdentifyResponse {
@@ -216,6 +248,23 @@ impl IdentityEngine {
 
     #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
     pub async fn enroll(
+        &self,
+        request: EnrollRequest,
+    ) -> EnrollResponse {
+        let started = Instant::now();
+        let response = self.register(request).await;
+
+        self.metrics.answered(
+            Operation::Enroll,
+            response.outcome,
+            response.refusal,
+            started.elapsed(),
+        );
+
+        response
+    }
+
+    async fn register(
         &self,
         request: EnrollRequest,
     ) -> EnrollResponse {

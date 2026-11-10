@@ -10,6 +10,7 @@ mod align;
 mod detector;
 mod engine;
 mod liveness;
+mod metrics;
 mod models;
 mod onnx;
 mod photo;
@@ -31,6 +32,7 @@ use facepay_proto::facepay::biometrics::v1::ExtractResponse;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Outcome;
 pub use liveness::UndecidedLiveness;
+pub use metrics::WorkerMetrics;
 pub use models::Detection;
 pub use models::Detector;
 pub use models::Embedder;
@@ -162,9 +164,11 @@ impl ServiceConfig {
 }
 
 /// Loads and verifies both models, connects NATS and answers extraction requests until
-/// `shutdown`. A missing file, a wrong checksum or a wrong dimension stops the start.
+/// `shutdown`. A missing file, a wrong checksum or a wrong dimension stops the start. Metrics
+/// go to `registry`, served on the internal health listener.
 pub async fn run(
     config: ServiceConfig,
+    registry: facepay_platform::MetricsRegistry,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     config.validate()?;
@@ -207,7 +211,8 @@ pub async fn run(
         .with_photo_queue(
             config.max_waiting_photos,
             std::time::Duration::from_millis(config.photo_queue_timeout_ms),
-        ),
+        )
+        .with_metrics(WorkerMetrics::new(&registry)),
     );
     let client = facepay_messaging::connect_with(
         facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
@@ -220,7 +225,8 @@ pub async fn run(
 
     config.check_nats_payload(client.server_info().max_payload)?;
 
-    let transport = facepay_messaging::NatsTransport::new(client);
+    let transport = facepay_messaging::NatsTransport::new(client)
+        .with_metrics(facepay_messaging::DispatcherMetrics::new(&registry));
 
     for (subject, handler) in handlers(engine) {
         transport.serve(subject.name(), handler).await?;

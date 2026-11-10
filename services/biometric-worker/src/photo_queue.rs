@@ -1,3 +1,4 @@
+use facepay_platform::metrics::Gauge;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -33,14 +34,16 @@ pub(crate) struct PhotoQueue {
     waiting: AtomicUsize,
     max_waiting: usize,
     timeout: Duration,
+    depth: Gauge,
 }
 
 /// Counts one photo as waiting for as long as it lives.
-struct Waiting<'a>(&'a AtomicUsize);
+struct Waiting<'a>(&'a AtomicUsize, &'a Gauge);
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
+        self.1.dec();
     }
 }
 
@@ -55,7 +58,17 @@ impl PhotoQueue {
             waiting: AtomicUsize::new(0),
             max_waiting,
             timeout,
+            depth: Gauge::default(),
         }
+    }
+
+    /// Mirrors the number of waiting photos into `depth`.
+    pub(crate) fn with_depth(
+        mut self,
+        depth: Gauge,
+    ) -> Self {
+        self.depth = depth;
+        self
     }
 
     /// The same slots with another waiting line.
@@ -80,7 +93,10 @@ impl PhotoQueue {
         }
 
         let place = self.waiting.fetch_add(1, Ordering::SeqCst);
-        let _waiting = Waiting(&self.waiting);
+
+        self.depth.inc();
+
+        let _waiting = Waiting(&self.waiting, &self.depth);
 
         if place >= self.max_waiting {
             tracing::warn!(waiting = place, "photo queue is full; the photo is refused");
