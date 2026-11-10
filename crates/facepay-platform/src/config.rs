@@ -200,4 +200,46 @@ mod tests {
             Ok(())
         });
     }
+
+    #[derive(serde::Deserialize)]
+    struct Operators {
+        admin: AdminBlock,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct AdminBlock {
+        bind_address: String,
+        operators: Vec<OperatorLine>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct OperatorLine {
+        id: String,
+        fingerprint: String,
+    }
+
+    #[test]
+    #[expect(
+        clippy::result_large_err,
+        reason = "figment::Jail fixes the closure error type"
+    )]
+    fn a_list_of_tables_can_be_given_as_one_environment_variable() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("FACEPAY_GATEWAY__ADMIN__BIND_ADDRESS", "127.0.0.1:8444");
+            jail.set_env(
+                "FACEPAY_GATEWAY__ADMIN__OPERATORS",
+                r#"[{id = "alice", fingerprint = "aa"}, {id = "bob.k", fingerprint = "bb"}]"#,
+            );
+
+            let config: Operators =
+                load_service_config("gateway").map_err(|error| error.to_string())?;
+
+            assert_eq!(config.admin.bind_address, "127.0.0.1:8444");
+            assert_eq!(config.admin.operators.len(), 2);
+            assert_eq!(config.admin.operators[1].id, "bob.k");
+            assert_eq!(config.admin.operators[1].fingerprint, "bb");
+
+            Ok(())
+        });
+    }
 }

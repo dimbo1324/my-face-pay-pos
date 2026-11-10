@@ -1,0 +1,367 @@
+openapi: 3.1.0
+info:
+  title: FacePay Admin API
+  version: 1.0.0
+  summary: Administration of terminals by registered operators, on a listener of its own.
+  description: |
+    Operators register, list, block, unblock and revoke the terminals of a tenant. This is a
+    separate route group on a **separate listener** with its own server certificate: terminals
+    cannot reach `/admin/v1`, and administrators cannot reach `/api/v1` or `/bank/v1`.
+
+    **Authentication.** Mutual TLS against a dedicated admin CA (`cargo xtask pki admin`). A
+    certificate signed by the terminal CA or the service CA fails the TLS handshake. The
+    operator is the one registered in the gateway's `admin.operators` for the SHA-256
+    fingerprint of the verified client certificate; a valid admin-CA certificate with no
+    registered operator is refused with `403 operator_unknown`. No header names an operator:
+    anything such a header says is ignored.
+
+    **Audit.** Every call stores an audit event (kind `TERMINAL_ADMIN`) with the operator id,
+    the tenant, the terminal and the first 12 hexadecimal characters of its fingerprint before
+    it acts. If that event cannot be stored the call is refused with `503` and nothing changes.
+    The result is stored afterwards. Refusals are `ACCESS_DENIED` events.
+
+    **Terminal states.** `active`, `blocked`, `revoked`. `block` moves active to blocked,
+    `unblock` blocked to active, `revoke` either to revoked. Revocation is permanent: the
+    database refuses every later change of a revoked terminal, so it can never be unblocked.
+    A terminal's tenant, certificate fingerprint and creation time can never be changed. A
+    blocked or revoked terminal is refused on its very next request.
+
+    **Limits.** Request bodies are at most 4 KiB; each operator may make a configured number
+    of requests per minute (default 60); a request is cut off after the configured request
+    timeout. Every response carries a server-generated `X-Request-Id` that also appears in the
+    audit trail.
+
+    Every error is an RFC 9457 problem document with a stable `code`.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://admin-gateway.facepay.example:8444
+    description: Placeholder; real hosts and ports come from deployment configuration.
+security:
+  - clientCertificate: []
+tags:
+  - name: Terminals
+paths:
+  /admin/v1/tenants/{tenantId}/terminals:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      tags: [Terminals]
+      operationId: registerTerminal
+      summary: Register a terminal.
+      description: |
+        The fingerprint is the SHA-256 of the terminal's DER client certificate as 64 lower-case
+        hexadecimal characters, exactly as `cargo xtask pki terminal <id>` prints it. The terminal
+        starts `active`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterTerminal"
+      responses:
+        "201":
+          description: The terminal is registered.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Terminal"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          description: The tenant does not exist (`not_found`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The fingerprint is already registered (`duplicate_fingerprint`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+    get:
+      tags: [Terminals]
+      operationId: listTerminals
+      summary: List the terminals of a tenant.
+      description: Oldest first, at most 1000.
+      responses:
+        "200":
+          description: The terminals of the tenant.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerminalList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/terminals/{terminalId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/TerminalId"
+    get:
+      tags: [Terminals]
+      operationId: getTerminal
+      summary: Read one terminal.
+      responses:
+        "200":
+          description: The terminal.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Terminal"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/terminals/{terminalId}/block:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/TerminalId"
+    post:
+      tags: [Terminals]
+      operationId: blockTerminal
+      summary: Block an active terminal.
+      description: The terminal is refused on its very next request. It can be unblocked.
+      responses:
+        "200":
+          description: The terminal, now `blocked`.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Terminal"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: The terminal is not `active` (`invalid_transition`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/terminals/{terminalId}/unblock:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/TerminalId"
+    post:
+      tags: [Terminals]
+      operationId: unblockTerminal
+      summary: Unblock a blocked terminal.
+      description: A revoked terminal can never be unblocked (`409 invalid_transition`).
+      responses:
+        "200":
+          description: The terminal, now `active`.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Terminal"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: The terminal is not `blocked` (`invalid_transition`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/terminals/{terminalId}/revoke:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/TerminalId"
+    post:
+      tags: [Terminals]
+      operationId: revokeTerminal
+      summary: Revoke a terminal permanently.
+      description: |
+        Irreversible. The terminal is refused on its next request and the database refuses every
+        later change of its row. Replace the device with a new certificate and a new registration.
+      responses:
+        "200":
+          description: The terminal, now `revoked`.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Terminal"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: The terminal is already `revoked` (`invalid_transition`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+components:
+  securitySchemes:
+    clientCertificate:
+      type: mutualTLS
+      description: |
+        A client certificate issued by the admin CA (`cargo xtask pki admin <operator-id>`) and
+        registered in the gateway's `admin.operators`.
+  headers:
+    RequestId:
+      description: The request id the gateway generated; it appears in the audit trail.
+      schema:
+        type: string
+        format: uuid
+  parameters:
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TerminalId:
+      name: terminalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Problem:
+      description: |
+        An error. `400 invalid_request`, `401 unauthenticated`, `403 operator_unknown`,
+        `404 not_found`, `429 rate_limited` (with `Retry-After`), `503 temporarily_unavailable`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    RegisterTerminal:
+      type: object
+      additionalProperties: false
+      required: [name, certificateFingerprint]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: A label for people, without control characters.
+        certificateFingerprint:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: SHA-256 of the DER client certificate, lower-case hexadecimal.
+        canEnroll:
+          type: boolean
+          default: false
+          description: May the terminal enrol and erase the users it created (threat model C8).
+    Terminal:
+      type: object
+      required:
+        [id, tenantId, name, certificateFingerprint, status, canEnroll, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        certificateFingerprint:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        status:
+          type: string
+          enum: [active, blocked, revoked]
+        canEnroll:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC 3339, UTC.
+    TerminalList:
+      type: object
+      required: [terminals]
+      properties:
+        terminals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Terminal"
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - unauthenticated
+            - operator_unknown
+            - not_found
+            - duplicate_fingerprint
+            - invalid_transition
+            - rate_limited
+            - temporarily_unavailable
+        requestId:
+          type: string
+          format: uuid
+        retryAfterSeconds:
+          type: integer

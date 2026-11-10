@@ -115,6 +115,46 @@ open the terminal port. The gateway's `tls.client_ca_file` must be `terminal-ca.
   ([terminal-dev-certificate](terminal-dev-certificate.md)) and its new fingerprint in
   `terminals.certificate_fingerprint`, because the fingerprint changes.
 
+### The admin listener
+
+The gateway can serve an administration API for terminals (`/admin/v1`, contract
+`contracts/openapi/admin-v1.yaml`). It is **off unless** `ADMIN__BIND_ADDRESS` is set, and it
+is a third listener with its own socket, server certificate and client CA: it never shares the
+terminal or bank port or router. Mutual TLS with the admin CA is mandatory.
+
+| Variable (`FACEPAY_GATEWAY__` prefix)                         | Meaning                                                                                                                                                                          |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN__BIND_ADDRESS`                                         | address of the admin listener; must differ from the terminal and bank addresses; bind it to a management network only                                                            |
+| `ADMIN__TLS__CERT_FILE`, `..__KEY_FILE`, `..__CLIENT_CA_FILE` | server certificate, key and the **admin CA** (`out/pki/admin-ca.crt`); the same limits as the terminal listener (`..__MAX_CONNECTIONS`, `..__MAX_CONNECTION_SECONDS`, ...) apply |
+| `ADMIN__OPERATORS`                                            | the registered operators, `[{id = "alice", fingerprint = "<sha256 hex>"}]` (a TOML list, or this inline form in the environment)                                                 |
+| `ADMIN__RATE_LIMIT_PER_MINUTE`                                | requests per operator per minute; default 60                                                                                                                                     |
+| `ADMIN__REQUEST_TIMEOUT_SECONDS`                              | total time of one request; default 60, 5 to 600                                                                                                                                  |
+| `BANK__REQUIRE_OPERATOR_ID`                                   | `true`: bank enrollments and erasures without `X-Operator-Id` are refused; default `false` (the header is optional in bank-v1)                                                   |
+
+The gateway does not start when: the client CA is missing, has the same content as the
+terminal or bank client CA, or the address equals theirs; the operator list is empty,
+malformed or has a duplicate; a limit is out of range. The compose overlays do not enable the
+listener; mount the certificates and set the variables in your own overlay.
+
+Operator procedures:
+
+- **Admit an operator.** `cargo xtask pki admin <id>`; give them the `.p12` and its password
+  over a separate channel; add the printed entry to `ADMIN__OPERATORS`; restart the gateway.
+- **Remove an operator.** Delete the entry and restart. The audit trail keeps the id.
+- **Register a terminal.** `cargo xtask pki terminal <id>`, then `POST` the fingerprint, a
+  label and `canEnroll` to the tenant's terminals. A mistyped fingerprint creates a terminal
+  nobody can use; block or revoke it, because identity fields cannot be edited.
+- **Lose a terminal.** `block` stops it on its next request (the gateway looks the terminal
+  up in PostgreSQL on every request and caches nothing); `unblock` restores it. `revoke` is
+  permanent: the database refuses every later change of that row, so replace the device with a
+  new certificate and a new registration.
+- **Audit.** Every admin call stores an event before it acts (kind `TERMINAL_ADMIN`, reason
+  `TERMINAL_<ACTION>_REQUESTED op=<operator> terminal=<id> fp=<12 hex>`); if the event cannot
+  be stored the call fails with 503 and nothing changed. The result follows as
+  `..._DONE` or `..._FAILED_<CODE>`. Unknown certificates, malformed requests, rate limits and
+  unknown targets are `ACCESS_DENIED` events (`ADMIN_OPERATOR_UNKNOWN`, `ADMIN_INVALID_REQUEST`,
+  `ADMIN_RATE_LIMITED`, `ADMIN_TERMINAL_NOT_FOUND`).
+
 ## Variables
 
 Add to `.env` (never commit it). Shell-style single quotes keep `$` in bcrypt hashes intact.
@@ -250,18 +290,29 @@ mounted into the postgres container (`FACEPAY_DB_<ROLE>_PASSWORD_FILE`): no supe
 createdb, createrole, replication or RLS bypass. It also makes `facepay_migrator` the owner
 of the database and revokes `PUBLIC` connect.
 
-| Role               | Used by                  | Privileges                                                                                        |
-| ------------------ | ------------------------ | ------------------------------------------------------------------------------------------------- |
-| `facepay_migrator` | `cargo xtask db-migrate` | owns the database and every table; applies migrations; no service uses it                         |
-| `facepay_identity` | identity-service         | `tenants` SELECT; `users`, `templates` SELECT and INSERT; UPDATE of status and erasure columns    |
-| `facepay_audit`    | audit-service            | INSERT on `audit_events` only; it cannot read the trail                                           |
-| `facepay_gateway`  | gateway                  | SELECT of the needed `terminals` and `users` columns; `bank_customers`; `consents`                |
-| `facepay_payments` | payment-adapter          | `payments` SELECT and INSERT; UPDATE of status, reason, processor reference and reconcile columns |
+| Role               | Used by                  | Privileges                                                                                                                                         |
+| ------------------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `facepay_migrator` | `cargo xtask db-migrate` | owns the database and every table; applies migrations; no service uses it                                                                          |
+| `facepay_identity` | identity-service         | `tenants` SELECT; `users`, `templates` SELECT and INSERT; UPDATE of status and erasure columns                                                     |
+| `facepay_audit`    | audit-service            | INSERT on `audit_events` only; it cannot read the trail                                                                                            |
+| `facepay_gateway`  | gateway                  | `terminals`: SELECT of eight columns, INSERT of four, UPDATE of `status` (admin API); `users` SELECT of four columns; `bank_customers`; `consents` |
+| `facepay_payments` | payment-adapter          | `payments` SELECT and INSERT; UPDATE of status, reason, processor reference and reconcile columns                                                  |
 
 No role has DELETE on `users`, `templates`, `terminals`, `tenants`, `audit_events` or
 `payments`, nor TRUNCATE, TRIGGER or any DDL. The table privileges are not in the script but in
 the function `facepay_grant_service_roles()` (migration `20261109100000_service_roles`,
-redefined by `20261109120000_reconciler_role_grants`), which grants only to roles that exist.
+redefined by `20261109120000_reconciler_role_grants` and `20261109150100_terminal_admin`),
+which grants only to roles that exist.
+
+The admin API runs inside the gateway process under the gateway's role, so that role holds the
+column-level privileges the API needs on `terminals`: INSERT of `tenant_id`, `name`,
+`certificate_fingerprint`, `can_enroll` (the status starts `active` by default and cannot be
+chosen), UPDATE of `status` alone, SELECT of the columns the API shows. It cannot change the
+name, tenant, fingerprint or `can_enroll` of an existing terminal, and the identity, audit and
+payments roles gain nothing. A separate role for the admin listener would need a second
+connection pool and secret for three statements; the trade was judged not worth it while the
+database enforces the rules in the `terminals_guard` trigger whoever writes (see "The admin
+listener"). Revisit if the admin plane grows beyond terminals.
 A migration that adds a table or a column a service uses must replace the function and call it
 again.
 
@@ -390,6 +441,12 @@ file gateway): the tool cannot enforce that itself. Schedule `export` often enou
 unexported tail is acceptable, and `verify` after it.
 
 ## What is still insecure
+
+- The admin API has no roles: every registered operator can register, block, unblock and
+  revoke terminals of every tenant. Operators are a static list read at startup; there is no
+  online revocation of an administrator certificate and no two-person rule. A compromised admin
+  certificate can register a rogue terminal; the audit trail names the operator, it does not
+  prevent the act.
 
 - Health endpoints (`/health/live`, `/health/ready`) of all services are plain HTTP on port
   8080 inside the network; the overlay publishes them on `127.0.0.1` only. The NATS

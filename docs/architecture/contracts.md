@@ -164,8 +164,56 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
   template is no longer active in PostgreSQL, even while its removal is pending.
 - Fail closed: the server liveness model is not cleared yet, so every enrollment is refused
   with `422 liveness` until one exists.
+- Operator attribution: enrollments and erasures may carry `X-Operator-Id`, the bank's own
+  identifier of the employee who acted (`[A-Za-z0-9._@-]{1,64}`). It is checked after the API
+  key and recorded at the end of the audit reason as ` op=<id>` (for example
+  `BANK_ENROLLMENT op=teller-17`, `BANK_ERASURE op=teller-17`); it is never a column and never
+  logged at `info`. The header is **optional** in bank-v1: making it required would break the
+  existing partner integration, so `bank.require_operator_id` turns the requirement on per
+  deployment (a request without it is refused with `invalid_request`). A malformed value or
+  more than one value is always `invalid_request`; a refused erasure is audited as
+  `ACCESS_DENIED` `BANK_OPERATOR_INVALID`. The platform does not verify the id: it is the
+  bank's claim, attested only by the partner API key, and the platform trusts the bank to
+  identify its operators truthfully.
 - The `demo` feature of the gateway (debug builds only, never in an image) serves the bank
-  demo page at `GET /demo/bank` on the same origin, without CORS.
+  demo page at `GET /demo/bank` on the same origin, without CORS; the page has an optional
+  operator id field that is sent as `X-Operator-Id`.
+
+## Admin API
+
+Terminals are registered and controlled through `contracts/openapi/admin-v1.yaml`: routes
+`/admin/v1/tenants/{tenantId}/terminals` (register, list), `.../{terminalId}` (read) and
+`.../{terminalId}/block|unblock|revoke`. It is a fourth route group on a **separate
+listener** (`FACEPAY_GATEWAY__ADMIN__*`, off unless configured) with its own server
+certificate and mutual TLS against a dedicated admin CA; the terminal and bank routers do not
+contain it and it contains theirs nowhere ([secure-deployment](secure-deployment.md), [pki](pki.md)).
+
+- Identity: the operator is the one registered in `admin.operators` for the SHA-256
+  fingerprint of the verified client certificate. No header names an operator (a spoofed
+  `X-Operator-Id` is ignored); a certificate without a registered operator gets `403
+  operator_unknown`. Every response carries a server-minted `X-Request-Id`.
+- Registration takes a label, the certificate fingerprint exactly as `cargo xtask pki
+  terminal` prints it, and `canEnroll`; it exposes nothing the schema lacks (no `can_pay`
+  column exists). The tenant is in the path; a terminal id of another tenant is `404`.
+- States: `active`, `blocked` (stored as `suspended`), `revoked`. block: active to blocked;
+  unblock: blocked to active; revoke: either to revoked, permanent: the `terminals_guard`
+  trigger refuses every change of a revoked row and any change of the id, tenant, fingerprint
+  or creation time of any row. A wrong transition is `409 invalid_transition`, a repeated
+  fingerprint `409 duplicate_fingerprint`.
+- A blocked or revoked terminal is refused by its very next request: the terminal API looks
+  the terminal up in PostgreSQL on every request and keeps no cache.
+- Audit (kind `EVENT_KIND_TERMINAL_ADMIN`, additive to `audit.v1`): every call stores its
+  intent first (fail-closed: if the event cannot be stored the call returns `503` and nothing
+  changes), then a durable result event. The reason is
+  `TERMINAL_<REGISTER|LIST|SHOW|BLOCK|UNBLOCK|REVOKE>_<REQUESTED|DONE|FAILED_<CODE>>
+  op=<operator> [terminal=<uuid>] [fp=<first 12 hex of the fingerprint>]`. Refusals are
+  `ACCESS_DENIED` events: `ADMIN_OPERATOR_UNKNOWN fp=..`, `ADMIN_INVALID_REQUEST op=..`,
+  `ADMIN_RATE_LIMITED op=..`, `ADMIN_TERMINAL_NOT_FOUND op=.. terminal=..`.
+- Limits: 4 KiB request body, per-operator rate limit, `request_timeout_seconds`, and the TLS
+  maximum connection age and idle timeout of the listener.
+- Errors are RFC 9457 problems with codes `invalid_request` (400), `unauthenticated` (401),
+  `operator_unknown` (403), `not_found` (404), `duplicate_fingerprint`, `invalid_transition`
+  (409), `rate_limited` (429), `temporarily_unavailable` (503).
 
 ## NATS
 
