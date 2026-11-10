@@ -110,7 +110,8 @@ first); then `./gradlew assembleDebug`, then install
 
 Backups need `FACEPAY_BACKUP_AGE_RECIPIENTS` (an age public key) in `.env`; the private key is
 kept offline and given only to `cargo xtask restore --identity <file>`.
-`docker compose --profile backup up -d` takes one every day. Details:
+`docker compose --profile backup up -d` takes one every day (the secure overlay uses a read-only
+database role; the restore runs as the separate `restore` service with the owner). Details:
 [backup and restore](docs/architecture/backup-restore.md).
 
 ## Working with AI assistants

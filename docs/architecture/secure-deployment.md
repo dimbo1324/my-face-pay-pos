@@ -160,25 +160,26 @@ Operator procedures:
 Add to `.env` (never commit it). Shell-style single quotes keep `$` in bcrypt hashes intact.
 `deploy/secure.env.example` lists the ones below with placeholders.
 
-| Variable                                                                                                                          | Meaning                                                                                            |
-| --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD_MIGRATOR`, `..._IDENTITY`, `..._AUDIT`, `..._GATEWAY`, `..._PAYMENTS`                                          | passwords of the five PostgreSQL roles (random hex: `openssl rand -hex 32`)                        |
-| `NATS_PASSWORD_GATEWAY`, `NATS_PASSWORD_IDENTITY`, `NATS_PASSWORD_WORKER`, `NATS_PASSWORD_AUDIT`, `NATS_PASSWORD_PAYMENT_ADAPTER` | plain passwords the services log in with                                                           |
-| `NATS_PASSWORD_HASH_GATEWAY`, `..._IDENTITY`, `..._WORKER`, `..._AUDIT`, `..._PAYMENT_ADAPTER`                                    | bcrypt hashes of the same passwords, read by the NATS server: `nats server passwd -p '<password>'` |
-| `QDRANT_API_KEY`                                                                                                                  | API key of Qdrant and of identity-service (at least 32 random characters)                          |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                                               | as in the base stand; the bootstrap account is reachable only through the local socket             |
-| `FACEPAY_ENROLLMENT_DIGEST_KEY`                                                                                                   | gateway digest key, base64 of at least 32 random bytes (`openssl rand -base64 32`); required       |
-| `FACEPAY_TERMINAL_CA_FILE`                                                                                                        | optional: CA that signs terminal certificates; default `./out/pki/terminal-ca.crt`, never `ca.crt` |
-| `FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE`, `..._TIMESTAMP_WINDOW_SECONDS`, `..._PAYMENT_TIMEOUT_MS`                                 | optional gateway tuning (defaults 60, 60, 30000)                                                   |
-| `FACEPAY_BANK_TENANT_ID`, `FACEPAY_BANK_API_KEY`                                                                                  | bank overlay only: an existing tenant, and 256 random bits as 64 hex characters                    |
-| `FACEPAY_BANK_RATE_LIMIT_PER_MINUTE`, `..._MAX_PHOTO_BYTES`, `..._WORKER_MAX_PHOTO_BYTES`, `..._MAX_CONCURRENT_REQUESTS`          | optional bank-channel tuning                                                                       |
-| `FACEPAY_BACKUP_AGE_RECIPIENTS`                                                                                                   | profile `backup`: age PUBLIC keys the backups are encrypted to; the private key stays offline      |
-| `FACEPAY_BACKUP_HOST_DIR`, `..._INTERVAL_SECONDS`, `..._KEEP_COUNT`, `..._MAX_AGE_DAYS`, `..._PRUNE`                              | profile `backup`: destination, schedule and retention (optional, see backup-restore.md)            |
+| Variable                                                                                                                          | Meaning                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD_MIGRATOR`, `..._IDENTITY`, `..._AUDIT`, `..._GATEWAY`, `..._PAYMENTS`, `..._BACKUP`                            | passwords of the six PostgreSQL roles (random hex: `openssl rand -hex 32`); `..._BACKUP` is read-only |
+| `NATS_PASSWORD_GATEWAY`, `NATS_PASSWORD_IDENTITY`, `NATS_PASSWORD_WORKER`, `NATS_PASSWORD_AUDIT`, `NATS_PASSWORD_PAYMENT_ADAPTER` | plain passwords the services log in with                                                              |
+| `NATS_PASSWORD_HASH_GATEWAY`, `..._IDENTITY`, `..._WORKER`, `..._AUDIT`, `..._PAYMENT_ADAPTER`                                    | bcrypt hashes of the same passwords, read by the NATS server: `nats server passwd -p '<password>'`    |
+| `QDRANT_API_KEY`                                                                                                                  | API key of Qdrant and of identity-service (at least 32 random characters)                             |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                                               | as in the base stand; the bootstrap account is reachable only through the local socket                |
+| `FACEPAY_ENROLLMENT_DIGEST_KEY`                                                                                                   | gateway digest key, base64 of at least 32 random bytes (`openssl rand -base64 32`); required          |
+| `FACEPAY_TERMINAL_CA_FILE`                                                                                                        | optional: CA that signs terminal certificates; default `./out/pki/terminal-ca.crt`, never `ca.crt`    |
+| `FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE`, `..._TIMESTAMP_WINDOW_SECONDS`, `..._PAYMENT_TIMEOUT_MS`                                 | optional gateway tuning (defaults 60, 60, 30000)                                                      |
+| `FACEPAY_BANK_TENANT_ID`, `FACEPAY_BANK_API_KEY`                                                                                  | bank overlay only: an existing tenant, and 256 random bits as 64 hex characters                       |
+| `FACEPAY_BANK_RATE_LIMIT_PER_MINUTE`, `..._MAX_PHOTO_BYTES`, `..._WORKER_MAX_PHOTO_BYTES`, `..._MAX_CONCURRENT_REQUESTS`          | optional bank-channel tuning                                                                          |
+| `FACEPAY_BACKUP_AGE_RECIPIENTS`                                                                                                   | profile `backup`: age PUBLIC keys the backups are encrypted to; the private key stays offline         |
+| `FACEPAY_BACKUP_HOST_DIR`, `..._INTERVAL_SECONDS`, `..._KEEP_COUNT`, `..._MAX_AGE_DAYS`, `..._PRUNE`                              | profile `backup`: destination, schedule and retention (optional, see backup-restore.md)               |
 
-With the profile `backup` the overlay runs backups as `facepay_migrator` (`PGSSLMODE=verify-full`
-against `out/pki/ca.crt`, password from the `backup_db_password` secret, which the overlay maps
-to `POSTGRES_PASSWORD_MIGRATOR`) and reads Qdrant over HTTPS with `QDRANT_API_KEY` as the secret
-file `backup_qdrant_api_key`. A restore also needs `CREATEDB` for that role, granted for the
+With the profile `backup` the overlay runs scheduled backups as the read-only role `facepay_backup`
+(`PGSSLMODE=verify-full` against `out/pki/ca.crt`, password from the `backup_db_password` secret,
+which the overlay maps to `POSTGRES_PASSWORD_BACKUP`); `cargo xtask restore` runs the `restore`
+service as `facepay_migrator` (secret `restore_db_password`, mapped to `POSTGRES_PASSWORD_MIGRATOR`) and reads Qdrant over HTTPS with `QDRANT_API_KEY` as the secret
+file `backup_qdrant_api_key`. A restore also needs `CREATEDB` for the owner role, granted for the
 restore only; see [backup and restore](backup-restore.md).
 
 Generate a password and its hash in one go:

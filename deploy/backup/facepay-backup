@@ -3,7 +3,7 @@
 #
 #   qdrant-<collection>.snapshot.age   Qdrant snapshot of every collection (face vectors)
 #   postgres.dump.age                  pg_dump --format=custom of PGDATABASE
-#   erasures.jsonl.age                 every erased user and revoked template at backup time
+#   erasures.jsonl.age                 every erased user, revoked template and revoked or suspended terminal
 #   manifest.json                      names, sizes, SHA-256 of the encrypted files, counts
 #
 # Order matters: Qdrant first, then PostgreSQL. A vector written or removed between the two
@@ -115,7 +115,10 @@ SELECT json_build_object('type', 'user', 'tenant_id', tenant_id, 'user_id', id, 
 FROM users WHERE status = 'erased'
 UNION ALL
 SELECT json_build_object('type', 'template', 'template_id', id, 'revoked_at', revoked_at)
-FROM templates WHERE status = 'revoked';
+FROM templates WHERE status = 'revoked'
+UNION ALL
+SELECT json_build_object('type', 'terminal', 'id', id, 'status', status)
+FROM terminals WHERE status <> 'active';
 SQL
 
     JOURNAL_ENTRIES=$(grep -c . "${WORK}/erasures.jsonl" || true)
@@ -198,6 +201,8 @@ prune() {
 }
 
 open_work_dir
+[ "$(stat -f -c %T "${WORK_ROOT}")" = "tmpfs" ] ||
+    fail "${WORK_ROOT} is not a tmpfs: the plaintext dump and erasure journal would reach a disk; refusing to run"
 mkdir -p "${BACKUP_DIR}"
 exec 9>"${BACKUP_DIR}/.lock"
 flock -n 9 || fail "another backup is running"
