@@ -198,3 +198,64 @@ pub trait TerminalAdmin: Send + Sync + 'static {
         change: StatusChange,
     ) -> Result<TerminalEntry, TerminalAdminError>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+
+    #[test]
+    fn a_registration_needs_a_printable_name_and_a_lower_case_sha256_fingerprint() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let tenant = Uuid::new_v4();
+        let good = "0123456789abcdef".repeat(4);
+
+        assert!(NewTerminal::new(tenant, "till 1", &good, true).is_ok());
+        assert!(NewTerminal::new(tenant, &"x".repeat(120), &good, false).is_ok());
+
+        for name in [
+            "",
+            "line
+break",
+            &"x".repeat(121),
+        ] {
+            assert!(
+                NewTerminal::new(tenant, name, &good, false).is_err(),
+                "{name:?}"
+            );
+        }
+
+        for fingerprint in [
+            "",
+            "abc",
+            &good.to_uppercase(),
+            &format!("{good}0"),
+            &"g".repeat(64),
+        ] {
+            assert!(NewTerminal::new(tenant, "till", fingerprint, false).is_err());
+        }
+    }
+
+    #[test]
+    fn a_revoked_terminal_is_the_source_of_no_change() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for change in [
+            StatusChange::Block,
+            StatusChange::Unblock,
+            StatusChange::Revoke,
+        ] {
+            assert!(!change.sources().contains(&TerminalStatus::Revoked));
+        }
+
+        assert_eq!(StatusChange::Block.target(), TerminalStatus::Suspended);
+        assert_eq!(StatusChange::Unblock.target(), TerminalStatus::Active);
+        assert_eq!(StatusChange::Revoke.target(), TerminalStatus::Revoked);
+        assert_eq!(
+            TerminalStatus::parse("suspended"),
+            Some(TerminalStatus::Suspended)
+        );
+        assert_eq!(TerminalStatus::parse("blocked"), None);
+    }
+}
