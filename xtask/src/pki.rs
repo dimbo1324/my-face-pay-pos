@@ -56,12 +56,15 @@ const PASSWORD_LENGTH: usize = 24;
 const USAGE: &str = "\
 Usage: cargo xtask pki <command>
 
-  init [--force]                       dev CAs -> ca.crt, ca.key (services) and
-                                       terminal-ca.crt, terminal-ca.key (terminals)
+  init [--force]                       dev CAs -> ca.crt, ca.key (services),
+                                       terminal-ca.crt, terminal-ca.key (terminals) and
+                                       admin-ca.crt, admin-ca.key (administrators)
   server <name> [--san HOST_OR_IP]...  service certificate (serverAuth + clientAuth, signed by ca)
                                        -> server-<name>.crt, .key
   terminal <id>                        client certificate (clientAuth only, signed by terminal-ca)
                                        -> terminal-<id>.crt, .key, .p12
+  admin <operator-id>                  administrator client certificate (clientAuth only, signed
+                                       by admin-ca) -> admin-<id>.crt, .key, .p12
   pin <file.crt>                       Android pin: sha256/<base64 of the SPKI SHA-256>
   show <file.crt>                      subject, SANs, validity, fingerprint
 
@@ -131,6 +134,10 @@ enum PkiCommand {
         id: Label,
         force: bool,
     },
+    Admin {
+        id: Label,
+        force: bool,
+    },
     Pin {
         file: PathBuf,
     },
@@ -171,7 +178,7 @@ impl PkiCommand {
             bail!("--san only applies to `pki server`");
         }
 
-        if force && !matches!(verb.as_str(), "init" | "server" | "terminal") {
+        if force && !matches!(verb.as_str(), "init" | "server" | "terminal" | "admin") {
             bail!("--force does not apply to `pki {verb}`");
         }
 
@@ -192,6 +199,10 @@ impl PkiCommand {
             }),
             "terminal" => Ok(Self::Terminal {
                 id: Label::parse("terminal id", &single("<id>")?)?,
+                force,
+            }),
+            "admin" => Ok(Self::Admin {
+                id: Label::parse("operator id", &single("<operator-id>")?)?,
                 force,
             }),
             "pin" => Ok(Self::Pin {
@@ -377,15 +388,19 @@ enum AuthorityRole {
     /// `terminal-ca.crt`: signs terminal client certificates; it is the only trust anchor
     /// of the gateway's `tls.client_ca_file`.
     Terminal,
+    /// `admin-ca.crt`: signs administrator client certificates; it is the only trust anchor
+    /// of the gateway's `admin.tls.client_ca_file`.
+    Admin,
 }
 
 impl AuthorityRole {
-    const ALL: [Self; 2] = [Self::Service, Self::Terminal];
+    const ALL: [Self; 3] = [Self::Service, Self::Terminal, Self::Admin];
 
     fn certificate_file(self) -> &'static str {
         match self {
             Self::Service => "ca.crt",
             Self::Terminal => "terminal-ca.crt",
+            Self::Admin => "admin-ca.crt",
         }
     }
 
@@ -393,6 +408,7 @@ impl AuthorityRole {
         match self {
             Self::Service => "ca.key",
             Self::Terminal => "terminal-ca.key",
+            Self::Admin => "admin-ca.key",
         }
     }
 
@@ -400,6 +416,7 @@ impl AuthorityRole {
         match self {
             Self::Service => "FacePay Dev Root CA",
             Self::Terminal => "FacePay Dev Terminal CA",
+            Self::Admin => "FacePay Dev Admin CA",
         }
     }
 
@@ -407,6 +424,7 @@ impl AuthorityRole {
         match self {
             Self::Service => "dev service CA",
             Self::Terminal => "dev terminal CA",
+            Self::Admin => "dev admin CA",
         }
     }
 }
@@ -512,6 +530,22 @@ impl Authority {
         let mut name = DistinguishedName::new();
 
         name.push(DnType::CommonName, format!("terminal-{}", id.as_str()));
+        params.distinguished_name = name;
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+
+        self.sign(params)
+    }
+
+    fn issue_admin(
+        &self,
+        id: &Label,
+    ) -> anyhow::Result<IssuedCertificate> {
+        self.require(AuthorityRole::Admin)?;
+
+        let mut params = CertificateParams::default();
+        let mut name = DistinguishedName::new();
+
+        name.push(DnType::CommonName, format!("admin-{}", id.as_str()));
         params.distinguished_name = name;
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
 
@@ -737,6 +771,7 @@ impl<'a> Pki<'a> {
             PkiCommand::Init { force } => self.init(force),
             PkiCommand::Server { name, sans, force } => self.server(&name, sans, force),
             PkiCommand::Terminal { id, force } => self.terminal(&id, force),
+            PkiCommand::Admin { id, force } => self.admin(&id, force),
             PkiCommand::Pin { file } => self.pin(&file),
             PkiCommand::Show { file } => self.show(&file),
         }
@@ -774,7 +809,7 @@ impl<'a> Pki<'a> {
         }
 
         if created == 0 {
-            bail!("both CAs already exist; pass --force to replace them and every certificate");
+            bail!("all CAs already exist; pass --force to replace them and every certificate");
         }
 
         Ok(())
@@ -905,6 +940,65 @@ impl<'a> Pki<'a> {
         self.workspace.log(
             "status defaults to 'active' and can_enroll to false; set them explicitly if needed",
         );
+
+        Ok(())
+    }
+
+    fn admin(
+        &self,
+        id: &Label,
+        force: bool,
+    ) -> anyhow::Result<()> {
+        let stem = format!("admin-{}", id.as_str());
+
+        self.store.refuse_overwrite(
+            &[
+                format!("{stem}.crt"),
+                format!("{stem}.key"),
+                format!("{stem}.p12"),
+                format!("{stem}.p12.password"),
+            ],
+            force,
+        )?;
+
+        let authority = Authority::load(&self.store, AuthorityRole::Admin)?;
+        let issued = authority.issue_admin(id)?;
+        let password = PasswordGenerator::generate()?;
+        let archive = Self::pkcs12(&stem, &issued, &authority, &password)?;
+        let certificate = self
+            .store
+            .write_public(&format!("{stem}.crt"), issued.certificate_pem().as_bytes())?;
+        let key = self
+            .store
+            .write_secret(&format!("{stem}.key"), issued.key_pem().as_bytes())?;
+        let archive = self.store.write_secret(&format!("{stem}.p12"), &archive)?;
+        let password = self
+            .store
+            .write_secret(&format!("{stem}.p12.password"), password.as_bytes())?;
+
+        self.workspace.log(&format!(
+            "admin certificate (clientAuth, CN={stem}, {LEAF_VALIDITY_DAYS} days) written:"
+        ));
+        self.report_files(&[&certificate, &key, &archive, &password]);
+        self.workspace
+            .log("the .p12 password is stored in the .password file and is not printed");
+        self.workspace.log(&format!(
+            "the gateway's admin.tls.client_ca_file must be {}",
+            self.store
+                .shown(&self.store.file(AuthorityRole::Admin.certificate_file()))
+        ));
+
+        let fingerprint = Self::fingerprint_of(&issued.certificate);
+
+        self.workspace.log(&format!(
+            "certificate fingerprint (SHA-256 of DER): {fingerprint}"
+        ));
+        self.workspace
+            .log("register the operator in the gateway configuration (admin.operators):");
+        self.workspace.log(&format!(
+            "  {{ id = \"{}\", fingerprint = \"{fingerprint}\" }}",
+            id.as_str()
+        ));
 
         Ok(())
     }
