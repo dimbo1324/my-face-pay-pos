@@ -6,19 +6,19 @@ merges into feat/s11-ops-and-audit. `+` done, `-` not done or partly done (with 
 
 ## Preparation
 
-[ ] Integration branch feat/s11-ops-and-audit from main
-[ ] Agent briefs with disjoint file ownership
+[+] Integration branch feat/s11-ops-and-audit from main
+[+] Agent briefs with disjoint file ownership
 
 ## Wave 1 — operations foundation
 
-[ ] Metrics: Prometheus endpoint on every service, instrumentation (liveness refusals, mTLS failures, stuck payments, outbox size, latencies, B6/E4 limit hits), Grafana dashboards and alert rules
-[ ] Backups: encrypted PostgreSQL and Qdrant backups, verified restore, erasures re-applied after a restore
+[+] Metrics: Prometheus endpoint on every service, instrumentation (liveness refusals, mTLS failures, stuck payments, outbox size, latencies, B6/E4 limit hits), Grafana dashboards and alert rules
+[+] Backups: encrypted PostgreSQL and Qdrant backups, verified restore, erasures re-applied after a restore
 
 ## Wave 2 — audit integrity
 
-[ ] Bank-channel audit through the acknowledged publish and the outbox; audit dedup by event_id (proto, column, ON CONFLICT DO NOTHING)
-[ ] Tamper evidence: hash chain over audit rows, verification command, export of chain segments to write-once storage
-[ ] Terminal admin API (register, block, revoke) with audit and operator identity; bank operator attribution in bank-channel audit events
+[+] Bank-channel audit through the acknowledged publish and the outbox; audit dedup by event_id (proto, column, ON CONFLICT DO NOTHING)
+[+] Tamper evidence: hash chain over audit rows, verification command, export of chain segments to write-once storage
+[+] Terminal admin API (register, block, revoke) with audit and operator identity; bank operator attribution in bank-channel audit events
 
 ## Review and completion
 
