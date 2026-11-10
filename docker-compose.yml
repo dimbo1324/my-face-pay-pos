@@ -230,6 +230,15 @@ services:
       qdrant:
         condition: service_started
 
+  # One-shot restore (`cargo xtask restore`): the same image, run with the database owner. The
+  # scheduled `backup` service must not hold the owner credential in the secure overlay, which
+  # gives it a read-only role; the development stand uses one role for both.
+  restore:
+    extends:
+      service: backup
+    profiles: ["restore"]
+    restart: "no"
+
   prometheus:
     image: prom/prometheus:v3.16.0
     profiles: ["observability"]

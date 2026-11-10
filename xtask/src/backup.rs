@@ -16,6 +16,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 const SERVICE: &str = "backup";
+const RESTORE_SERVICE: &str = "restore";
 const SERVICES_THAT_MUST_BE_STOPPED: [&str; 6] = [
     "gateway",
     "identity-service",
@@ -34,8 +35,9 @@ Usage: cargo xtask restore --identity <age identity file> (--erasures <file> | -
 
   --identity            the PRIVATE age key, read only for this restore (never store it on the
                         backup host)
-  --erasures            JSON lines of erasures after the newest backup (docs/architecture/
-                        backup-restore.md); journals of newer backups are applied anyway
+  --erasures            JSON lines after the newest backup: erased users, revoked templates and
+                        revoked or suspended terminals (docs/architecture/backup-restore.md);
+                        journals of newer backups are applied anyway
   --no-later-erasures   the operator states there were none after the newest backup
   --backup              the backup to restore; default latest
   --target-database     default POSTGRES_DB
@@ -211,17 +213,26 @@ impl<'a> Backups<'a> {
         &self,
         identity: &Path,
     ) -> anyhow::Result<()> {
-        let directory = self.host_directory();
-
-        if let Ok(directory) = directory.canonicalize()
-            && identity.starts_with(&directory)
-        {
+        if Self::is_inside(identity, &self.host_directory()) {
             bail!(
                 "the age identity lies inside the backup directory: keep the private key offline"
             );
         }
 
         Ok(())
+    }
+
+    /// Both paths are canonicalised, so a symlink or a relative path cannot hide a key inside
+    /// the directory. An identity that cannot be resolved is not inside anything (it is refused
+    /// later as unreadable).
+    fn is_inside(
+        identity: &Path,
+        directory: &Path,
+    ) -> bool {
+        match (identity.canonicalize(), directory.canonicalize()) {
+            (Ok(identity), Ok(directory)) => identity.starts_with(directory),
+            _ => false,
+        }
     }
 
     fn refuse_running_services(&self) -> anyhow::Result<()> {
@@ -429,7 +440,7 @@ impl RestoreRequest {
                 invocation.args(["--env", &format!("FACEPAY_RESTORE_TARGET_DATABASE={name}")]);
         }
 
-        invocation.args([SERVICE, "facepay-restore", &self.backup])
+        invocation.args([RESTORE_SERVICE, "facepay-restore", &self.backup])
     }
 
     /// `canonicalize` on Windows yields a `\\?\C:\…` path, which Docker does not accept.
@@ -473,6 +484,38 @@ mod tests {
 
     fn options(list: &[&str]) -> Vec<String> {
         list.iter().map(|&option| option.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_key_is_found_inside_the_backup_directory_through_symlinks_and_dots() {
+        let root = std::env::temp_dir().join(format!("facepay-key-test-{}", std::process::id()));
+        let backups = root.join("backups");
+        let outside = root.join("outside");
+
+        std::fs::create_dir_all(backups.join("nested")).expect("create backups");
+        std::fs::create_dir_all(&outside).expect("create outside");
+        std::fs::write(backups.join("nested/key.txt"), "k").expect("write key");
+        std::fs::write(outside.join("key.txt"), "k").expect("write outside key");
+
+        assert!(Backups::is_inside(
+            &backups.join("nested/key.txt"),
+            &backups
+        ));
+        assert!(Backups::is_inside(
+            &backups.join("nested/../nested/./key.txt"),
+            &backups
+        ));
+        assert!(!Backups::is_inside(&outside.join("key.txt"), &backups));
+        assert!(!Backups::is_inside(&backups.join("missing.txt"), &backups));
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(backups.join("nested/key.txt"), outside.join("link"))
+                .expect("symlink");
+            assert!(Backups::is_inside(&outside.join("link"), &backups));
+        }
+
+        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     #[test]
@@ -560,7 +603,7 @@ mod tests {
 
         assert!(line.contains(r"--volume C:\keys\key.txt:/run/secrets/age_identity:ro"));
         assert!(line.contains("FACEPAY_RESTORE_NO_LATER_ERASURES=true"));
-        assert!(line.ends_with("backup facepay-restore latest"));
+        assert!(line.ends_with("restore facepay-restore latest"));
         assert!(!line.contains("REPLACE"));
     }
 

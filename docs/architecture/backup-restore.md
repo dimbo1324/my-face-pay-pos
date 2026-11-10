@@ -16,7 +16,7 @@ plus `age`, `curl` and `jq`; non-root, no keys, no data). They are run by `cargo
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `qdrant-<collection>.snapshot.age` | every Qdrant collection (vectors and their id-only payloads)                                                                                                        | Qdrant snapshot API, one snapshot per collection |
 | `postgres.dump.age`                | the whole `POSTGRES_DB` database, schema and data                                                                                                                   | `pg_dump --format=custom` (one MVCC snapshot)    |
-| `erasures.jsonl.age`               | every erased user and every revoked template at backup time                                                                                                         | one query after the dump                         |
+| `erasures.jsonl.age`               | every erased user, revoked template and revoked or suspended terminal                                                                                               | one query after the dump                         |
 | `manifest.json` (plain)            | file names, sizes, SHA-256 of the encrypted files, row counts per table, newest migration, point counts per collection, the recipients' public keys, UTC timestamps | —                                                |
 
 A backup is a directory `<UTC stamp>/` (for example `20261109T151032Z/`) in the destination;
@@ -72,8 +72,15 @@ Nothing secret is on a command line, in a log line or in an environment variable
 
 - the PostgreSQL password is a compose secret file (`/run/secrets/backup_db_password`); the
   scripts turn it into a `pgpass` file in the `tmpfs`. In the base stand it is the bootstrap
-  `POSTGRES_PASSWORD`; in the secure overlay it is `POSTGRES_PASSWORD_MIGRATOR` (the owner role,
-  which can read every table) over `sslmode=verify-full` against `out/pki/ca.crt`;
+  `POSTGRES_PASSWORD`; in the secure overlay the scheduled `backup` service uses
+  `POSTGRES_PASSWORD_BACKUP`, the password of the read-only role `facepay_backup`
+  (`pg_read_all_data`: SELECT on every table, `audit_events` included, and nothing else; created
+  by `deploy/postgres/init/10-facepay-roles.sh`), over `sslmode=verify-full` against
+  `out/pki/ca.crt`. The schema-owner credential (`POSTGRES_PASSWORD_MIGRATOR`) is mounted only
+  into the one-shot `restore` service that `cargo xtask restore` runs, never into the scheduled
+  container. The development stand has one role for both;
+- the scripts refuse to start unless `/work` is a `tmpfs` (the plaintext dump and the erasure
+  journal live there); there is no override;
 - the Qdrant API key (secure overlay) is a secret file that becomes a curl header file;
 - logs are JSON lines in `out/logs/docker/backup.jsonl` (and the `xtask` transcript): counts,
   table and collection names, file names and sizes — never an id of a person or a credential.
@@ -177,16 +184,22 @@ re-applies every erasure it can learn about, from:
    ```json
    {"type": "user", "tenant_id": "<uuid>", "user_id": "<uuid>", "erased_at": "2026-11-09T15:10:51Z"}
    {"type": "template", "template_id": "<uuid>", "revoked_at": "2026-11-09T15:10:51Z"}
+   {"type": "terminal", "id": "<uuid>", "status": "revoked"}
    ```
+
+   (`status` of a terminal entry is `revoked` or `suspended`; every other value, or a malformed
+   UUID, stops the restore.)
 
    and from a database that is still readable it is produced with
 
    ```text
-   psql -At -c "SET TIME ZONE 'UTC'" -c "SELECT json_build_object('type','user','tenant_id',tenant_id,'user_id',id,'erased_at',erased_at) FROM users WHERE status='erased' UNION ALL SELECT json_build_object('type','template','template_id',id,'revoked_at',revoked_at) FROM templates WHERE status='revoked'" > erasures.jsonl
+   psql -At -c "SET TIME ZONE 'UTC'" -c "SELECT json_build_object('type','user','tenant_id',tenant_id,'user_id',id,'erased_at',erased_at) FROM users WHERE status='erased' UNION ALL SELECT json_build_object('type','template','template_id',id,'revoked_at',revoked_at) FROM templates WHERE status='revoked' UNION ALL SELECT json_build_object('type','terminal','id',id,'status',status) FROM terminals WHERE status<>'active'" > erasures.jsonl
    ```
 
 The operator must give either `--erasures` or `--no-later-erasures` (a statement that there
-were none after the newest backup, recorded in the transcript); the restore refuses otherwise.
+were no erasures **and no terminal revocation or suspension** after the newest backup, recorded
+in the transcript); the restore refuses otherwise. The one statement covers users, templates
+and terminals alike.
 A newer backup whose journal does not verify or decrypt stops the restore: move it aside only
 if its erasures are supplied another way.
 
@@ -202,19 +215,33 @@ original moments:
    `revoked_at = <the original revocation moment>`;
 4. the `bank_customers` link of every erased user is deleted (consents and audit events stay,
    as after a live erasure);
-5. then, in Qdrant, **every point whose id is not an `active` template of a not-erased user in
+5. **terminals**: a terminal in the input as `suspended` that is `active` becomes `suspended`; one
+   in the input as `revoked` that is not yet revoked becomes `revoked` (applied last, so it wins
+   over a `suspended` entry for the same id). A revoked terminal is never touched, and a terminal
+   is never moved back to `active`. This runs after the data load, as the database owner in the
+   staging database: `terminals_guard` (restored with the schema) is present and accepts exactly
+   these moves (`active` to `suspended`/`revoked`, `suspended` to `revoked`). A terminal that
+   was only suspended, then unblocked before a later backup, is still suspended by an older
+   journal: the restore fails closed and the operator unblocks it afterwards;
+6. then, in Qdrant, **every point whose id is not an `active` template of a not-erased user in
    that collection is deleted** — whatever the reason it is there (erased, revoked, enrolled
    after the dump, or unknown) — and every revoked template gets `vector_removed_at = now()`.
    Blocked users keep their vectors, as they do live.
 
 No audit event is written for re-applied erasures: the restore report and the transcript
-record the counts. (An `erasure` audit row per user could be added once the audit table's
+record the counts. Before promotion the restore verifies that no terminal that is revoked or
+suspended in the input is `active` (and none revoked in the input is not revoked) and refuses
+to promote otherwise. (An `erasure` audit row per user could be added once the audit table's
 pending schema change has landed.)
 
 ### Secure overlay
 
-Backups work with `-f docker-compose.secure.yml` (the owner role over verified TLS, Qdrant over
-HTTPS with the API key). A restore additionally needs to create, drop and rename databases,
+Scheduled backups work with `-f docker-compose.secure.yml` (the read-only role `facepay_backup`
+over verified TLS, Qdrant over HTTPS with the API key); the one-shot restore runs as the
+`restore` service with the owner role. On a server initialised before `facepay_backup` existed,
+run `docker compose exec postgres sh /docker-entrypoint-initdb.d/10-facepay-roles.sh` once
+(it needs `FACEPAY_DB_BACKUP_PASSWORD_FILE`, i.e. the `backup_db_password` secret mounted in the
+`postgres` service, and `POSTGRES_PASSWORD_BACKUP` in `.env`). A restore additionally needs to create, drop and rename databases,
 which `facepay_migrator` may not (`NOCREATEDB`) and the bootstrap superuser may only over the
 local socket. For a restore, grant it temporarily from inside the container and take it back
 afterwards:
@@ -230,6 +257,14 @@ docker compose exec postgres psql -U "$POSTGRES_USER" -d postgres -c "ALTER ROLE
 is created with the owner `facepay_migrator`, as the overlay's database is. The per-service
 roles must exist in the target server (they do when its data directory was initialised by the
 overlay). The secure path was validated with `docker compose config` only, not run end to end.
+
+## Hardening (next steps, not implemented)
+
+- The manifest and the artifacts are unsigned: anyone who can write to the destination can
+  replace a backup together with its manifest. Put the destination on WORM storage (S3 Object
+  Lock in compliance mode or an immutable bucket policy) and sign `manifest.json` with a key
+  that never lives on the backup host (for example minisign or `age`-independent cosign keys),
+  verifying the signature first in `facepay-restore`.
 
 ## RPO and RTO
 
@@ -269,7 +304,7 @@ Assumptions for the stand and the first installations, to be confirmed with the 
   key, the enrollment digest key: keep them in the secret store, not in these backups),
   **configuration** (`.env`, kept by the operator) and **model files** (re-fetched with
   `models-storage/fetch_models.py`) are outside these backups.
-- **Signed manifests** (see the encryption section) and an automatic upload step to object
+- **Signed manifests** (see Hardening) and an automatic upload step to object
   storage are not implemented.
 - The plain artifacts exist in RAM (`tmpfs`) during a backup or restore: a Qdrant collection
   must fit in the container's memory. For very large collections give `/work` a disk-backed,
@@ -277,19 +312,20 @@ Assumptions for the stand and the first installations, to be confirmed with the 
 
 ## Variables
 
-| Variable                                                       | Default                           | Meaning                                                                   |
-| -------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------- |
-| `FACEPAY_BACKUP_AGE_RECIPIENTS`                                | — (required to back up)           | age public keys (`age1…`), space- or comma-separated; never a private key |
-| `FACEPAY_BACKUP_AGE_RECIPIENTS_FILE`                           | —                                 | alternative: a file with one public key per line                          |
-| `FACEPAY_BACKUP_HOST_DIR`                                      | `./out/backups`                   | destination on the host (bind mount)                                      |
-| `FACEPAY_BACKUP_INTERVAL_SECONDS`                              | `86400`                           | schedule of the `backup` profile (at least 60)                            |
-| `FACEPAY_BACKUP_FIRST_DELAY_SECONDS`                           | `300`                             | delay of the first scheduled backup                                       |
-| `FACEPAY_BACKUP_KEEP_COUNT`                                    | `14`                              | newest backups kept (at least 1)                                          |
-| `FACEPAY_BACKUP_MAX_AGE_DAYS`                                  | `35`                              | older backups are deleted, except the newest; 0 disables                  |
-| `FACEPAY_BACKUP_PRUNE`                                         | `true`                            | `false` leaves retention to the storage (object lock)                     |
-| `FACEPAY_BACKUP_QDRANT_URL`                                    | `http://qdrant:6333`              | Qdrant REST endpoint (the overlay sets `https://qdrant:6333`)             |
-| `FACEPAY_BACKUP_QDRANT_API_KEY_FILE`                           | —                                 | file with the Qdrant API key (the overlay mounts a secret)                |
-| `FACEPAY_BACKUP_QDRANT_CA_FILE`                                | —                                 | CA of the Qdrant certificate                                              |
-| `FACEPAY_BACKUP_PG_PASSWORD_FILE`                              | `/run/secrets/backup_db_password` | PostgreSQL password file                                                  |
-| `PGHOST`, `PGUSER`, `PGDATABASE`, `PGSSLMODE`, `PGSSLROOTCERT` | compose                           | standard libpq connection settings                                        |
-| `FACEPAY_RESTORE_*`                                            | set by `cargo xtask restore`      | identity file, erasure file, target database, replace flag                |
+| Variable                                                       | Default                           | Meaning                                                                          |
+| -------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- |
+| `FACEPAY_BACKUP_AGE_RECIPIENTS`                                | — (required to back up)           | age public keys (`age1…`), space- or comma-separated; never a private key        |
+| `FACEPAY_BACKUP_AGE_RECIPIENTS_FILE`                           | —                                 | alternative: a file with one public key per line                                 |
+| `FACEPAY_BACKUP_HOST_DIR`                                      | `./out/backups`                   | destination on the host (bind mount)                                             |
+| `FACEPAY_BACKUP_INTERVAL_SECONDS`                              | `86400`                           | schedule of the `backup` profile (at least 60)                                   |
+| `FACEPAY_BACKUP_FIRST_DELAY_SECONDS`                           | `300`                             | delay of the first scheduled backup                                              |
+| `FACEPAY_BACKUP_KEEP_COUNT`                                    | `14`                              | newest backups kept (at least 1)                                                 |
+| `FACEPAY_BACKUP_MAX_AGE_DAYS`                                  | `35`                              | older backups are deleted, except the newest; 0 disables                         |
+| `FACEPAY_BACKUP_PRUNE`                                         | `true`                            | `false` leaves retention to the storage (object lock)                            |
+| `FACEPAY_BACKUP_QDRANT_URL`                                    | `http://qdrant:6333`              | Qdrant REST endpoint (the overlay sets `https://qdrant:6333`)                    |
+| `FACEPAY_BACKUP_QDRANT_API_KEY_FILE`                           | —                                 | file with the Qdrant API key (the overlay mounts a secret)                       |
+| `FACEPAY_BACKUP_QDRANT_CA_FILE`                                | —                                 | CA of the Qdrant certificate                                                     |
+| `POSTGRES_PASSWORD_BACKUP` (secure overlay)                    | `.env`                            | password of the read-only role `facepay_backup`, mounted as `backup_db_password` |
+| `FACEPAY_BACKUP_PG_PASSWORD_FILE`                              | `/run/secrets/backup_db_password` | PostgreSQL password file                                                         |
+| `PGHOST`, `PGUSER`, `PGDATABASE`, `PGSSLMODE`, `PGSSLROOTCERT` | compose                           | standard libpq connection settings                                               |
+| `FACEPAY_RESTORE_*`                                            | set by `cargo xtask restore`      | identity file, erasure file, target database, replace flag                       |

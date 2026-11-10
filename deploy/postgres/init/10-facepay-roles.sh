@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creates the PostgreSQL roles of the secure profile: one per service plus the migration owner.
+# Creates the PostgreSQL roles of the secure profile: one per service, the migration owner and the read-only backup role.
 # The image entrypoint runs it once, when the data directory is first initialised, as the
 # bootstrap superuser. It can also be run by hand against a running server:
 #
@@ -22,7 +22,7 @@
 set -eu
 
 (
-    for name in MIGRATOR IDENTITY AUDIT GATEWAY PAYMENTS; do
+    for name in MIGRATOR IDENTITY AUDIT GATEWAY PAYMENTS BACKUP; do
         variable="FACEPAY_DB_${name}_PASSWORD"
         file=$(printenv "${variable}_FILE" || true)
         value=$(printenv "${variable}" || true)
@@ -49,10 +49,11 @@ SET log_min_duration_sample = -1;
 \getenv audit_password FACEPAY_DB_AUDIT_PASSWORD
 \getenv gateway_password FACEPAY_DB_GATEWAY_PASSWORD
 \getenv payments_password FACEPAY_DB_PAYMENTS_PASSWORD
+\getenv backup_password FACEPAY_DB_BACKUP_PASSWORD
 
 SELECT format('CREATE ROLE %I', role_name)
 FROM (VALUES ('facepay_migrator'), ('facepay_identity'), ('facepay_audit'),
-             ('facepay_gateway'), ('facepay_payments')) AS roles (role_name)
+             ('facepay_gateway'), ('facepay_payments'), ('facepay_backup')) AS roles (role_name)
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name)
 \gexec
 
@@ -67,12 +68,18 @@ ALTER ROLE facepay_gateway LOGIN PASSWORD :'gateway_password'
 ALTER ROLE facepay_payments LOGIN PASSWORD :'payments_password'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
+-- The scheduled backups only read: pg_read_all_data is SELECT on every table, audit_events
+-- included, and nothing else (no write, no DDL, no role of its own beyond connecting).
+ALTER ROLE facepay_backup LOGIN PASSWORD :'backup_password'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT pg_read_all_data TO facepay_backup;
+
 -- The migrator owns the database, so it can create the schema objects and owns every table
 -- the migrations create; a service role can only connect.
 SELECT format('ALTER DATABASE %I OWNER TO facepay_migrator', current_database()) \gexec
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) \gexec
 SELECT format(
-    'GRANT CONNECT ON DATABASE %I TO facepay_identity, facepay_audit, facepay_gateway, facepay_payments',
+    'GRANT CONNECT ON DATABASE %I TO facepay_identity, facepay_audit, facepay_gateway, facepay_payments, facepay_backup',
     current_database()
 ) \gexec
 

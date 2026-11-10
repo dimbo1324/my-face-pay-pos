@@ -6,7 +6,8 @@
 #  1. verifies the size and SHA-256 of every encrypted artifact against the manifest and
 #     refuses on any mismatch, before anything is decrypted;
 #  2. collects the erasures that happened after the backup: the erasure journals of every
-#     newer backup, plus FACEPAY_RESTORE_ERASURES_FILE; without that file the operator must
+#     newer backup, plus FACEPAY_RESTORE_ERASURES_FILE (users, templates and terminals that
+#     were revoked or suspended; a terminal is never moved out of revoked); without that file the operator must
 #     state FACEPAY_RESTORE_NO_LATER_ERASURES=true;
 #  3. restores PostgreSQL into the staging database <target>_restore and verifies the row count
 #     of every table, the audit trail and the migration version against the manifest;
@@ -139,7 +140,9 @@ collect_erasures() {
             (.type == "user" and (.tenant_id | test($uuid)) and (.user_id | test($uuid))
                 and (.erased_at | type == "string"))
             or (.type == "template" and (.template_id | test($uuid))
-                and (.revoked_at | type == "string")))
+                and (.revoked_at | type == "string"))
+            or (.type == "terminal" and (.id | test($uuid))
+                and (.status == "revoked" or .status == "suspended")))
     ' "${WORK}/erasures.jsonl" >/dev/null || fail "the erasure input holds a malformed entry"
 
     jq -r 'select(.type == "user") | [.tenant_id, .user_id, .erased_at] | @csv' \
@@ -147,9 +150,12 @@ collect_erasures() {
     jq -r 'select(.type == "template") | [.template_id, .revoked_at] | @csv' \
         "${WORK}/erasures.jsonl" >"${WORK}/revoked-templates.csv"
 
+    jq -r 'select(.type == "terminal") | [.id, .status] | @csv'         "${WORK}/erasures.jsonl" >"${WORK}/terminal-statuses.csv"
+
     ERASED_USERS=$(grep -c . "${WORK}/erased-users.csv" || true)
     REVOKED_TEMPLATES=$(grep -c . "${WORK}/revoked-templates.csv" || true)
-    log info "erasures to re-apply: ${ERASED_USERS} users, ${REVOKED_TEMPLATES} templates, from ${newer} newer backup(s) and $([ -n "${ERASURES_FILE}" ] && echo 'the operator file' || echo 'no operator file (none declared)')"
+    TERMINAL_STATUSES=$(grep -c . "${WORK}/terminal-statuses.csv" || true)
+    log info "erasures to re-apply: ${ERASED_USERS} users, ${REVOKED_TEMPLATES} templates, ${TERMINAL_STATUSES} terminal statuses, from ${newer} newer backup(s) and $([ -n "${ERASURES_FILE}" ] && echo 'the operator file' || echo 'no operator file (none declared)')"
 }
 
 database_exists() {
@@ -242,8 +248,10 @@ reapply_erasures() {
 BEGIN;
 CREATE TEMP TABLE restore_erased_users (tenant_id uuid NOT NULL, user_id uuid NOT NULL, erased_at timestamptz NOT NULL) ON COMMIT DROP;
 CREATE TEMP TABLE restore_revoked_templates (template_id uuid NOT NULL, revoked_at timestamptz NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE restore_terminal_statuses (id uuid NOT NULL, status text NOT NULL) ON COMMIT DROP;
 \copy restore_erased_users FROM '${WORK}/erased-users.csv' WITH (FORMAT csv)
 \copy restore_revoked_templates FROM '${WORK}/revoked-templates.csv' WITH (FORMAT csv)
+\copy restore_terminal_statuses FROM '${WORK}/terminal-statuses.csv' WITH (FORMAT csv)
 WITH changed AS (
     UPDATE users u SET status = 'erased', display_name = NULL, erased_at = e.erased_at
     FROM restore_erased_users e
@@ -267,6 +275,22 @@ WITH changed AS (
     WHERE u.id = c.user_id AND u.status = 'erased'
     RETURNING 1
 ) SELECT 'bank_links_removed=' || count(*) FROM changed;
+-- Terminals: run as the owner after the data load, so terminals_guard (restored with the
+-- schema) judges each move: active -> suspended, active|suspended -> revoked. Revoked is final
+-- and never touched; suspended is applied first so a revoked entry for the same terminal wins.
+WITH changed AS (
+    UPDATE terminals t SET status = 'suspended'
+    WHERE t.status = 'active'
+      AND EXISTS (SELECT 1 FROM restore_terminal_statuses s WHERE s.id = t.id AND s.status = 'suspended')
+      AND NOT EXISTS (SELECT 1 FROM restore_terminal_statuses s WHERE s.id = t.id AND s.status = 'revoked')
+    RETURNING 1
+) SELECT 'terminals_suspended=' || count(*) FROM changed;
+WITH changed AS (
+    UPDATE terminals t SET status = 'revoked'
+    WHERE t.status <> 'revoked'
+      AND EXISTS (SELECT 1 FROM restore_terminal_statuses s WHERE s.id = t.id AND s.status = 'revoked')
+    RETURNING 1
+) SELECT 'terminals_revoked=' || count(*) FROM changed;
 COMMIT;
 SQL
 )
@@ -367,7 +391,21 @@ SQL
         [ "${not_erased}" = "0" ] || fail "${not_erased} users of the erasure input are not erased"
     fi
 
-    log info "erasure invariants hold: no active template, bank link or vector of an erased user"
+    if [ -s "${WORK}/terminal-statuses.csv" ]; then
+        resurrected=$(sql "${STAGING_DB}" <<SQL
+CREATE TEMP TABLE check_terminals (id uuid, status text);
+\copy check_terminals FROM '${WORK}/terminal-statuses.csv' WITH (FORMAT csv)
+SELECT count(*) FROM terminals t JOIN check_terminals c ON c.id = t.id
+WHERE (c.status = 'revoked' AND t.status <> 'revoked')
+   OR (c.status = 'suspended' AND t.status = 'active');
+SQL
+)
+
+        [ "${resurrected}" = "0" ] ||
+            fail "${resurrected} terminals revoked or suspended in the erasure input are still usable; refusing to promote"
+    fi
+
+    log info "erasure invariants hold: no active template, bank link or vector of an erased user, no revoked or suspended terminal active"
 }
 
 promote() {
@@ -389,7 +427,7 @@ write_report() {
         --arg migration "${MIGRATION_VERSION}" \
         --arg erasures "${ERASURE_RESULT}" \
         --argjson erased_users "${ERASED_USERS}" \
-        --argjson revoked_templates "${REVOKED_TEMPLATES}" \
+        --argjson revoked_templates "${REVOKED_TEMPLATES}"         --argjson terminal_statuses "${TERMINAL_STATUSES}" \
         --argjson removed_vectors "${REMOVED_VECTORS}" \
         --slurpfile manifest "${MANIFEST}" \
         '{
@@ -399,7 +437,7 @@ write_report() {
             migration_version: ($migration | tonumber),
             tables: $manifest[0].postgres.tables,
             collections: $manifest[0].qdrant.collections,
-            erasure_input: {users: $erased_users, templates: $revoked_templates},
+            erasure_input: {users: $erased_users, templates: $revoked_templates, terminals: $terminal_statuses},
             erasures_reapplied: $erasures,
             vectors_removed: $removed_vectors,
             verified: true
