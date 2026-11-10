@@ -14,6 +14,7 @@ use crate::bank::json::ValidEnrollment;
 use crate::bank::json::valid_customer_ref;
 use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
+use crate::operator_id::OperatorId;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use crate::service::Clock;
@@ -43,6 +44,12 @@ use std::time::Instant;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
+
+/// What a bank customer reference is linked with: the reference and the consent given for it.
+struct Link<'a> {
+    customer_ref: &'a str,
+    consent: &'a facepay_store::Consent,
+}
 
 /// Who may call the bank channel and how often.
 #[derive(Debug)]
@@ -122,6 +129,7 @@ pub struct BankService {
     audit: AuditPublisher,
     clock: Clock,
     permits: Arc<Semaphore>,
+    require_operator_id: bool,
 }
 
 impl std::fmt::Debug for BankService {
@@ -158,6 +166,42 @@ impl BankService {
             audit: AuditPublisher::new(bus.clone(), stores.audit_outbox),
             bus,
             clock,
+            require_operator_id: false,
+        }
+    }
+
+    /// Makes `X-Operator-Id` mandatory on enrollments and erasures (`bank.require_operator_id`).
+    /// Without it the header is optional, which keeps bank-v1 compatible; a malformed one is
+    /// always refused.
+    #[must_use]
+    pub fn with_required_operator_id(
+        mut self,
+        required: bool,
+    ) -> Self {
+        self.require_operator_id = required;
+
+        self
+    }
+
+    /// The bank operator the bank names in `X-Operator-Id`: the bank's own claim, attested only
+    /// by the partner API key that admitted the request, never verified by the platform.
+    /// `Ok(None)` when the header is absent and not required.
+    fn operator(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Option<OperatorId>, BankErrorKind> {
+        let mut values = headers.get_all("x-operator-id").iter();
+
+        match (values.next(), values.next()) {
+            (None, _) if self.require_operator_id => Err(BankErrorKind::InvalidRequest),
+            (None, _) => Ok(None),
+            (Some(value), None) => value
+                .to_str()
+                .ok()
+                .and_then(OperatorId::parse)
+                .map(Some)
+                .ok_or(BankErrorKind::InvalidRequest),
+            (Some(_), Some(_)) => Err(BankErrorKind::InvalidRequest),
         }
     }
 
@@ -249,19 +293,24 @@ impl BankService {
     ) -> Result<Enrolled, BankError> {
         let started = Instant::now();
         let id = request_id.to_string();
-        let result = self.enroll_admitted(&id, headers, body).await;
+        let operator = self.operator(headers);
+        let attributed = operator.as_ref().ok().and_then(Option::as_ref);
+        let result = match &operator {
+            Ok(_) => self.enroll_admitted(&id, headers, attributed, body).await,
+            Err(kind) => Err(*kind),
+        };
         let mut event = self.event(&id, EventKind::Enrollment, "BANK_ENROLLMENT");
 
         match &result {
             Ok(done) if done.replayed => {}
             Ok(done) => {
                 event.user_id.clone_from(&done.body.user_id);
-                self.publish(event, started).await;
+                self.publish(event, started, attributed).await;
             }
             Err(kind) => {
                 event.reason = format!("BANK_ENROLLMENT_{}", kind.code().to_uppercase());
                 event.decision = Self::decision_of(*kind) as i32;
-                self.publish(event, started).await;
+                self.publish(event, started, attributed).await;
             }
         }
 
@@ -294,11 +343,21 @@ impl BankService {
     pub(crate) async fn erase(
         &self,
         request_id: Uuid,
+        headers: &HeaderMap,
         customer_ref: &str,
     ) -> Result<(), BankError> {
         let started = Instant::now();
         let id = request_id.to_string();
         let fail = |kind: BankErrorKind| BankError::new(kind).for_request(&id);
+        let operator = match self.operator(headers) {
+            Ok(operator) => operator,
+            Err(kind) => {
+                self.deny(&id, "BANK_OPERATOR_INVALID").await;
+
+                return Err(fail(kind));
+            }
+        };
+        let operator = operator.as_ref();
         let record = self
             .lookup(customer_ref)
             .await
@@ -313,7 +372,7 @@ impl BankService {
         };
 
         if let Err(kind) = self.erase_user(&id, record.user_id).await {
-            self.publish(event_for("BANK_ERASURE_FAILED"), started)
+            self.publish(event_for("BANK_ERASURE_FAILED"), started, operator)
                 .await;
 
             return Err(fail(kind));
@@ -325,14 +384,15 @@ impl BankService {
             .await
         {
             tracing::error!(%error, user_id = %record.user_id, "customer link could not be removed");
-            self.publish(event_for("BANK_ERASURE_UNLINK_FAILED"), started)
+            self.publish(event_for("BANK_ERASURE_UNLINK_FAILED"), started, operator)
                 .await;
 
             return Err(fail(BankErrorKind::TemporarilyUnavailable));
         }
 
         tracing::info!(user_id = %record.user_id, "bank customer erased");
-        self.publish(event_for("BANK_ERASURE"), started).await;
+        self.publish(event_for("BANK_ERASURE"), started, operator)
+            .await;
 
         Ok(())
     }
@@ -353,10 +413,52 @@ impl BankService {
         }
     }
 
+    /// Links the customer reference to the new user; a template that cannot be linked is erased
+    /// again, so no template exists without an owner the bank can revoke.
+    async fn link_or_discard(
+        &self,
+        request_id: &str,
+        link: &Link<'_>,
+        user_id: Uuid,
+        operator: Option<&OperatorId>,
+    ) -> Result<(), BankErrorKind> {
+        match self
+            .registry
+            .bind(
+                self.settings.tenant_id,
+                link.customer_ref,
+                user_id,
+                link.consent,
+            )
+            .await
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                self.discard(request_id, user_id, operator).await;
+
+                Err(BankErrorKind::CustomerAlreadyEnrolled)
+            }
+            Err(error) => {
+                tracing::error!(%error, %user_id, "customer link may or may not be stored");
+                self.audit_for_user(
+                    request_id,
+                    "BANK_ENROLLMENT_BIND_UNCERTAIN",
+                    user_id,
+                    operator,
+                )
+                .await;
+                self.discard(request_id, user_id, operator).await;
+
+                Err(BankErrorKind::TemporarilyUnavailable)
+            }
+        }
+    }
+
     async fn enroll_admitted(
         &self,
         request_id: &str,
         headers: &HeaderMap,
+        operator: Option<&OperatorId>,
         body: &[u8],
     ) -> Result<Enrolled, BankErrorKind> {
         let key = header(headers, "idempotency-key")
@@ -407,26 +509,13 @@ impl BankService {
         let extraction = self.extract_face(request_id, photo, format as i32).await?;
         let user_id = self.enroll_template(request_id, extraction).await?;
 
-        match self
-            .registry
-            .bind(self.settings.tenant_id, &customer_ref, user_id, &consent)
-            .await
-        {
-            Ok(true) => {}
-            Ok(false) => {
-                self.discard(request_id, user_id).await;
+        let link = Link {
+            customer_ref: &customer_ref,
+            consent: &consent,
+        };
 
-                return Err(BankErrorKind::CustomerAlreadyEnrolled);
-            }
-            Err(error) => {
-                tracing::error!(%error, %user_id, "customer link may or may not be stored");
-                self.audit_for_user(request_id, "BANK_ENROLLMENT_BIND_UNCERTAIN", user_id)
-                    .await;
-                self.discard(request_id, user_id).await;
-
-                return Err(BankErrorKind::TemporarilyUnavailable);
-            }
-        }
+        self.link_or_discard(request_id, &link, user_id, operator)
+            .await?;
 
         let stored = StoredEnrollment {
             customer_ref,
@@ -642,14 +731,20 @@ impl BankService {
         &self,
         request_id: &str,
         user_id: Uuid,
+        operator: Option<&OperatorId>,
     ) {
         if self.erase_user(request_id, user_id).await.is_ok() {
-            self.audit_for_user(request_id, "BANK_ENROLLMENT_ROLLED_BACK", user_id)
+            self.audit_for_user(request_id, "BANK_ENROLLMENT_ROLLED_BACK", user_id, operator)
                 .await;
         } else {
             tracing::error!(%user_id, "an unlinked template could not be erased; reconciliation needed");
-            self.audit_for_user(request_id, "BANK_ENROLLMENT_ROLLBACK_FAILED", user_id)
-                .await;
+            self.audit_for_user(
+                request_id,
+                "BANK_ENROLLMENT_ROLLBACK_FAILED",
+                user_id,
+                operator,
+            )
+            .await;
         }
     }
 
@@ -658,11 +753,12 @@ impl BankService {
         request_id: &str,
         reason: &str,
         user_id: Uuid,
+        operator: Option<&OperatorId>,
     ) {
         let mut event = self.event(request_id, EventKind::Erasure, reason);
 
         event.user_id = user_id.to_string();
-        self.publish(event, Instant::now()).await;
+        self.publish(event, Instant::now(), operator).await;
     }
 
     fn decision_of(kind: BankErrorKind) -> Decision {
@@ -699,11 +795,20 @@ impl BankService {
     /// the audit stream is down would keep biometric data the customer asked to delete, and the
     /// link is already gone, so a retry would answer `enrollment_not_found` and never be
     /// audited at all.
+    ///
+    /// The operator the bank named is appended to the reason as ` op=<id>` (the id's charset
+    /// has no space or `=`, so the form parses back unambiguously). It is not a column: audit
+    /// rows are chained over their existing fields only.
     async fn publish(
         &self,
-        event: AuditEvent,
+        mut event: AuditEvent,
         started: Instant,
+        operator: Option<&OperatorId>,
     ) {
+        if let Some(operator) = operator {
+            event.reason = format!("{} op={operator}", event.reason);
+        }
+
         self.audit.durable(event, started, None).await;
     }
 
@@ -985,5 +1090,155 @@ mod tests {
         assert_eq!(error.kind(), BankErrorKind::ApiKeyInvalid);
         assert_eq!(rig.outbox.ids().len(), 0);
         assert_eq!(audited(&rig).len(), 0);
+    }
+
+    fn operator_headers(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+
+        headers.insert("x-operator-id", value.parse().unwrap());
+
+        headers
+    }
+
+    #[tokio::test]
+    async fn the_bank_operator_is_recorded_in_the_audit_reason() {
+        let rig = rig(1);
+
+        rig.service
+            .enroll(
+                Uuid::new_v4(),
+                &operator_headers("teller-17@branch.9"),
+                &body(),
+            )
+            .await
+            .unwrap_err();
+
+        let stored = audited(&rig);
+
+        assert_eq!(stored.len(), 1);
+        assert_eq!(
+            stored[0].reason,
+            "BANK_ENROLLMENT_INVALID_REQUEST op=teller-17@branch.9"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_malformed_operator_header_is_refused_and_never_recorded() {
+        let rig = rig(1);
+        let too_long = "x".repeat(65);
+        let mut twice = HeaderMap::new();
+
+        twice.append("x-operator-id", "a".parse().unwrap());
+        twice.append("x-operator-id", "b".parse().unwrap());
+
+        for headers in [
+            operator_headers("has space"),
+            operator_headers("a=b"),
+            operator_headers(&too_long),
+            operator_headers(""),
+            twice,
+        ] {
+            let error = rig
+                .service
+                .enroll(Uuid::new_v4(), &headers, &body())
+                .await
+                .unwrap_err();
+
+            assert_eq!(error.kind(), BankErrorKind::InvalidRequest);
+        }
+
+        let stored = audited(&rig);
+
+        assert_eq!(stored.len(), 5);
+        assert!(
+            stored
+                .iter()
+                .all(|event| event.reason == "BANK_ENROLLMENT_INVALID_REQUEST")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_operator_header_is_optional_unless_the_deployment_requires_it() {
+        let rig = rig(1);
+
+        assert!(rig.service.operator(&HeaderMap::new()).unwrap().is_none());
+
+        let strict = rig.service.with_required_operator_id(true);
+
+        assert_eq!(
+            strict.operator(&HeaderMap::new()).unwrap_err(),
+            BankErrorKind::InvalidRequest
+        );
+        assert_eq!(
+            strict
+                .operator(&operator_headers("alice"))
+                .unwrap()
+                .map(|operator| operator.to_string()),
+            Some("alice".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn an_erasure_records_the_bank_operator_and_a_bad_header_stops_it() {
+        let rig = rig(1);
+        let user = Uuid::new_v4();
+
+        rig.registry
+            .bind(
+                rig.tenant,
+                CUSTOMER,
+                user,
+                &Consent {
+                    version: "v1".to_owned(),
+                    granted_at_unix: NOW,
+                },
+            )
+            .await
+            .unwrap();
+        rig.transport.serve(
+            Subject::ERASE.name(),
+            Arc::new(|_| {
+                Box::pin(async {
+                    bytes::Bytes::from(prost::Message::encode_to_vec(&EraseResponse {
+                        outcome: Outcome::Ok as i32,
+                        ..EraseResponse::default()
+                    }))
+                })
+            }),
+        );
+
+        let refused = rig
+            .service
+            .erase(Uuid::new_v4(), &operator_headers("bad id"), CUSTOMER)
+            .await
+            .unwrap_err();
+
+        assert_eq!(refused.kind(), BankErrorKind::InvalidRequest);
+        assert!(
+            rig.registry
+                .customer(rig.tenant, CUSTOMER)
+                .await
+                .unwrap()
+                .is_some(),
+            "a refused request erased nothing"
+        );
+
+        rig.service
+            .erase(Uuid::new_v4(), &operator_headers("alice"), CUSTOMER)
+            .await
+            .unwrap();
+
+        let reasons: Vec<String> = audited(&rig)
+            .into_iter()
+            .map(|event| event.reason)
+            .collect();
+
+        assert_eq!(
+            reasons,
+            vec![
+                "BANK_OPERATOR_INVALID".to_owned(),
+                "BANK_ERASURE op=alice".to_owned()
+            ]
+        );
     }
 }

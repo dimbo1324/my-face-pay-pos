@@ -139,6 +139,7 @@ pub fn to_record(event: &AuditEvent) -> Option<AuditRecord> {
         EventKind::Erasure => "erasure",
         EventKind::AccessDenied => "access_denied",
         EventKind::Payment => "payment",
+        EventKind::TerminalAdmin => "terminal_admin",
         EventKind::Unspecified => return None,
     };
     let id = |text: &str| Uuid::parse_str(text).ok();

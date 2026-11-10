@@ -197,6 +197,27 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
   under the `demo` cargo feature, which does not compile in release.
 - Every enrollment is refused with `liveness` until a cleared server liveness model
   exists; this is deliberate (fail closed).
+- Operator attribution (D5): an optional (`bank.require_operator_id` makes it required)
+  `X-Operator-Id` header is validated and appended to the reason of the bank audit events as
+  `op=<id>`; the platform trusts the bank for its truth.
+
+## Terminal administration (stage S11)
+
+- `services/gateway/src/admin/` serves `/admin/v1` (`contracts/openapi/admin-v1.yaml`):
+  register, list, read, block, unblock and revoke terminals. It is a separate listener
+  (`admin` config block, off by default) with its own TLS config and mutual TLS against a
+  third CA, the admin CA (`cargo xtask pki admin <operator-id>`). Operators are listed in
+  `admin.operators` by certificate fingerprint; the operator id in the audit trail comes from
+  that list, never from a header.
+- `AdminService` stores an audit event (kind `TERMINAL_ADMIN`) before every call and refuses
+  the call if it cannot be stored; the result follows durably. `facepay-store` has the
+  `TerminalAdmin` trait (PostgreSQL and in-memory).
+- Migration `20261109150100_terminal_admin`: the `terminals_guard` trigger makes `revoked`
+  permanent and the id, tenant, fingerprint and creation time immutable; the gateway role
+  gets column-level INSERT (four columns) and UPDATE (`status`) on `terminals` through the
+  grant function. Migration `20261109150000` adds the `terminal_admin` audit kind.
+- A blocked terminal is refused by its next request: the terminal lookup is a PostgreSQL
+  query per request with no cache.
 
 ## Security foundations (stage S7)
 

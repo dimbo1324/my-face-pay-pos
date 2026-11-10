@@ -6,6 +6,7 @@
 #[cfg(all(feature = "demo", not(debug_assertions)))]
 compile_error!("the `demo` feature serves a demo page and is allowed in debug builds only");
 
+mod admin;
 mod api;
 mod audit;
 mod audit_outbox;
@@ -14,7 +15,9 @@ mod decision;
 mod digest_key;
 mod guard;
 mod idempotency;
+mod listeners;
 mod metrics;
+mod operator_id;
 mod payments;
 mod problem;
 #[cfg(test)]
@@ -26,6 +29,15 @@ mod terminal;
 mod terminal_tests;
 mod tls;
 
+pub use admin::AdminConfig;
+pub use admin::AdminConfigError;
+pub use admin::AdminError;
+pub use admin::AdminErrorKind;
+pub use admin::AdminOperatorEntry;
+pub use admin::AdminServer;
+pub use admin::AdminService;
+pub use admin::OperatorRegistry;
+pub use admin::admin_router;
 pub use audit_outbox::AuditOutbox;
 pub use audit_outbox::AuditOutboxPolicy;
 pub use audit_outbox::DrainReport;
@@ -50,6 +62,7 @@ pub use digest_key::DigestKeyError;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
 pub use metrics::GatewayMetrics;
+pub use operator_id::OperatorId;
 pub use problem::ApiError;
 pub use problem::ApiErrorKind;
 pub use problem::Problem;
@@ -125,6 +138,10 @@ pub struct ServiceConfig {
     /// The bank channel; absent means the channel is off.
     #[serde(default)]
     pub bank: Option<BankConfig>,
+    /// The admin API for terminals (`FACEPAY_GATEWAY__ADMIN__*`); absent means it is off and
+    /// no socket is opened. It has its own listener, certificate and client CA.
+    #[serde(default)]
+    pub admin: Option<AdminConfig>,
     /// Key of the enrollment-body digest kept in the idempotency store
     /// (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY`): standard base64 of at least 32 random bytes,
     /// for example `openssl rand -base64 32`. Required; give either this or the file below.
@@ -197,6 +214,14 @@ pub async fn run(
     ))
     .await?;
     let drain = service.audit_outbox().spawn_drain(shutdown.clone());
+    let admin_wiring = admin::AdminWiring {
+        terminals: directory.clone(),
+        bus: facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+            client.clone(),
+        ))),
+        audit_outbox: Arc::clone(service.audit_outbox()),
+        clock: clock.clone(),
+    };
     let wiring = BankWiring {
         registry: directory,
         client,
@@ -204,6 +229,7 @@ pub async fn run(
         digest_key: enrollment_key,
         audit_outbox: Arc::clone(service.audit_outbox()),
     };
+    let admin = AdminServer::start_configured(&config, config.bank.as_ref(), admin_wiring).await?;
     let bank_config = config.bank;
     let served: Result<(), Box<dyn std::error::Error + Send + Sync>> = Box::pin(async {
         let bank = match bank_config {
@@ -215,18 +241,13 @@ pub async fn run(
 
         tracing::info!(address = %config.bind_address, "gateway is serving");
 
-        match bank {
-            Some(bank) => {
-                let (terminal, bank) =
-                    tokio::join!(terminal.serve(shutdown.clone()), bank.serve(shutdown));
-
-                terminal?;
-                bank?;
-            }
-            None => terminal.serve(shutdown).await?,
+        listeners::Listeners {
+            terminal,
+            bank,
+            admin,
         }
-
-        Ok(())
+        .serve(shutdown)
+        .await
     })
     .await;
 
