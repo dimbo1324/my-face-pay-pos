@@ -34,6 +34,7 @@ use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::pki_types::ServerName;
+use rustls::pki_types::pem::PemObject;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::path::PathBuf;
@@ -445,8 +446,6 @@ async fn the_admin_listener_refuses_to_start_unless_it_is_isolated() {
 #[tokio::test]
 async fn a_reencoded_bundled_or_der_copy_of_another_ca_is_refused() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
-
-    use rustls::pki_types::pem::PemObject;
 
     let site = Site::new();
     let admin_ca = Authority::new("admin ca");
