@@ -19,6 +19,7 @@ use facepay_store::StoreError;
 use facepay_store::TerminalAdmin;
 use facepay_store::TerminalAdminError;
 use facepay_store::TerminalEntry;
+use sha2::Digest;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
@@ -121,6 +122,7 @@ pub struct AdminService {
     audit: AuditPublisher,
     operators: OperatorRegistry,
     limiter: RateLimiter,
+    unknown_limiter: RateLimiter,
     clock: Clock,
     request_timeout: Duration,
 }
@@ -141,10 +143,19 @@ impl AdminService {
             audit: parts.audit,
             operators: parts.operators,
             limiter: parts.limiter,
+            unknown_limiter: RateLimiter::new(
+                Self::UNKNOWN_AUDITS_PER_WINDOW,
+                Duration::from_secs(60),
+            ),
             clock: parts.clock,
             request_timeout: parts.request_timeout,
         }
     }
+
+    /// How many `ADMIN_OPERATOR_UNKNOWN` events one certificate may write per minute: the
+    /// rest are refused without an audit row, so a certificate no operator owns cannot flood
+    /// the chain.
+    const UNKNOWN_AUDITS_PER_WINDOW: u32 = 3;
 
     pub(crate) fn request_timeout(&self) -> Duration {
         self.request_timeout
@@ -163,11 +174,20 @@ impl AdminService {
         let fingerprint =
             fingerprint.ok_or_else(|| AdminError::new(AdminErrorKind::Unauthenticated, &text))?;
         let Some(operator) = self.operators.operator(fingerprint) else {
-            self.deny(
-                request_id,
-                &format!("ADMIN_OPERATOR_UNKNOWN fp={}", Self::prefix(&fingerprint.0)),
-            )
-            .await;
+            let key = Self::fingerprint_key(&fingerprint.0);
+
+            if self.unknown_limiter.check(key, Instant::now()).is_ok() {
+                self.deny(
+                    request_id,
+                    &format!("ADMIN_OPERATOR_UNKNOWN fp={}", Self::prefix(&fingerprint.0)),
+                )
+                .await;
+            } else {
+                tracing::warn!(
+                    fingerprint = Self::prefix(&fingerprint.0),
+                    "unknown admin certificate over its audit limit; the refusal is not audited"
+                );
+            }
 
             return Err(AdminError::new(AdminErrorKind::OperatorUnknown, &text));
         };
@@ -186,7 +206,7 @@ impl AdminService {
 
     /// Registers a terminal: refuses a malformed body, stores the intent, registers, stores
     /// the result.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, tenant_id = %call.tenant_id))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id))]
     pub(crate) async fn register(
         &self,
         call: &Call<'_>,
@@ -222,7 +242,7 @@ impl AdminService {
     }
 
     /// Lists the terminals of a tenant. The listing is audited before it is read.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, tenant_id = %call.tenant_id))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id))]
     pub(crate) async fn list(
         &self,
         call: &Call<'_>,
@@ -242,7 +262,7 @@ impl AdminService {
     }
 
     /// One terminal, audited before it is read.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, terminal_id = %terminal_id))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, terminal_id = %terminal_id))]
     pub(crate) async fn show(
         &self,
         call: &Call<'_>,
@@ -258,7 +278,7 @@ impl AdminService {
 
     /// Blocks, unblocks or revokes a terminal. The intent is stored first and the change is
     /// made only if it was; the result is stored afterwards (durably: the change has happened).
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, operator = %call.operator, terminal_id = %terminal_id, change = change.name()))]
+    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, terminal_id = %terminal_id, change = change.name()))]
     pub(crate) async fn change(
         &self,
         call: &Call<'_>,
@@ -455,6 +475,15 @@ impl AdminService {
         }
 
         reason
+    }
+
+    fn fingerprint_key(fingerprint: &str) -> Uuid {
+        let digest = sha2::Sha256::digest(fingerprint.as_bytes());
+        let mut bytes = [0_u8; 16];
+
+        bytes.copy_from_slice(&digest[..16]);
+
+        Uuid::from_bytes(bytes)
     }
 
     fn prefix(fingerprint: &str) -> String {

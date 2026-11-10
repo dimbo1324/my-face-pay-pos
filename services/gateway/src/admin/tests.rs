@@ -666,3 +666,27 @@ async fn the_admin_router_serves_no_terminal_or_bank_route_and_the_others_no_adm
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn an_unknown_certificate_cannot_flood_the_audit_chain() {
+    let rig = Rig::new();
+    let stranger = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    for _ in 0..10 {
+        let (status, body) = rig
+            .call_as(
+                Some(stranger),
+                Rig::request("GET", &rig.terminals_uri(), None, &[]),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["code"], "operator_unknown");
+    }
+
+    assert_eq!(
+        rig.audited().len(),
+        3,
+        "the audit chain got a bounded share"
+    );
+}
