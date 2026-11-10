@@ -8,7 +8,9 @@ use crate::NewTemplate;
 use crate::StoreError;
 use crate::TemplateRecord;
 use crate::TenantRecord;
+use crate::TerminalEntry;
 use crate::TerminalRecord;
+use crate::TerminalStatus;
 use crate::VectorHit;
 use crate::VectorIndex;
 use async_trait::async_trait;
@@ -63,9 +65,9 @@ enum UserStatus {
 }
 
 #[derive(Debug, Default)]
-struct DirectoryState {
-    terminals: HashMap<String, TerminalRecord>,
-    tenants: HashMap<Uuid, TenantRecord>,
+pub(crate) struct DirectoryState {
+    pub(crate) terminals: HashMap<Uuid, TerminalEntry>,
+    pub(crate) tenants: HashMap<Uuid, TenantRecord>,
     users: HashMap<Uuid, StoredUser>,
     templates: Vec<StoredTemplate>,
     audit: Vec<AuditRecord>,
@@ -79,6 +81,12 @@ pub struct InMemoryDirectory {
 impl InMemoryDirectory {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn lock_state(
+        &self
+    ) -> Result<std::sync::MutexGuard<'_, DirectoryState>, StoreError> {
+        locked(&self.state)
     }
 
     pub fn add_tenant(
@@ -110,11 +118,15 @@ impl InMemoryDirectory {
 
         if let Ok(mut state) = self.state.lock() {
             state.terminals.insert(
-                fingerprint.to_owned(),
-                TerminalRecord {
+                id,
+                TerminalEntry {
                     id,
                     tenant_id,
+                    name: "test terminal".to_owned(),
+                    certificate_fingerprint: fingerprint.to_owned(),
+                    status: TerminalStatus::Active,
                     can_enroll,
+                    created_at_unix: 0,
                 },
             );
         }
@@ -189,7 +201,18 @@ impl Directory for InMemoryDirectory {
         &self,
         fingerprint: &str,
     ) -> Result<Option<TerminalRecord>, StoreError> {
-        Ok(locked(&self.state)?.terminals.get(fingerprint).cloned())
+        Ok(locked(&self.state)?
+            .terminals
+            .values()
+            .find(|stored| {
+                stored.certificate_fingerprint == fingerprint
+                    && stored.status == TerminalStatus::Active
+            })
+            .map(|stored| TerminalRecord {
+                id: stored.id,
+                tenant_id: stored.tenant_id,
+                can_enroll: stored.can_enroll,
+            }))
     }
 
     async fn tenant(
