@@ -1,0 +1,120 @@
+use crate::admin::operator::AdminOperatorEntry;
+use crate::admin::operator::OperatorRegistry;
+use crate::tls::TlsConfig;
+use crate::tls::TlsEndpoint;
+use crate::tls::TlsError;
+use std::path::Path;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AdminConfigError {
+    #[error("admin.tls.client_ca_file is required: administrators must present a certificate")]
+    ClientCaMissing,
+    #[error(
+        "admin.tls.client_ca_file holds the same CA as {other}: the admin listener must trust the admin CA alone"
+    )]
+    SharedClientCa { other: &'static str },
+    #[error("admin.bind_address equals the address of the {0}: the admin listener needs its own")]
+    SharedAddress(&'static str),
+    #[error("admin.operators must list at least one operator")]
+    NoOperators,
+    #[error("admin.operators is invalid: {0}")]
+    Operators(String),
+    #[error("admin setting {0} is out of range")]
+    Setting(&'static str),
+    #[error("a CA file cannot be compared: {0}")]
+    Read(String),
+    #[error(transparent)]
+    Tls(#[from] TlsError),
+}
+
+/// The admin listener (`FACEPAY_GATEWAY__ADMIN__*`). Without the block the admin API is off:
+/// no socket is opened.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminConfig {
+    /// A listener of its own, never the terminal or the bank address. Bind it to a management
+    /// network only.
+    pub bind_address: String,
+    /// Server certificate and key of the listener, and `client_ca_file`: the admin CA
+    /// (`out/pki/admin-ca.crt`), which must not be the terminal or the service CA. Mutual
+    /// TLS is always on.
+    pub tls: TlsConfig,
+    /// The registered operators: `[{ id = "alice", fingerprint = "<sha256 hex of the DER
+    /// certificate>" }]`, as `cargo xtask pki admin alice` prints it. Remove an entry and
+    /// restart to revoke an operator.
+    #[serde(default)]
+    pub operators: Vec<AdminOperatorEntry>,
+    /// Requests per minute per operator.
+    #[serde(default = "AdminConfig::default_rate_limit_per_minute")]
+    pub rate_limit_per_minute: u32,
+    /// Total time one request may take, in seconds (5 to 600).
+    #[serde(default = "crate::bank::default_request_timeout_seconds")]
+    pub request_timeout_seconds: u64,
+}
+
+impl AdminConfig {
+    const fn default_rate_limit_per_minute() -> u32 {
+        60
+    }
+
+    /// Checks everything that needs no connection and builds the listener's TLS settings and
+    /// the operator registry. `others` names the other listeners: their addresses and, where
+    /// they verify client certificates, their client CA files.
+    pub(crate) fn prepare(
+        &self,
+        others: &[Neighbour<'_>],
+    ) -> Result<(TlsEndpoint, OperatorRegistry), AdminConfigError> {
+        let Some(ca) = &self.tls.client_ca_file else {
+            return Err(AdminConfigError::ClientCaMissing);
+        };
+
+        for other in others {
+            if other.address == self.bind_address {
+                return Err(AdminConfigError::SharedAddress(other.name));
+            }
+
+            if let Some(other_ca) = other.client_ca
+                && Self::same_file_content(ca, other_ca)?
+            {
+                return Err(AdminConfigError::SharedClientCa { other: other.name });
+            }
+        }
+
+        if self.operators.is_empty() {
+            return Err(AdminConfigError::NoOperators);
+        }
+
+        if self.rate_limit_per_minute == 0 {
+            return Err(AdminConfigError::Setting("rate_limit_per_minute"));
+        }
+
+        if !crate::bank::REQUEST_TIMEOUT_RANGE_SECONDS.contains(&self.request_timeout_seconds) {
+            return Err(AdminConfigError::Setting("request_timeout_seconds"));
+        }
+
+        let registry =
+            OperatorRegistry::from_entries(&self.operators).map_err(AdminConfigError::Operators)?;
+
+        Ok((self.tls.endpoint()?, registry))
+    }
+
+    fn same_file_content(
+        first: &Path,
+        second: &Path,
+    ) -> Result<bool, AdminConfigError> {
+        let read = |path: &Path| {
+            std::fs::read(path)
+                .map_err(|error| AdminConfigError::Read(format!("{}: {error}", path.display())))
+        };
+
+        Ok(read(first)? == read(second)?)
+    }
+}
+
+/// Another listener of the gateway, as the admin listener must differ from it.
+#[derive(Debug)]
+pub(crate) struct Neighbour<'a> {
+    pub name: &'static str,
+    pub address: &'a str,
+    pub client_ca: Option<&'a Path>,
+}

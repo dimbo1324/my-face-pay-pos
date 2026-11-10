@@ -6,6 +6,7 @@
 #[cfg(all(feature = "demo", not(debug_assertions)))]
 compile_error!("the `demo` feature serves a demo page and is allowed in debug builds only");
 
+mod admin;
 mod api;
 mod audit;
 mod audit_outbox;
@@ -25,6 +26,16 @@ mod terminal;
 mod terminal_tests;
 mod tls;
 
+pub use admin::AdminConfig;
+pub use admin::AdminConfigError;
+pub use admin::AdminError;
+pub use admin::AdminErrorKind;
+pub use admin::AdminOperatorEntry;
+pub use admin::AdminServer;
+pub use admin::AdminService;
+pub use admin::OperatorId;
+pub use admin::OperatorRegistry;
+pub use admin::admin_router;
 pub use audit_outbox::AuditOutbox;
 pub use audit_outbox::AuditOutboxPolicy;
 pub use audit_outbox::DrainReport;
@@ -123,6 +134,10 @@ pub struct ServiceConfig {
     /// The bank channel; absent means the channel is off.
     #[serde(default)]
     pub bank: Option<BankConfig>,
+    /// The admin API for terminals (`FACEPAY_GATEWAY__ADMIN__*`); absent means it is off and
+    /// no socket is opened. It has its own listener, certificate and client CA.
+    #[serde(default)]
+    pub admin: Option<AdminConfig>,
     /// Key of the enrollment-body digest kept in the idempotency store
     /// (`FACEPAY_GATEWAY__ENROLLMENT_DIGEST_KEY`): standard base64 of at least 32 random bytes,
     /// for example `openssl rand -base64 32`. Required; give either this or the file below.
@@ -192,6 +207,9 @@ pub async fn run(
     ))
     .await?;
     let drain = service.audit_outbox().spawn_drain(shutdown.clone());
+    let directory_admin: Arc<dyn facepay_store::TerminalAdmin> = directory.clone();
+    let admin_client = client.clone();
+    let admin_clock = clock.clone();
     let wiring = BankWiring {
         registry: directory,
         client,
@@ -200,6 +218,43 @@ pub async fn run(
         audit_outbox: Arc::clone(service.audit_outbox()),
     };
     let bank_config = config.bank;
+    let admin = match &config.admin {
+        Some(admin) => Some(
+            Box::pin(AdminServer::start(
+                admin,
+                &[
+                    admin::Neighbour {
+                        name: "terminal listener",
+                        address: &config.bind_address,
+                        client_ca: config
+                            .tls
+                            .as_ref()
+                            .and_then(|tls| tls.client_ca_file.as_deref()),
+                    },
+                    admin::Neighbour {
+                        name: "bank channel",
+                        address: bank_config
+                            .as_ref()
+                            .map_or("", |bank| bank.bind_address.as_str()),
+                        client_ca: bank_config
+                            .as_ref()
+                            .and_then(|bank| bank.tls.as_ref())
+                            .and_then(|tls| tls.client_ca_file.as_deref()),
+                    },
+                ],
+                admin::AdminWiring {
+                    terminals: directory_admin,
+                    bus: facepay_messaging::Bus::new(Arc::new(
+                        facepay_messaging::NatsTransport::new(admin_client),
+                    )),
+                    audit_outbox: Arc::clone(service.audit_outbox()),
+                    clock: admin_clock,
+                },
+            ))
+            .await?,
+        ),
+        None => None,
+    };
     let served: Result<(), Box<dyn std::error::Error + Send + Sync>> = Box::pin(async {
         let bank = match bank_config {
             Some(bank) => Some(BankChannel::start(bank, wiring).await?),
@@ -210,16 +265,27 @@ pub async fn run(
 
         tracing::info!(address = %config.bind_address, "gateway is serving");
 
-        match bank {
-            Some(bank) => {
-                let (terminal, bank) =
-                    tokio::join!(terminal.serve(shutdown.clone()), bank.serve(shutdown));
-
-                terminal?;
-                bank?;
+        let bank_serving = async {
+            match bank {
+                Some(bank) => bank.serve(shutdown.clone()).await,
+                None => Ok(()),
             }
-            None => terminal.serve(shutdown).await?,
-        }
+        };
+        let admin_serving = async {
+            match admin {
+                Some(admin) => admin.serve(shutdown.clone()).await,
+                None => Ok(()),
+            }
+        };
+        let (terminal, bank, admin) = tokio::join!(
+            terminal.serve(shutdown.clone()),
+            bank_serving,
+            admin_serving
+        );
+
+        terminal?;
+        bank?;
+        admin?;
 
         Ok(())
     })
