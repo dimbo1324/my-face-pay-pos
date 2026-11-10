@@ -340,6 +340,17 @@ impl SegmentDirectory {
         first_seq: i64,
         last_seq: i64,
     ) -> Result<(String, std::fs::File), ChainError> {
+        let linked = std::fs::symlink_metadata(&self.path)
+            .map_err(|error| ChainError::io(&self.path, &error))?
+            .file_type()
+            .is_symlink();
+
+        if linked {
+            return Err(ChainError::Configuration(
+                "the audit export directory is a symbolic link".to_owned(),
+            ));
+        }
+
         for attempt in 0..100 {
             let name = if attempt == 0 {
                 format!("{PREFIX}{first_seq:020}-{last_seq:020}{SUFFIX}")
@@ -348,11 +359,14 @@ impl SegmentDirectory {
             };
             let path = self.path.join(&name);
 
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
+            let mut options = std::fs::OpenOptions::new();
+
+            options.write(true).create_new(true);
+
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+
+            match options.open(&path) {
                 Ok(file) => return Ok((name, file)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(ChainError::io(&path, &error)),

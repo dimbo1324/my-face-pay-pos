@@ -666,3 +666,52 @@ async fn an_outbox_retry_after_the_duplicate_window_is_not_stored_twice() {
         .expect("the audit consumer ends")
         .expect("without an error");
 }
+
+#[tokio::test]
+async fn the_function_hardening_migration_reverts_and_reapplies_with_the_chain_intact() {
+    TestLogging::install(LOG);
+
+    let server = Server::start().await;
+    let database = server.database("hardening").await;
+    let migrator = sqlx::migrate!("../../db/migrations");
+    let hardening = 20_261_109_160_000_i64;
+    let before = hardening - 1;
+
+    database.store(4).await;
+
+    let public_grants = |name: &'static str| {
+        let pool = database.pool.clone();
+
+        async move {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT has_function_privilege('public', '{name}'::regprocedure, 'EXECUTE') AS granted"
+            )))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get::<bool, _>("granted")
+        }
+    };
+
+    assert!(!public_grants("audit_chain_field(bytea)").await);
+    assert!(!public_grants("audit_events_chain()").await);
+    assert!(matches!(database.verdict().await, Verdict::Intact(_)));
+
+    migrator.undo(&database.pool, before).await.expect("down");
+
+    assert!(public_grants("audit_chain_field(bytea)").await);
+
+    database.store(3).await;
+
+    assert!(matches!(database.verdict().await, Verdict::Intact(_)));
+
+    migrator.run(&database.pool).await.expect("up again");
+    database.store(3).await;
+
+    let Verdict::Intact(summary) = database.verdict().await else {
+        panic!("rows written before and after the hardening share one chain");
+    };
+
+    assert_eq!(summary.chained_rows, 10);
+    assert!(!public_grants("audit_chain_row_hash(bytea, audit_events)").await);
+}
