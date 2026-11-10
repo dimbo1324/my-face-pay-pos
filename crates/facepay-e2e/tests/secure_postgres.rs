@@ -118,6 +118,7 @@ impl Server {
                 ("FACEPAY_DB_AUDIT_PASSWORD", "facepay_audit"),
                 ("FACEPAY_DB_GATEWAY_PASSWORD", "facepay_gateway"),
                 ("FACEPAY_DB_PAYMENTS_PASSWORD", "facepay_payments"),
+                ("FACEPAY_DB_BACKUP_PASSWORD", "facepay_backup"),
             ] {
                 image = image.with_env_var(variable, password(role));
             }
