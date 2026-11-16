@@ -4,6 +4,8 @@ import com.company.pos.data.api.TerminalApi
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.cert.CertificateException
+import java.security.cert.CertificateFactory
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManager
 import javax.net.ssl.KeyManagerFactory
@@ -28,9 +30,11 @@ data class ApiConfig(
     val callTimeoutMs: Long,
     val certificatePins: List<String>,
     val requireClientCertificate: Boolean,
+    val gatewayCaPem: String = "",
 ) {
     init {
         CertificatePins.requireValid(certificatePins)
+        GatewayCa.requireValid(gatewayCaPem)
     }
 }
 
@@ -45,6 +49,33 @@ object CertificatePins {
     fun requireValid(pins: List<String>) {
         pins.forEach { require(isValid(it)) { "Certificate pin is not a plausible SHA-256 pin" } }
     }
+}
+
+/**
+ * The CA that signs the gateway certificate, as a PEM bundle from the build configuration. A
+ * private PKI (the stand's `cargo xtask pki`, the bank's own CA) is not in the system trust
+ * store of a POS terminal that cannot be rooted, and the certificate pin only narrows trust
+ * after the chain has been verified, so without this the handshake always fails. It is a public
+ * certificate, not a secret. Blank means: trust the system store.
+ */
+object GatewayCa {
+    fun requireValid(pem: String) {
+        if (pem.isBlank()) {
+            return
+        }
+
+        require(certificates(pem).isNotEmpty()) { "The gateway CA bundle holds no certificate" }
+    }
+
+    internal fun certificates(pem: String) =
+        try {
+            CertificateFactory
+                .getInstance("X.509")
+                .generateCertificates(pem.byteInputStream())
+                .toList()
+        } catch (error: CertificateException) {
+            throw IllegalArgumentException("The gateway CA bundle is not a PEM certificate bundle", error)
+        }
 }
 
 /**
@@ -89,12 +120,16 @@ class ApiClient(
             builder.certificatePinner(pinner.build())
         }
 
-        val tls = DeviceTls.create()
+        val tls = DeviceTls.create(config.gatewayCaPem)
 
         check(tls != null || !config.requireClientCertificate) {
             "The device TLS identity is unavailable; refusing to build a client without a client certificate"
         }
-        tls?.let { builder.sslSocketFactory(it.first, it.second) }
+
+        // Without a device identity (a debug build before the dev certificate is imported) the
+        // gateway CA must still be trusted, or the handshake fails before the gateway can say
+        // that it wants a client certificate.
+        (tls ?: DeviceTls.trustOnly(config.gatewayCaPem))?.let { builder.sslSocketFactory(it.first, it.second) }
 
         return builder.build()
     }
@@ -144,7 +179,43 @@ internal object DeviceTls {
      */
     const val CLIENT_KEY_ALIAS = "facepay-terminal"
 
-    fun create(): Pair<SSLSocketFactory, X509TrustManager>? =
+    /**
+     * The server trust: the CA of `gatewayCaPem` when one is configured, and then only that CA,
+     * otherwise the system store. A configured CA that is not usable never falls back to the
+     * system store.
+     */
+    internal fun trustManager(gatewayCaPem: String): X509TrustManager {
+        val store: KeyStore? =
+            if (gatewayCaPem.isBlank()) {
+                null
+            } else {
+                KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                    load(null, null)
+                    GatewayCa.certificates(gatewayCaPem).forEachIndexed { index, certificate ->
+                        setCertificateEntry("gateway-ca-$index", certificate)
+                    }
+                }
+            }
+
+        return TrustManagerFactory
+            .getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(store) }
+            .trustManagers
+            .filterIsInstance<X509TrustManager>()
+            .first()
+    }
+
+    /** Trust for the server only, for a client that has no device identity; null if no CA is configured. */
+    fun trustOnly(gatewayCaPem: String): Pair<SSLSocketFactory, X509TrustManager>? =
+        if (gatewayCaPem.isBlank()) {
+            null
+        } else {
+            val trust = trustManager(gatewayCaPem)
+
+            SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory to trust
+        }
+
+    fun create(gatewayCaPem: String = ""): Pair<SSLSocketFactory, X509TrustManager>? =
         try {
             val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
             val keys: Array<KeyManager> =
@@ -152,13 +223,7 @@ internal object DeviceTls {
                     .getInstance(KeyManagerFactory.getDefaultAlgorithm())
                     .apply { init(keyStore, null) }
                     .keyManagers
-            val trust =
-                TrustManagerFactory
-                    .getInstance(TrustManagerFactory.getDefaultAlgorithm())
-                    .apply { init(null as KeyStore?) }
-                    .trustManagers
-                    .filterIsInstance<X509TrustManager>()
-                    .first()
+            val trust = trustManager(gatewayCaPem)
             val context = SSLContext.getInstance("TLS").apply { init(keys, arrayOf(trust), null) }
 
             context.socketFactory to trust

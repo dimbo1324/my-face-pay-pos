@@ -46,7 +46,7 @@ in the `debug` source set; a release build contains an empty `DevStartup` and no
 - The gateway accepts only certificates signed by the terminal CA (`out/pki/terminal-ca.crt`,
   its `tls.client_ca_file`). A terminal certificate issued before the CA split must be re-issued
   with `pki terminal <id> --force`, imported again, and its new fingerprint registered in
-  `terminals.certificate_fingerprint`. The app trusts `ca.crt` for the gateway's own certificate.
+  `terminals.certificate_fingerprint`. The app trusts `ca.crt` for the gateway's own certificate only because the build is given it (`out/pki/ca.crt` by default in a debug build, `-PgatewayCaFile` otherwise; see `pki.md`).
 
 - Delete the two files from `/data/local/tmp` as in step 2; they hold the terminal's key.
 - Import again with new files whenever the certificate is reissued: the alias is replaced.

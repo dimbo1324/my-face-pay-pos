@@ -30,6 +30,22 @@ fun buildValue(
     default: String,
 ): String = "\"${(findProperty(name) ?: default)}\""
 
+// The CA that signs the gateway certificate, as a PEM bundle (`-PgatewayCaFile=<path>`). It is
+// public, not a secret. A debug build defaults to the stand's `out/pki/ca.crt` when that file
+// exists (`cargo xtask pki`); a release build gets one only from the property. Blank means the
+// system trust store.
+fun gatewayCaPem(default: File?): String {
+    val file = (findProperty("gatewayCaFile") as String?)?.let { file(it) } ?: default?.takeIf { it.isFile }
+    val pem = file?.readText()?.trim().orEmpty()
+
+    return "\"" +
+        pem
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "\\n") + "\""
+}
+
 android {
     namespace = "com.company.pos"
     compileSdk = 37
@@ -43,6 +59,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BACKEND_URL", buildValue("backendUrl", "https://10.0.2.2:8443/"))
         buildConfigField("String", "CERTIFICATE_PINS", buildValue("certificatePins", ""))
+        buildConfigField("String", "GATEWAY_CA_PEM", gatewayCaPem(null))
         buildConfigField("long", "CONNECT_TIMEOUT_MS", "${findProperty("connectTimeoutMs") ?: "3000"}L")
         buildConfigField("long", "CALL_TIMEOUT_MS", "${findProperty("callTimeoutMs") ?: "8000"}L")
         vectorDrawables {
@@ -56,6 +73,8 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("String", "GATEWAY_CA_PEM", gatewayCaPem(repositoryRoot.file("out/pki/ca.crt").asFile))
+
             // Emulators: x86_64 images and the 32-bit x86 images (API 29 and older).
             ndk {
                 abiFilters += listOf("x86_64", "x86")
@@ -172,6 +191,7 @@ dependencies {
     testImplementation(libs.androidx.test.junit)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

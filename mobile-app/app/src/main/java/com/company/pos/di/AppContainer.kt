@@ -8,6 +8,7 @@ import com.company.pos.data.api.TerminalApi
 import com.company.pos.data.network.ApiClient
 import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.CertificatePins
+import com.company.pos.data.network.GatewayCa
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.network.WallClock
@@ -30,10 +31,12 @@ data class AppConfig(
     val callTimeoutMs: Long,
     val isDebug: Boolean,
     val versionName: String,
+    val gatewayCaPem: String = "",
 ) {
     init {
         require(isDebug || backendUrl.startsWith("https://")) { "A release build talks to the gateway over HTTPS only" }
         CertificatePins.requireValid(certificatePins)
+        GatewayCa.requireValid(gatewayCaPem)
         require(isDebug || certificatePins.isNotEmpty()) { "A release build needs the gateway certificate pins" }
     }
 
@@ -50,6 +53,7 @@ data class AppConfig(
                 callTimeoutMs = BuildConfig.CALL_TIMEOUT_MS,
                 isDebug = BuildConfig.DEBUG,
                 versionName = BuildConfig.VERSION_NAME,
+                gatewayCaPem = BuildConfig.GATEWAY_CA_PEM,
             )
     }
 }
@@ -74,6 +78,7 @@ class AppContainer(
                 callTimeoutMs = config.callTimeoutMs,
                 certificatePins = config.certificatePins,
                 requireClientCertificate = !config.isDebug,
+                gatewayCaPem = config.gatewayCaPem,
             ),
         ).terminalApi
     }

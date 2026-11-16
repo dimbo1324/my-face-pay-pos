@@ -36,7 +36,7 @@ The service CA and the terminal CA never sign for each other:
 - The gateway's `tls.client_ca_file` is `out/pki/terminal-ca.crt` and nothing else. A service
   certificate (it carries `clientAuth` because services present it to NATS and PostgreSQL)
   therefore cannot be used as a terminal identity: its chain does not end in the terminal CA.
-- Everything that verifies a server (services, NATS, PostgreSQL, the Android app) trusts
+- Everything that verifies a server (services, NATS, PostgreSQL, the Android app, which is given it as `GATEWAY_CA_PEM`) trusts
   `out/pki/ca.crt`; `terminal-ca.crt` is never a trust anchor for server identity.
 - Service certificates carry `serverAuth` and `clientAuth`; terminal certificates carry
   `clientAuth` only.
@@ -130,7 +130,18 @@ cargo xtask pki pin out/pki/server-gateway.crt
 
 Pass the result as the Gradle property `certificatePins` (comma separated). For the
 debug mTLS client import `terminal-<id>.p12` with the password from its `.password`
-file; trust `ca.crt` for the gateway certificate (not `terminal-ca.crt`).
+file.
+
+## Android trust of the gateway CA
+
+The pin narrows trust only after the chain has been verified, and a POS terminal that cannot be
+rooted does not hold `ca.crt` in its system store, so the app is given the CA as a build setting:
+the PEM bundle goes into `BuildConfig.GATEWAY_CA_PEM` (`gatewayCaFile`, a path). A debug build
+defaults to `out/pki/ca.crt` when it exists; a release build gets one only from the property. When
+a CA is configured it is the only trust anchor for the server, never added to the system store and
+never mixed with it; a bundle that holds no certificate stops the app at configuration. Blank means
+the system store, which is right for a gateway whose certificate a public CA signed. `terminal-ca.crt`
+is never a trust anchor for server identity. Test: `GatewayTrustTest`.
 
 ## Not covered
 
