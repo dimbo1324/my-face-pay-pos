@@ -28,6 +28,8 @@ use facepay_store::StatusChange;
 use facepay_store::TerminalAdmin;
 use facepay_store::TerminalAdminError;
 use facepay_store::TerminalStatus;
+use facepay_store::Trace;
+use facepay_store::TraceAllocator;
 use sqlx::PgPool;
 use sqlx::Row;
 use std::time::Duration;
@@ -336,6 +338,7 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
         amount_minor: 1_500,
         currency: Currency::Uyu,
         merchant_reference: None,
+        trace: None,
     };
 
     assert!(matches!(
@@ -351,6 +354,44 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
 
     assert_eq!(approved.status, PaymentStatus::Approved);
     assert!(payments.payment(tenant, sale.id).await.unwrap().is_some());
+
+    // The payment role draws trace numbers from the shared sequence, writes the trace with the
+    // pending row, and cannot change it afterwards.
+    let number = payments
+        .next()
+        .await
+        .expect("the payment role may draw a number");
+    let traced = NewPayment {
+        id: Uuid::new_v4(),
+        idempotency_key: "sale-traced".to_owned(),
+        trace: Some(Trace {
+            stan: number,
+            transmitted_at_unix: 1_790_000_000,
+        }),
+        ..sale.clone()
+    };
+
+    assert!(matches!(
+        payments.admit(&traced).await.unwrap(),
+        Admission::Created(_)
+    ));
+    assert!(
+        denied(
+            sqlx::query("UPDATE payments SET stan = 1 WHERE id = $1")
+                .bind(traced.id)
+                .execute(&payments_pool)
+                .await
+        ),
+        "the role has no UPDATE grant on the trace"
+    );
+    assert!(
+        denied(
+            sqlx::query("SELECT nextval('payment_stan_seq')")
+                .execute(&identity_pool)
+                .await
+        ),
+        "no other role may draw trace numbers"
+    );
 
     // The state machine holds for the payment role too: it may insert any column, yet the
     // trigger refuses a row that starts anywhere but `pending` and any illegal transition.

@@ -9,8 +9,10 @@ use crate::PaymentUpdate;
 use crate::PostgresDirectory;
 use crate::ReconcileItem;
 use crate::ReconcileWindow;
+use crate::Stan;
 use crate::StoreError;
 use crate::StuckPayments;
+use crate::Trace;
 use async_trait::async_trait;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -19,7 +21,7 @@ use uuid::Uuid;
 
 macro_rules! columns {
     () => {
-        "id, tenant_id, terminal_id, user_id, idempotency_key, request_hash, amount_minor,          currency, merchant_reference, status, reason, processor_reference, created_at,          updated_at"
+        "id, tenant_id, terminal_id, user_id, idempotency_key, request_hash, amount_minor,          currency, merchant_reference, status, reason, processor_reference, created_at,          updated_at,          stan, transmitted_at"
     };
 }
 
@@ -38,6 +40,19 @@ fn record(row: &PgRow) -> Result<PaymentRecord, StoreError> {
     let reason: Option<String> = row.try_get("reason")?;
     let created_at: OffsetDateTime = row.try_get("created_at")?;
     let updated_at: OffsetDateTime = row.try_get("updated_at")?;
+    let stan: Option<i32> = row.try_get("stan")?;
+    let transmitted_at: Option<OffsetDateTime> = row.try_get("transmitted_at")?;
+    let trace = match (stan, transmitted_at) {
+        (Some(number), Some(at)) => Some(Trace {
+            stan: u32::try_from(number)
+                .ok()
+                .and_then(Stan::new)
+                .ok_or_else(|| corrupt("stan", &number.to_string()))?,
+            transmitted_at_unix: at.unix_timestamp(),
+        }),
+        (None, None) => None,
+        _ => return Err(corrupt("stan", "half a trace")),
+    };
 
     Ok(PaymentRecord {
         id: row.try_get("id")?,
@@ -56,6 +71,7 @@ fn record(row: &PgRow) -> Result<PaymentRecord, StoreError> {
         processor_reference: row.try_get("processor_reference")?,
         created_at_unix: created_at.unix_timestamp(),
         updated_at_unix: updated_at.unix_timestamp(),
+        trace,
     })
 }
 
@@ -85,8 +101,9 @@ impl PaymentStore for PostgresDirectory {
     ) -> Result<Admission, StoreError> {
         let inserted = sqlx::query(concat!(
             "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key, \
-                                   request_hash, amount_minor, currency, merchant_reference, status) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending') \
+                                   request_hash, amount_minor, currency, merchant_reference, status, \
+                                   stan, transmitted_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11) \
              ON CONFLICT (tenant_id, idempotency_key) DO NOTHING \
              RETURNING ",
             columns!()
@@ -100,6 +117,19 @@ impl PaymentStore for PostgresDirectory {
         .bind(payment.amount_minor)
         .bind(payment.currency.code())
         .bind(&payment.merchant_reference)
+        .bind(
+            payment
+                .trace
+                .map(|trace| i32::try_from(trace.stan.get()))
+                .transpose()
+                .map_err(|_| StoreError::Invalid("trace number out of range"))?,
+        )
+        .bind(
+            payment
+                .trace
+                .map(|trace| instant(trace.transmitted_at_unix))
+                .transpose()?,
+        )
         .fetch_optional(self.pool())
         .await?;
 

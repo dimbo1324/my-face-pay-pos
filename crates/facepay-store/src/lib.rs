@@ -21,6 +21,7 @@ mod postgres_terminal_admin;
 mod qdrant;
 mod security;
 mod terminal_admin;
+mod trace;
 
 pub use audit_chain::AuditChainSource;
 pub use audit_chain::CHAIN_FORMAT;
@@ -72,3 +73,7 @@ pub use terminal_admin::TerminalAdmin;
 pub use terminal_admin::TerminalAdminError;
 pub use terminal_admin::TerminalEntry;
 pub use terminal_admin::TerminalStatus;
+pub use trace::InMemoryTraceAllocator;
+pub use trace::Stan;
+pub use trace::Trace;
+pub use trace::TraceAllocator;

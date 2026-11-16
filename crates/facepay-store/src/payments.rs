@@ -1,4 +1,5 @@
 use crate::StoreError;
+use crate::Trace;
 use async_trait::async_trait;
 use uuid::Uuid;
 
@@ -139,6 +140,8 @@ pub struct NewPayment {
     pub amount_minor: i64,
     pub currency: Currency,
     pub merchant_reference: Option<String>,
+    /// Written in the same INSERT as `pending`, so it exists before anything is sent.
+    pub trace: Option<Trace>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +155,8 @@ pub struct PaymentRecord {
     pub amount_minor: i64,
     pub currency: Currency,
     pub merchant_reference: Option<String>,
+    /// Set when the processor is settled by reversal; read back to build the reversal.
+    pub trace: Option<Trace>,
     pub status: PaymentStatus,
     pub reason: Option<PaymentReason>,
     pub processor_reference: Option<String>,

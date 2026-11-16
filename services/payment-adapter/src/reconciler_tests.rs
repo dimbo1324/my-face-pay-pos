@@ -343,6 +343,7 @@ impl Harness {
                 amount_minor: AMOUNT_MINOR,
                 currency: Currency::Uyu,
                 merchant_reference: None,
+                trace: None,
             })
             .await
             .unwrap();

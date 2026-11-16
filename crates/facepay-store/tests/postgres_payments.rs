@@ -13,6 +13,9 @@ use facepay_store::PaymentStore;
 use facepay_store::PaymentUpdate;
 use facepay_store::PostgresDirectory;
 use facepay_store::ReconcileWindow;
+use facepay_store::Stan;
+use facepay_store::Trace;
+use facepay_store::TraceAllocator;
 use sqlx::PgPool;
 use sqlx::Row;
 use std::collections::HashSet;
@@ -31,6 +34,9 @@ const DOWN: &str =
     include_str!("../../../db/migrations/20261109110000_payment_reconciliation.down.sql");
 const UP: &str =
     include_str!("../../../db/migrations/20261109110000_payment_reconciliation.up.sql");
+const TRACE_DOWN: &str =
+    include_str!("../../../db/migrations/20261116120000_payment_trace.down.sql");
+const TRACE_UP: &str = include_str!("../../../db/migrations/20261116120000_payment_trace.up.sql");
 const MACHINE_DOWN: &str =
     include_str!("../../../db/migrations/20261109130000_payments_state_machine.down.sql");
 const MACHINE_UP: &str =
@@ -127,6 +133,7 @@ impl Database {
             amount_minor: 1_000,
             currency: Currency::Uyu,
             merchant_reference: None,
+            trace: None,
         };
 
         assert!(matches!(
@@ -781,4 +788,153 @@ async fn stuck_payments_are_counted_per_uncertain_status_past_the_moment() {
         (1, 1, 0)
     );
     assert_eq!(earlier, facepay_store::StuckPayments::default());
+}
+
+fn traced(
+    db: &Database,
+    key: &str,
+    stan: u32,
+) -> NewPayment {
+    NewPayment {
+        id: Uuid::new_v4(),
+        tenant_id: db.tenant,
+        terminal_id: db.terminal,
+        user_id: db.user,
+        idempotency_key: key.to_owned(),
+        request_hash: "0".repeat(64),
+        amount_minor: 1_000,
+        currency: Currency::Uyu,
+        merchant_reference: None,
+        trace: Some(Trace {
+            stan: Stan::new(stan).unwrap(),
+            transmitted_at_unix: 1_700_000_000,
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_trace_is_stored_with_the_pending_row_and_read_back() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let db = Database::start().await;
+    let payment = traced(&db, "k-trace", 123_456);
+    let Admission::Created(created) = db.store.admit(&payment).await.unwrap() else {
+        panic!("the payment is new");
+    };
+
+    assert_eq!(created.trace, payment.trace);
+
+    let read = db
+        .store
+        .payment(db.tenant, payment.id)
+        .await
+        .unwrap()
+        .expect("stored");
+
+    assert_eq!(read.trace, payment.trace);
+
+    let untraced = db.admit("k-plain").await;
+    let plain = db
+        .store
+        .payment(db.tenant, untraced)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(plain.trace, None, "the JSON stand needs no trace");
+}
+
+#[tokio::test]
+async fn the_trace_is_immutable_and_never_half_written() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let db = Database::start().await;
+    let payment = traced(&db, "k-trace", 7);
+
+    db.store.admit(&payment).await.unwrap();
+
+    for statement in [
+        "UPDATE payments SET stan = 8",
+        "UPDATE payments SET transmitted_at = now()",
+        "UPDATE payments SET stan = NULL, transmitted_at = NULL",
+    ] {
+        let refused = sqlx::query(statement).execute(&db.pool).await;
+
+        assert!(refused.is_err(), "{statement} must be refused");
+    }
+
+    for statement in [
+        "UPDATE payments SET stan = 0",
+        "UPDATE payments SET stan = 1000000",
+    ] {
+        assert!(
+            sqlx::query(statement).execute(&db.pool).await.is_err(),
+            "{statement}"
+        );
+    }
+
+    let half = sqlx::query(
+        "INSERT INTO payments (tenant_id, terminal_id, user_id, idempotency_key, request_hash, \
+                               amount_minor, currency, stan) \
+         VALUES ($1, $2, $3, 'k-half', $4, 100, 'UYU', 9)",
+    )
+    .bind(db.tenant)
+    .bind(db.terminal)
+    .bind(db.user)
+    .bind("0".repeat(64))
+    .execute(&db.pool)
+    .await;
+
+    assert!(half.is_err(), "a trace number without its time is refused");
+}
+
+#[tokio::test]
+async fn the_database_sequence_counts_from_one_and_wraps_after_the_last_number() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let db = Database::start().await;
+
+    assert_eq!(db.store.next().await.unwrap().get(), 1);
+    assert_eq!(db.store.next().await.unwrap().get(), 2);
+
+    sqlx::query("SELECT setval('payment_stan_seq', 999998)")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    assert_eq!(db.store.next().await.unwrap().get(), 999_999);
+    assert_eq!(db.store.next().await.unwrap().get(), 1, "never zero");
+}
+
+#[tokio::test]
+async fn the_trace_migration_reverts_and_applies_again_without_losing_a_payment() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let db = Database::start().await;
+    let kept = db.admit("k-kept").await;
+
+    sqlx::raw_sql(TRACE_DOWN)
+        .execute(&db.pool)
+        .await
+        .expect("down");
+
+    let columns: i64 = sqlx::query(
+        "SELECT count(*) AS n FROM information_schema.columns \
+         WHERE table_name = 'payments' AND column_name IN ('stan', 'transmitted_at')",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap()
+    .get("n");
+
+    assert_eq!(columns, 0);
+
+    sqlx::raw_sql(TRACE_UP)
+        .execute(&db.pool)
+        .await
+        .expect("up again");
+
+    let read = db.store.payment(db.tenant, kept).await.unwrap().unwrap();
+
+    assert_eq!(read.trace, None);
 }

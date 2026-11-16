@@ -94,6 +94,7 @@ impl ValidSale {
             amount_minor: self.amount_minor,
             currency: self.currency,
             merchant_reference: self.merchant_reference,
+            trace: None,
         }
     }
 }

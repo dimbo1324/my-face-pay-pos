@@ -219,6 +219,31 @@ turned into a decline either:
 - a void is stored as `void_unknown` before it is sent; an unclear void answer leaves it
   there, and a later status query or void retry resolves it.
 
+## Trace and reversal seam (preparation for ISO 8583)
+
+The customer's processor will speak ISO 8583 (decision D-22, `open-questions.md`). A sale whose
+answer is lost cannot be asked about by status there; it is closed by a reversal built from the
+trace of the original message. So the trace exists before the message is sent.
+
+- `PaymentProcessor` has three operations beyond sale, void and status, each with a default that
+  fails closed: `reverse` (default `Unknown`), `resolution` (default `StatusQuery`) and `ready`
+  (default `true`). An implementation may say `Resolution::Reversal` only if it implements
+  `reverse`. The JSON stand and the simulator keep the defaults.
+- `Trace` is the trace number (`Stan`, ISO 8583 field 11: six digits, never zero) and the
+  transmission time. `SaleOrder.trace` carries it; the engine draws it before the row is written
+  and stores it in the same INSERT as `pending` (`payments.stan`, `payments.transmitted_at`,
+  nullable, both or neither, immutable by the `payments_guard` trigger and by the column list of
+  the role's UPDATE grant). A sale that needs a trace and cannot get one (no allocator, a failing
+  sequence) is refused as `unavailable` before anything is stored or sent.
+- Numbers come from the sequence `payment_stan_seq`, shared by every adapter instance
+  (`TraceAllocator for PostgresDirectory`; `facepay_payments` has USAGE on it, no other role).
+  It cycles 1 to 999999; the processor tells a reused number apart by the transmission time.
+  A retry of a stored sale burns one number: the draw happens before the key is looked up.
+- Not built yet: the states `reversal_pending` and `reversed`, the reversal queue, the response
+  code table, the payer abstraction, the acceptor ids, the ISO 8583 codec and transport. They
+  wait for the specification, or are the next slices (`docs/__arch__/audit/output/general.md`,
+  item Г-05).
+
 ## Reconciler
 
 `services/payment-adapter/src/reconciler.rs`. **Off by default.** It resolves payments left in

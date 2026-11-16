@@ -107,6 +107,7 @@ impl PaymentStore for InMemoryPaymentStore {
             reason: None,
             processor_reference: None,
             created_at_unix: now,
+            trace: payment.trace,
             updated_at_unix: now,
         };
 
@@ -303,6 +304,7 @@ mod tests {
             amount_minor: 100,
             currency: Currency::Uyu,
             merchant_reference: None,
+            trace: None,
         }
     }
 

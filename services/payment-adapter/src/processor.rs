@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use facepay_store::Currency;
 use facepay_store::PaymentReason;
+pub use facepay_store::Stan;
+pub use facepay_store::Trace;
 use uuid::Uuid;
 
 /// A charge to ask the processor for. `payment_id` is the processor's own idempotency key:
@@ -70,43 +72,6 @@ pub enum StatusVerdict {
     /// reached it, so it never turns an unknown payment into a decline.
     NotFound,
     Unknown,
-}
-
-/// The systems trace audit number of an ISO 8583 message (field 11): six digits, never zero.
-/// The processor and the adapter name a transaction by it, so a reversal can be built for a
-/// sale whose answer was lost.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Stan(u32);
-
-impl Stan {
-    pub const MAX: u32 = 999_999;
-
-    /// `None` for zero or a number of more than six digits.
-    pub const fn new(number: u32) -> Option<Self> {
-        if number == 0 || number > Self::MAX {
-            None
-        } else {
-            Some(Self(number))
-        }
-    }
-
-    pub const fn get(self) -> u32 {
-        self.0
-    }
-
-    /// The field as it goes on the wire: six digits, zero-padded.
-    pub fn field(self) -> String {
-        format!("{:06}", self.0)
-    }
-}
-
-/// What identifies one message of a transaction at the processor, fixed and stored before the
-/// message is sent (a reversal needs it exactly when no answer came back).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Trace {
-    pub stan: Stan,
-    /// Transmission time, Unix seconds (field 7 is derived from it).
-    pub transmitted_at_unix: i64,
 }
 
 /// How an implementation settles a sale whose outcome is unknown.
@@ -183,20 +148,6 @@ pub trait PaymentProcessor: Send + Sync + std::fmt::Debug + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_trace_number_has_six_digits_and_is_never_zero() {
-        assert_eq!(Stan::new(0), None);
-        assert_eq!(Stan::new(1_000_000), None);
-        assert_eq!(Stan::new(1).map(Stan::get), Some(1));
-        assert_eq!(Stan::new(999_999).map(Stan::get), Some(999_999));
-    }
-
-    #[test]
-    fn the_wire_field_is_zero_padded_to_six_digits() {
-        assert_eq!(Stan::new(42).unwrap().field(), "000042");
-        assert_eq!(Stan::new(999_999).unwrap().field(), "999999");
-    }
 
     #[derive(Debug)]
     struct Bare;

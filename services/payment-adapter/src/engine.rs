@@ -1,9 +1,13 @@
+use crate::Clock;
 use crate::PaymentProcessor;
+use crate::Resolution;
 use crate::SERVICE;
 use crate::SaleOrder;
 use crate::SaleVerdict;
 use crate::StatusQuery;
 use crate::StatusVerdict;
+use crate::SystemClock;
+use crate::Trace;
 use crate::VoidOrder;
 use crate::VoidVerdict;
 use crate::metrics::PaymentMetrics;
@@ -25,6 +29,7 @@ use facepay_store::PaymentRecord;
 use facepay_store::PaymentStatus;
 use facepay_store::PaymentStore;
 use facepay_store::PaymentUpdate;
+use facepay_store::TraceAllocator;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -44,6 +49,8 @@ pub struct PaymentEngine {
     store: Arc<dyn PaymentStore>,
     processor: Arc<dyn PaymentProcessor>,
     metrics: PaymentMetrics,
+    trace_allocator: Option<Arc<dyn TraceAllocator>>,
+    clock: Arc<dyn Clock>,
 }
 
 impl std::fmt::Debug for PaymentEngine {
@@ -100,6 +107,56 @@ impl PaymentEngine {
             store,
             processor,
             metrics: PaymentMetrics::detached(),
+            trace_allocator: None,
+            clock: Arc::new(SystemClock),
+        }
+    }
+
+    /// Where trace numbers come from. Required by a processor that settles unknowns by reversal
+    /// ([`Resolution::Reversal`]); without one such a sale is refused as `unavailable` before
+    /// anything is stored or sent.
+    #[must_use]
+    pub fn with_trace_allocator(
+        mut self,
+        allocator: Arc<dyn TraceAllocator>,
+    ) -> Self {
+        self.trace_allocator = Some(allocator);
+        self
+    }
+
+    /// The clock that stamps a trace; the system clock unless a test sets one.
+    #[must_use]
+    pub fn with_clock(
+        mut self,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// The trace of a sale about to be sent, when this processor needs one: drawn before the row
+    /// is written, so the same INSERT stores it. `Err` means the sale must not be sent.
+    async fn trace_for_sale(&self) -> Result<Option<Trace>, ()> {
+        if self.processor.resolution() != Resolution::Reversal {
+            return Ok(None);
+        }
+
+        let Some(allocator) = &self.trace_allocator else {
+            tracing::error!("the processor settles by reversal but no trace allocator is set");
+
+            return Err(());
+        };
+
+        match allocator.next().await {
+            Ok(stan) => Ok(Some(Trace {
+                stan,
+                transmitted_at_unix: self.clock.now_unix(),
+            })),
+            Err(error) => {
+                tracing::error!(%error, "no trace number could be drawn; nothing was sent");
+
+                Err(())
+            }
         }
     }
 
@@ -137,7 +194,13 @@ impl PaymentEngine {
             return refusal(Outcome::Rejected, DeclineReason::InvalidRequest);
         };
 
-        let new_payment = sale.into_new_payment(Uuid::new_v4());
+        let Ok(trace) = self.trace_for_sale().await else {
+            return refusal(Outcome::Unavailable, DeclineReason::Unspecified);
+        };
+        let mut new_payment = sale.into_new_payment(Uuid::new_v4());
+
+        new_payment.trace = trace;
+
         let span = tracing::Span::current();
 
         span.record("currency", new_payment.currency.code());
@@ -151,7 +214,7 @@ impl PaymentEngine {
             amount_minor: new_payment.amount_minor,
             currency: new_payment.currency,
             merchant_reference: new_payment.merchant_reference.clone(),
-            trace: None,
+            trace: new_payment.trace,
         };
 
         let record = match self.store.admit(&new_payment).await {
