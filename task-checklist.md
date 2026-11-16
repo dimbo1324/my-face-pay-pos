@@ -1,15 +1,17 @@
-# Task: record the meeting of 2026-11-13 in the repository (audit item Г-38)
+# Task: payment safety net before the ISO 8583 seam (audit item Г-13)
 
-Owner instruction 2026-11-16: proceed with the audit items. Branch docs/record-meeting-2026-11-13
+Owner instruction 2026-11-16: proceed with the audit items. Branch test/payment-safety-net
 from main; no merge into main and no push until the owner asks. `+` done, `-` not done or
 partly done (with a note).
 
-## Documents
+## Tests
 
-[+] docs/__arch__/open-questions.md: section "Встреча 2026-11-13" with decisions D-21…D-28 (who decided, which are proposals to confirm), the other statements from the meeting, and the table that maps the old question numbers 1–31 to the reference document's Q-xx
-[+] docs/__arch__/ROADMAP.md: a note under the opening paragraph that a Статус line does not mean "finished" and that the demo goal and ISO 8583 exist; it points to the open-questions record and to the proposed re-slicing
-[-] Not done on purpose, owner decides: re-ordering the stages of ROADMAP around the demo; BLUEPRINT changes; the invariant register; the architecture documents in English (payments.md, overview.md, contracts.md, threat-model.md still describe processing as JSON over NATS, audit items DOC-01, DOC-15, DOC-17)
-[-] Not recorded on purpose: the names of the customer's people and the verbal commercial terms (audit items DOC-02, DOC-27); the owner decides where they belong
+[+] PaymentEngine on the in-memory store and a scripted processor: approved, declined, never reached, no answer, the same key twice (one sale), the same key with another amount, invalid requests, status settling only on an explicit answer, void by the owning terminal only, refused and unanswered voids (14 tests)
+[+] DecisionLedger in the gateway: issue, inspect, expiry edge, other terminal, first spend wins, a race of two payments, resume window and its edge, other terms, unreadable receipt, payment timeout widening the window (12 tests)
+[+] sale_report table in the gateway, including the first-attempt versus retry difference of the resumed-sale fix (10 tests)
+[+] Bank reply reading (NatsBankProcessor): approval needs version, payment id and a usable reference; garbage, oversized, surprise values, no listener, a stand that never answers (10 tests)
+[+] cargo clippy --workspace --all-targets passes; all 46 new tests pass
+[-] Not done: no mutation check that each new test fails on broken code (only the behaviour of the current code is pinned); the tests describe today's JSON placeholder, not ISO 8583; PaymentEngine against a failing store is covered by reconciler_tests, not here
 
 ## Completion
 

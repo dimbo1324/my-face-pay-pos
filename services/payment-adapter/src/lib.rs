@@ -17,6 +17,9 @@ mod processor;
 mod reconciler;
 #[cfg(test)]
 mod reconciler_tests;
+
+#[cfg(test)]
+mod engine_tests;
 #[cfg(feature = "simulator")]
 mod simulator;
 mod validation;

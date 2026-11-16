@@ -304,3 +304,7 @@ impl DecisionLedger {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "decision_tests.rs"]
+mod tests;

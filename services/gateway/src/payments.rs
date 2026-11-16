@@ -649,3 +649,7 @@ impl GatewayService {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "payments_tests.rs"]
+mod tests;

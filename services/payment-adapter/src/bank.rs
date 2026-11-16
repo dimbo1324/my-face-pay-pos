@@ -319,3 +319,7 @@ impl PaymentProcessor for NatsBankProcessor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bank_tests.rs"]
+mod tests;
