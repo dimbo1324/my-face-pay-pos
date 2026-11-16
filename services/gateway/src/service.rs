@@ -128,6 +128,27 @@ struct FaceEvidence {
     context: Option<facepay_proto::facepay::common::v1::EncodedImage>,
 }
 
+impl FaceEvidence {
+    /// Converts and checks what the request carries; `None` when any part is invalid. A context
+    /// that is absent is fine, one that is present and invalid is not.
+    fn parse(
+        crop: &crate::api::CropJson,
+        quality: &crate::api::QualityJson,
+        liveness: &crate::api::LivenessJson,
+        context: Option<&crate::api::ContextJson>,
+    ) -> Option<Self> {
+        Some(Self {
+            crop: crop.decode()?,
+            quality: quality.to_proto()?,
+            liveness: liveness.to_proto()?,
+            context: match context {
+                Some(context) => Some(context.decode()?),
+                None => None,
+            },
+        })
+    }
+}
+
 /// The terminal-facing logic: authenticate, guard, validate, call the services, audit.
 pub struct GatewayService {
     pub(crate) directory: Arc<dyn Directory>,
@@ -257,36 +278,16 @@ impl GatewayService {
         let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(&request_id);
         let request: IdentificationRequestJson =
             serde_json::from_slice(body).map_err(|_| fail(ApiErrorKind::InvalidRequest))?;
-        let (crop, quality, liveness) = (
-            request.crop.decode(),
-            request.quality.to_proto(),
-            request.liveness.to_proto(),
-        );
-        let (Some(crop), Some(quality), Some(liveness)) = (crop, quality, liveness) else {
+        let Some(evidence) = FaceEvidence::parse(
+            &request.crop,
+            &request.quality,
+            &request.liveness,
+            request.context.as_ref(),
+        ) else {
             return Err(fail(ApiErrorKind::InvalidRequest));
         };
-        let context = request
-            .context
-            .as_ref()
-            .map(|context| {
-                context
-                    .decode()
-                    .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))
-            })
-            .transpose()?;
 
-        let extracted = self
-            .extract(
-                &request_id,
-                FaceEvidence {
-                    crop,
-                    quality,
-                    liveness,
-                    context,
-                },
-            )
-            .await
-            .map_err(fail)?;
+        let extracted = self.extract(&request_id, evidence).await.map_err(fail)?;
         let mut audit = self.audit(&terminal, &request_id, EventKind::Identification);
 
         audit.liveness = extracted.liveness.as_ref().map_or(0, |l| l.verdict);
@@ -470,27 +471,14 @@ impl GatewayService {
             self.require_creator(&terminal, user, &request_id).await?;
         }
 
-        let (crop, quality, liveness) = (
-            request.crop.decode(),
-            request.quality.to_proto(),
-            request.liveness.to_proto(),
-        );
-        let (Some(crop), Some(quality), Some(liveness)) = (crop, quality, liveness) else {
+        let Some(evidence) =
+            FaceEvidence::parse(&request.crop, &request.quality, &request.liveness, None)
+        else {
             return Err(fail(ApiErrorKind::InvalidRequest));
         };
+        let quality = evidence.quality;
 
-        let extracted = self
-            .extract(
-                &request_id,
-                FaceEvidence {
-                    crop,
-                    quality,
-                    liveness,
-                    context: None,
-                },
-            )
-            .await
-            .map_err(fail)?;
+        let extracted = self.extract(&request_id, evidence).await.map_err(fail)?;
         let mut audit = self.audit(&terminal, &request_id, EventKind::Enrollment);
 
         audit.liveness = extracted.liveness.as_ref().map_or(0, |l| l.verdict);
