@@ -1247,6 +1247,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "biometric-worker",
+ "bytes",
  "facepay-messaging",
  "facepay-platform",
  "facepay-proto",

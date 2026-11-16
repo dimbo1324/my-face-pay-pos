@@ -29,7 +29,9 @@ const MAX_STREAM_REPLICAS: usize = 5;
 /// Connects to NATS without TLS or credentials: for local development. Services that talk
 /// to a secured server use [`connect_with`].
 pub async fn connect(url: &str) -> Result<async_nats::Client, MessagingError> {
-    async_nats::connect(url)
+    async_nats::ConnectOptions::new()
+        .request_timeout(None)
+        .connect(url)
         .await
         .map_err(|error| MessagingError::Connect {
             url: redact_url(url),
@@ -53,9 +55,14 @@ pub async fn connect_with(options: ConnectOptions) -> Result<async_nats::Client,
     // error here only means a provider is already installed.
     let _ = async_nats::rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    let mut nats = async_nats::ConnectOptions::new().event_callback(|event| async move {
-        tracing::info!(%event, "NATS connection event");
-    });
+    // The client would cut every request short at its own 10 s default, and the transport's
+    // timeout can only shorten that, never lengthen it. `NatsTransport` is the single owner
+    // of the request timeout, so the client's is switched off.
+    let mut nats = async_nats::ConnectOptions::new()
+        .request_timeout(None)
+        .event_callback(|event| async move {
+            tracing::info!(%event, "NATS connection event");
+        });
 
     if let Some(name) = &options.client_name {
         nats = nats.name(name);
