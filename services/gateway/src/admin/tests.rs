@@ -690,3 +690,26 @@ async fn an_unknown_certificate_cannot_flood_the_audit_chain() {
         "the audit chain got a bounded share"
     );
 }
+
+#[tokio::test]
+async fn an_unknown_terminal_is_named_in_the_reason_and_never_referenced_by_the_event() {
+    let rig = Rig::new();
+    let unknown = Uuid::new_v4();
+    let (status, _) = rig
+        .call("GET", &format!("{}/{unknown}", rig.terminals_uri()), None)
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let denied = rig
+        .audited()
+        .into_iter()
+        .find(|event| event.kind == EventKind::AccessDenied as i32)
+        .expect("the refusal is audited");
+
+    assert!(
+        denied.terminal_id.is_empty(),
+        "an unconfirmed terminal id must not reach a column that references terminals"
+    );
+    assert!(denied.reason.contains(&unknown.to_string()), "{denied:?}");
+}

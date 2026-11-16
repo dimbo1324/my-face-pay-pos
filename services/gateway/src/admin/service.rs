@@ -315,14 +315,12 @@ impl AdminService {
         match self.terminals.find(call.tenant_id, terminal_id).await {
             Ok(Some(entry)) => Ok(entry),
             Ok(None) => {
-                let target = Target {
-                    terminal: Some(terminal_id),
-                    ..Target::tenant(call.tenant_id)
-                };
+                // The terminal is named in the reason only: it was just found not to exist,
+                // and an audit row that references it is refused by the table.
                 let event = self.event(
                     EventKind::AccessDenied,
                     call.request_id,
-                    &target,
+                    &Target::tenant(call.tenant_id),
                     format!(
                         "ADMIN_TERMINAL_NOT_FOUND op={} terminal={terminal_id}",
                         call.operator

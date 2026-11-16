@@ -5,8 +5,10 @@
 pub mod chain;
 
 mod metrics;
+mod persist;
 
 use async_nats::jetstream;
+use async_nats::jetstream::AckKind;
 use async_nats::jetstream::consumer::pull;
 use facepay_messaging::MessagingError;
 use facepay_platform::ShutdownSignal;
@@ -16,10 +18,11 @@ use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_store::AuditRecord;
-use facepay_store::AuditWrite;
 use facepay_store::Directory;
 use futures::StreamExt;
 pub use metrics::AuditMetrics;
+use persist::Persisted;
+use persist::persist;
 use prost::Message;
 use sha2::Digest;
 use sha2::Sha256;
@@ -238,22 +241,48 @@ pub async fn run_metered(
                 let record = AuditEvent::decode(message.payload.clone()).ok().as_ref().and_then(to_record);
 
                 if let Some(record) = record {
-                    match directory.record_audit(&record).await {
-                        Ok(AuditWrite::Stored) => {
-                            metrics.stored(&record.kind);
-                            tracing::info!(request_id = %record.request_id, event_id = record.event_id, kind = record.kind, "audit event stored");
+                    let identity = (record.request_id, record.event_id.clone(), record.kind.clone());
+                    let (request_id, event_id, kind) = (&identity.0, &identity.1, &identity.2);
+
+                    let store = |row: AuditRecord| {
+                        let directory = Arc::clone(&directory);
+
+                        async move { directory.record_audit(&row).await }
+                    };
+
+                    match persist(record, store).await {
+                        Persisted::Stored => {
+                            metrics.stored(kind);
+                            tracing::info!(%request_id, event_id, kind, "audit event stored");
 
                             let _ = message.ack().await;
                         }
-                        Ok(AuditWrite::Duplicate) => {
+                        Persisted::Duplicate => {
                             metrics.duplicate();
-                            tracing::info!(request_id = %record.request_id, event_id = record.event_id, kind = record.kind, "audit event already stored; acknowledged without a second row");
+                            tracing::info!(%request_id, event_id, kind, "audit event already stored; acknowledged without a second row");
 
                             let _ = message.ack().await;
                         }
-                        Err(error) => {
+                        Persisted::StoredUnreferenced => {
+                            metrics.unreferenced();
+                            tracing::error!(%request_id, event_id, kind, "audit event named ids the database does not know; stored without them, with the ids in its reason");
+
+                            let _ = message.ack().await;
+                        }
+                        Persisted::Refused(error) => {
+                            metrics.refused();
+                            tracing::error!(%request_id, event_id, kind, error, "audit event refused for good; terminated, not redelivered");
+
+                            let _ = message.ack_with(AckKind::Term).await;
+                        }
+                        Persisted::Retry(error) => {
                             metrics.store_failed();
-                            tracing::error!(%error, "audit event not stored; it will be redelivered");
+
+                            let delay = retry_delay(message.info().map_or(1, |info| info.delivered));
+
+                            tracing::error!(%request_id, event_id, kind, error, ?delay, "audit event not stored; it will be redelivered");
+
+                            let _ = message.ack_with(AckKind::Nak(Some(delay))).await;
                         }
                     }
                 } else {
@@ -265,6 +294,15 @@ pub async fn run_metered(
             }
         }
     }
+}
+
+/// How long to wait before the stream offers a message again after the table could not take it:
+/// one second, doubling with each attempt, never more than a minute. A message the table cannot
+/// take today must not be offered again at once and hold up the messages behind it.
+fn retry_delay(delivered: i64) -> Duration {
+    let doublings = u32::try_from(delivered.saturating_sub(1).clamp(0, 6)).unwrap_or(6);
+
+    Duration::from_secs(1 << doublings).min(Duration::from_mins(1))
 }
 
 #[cfg(test)]
@@ -291,6 +329,16 @@ mod tests {
             latency_ms: 120,
             ..AuditEvent::default()
         }
+    }
+
+    #[test]
+    fn the_wait_before_a_second_try_doubles_and_stops_at_a_minute() {
+        let waits: Vec<u64> = [-3, 0, 1, 2, 3, 4, 5, 6, 7, 1_000]
+            .into_iter()
+            .map(|delivered| retry_delay(delivered).as_secs())
+            .collect();
+
+        assert_eq!(waits, [1, 1, 1, 2, 4, 8, 16, 32, 60, 60]);
     }
 
     #[test]

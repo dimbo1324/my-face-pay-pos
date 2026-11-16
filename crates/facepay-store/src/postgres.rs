@@ -388,7 +388,8 @@ impl Directory for PostgresDirectory {
         .bind(record.latency_ms)
         .bind(&record.event_id)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(|error| StoreError::from_row_write(&error))?;
 
         if written.rows_affected() == 0 {
             return Ok(AuditWrite::Duplicate);

@@ -12,6 +12,8 @@ pub struct AuditMetrics {
     store_failures: Counter,
     dropped: Counter,
     duplicates: Counter,
+    unreferenced: Counter,
+    refused: Counter,
 }
 
 impl AuditMetrics {
@@ -29,6 +31,14 @@ impl AuditMetrics {
             duplicates: registry.counter(
                 "audit_duplicate_events",
                 "Audit events acknowledged without a row because the event id was already stored",
+            ),
+            unreferenced: registry.counter(
+                "audit_events_unreferenced",
+                "Audit events stored without their tenant, terminal, user and template references because the database knows none of them",
+            ),
+            refused: registry.counter(
+                "audit_events_refused",
+                "Audit events the table refuses for good, even without references; they are terminated, not redelivered",
             ),
             dropped: registry.counter(
                 "audit_events_dropped",
@@ -69,6 +79,14 @@ impl AuditMetrics {
 
     pub(crate) fn duplicate(&self) {
         self.duplicates.inc();
+    }
+
+    pub(crate) fn unreferenced(&self) {
+        self.unreferenced.inc();
+    }
+
+    pub(crate) fn refused(&self) {
+        self.refused.inc();
     }
 
     pub(crate) fn dropped(&self) {

@@ -283,7 +283,14 @@ questions). The threat model with every finding and its status is
   effort. Every event carries its id in `AuditEvent.event_id`, and the audit service stores an
   id once (`ON CONFLICT DO NOTHING`), so a redelivery beyond the stream's one-hour
   window creates no second row. The bank channel publishes through the same `AuditPublisher`
-  (`services/gateway/src/audit.rs`): results durable, refusals best effort.
+  (`services/gateway/src/audit.rs`): results durable, refusals best effort. The audit
+  service sorts a failed write by its SQLSTATE (`audit-service/src/persist.rs`): a passing
+  failure is redelivered after a doubling pause (1 s to 1 min); an integrity violation, such
+  as an id the database does not know, stores the event without its tenant, terminal, user
+  and template references and keeps those ids in its reason (`audit_events_unreferenced`);
+  an event the table refuses even then is terminated (`audit_events_refused`). So one event
+  naming an unknown id no longer holds up the stream, and the trail still shows what was
+  asked.
 - Audit tamper evidence: every stored row carries `prev_hash` and `row_hash`, computed by a
   trigger under a lock on the one-row `audit_chain_head`, so any number of audit-service
   instances write one chain. `cargo xtask audit-verify` (the `audit-chain` binary of
