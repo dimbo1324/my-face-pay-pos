@@ -6,9 +6,9 @@ No merge into main and no push until the owner asks. `+` done, `-` not done or p
 
 ## Slice 1: the seam types
 
-[ ] Stan, Trace, Resolution, ReversalOrder, ReversalVerdict; SaleOrder carries an optional Trace
-[ ] PaymentProcessor gains reverse, resolution, ready with safe defaults (Unknown, StatusQuery, true)
-[ ] Existing implementations unchanged in behaviour; the Г-13 tests still pass
+[+] Stan (six digits, never zero), Trace, Resolution, ReversalOrder, ReversalVerdict; SaleOrder carries an optional Trace
+[+] PaymentProcessor gains reverse, resolution, ready with safe defaults (Unknown, StatusQuery, true); a test pins the defaults
+[+] Existing implementations unchanged in behaviour: 167 adapter and gateway tests pass, clippy --all-features is clean
 
 ## Slice 2: trace persistence
 

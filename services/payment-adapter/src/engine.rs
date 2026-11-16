@@ -151,6 +151,7 @@ impl PaymentEngine {
             amount_minor: new_payment.amount_minor,
             currency: new_payment.currency,
             merchant_reference: new_payment.merchant_reference.clone(),
+            trace: None,
         };
 
         let record = match self.store.admit(&new_payment).await {

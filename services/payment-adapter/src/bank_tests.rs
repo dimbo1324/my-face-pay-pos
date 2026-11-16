@@ -77,6 +77,7 @@ fn order() -> SaleOrder {
         amount_minor: 1_500,
         currency: Currency::Uyu,
         merchant_reference: None,
+        trace: None,
     }
 }
 
