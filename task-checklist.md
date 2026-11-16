@@ -29,3 +29,13 @@ No merge into main and no push until the owner asks. `+` done, `-` not done or p
 ## Completion
 
 [+] Checklist filled; final report in Russian
+
+# Merged together with (each was its own branch, now in main)
+
+Г-02 (84b4979): the Android app trusts the gateway CA; tested over TLS with MockWebServer. Not exercised on a device.
+Г-36 (dc57d41): xtask sets the JVM socket workaround for Gradle on Windows.
+Г-13 (6a7644d): 46 tests pinning the money rules of the payment path.
+Г-38 (7ba722a): the meeting of 2026-11-13 recorded in open-questions.md and ROADMAP.md.
+Г-05 slices 1 and 2 (b386587, 2ee6c4d): the seam types and the trace stored before sending.
+
+[-] Each of those branches carried its own checklist; they were merged one after another and only the last one survived the conflicts, so this section is the record of the rest. Their detailed notes are in the commit messages.
