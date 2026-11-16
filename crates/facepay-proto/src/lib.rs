@@ -93,11 +93,49 @@ mod tests {
             }),
             terminal_quality: None,
             terminal_liveness: None,
+            ..ExtractRequest::default()
         };
 
         let decoded = ExtractRequest::decode(request.encode_to_vec().as_slice()).unwrap();
 
         assert_eq!(decoded, request);
+    }
+
+    #[test]
+    fn a_request_with_a_context_and_frames_survives_and_one_without_them_still_reads() {
+        use crate::facepay::common::v1::EncodedImage;
+        use crate::facepay::common::v1::encoded_image::Encoding;
+
+        let wide = ExtractRequest {
+            envelope: Some(envelope()),
+            context: Some(EncodedImage {
+                encoding: Encoding::Jpeg as i32,
+                width: 224,
+                height: 224,
+                data: vec![9; 1_000],
+            }),
+            frames: vec![FaceCrop {
+                format: PixelFormat::Rgb24 as i32,
+                width: 112,
+                height: 112,
+                data: vec![1; 112 * 112 * 3],
+            }],
+            ..ExtractRequest::default()
+        };
+
+        assert_eq!(
+            ExtractRequest::decode(wide.encode_to_vec().as_slice()).unwrap(),
+            wide
+        );
+
+        // What an older gateway sends carries neither field; a newer worker reads it as none.
+        let old = ExtractRequest {
+            envelope: Some(envelope()),
+            ..ExtractRequest::default()
+        };
+        let read = ExtractRequest::decode(old.encode_to_vec().as_slice()).unwrap();
+
+        assert!(read.context.is_none() && read.frames.is_empty());
     }
 
     #[test]

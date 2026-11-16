@@ -331,6 +331,36 @@ components:
           description: 37 632 bytes (112 x 112 x 3), base64.
           minLength: 50176
           maxLength: 50176
+    ContextImage:
+      type: object
+      description: >-
+        A wider view around the face, for the server's own liveness check: passive presentation
+        attack detection looks at what surrounds the face (the edge of a sheet or a screen,
+        glare, moire), which the tight crop has cut away. Optional: a terminal that does not
+        send it is served as before. A deployment may later require it; then a request without it
+        is refused with
+        `liveness_failed`. The gateway does not interpret the picture; it passes it on to the
+        biometric worker.
+      required: [encoding, width, height, data]
+      properties:
+        encoding:
+          type: string
+          enum: [rgb24, jpeg]
+          description: >-
+            `rgb24` is tightly packed 8-bit RGB of exactly width x height x 3 bytes; `jpeg` is a
+            baseline JPEG whose decoded size is width x height.
+        width:
+          type: integer
+          minimum: 1
+          maximum: 512
+        height:
+          type: integer
+          minimum: 1
+          maximum: 512
+        data:
+          type: string
+          contentEncoding: base64
+          description: At most 196 608 bytes (192 KiB) before base64; not empty.
     Quality:
       type: object
       description: Measured on the terminal; advisory.
@@ -377,6 +407,8 @@ components:
           $ref: "#/components/schemas/Quality"
         liveness:
           $ref: "#/components/schemas/Liveness"
+        context:
+          $ref: "#/components/schemas/ContextImage"
     IdentificationResponse:
       type: object
       required: [requestId, decision]
@@ -583,7 +615,9 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     PayloadTooLarge:
-      description: Body larger than 128 KiB (`payload_too_large`).
+      description: >-
+        Body larger than the route allows (`payload_too_large`): 128 KiB, and 384 KiB for
+        `POST /api/v1/identifications`, which may carry a context image.
       content:
         application/problem+json:
           schema:

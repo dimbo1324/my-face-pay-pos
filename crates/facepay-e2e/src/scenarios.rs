@@ -6,6 +6,8 @@ use crate::REGULAR_TERMINAL;
 use crate::Stack;
 use crate::UNKNOWN_TERMINAL;
 use axum::http::StatusCode;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use uuid::Uuid;
 
 const PROBLEM_JSON: &str = "application/problem+json";
@@ -251,7 +253,7 @@ async fn guards(stack: &Stack) {
 
     let mut huge = Stack::face_body(2, 0, "live");
 
-    huge["padding"] = "x".repeat(gateway::MAX_BODY_BYTES).into();
+    huge["padding"] = "x".repeat(gateway::IDENTIFICATION_BODY_BYTES).into();
 
     let too_large = stack
         .send("POST", "/api/v1/identifications", &regular, Some(huge))
@@ -260,6 +262,77 @@ async fn guards(stack: &Stack) {
     assert_eq!(
         (too_large.status, code(&too_large)),
         (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large")
+    );
+
+    // A wider view around the face is optional, bounded, and allowed a bigger body on this route
+    // only: a request a terminal sent before the field existed is still served.
+    let with_context = |encoding: &str, width: u32, height: u32, bytes: usize| {
+        let mut body = Stack::face_body(2, 0, "live");
+
+        body["context"] = serde_json::json!({
+            "encoding": encoding,
+            "width": width,
+            "height": height,
+            "data": STANDARD.encode(vec![7_u8; bytes]),
+        });
+
+        body
+    };
+    let wide = stack
+        .send(
+            "POST",
+            "/api/v1/identifications",
+            &regular,
+            Some(with_context("rgb24", 224, 224, 224 * 224 * 3)),
+        )
+        .await;
+
+    assert_eq!(wide.status, StatusCode::OK, "{:?}", wide.json);
+
+    for (what, body) in [
+        ("an unknown encoding", with_context("png", 64, 64, 100)),
+        (
+            "rgb24 of the wrong length",
+            with_context("rgb24", 64, 64, 100),
+        ),
+        (
+            "a side beyond the limit",
+            with_context("jpeg", 513, 64, 100),
+        ),
+        ("an empty picture", with_context("jpeg", 64, 64, 0)),
+        (
+            "too many bytes",
+            with_context("jpeg", 64, 64, 192 * 1024 + 1),
+        ),
+    ] {
+        let refused = stack
+            .send("POST", "/api/v1/identifications", &regular, Some(body))
+            .await;
+
+        assert_eq!(
+            (refused.status, code(&refused)),
+            (StatusCode::BAD_REQUEST, "invalid_request"),
+            "{what}"
+        );
+    }
+
+    let mut enrolling = Call::from(ENROLLING_TERMINAL);
+
+    enrolling.idempotency_key = Some(Uuid::new_v4());
+
+    let enrolment_with_context = stack
+        .send(
+            "POST",
+            "/api/v1/enrollments",
+            &enrolling,
+            Some(with_context("rgb24", 224, 224, 224 * 224 * 3)),
+        )
+        .await;
+
+    assert_eq!(
+        (enrolment_with_context.status, code(&enrolment_with_context)),
+        (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+        "the bigger body is for identifications only"
     );
 
     let nothing = stack

@@ -3,10 +3,12 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use facepay_proto::facepay::common::v1::Decision;
+use facepay_proto::facepay::common::v1::EncodedImage;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::QualityReport;
+use facepay_proto::facepay::common::v1::encoded_image::Encoding;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
 use serde::Deserialize;
 use serde::Serialize;
@@ -53,6 +55,62 @@ pub(crate) struct IdentificationRequestJson {
     pub(crate) crop: CropJson,
     pub(crate) quality: QualityJson,
     pub(crate) liveness: LivenessJson,
+    /// A wider view around the face for the server's liveness check. Optional, so a terminal
+    /// that does not send it still works against this gateway.
+    #[serde(default)]
+    pub(crate) context: Option<ContextJson>,
+}
+
+/// Longest side of a context image, in pixels.
+pub(crate) const CONTEXT_MAX_SIDE: u32 = 512;
+
+/// Largest context image once decoded: a 224x224 RGB view is 147 456 bytes; a JPEG of it is far
+/// smaller. With the crop it stays inside the identification body limit.
+pub(crate) const CONTEXT_MAX_BYTES: usize = 192 * 1024;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ContextJson {
+    pub(crate) encoding: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) data: String,
+}
+
+impl ContextJson {
+    /// Decodes and bounds the picture; `None` when it is of an unknown encoding, too big or
+    /// does not match its stated size. The content is not interpreted here.
+    pub(crate) fn decode(&self) -> Option<EncodedImage> {
+        let encoding = match self.encoding.as_str() {
+            "rgb24" => Encoding::Rgb24,
+            "jpeg" => Encoding::Jpeg,
+            _ => return None,
+        };
+
+        if !(1..=CONTEXT_MAX_SIDE).contains(&self.width)
+            || !(1..=CONTEXT_MAX_SIDE).contains(&self.height)
+        {
+            return None;
+        }
+
+        let data = STANDARD
+            .decode(&self.data)
+            .ok()
+            .filter(|data| !data.is_empty() && data.len() <= CONTEXT_MAX_BYTES)?;
+
+        if encoding == Encoding::Rgb24
+            && data.len() != self.width as usize * self.height as usize * 3
+        {
+            return None;
+        }
+
+        Some(EncodedImage {
+            encoding: encoding as i32,
+            width: self.width,
+            height: self.height,
+            data,
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]

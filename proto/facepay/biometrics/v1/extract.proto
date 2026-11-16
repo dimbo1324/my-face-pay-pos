@@ -13,6 +13,11 @@ message ExtractRequest {
   facepay.common.v1.QualityReport terminal_quality = 3;
   // What the terminal's own light liveness said; the worker does not rely on it.
   facepay.common.v1.LivenessResult terminal_liveness = 4;
+  // A wider view around the face for the server's own liveness check. Optional: a terminal
+  // that does not send it is refused by a worker that requires it, never trusted without it.
+  facepay.common.v1.EncodedImage context = 5;
+  // The last frames before the chosen one, oldest first, for checks that need motion. Optional.
+  repeated facepay.common.v1.FaceCrop frames = 6;
 }
 
 message ExtractResponse {

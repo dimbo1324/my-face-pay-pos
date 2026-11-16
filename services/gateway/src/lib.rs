@@ -66,6 +66,7 @@ pub use operator_id::OperatorId;
 pub use problem::ApiError;
 pub use problem::ApiErrorKind;
 pub use problem::Problem;
+pub use router::IDENTIFICATION_BODY_BYTES;
 pub use router::MAX_BODY_BYTES;
 pub use router::router;
 #[cfg(any(test, debug_assertions))]

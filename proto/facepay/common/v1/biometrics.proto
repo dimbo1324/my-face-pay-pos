@@ -73,3 +73,22 @@ message LivenessResult {
   string model_id = 3;
   string model_version = 4;
 }
+
+// A picture that is not an aligned crop: a wider view around the face. Passive presentation
+// attack detection looks at what surrounds the face (the edge of a sheet or a screen, glare,
+// moire), which the tight 112x112 crop has already cut away. Like a crop it lives only in
+// memory and on the wire.
+message EncodedImage {
+  enum Encoding {
+    ENCODING_UNSPECIFIED = 0;
+    // Tightly packed 8-bit R, G, B: width * height * 3 bytes.
+    ENCODING_RGB24 = 1;
+    // A baseline JPEG; width and height are the decoded size.
+    ENCODING_JPEG = 2;
+  }
+
+  Encoding encoding = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  bytes data = 4;
+}

@@ -115,7 +115,10 @@ Rules that follow from the invariants:
   redelivery of the same message.
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
   biometric values.
-- Payload limit: 128 KiB. A crop is 37 632 bytes (50 176 base64 characters).
+- Payload limit: 128 KiB, and 384 KiB for `POST /api/v1/identifications`, which may carry an
+  optional `context` image (at most 192 KiB before base64). A crop is 37 632 bytes (50 176
+  base64 characters). The worker request carries it as `ExtractRequest.context` and the last
+  frames as `ExtractRequest.frames` (additive proto fields; a request without them still reads).
 
 ## Bank API
 

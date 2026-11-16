@@ -248,6 +248,7 @@ impl WorkerEngine {
                 crop: Some(face.crop),
                 terminal_quality: Some(face.quality),
                 terminal_liveness: None,
+                ..ExtractRequest::default()
             })
             .await;
 
@@ -435,6 +436,7 @@ mod tests {
                 ..QualityReport::default()
             }),
             terminal_liveness: None,
+            ..ExtractRequest::default()
         }
     }
 

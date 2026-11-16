@@ -119,6 +119,15 @@ impl std::fmt::Debug for GatewayStores {
     }
 }
 
+/// What a terminal sent about one face, checked and converted: the crop, the terminal's own
+/// reports, and the optional wider view for the server's liveness check.
+struct FaceEvidence {
+    crop: facepay_proto::facepay::common::v1::FaceCrop,
+    quality: QualityReport,
+    liveness: facepay_proto::facepay::common::v1::LivenessResult,
+    context: Option<facepay_proto::facepay::common::v1::EncodedImage>,
+}
+
 /// The terminal-facing logic: authenticate, guard, validate, call the services, audit.
 pub struct GatewayService {
     pub(crate) directory: Arc<dyn Directory>,
@@ -256,9 +265,26 @@ impl GatewayService {
         let (Some(crop), Some(quality), Some(liveness)) = (crop, quality, liveness) else {
             return Err(fail(ApiErrorKind::InvalidRequest));
         };
+        let context = request
+            .context
+            .as_ref()
+            .map(|context| {
+                context
+                    .decode()
+                    .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))
+            })
+            .transpose()?;
 
         let extracted = self
-            .extract(&request_id, crop, quality, liveness)
+            .extract(
+                &request_id,
+                FaceEvidence {
+                    crop,
+                    quality,
+                    liveness,
+                    context,
+                },
+            )
             .await
             .map_err(fail)?;
         let mut audit = self.audit(&terminal, &request_id, EventKind::Identification);
@@ -454,7 +480,15 @@ impl GatewayService {
         };
 
         let extracted = self
-            .extract(&request_id, crop, quality, liveness)
+            .extract(
+                &request_id,
+                FaceEvidence {
+                    crop,
+                    quality,
+                    liveness,
+                    context: None,
+                },
+            )
             .await
             .map_err(fail)?;
         let mut audit = self.audit(&terminal, &request_id, EventKind::Enrollment);
@@ -741,18 +775,18 @@ impl GatewayService {
     async fn extract(
         &self,
         request_id: &str,
-        crop: facepay_proto::facepay::common::v1::FaceCrop,
-        quality: QualityReport,
-        liveness: facepay_proto::facepay::common::v1::LivenessResult,
+        evidence: FaceEvidence,
     ) -> Result<ExtractResponse, ApiErrorKind> {
         self.bus
             .call(
                 &Subject::EXTRACT,
                 &ExtractRequest {
                     envelope: Some(Envelope::new(request_id, SERVICE)),
-                    crop: Some(crop),
-                    terminal_quality: Some(quality),
-                    terminal_liveness: Some(liveness),
+                    crop: Some(evidence.crop),
+                    terminal_quality: Some(evidence.quality),
+                    terminal_liveness: Some(evidence.liveness),
+                    context: evidence.context,
+                    frames: Vec::new(),
                 },
             )
             .await
