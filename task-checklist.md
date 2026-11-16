@@ -1,18 +1,27 @@
-# Task: payment safety net before the ISO 8583 seam (audit item Г-13)
+# Task: payment seam for ISO 8583, slices 1 and 2 (audit item Г-05)
 
-Owner instruction 2026-11-16: proceed with the audit items. Branch test/payment-safety-net
-from main; no merge into main and no push until the owner asks. `+` done, `-` not done or
-partly done (with a note).
+Owner instruction 2026-11-16: do Г-05 first. Branch feat/payment-seam-trace from
+test/payment-safety-net (the tests of Г-13 are the safety net, so that branch must merge first).
+No merge into main and no push until the owner asks. `+` done, `-` not done or partly done.
 
-## Tests
+## Slice 1: the seam types
 
-[+] PaymentEngine on the in-memory store and a scripted processor: approved, declined, never reached, no answer, the same key twice (one sale), the same key with another amount, invalid requests, status settling only on an explicit answer, void by the owning terminal only, refused and unanswered voids (14 tests)
-[+] DecisionLedger in the gateway: issue, inspect, expiry edge, other terminal, first spend wins, a race of two payments, resume window and its edge, other terms, unreadable receipt, payment timeout widening the window (12 tests)
-[+] sale_report table in the gateway, including the first-attempt versus retry difference of the resumed-sale fix (10 tests)
-[+] Bank reply reading (NatsBankProcessor): approval needs version, payment id and a usable reference; garbage, oversized, surprise values, no listener, a stand that never answers (10 tests)
-[+] cargo clippy --workspace --all-targets passes; all 46 new tests pass
-[-] Not done: no mutation check that each new test fails on broken code (only the behaviour of the current code is pinned); the tests describe today's JSON placeholder, not ISO 8583; PaymentEngine against a failing store is covered by reconciler_tests, not here
+[ ] Stan, Trace, Resolution, ReversalOrder, ReversalVerdict; SaleOrder carries an optional Trace
+[ ] PaymentProcessor gains reverse, resolution, ready with safe defaults (Unknown, StatusQuery, true)
+[ ] Existing implementations unchanged in behaviour; the Г-13 tests still pass
+
+## Slice 2: trace persistence
+
+[ ] Migration: nullable stan and transmitted_at on payments, a cycling STAN sequence; up and down
+[ ] TraceAllocator trait with in-memory and PostgreSQL implementations
+[ ] The engine writes the trace in the same INSERT as pending, before the processor is asked
+
+## Not in this task (stays open, see general.md Г-05)
+
+[-] Reversal states (reversal_pending, reversed), trigger, proto, terminal mapping, reversal queue
+[-] Response-code table, payer abstraction, acceptor table, ISO 8583 codec, transport and mock host
+[-] Anything that needs the customer's specification
 
 ## Completion
 
-[+] Checklist filled; final report in Russian
+[ ] Checklist filled; final report in Russian
