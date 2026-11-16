@@ -1,6 +1,7 @@
 use crate::Embedder;
 use crate::FaceNormalizer;
 use crate::LivenessChecker;
+use crate::LivenessInput;
 use crate::NormalizeError;
 use crate::SERVICE;
 use crate::metrics::Inference;
@@ -20,6 +21,7 @@ use facepay_proto::facepay::biometrics::v1::PhotoFormat;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Envelope;
 use facepay_proto::facepay::common::v1::FaceCrop;
+use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
@@ -300,17 +302,9 @@ impl WorkerEngine {
             return refuse(Decision::QualityRejected, "quality below the limits");
         }
 
-        let liveness = match self.liveness.check(crop) {
+        let liveness = match self.check_liveness(crop).await {
             Ok(result) => result,
-            Err(error) => {
-                tracing::error!(%error, "liveness check failed");
-
-                return ExtractResponse {
-                    envelope: Some(envelope),
-                    outcome: Outcome::InternalError as i32,
-                    ..ExtractResponse::default()
-                };
-            }
+            Err(reason) => return Self::failed(envelope, &reason),
         };
 
         if liveness.verdict != LivenessVerdict::Live as i32 {
@@ -358,6 +352,30 @@ impl WorkerEngine {
             && crop.data.len() == CROP_BYTES
     }
 
+    /// Runs the liveness check on the blocking pool. A real model takes tens of milliseconds and
+    /// more; on an async thread it would stall every request the worker is serving, its health
+    /// endpoint included.
+    async fn check_liveness(
+        &self,
+        crop: &FaceCrop,
+    ) -> Result<LivenessResult, String> {
+        let model = Arc::clone(&self.liveness);
+        let owned = crop.clone();
+        let started = Instant::now();
+        let joined =
+            tokio::task::spawn_blocking(move || model.check(&LivenessInput { aligned: &owned }))
+                .await;
+
+        self.metrics
+            .inferred(Inference::Liveness, started.elapsed());
+
+        match joined {
+            Ok(Ok(result)) => Ok(result),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn failed(
         envelope: Envelope,
         reason: &str,
@@ -387,6 +405,7 @@ impl WorkerEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ModelError;
     use crate::testing::DeterministicEmbedder;
     use crate::testing::ScriptedLiveness;
     use crate::testing::crop;
@@ -569,6 +588,75 @@ mod tests {
             ),
         ] {
             assert_eq!(limits.is_sound(), Err(setting), "{limits:?}");
+        }
+    }
+
+    #[derive(Debug)]
+    enum Behaviour {
+        RecordThread(std::sync::Mutex<Option<std::thread::ThreadId>>),
+        Fail,
+        Panic,
+    }
+
+    impl LivenessChecker for Behaviour {
+        fn check(
+            &self,
+            _input: &LivenessInput<'_>,
+        ) -> Result<LivenessResult, ModelError> {
+            match self {
+                Self::RecordThread(seen) => {
+                    *seen.lock().unwrap() = Some(std::thread::current().id());
+
+                    Ok(LivenessResult {
+                        verdict: LivenessVerdict::Live as i32,
+                        score: 0.9,
+                        ..LivenessResult::default()
+                    })
+                }
+                Self::Fail => Err(ModelError::Inference("model file is gone".to_owned())),
+                Self::Panic => panic!("the model crashed"),
+            }
+        }
+    }
+
+    fn with(checker: Arc<Behaviour>) -> WorkerEngine {
+        WorkerEngine::new(
+            Arc::new(DeterministicEmbedder::new()),
+            checker,
+            QualityLimits {
+                min_face_confidence: 0.5,
+                min_sharpness: 20.0,
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn the_liveness_check_runs_off_the_async_thread() {
+        let checker = Arc::new(Behaviour::RecordThread(std::sync::Mutex::new(None)));
+        let response = with(checker.clone())
+            .extract(request(Some(crop(1)), 0.9))
+            .await;
+        let Behaviour::RecordThread(seen) = &*checker else {
+            unreachable!()
+        };
+
+        assert_eq!(response.outcome, Outcome::Ok as i32);
+        assert_ne!(
+            *seen.lock().unwrap(),
+            Some(std::thread::current().id()),
+            "a model that blocks must not block the thread that serves requests"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_liveness_check_that_fails_or_panics_is_an_internal_error_never_a_pass() {
+        for behaviour in [Behaviour::Fail, Behaviour::Panic] {
+            let response = with(Arc::new(behaviour))
+                .extract(request(Some(crop(1)), 0.9))
+                .await;
+
+            assert_eq!(response.outcome, Outcome::InternalError as i32);
+            assert!(response.embedding.is_empty(), "nothing was computed");
         }
     }
 }

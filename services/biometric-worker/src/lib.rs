@@ -38,6 +38,7 @@ pub use models::Detector;
 pub use models::Embedder;
 pub use models::FaceNormalizer;
 pub use models::LivenessChecker;
+pub use models::LivenessInput;
 pub use models::ModelError;
 pub use models::NormalizeError;
 pub use models::NormalizedFace;

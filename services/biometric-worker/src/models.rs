@@ -25,11 +25,21 @@ pub trait Embedder: Send + Sync + 'static {
     ) -> Result<Vec<f32>, ModelError>;
 }
 
-/// Presentation attack detection on the server.
+/// What a liveness check is given. Today that is the aligned 112x112 crop; the passive models
+/// of presentation attack detection are trained on the wider context around a face (the edge of
+/// a sheet or a screen, glare, moire), so a wide crop and a short sequence of frames join this
+/// struct when the contract carries them. Adding a field here is the only change a check needs.
+#[derive(Debug, Clone, Copy)]
+pub struct LivenessInput<'a> {
+    pub aligned: &'a FaceCrop,
+}
+
+/// Presentation attack detection on the server. A real model is CPU-heavy, so the engine calls
+/// it on the blocking pool; an implementation may block.
 pub trait LivenessChecker: Send + Sync + 'static {
     fn check(
         &self,
-        crop: &FaceCrop,
+        input: &LivenessInput<'_>,
     ) -> Result<LivenessResult, ModelError>;
 }
 

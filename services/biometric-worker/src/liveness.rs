@@ -1,6 +1,6 @@
 use crate::LivenessChecker;
+use crate::LivenessInput;
 use crate::ModelError;
-use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 
@@ -19,7 +19,7 @@ impl UndecidedLiveness {
 impl LivenessChecker for UndecidedLiveness {
     fn check(
         &self,
-        _crop: &FaceCrop,
+        _input: &LivenessInput<'_>,
     ) -> Result<LivenessResult, ModelError> {
         Ok(LivenessResult {
             verdict: LivenessVerdict::Uncertain as i32,
@@ -38,7 +38,7 @@ mod tests {
     #[test]
     fn it_never_confirms_liveness() {
         let result = UndecidedLiveness::new()
-            .check(&crop(1))
+            .check(&LivenessInput { aligned: &crop(1) })
             .expect("no failure");
 
         assert_eq!(result.verdict, LivenessVerdict::Uncertain as i32);

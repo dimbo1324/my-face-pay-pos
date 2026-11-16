@@ -21,6 +21,7 @@ pub(crate) enum QualityRefusal {
 pub(crate) enum Inference {
     Embedding,
     PhotoDetection,
+    Liveness,
 }
 
 /// Why a photo did not get a processing slot (E4).
@@ -126,6 +127,7 @@ impl WorkerMetrics {
         let step = match step {
             Inference::Embedding => "embedding",
             Inference::PhotoDetection => "photo_detection",
+            Inference::Liveness => "liveness",
         };
 
         self.inference.observe([step], elapsed);

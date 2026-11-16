@@ -12,6 +12,7 @@
 
 use crate::Embedder;
 use crate::LivenessChecker;
+use crate::LivenessInput;
 use crate::ModelError;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessResult;
@@ -120,7 +121,7 @@ impl ScriptedLiveness {
 impl LivenessChecker for ScriptedLiveness {
     fn check(
         &self,
-        _crop: &FaceCrop,
+        _input: &LivenessInput<'_>,
     ) -> Result<LivenessResult, ModelError> {
         Ok(LivenessResult {
             verdict: self.verdict as i32,
