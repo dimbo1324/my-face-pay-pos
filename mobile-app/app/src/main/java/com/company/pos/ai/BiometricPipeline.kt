@@ -8,6 +8,7 @@ import com.company.pos.ai.liveness.LivenessDetector
 import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.QualityScores
+import com.company.pos.utils.FrameBuffers
 import com.company.pos.utils.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,6 +49,12 @@ class BiometricPipeline(
     private val detector = FaceDetector(context)
     private val bestShotSelector = BestShotSelector()
     private val livenessDetector = LivenessDetector(context)
+    private val buffers = FrameBuffers()
+    private var lastLayout: String? = null
+    private var framesSinceReport = 0
+
+    /** How long each step of a frame takes on this device; read by the diagnostics screen. */
+    val timings = StageTimings()
 
     override fun startNewTransaction() {
         bestShotSelector.startNewSession()
@@ -59,10 +66,12 @@ class BiometricPipeline(
     override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult =
         withContext(Dispatchers.Default) {
             val bitmap =
-                ImageUtils.imageProxyToBitmap(imageProxy)
+                timings.measure(Stage.CONVERT) { ImageUtils.imageProxyToBitmap(imageProxy, buffers) }
                     ?: return@withContext PipelineResult.NoFaceDetected
 
-            val faces = detector.detectFaces(bitmap)
+            logLayout(imageProxy)
+
+            val faces = timings.measure(Stage.DETECT) { detector.detectFaces(bitmap) }
             if (faces.isEmpty()) {
                 bitmap.recycle() // Prevent OOM
                 return@withContext PipelineResult.NoFaceDetected
@@ -73,12 +82,14 @@ class BiometricPipeline(
             val frameHeight = bitmap.height
 
             val bestShot =
-                bestShotSelector.offerFrame(
-                    frameBitmap = bitmap,
-                    face = primaryFace,
-                    frameWidth = frameWidth,
-                    frameHeight = frameHeight,
-                )
+                timings.measure(Stage.BEST_SHOT) {
+                    bestShotSelector.offerFrame(
+                        frameBitmap = bitmap,
+                        face = primaryFace,
+                        frameWidth = frameWidth,
+                        frameHeight = frameHeight,
+                    )
+                }
 
             bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
 
@@ -87,7 +98,7 @@ class BiometricPipeline(
             }
 
             try {
-                val liveness = livenessDetector.readHint(bestShot.faceBitmap)
+                val liveness = timings.measure(Stage.LIVENESS) { livenessDetector.readHint(bestShot.faceBitmap) }
                 val quality =
                     QualityScores(
                         faceConfidence = bestShot.boundingBox.score.coerceIn(0f, 1f),
@@ -102,6 +113,27 @@ class BiometricPipeline(
                 bestShot.faceBitmap.recycle()
             }
         }
+
+    /**
+     * Writes the camera's frame layout to the log when it changes (the first frame, a different
+     * resolution), and the durations of the steps every [StageTimings.DEFAULT_WINDOW] frames.
+     * Without these two lines a skewed picture or a slow device can only be guessed at.
+     */
+    private fun logLayout(imageProxy: ImageProxy) {
+        val layout = ImageUtils.layoutOf(imageProxy)
+
+        if (layout != null && layout != lastLayout) {
+            lastLayout = layout
+            Timber.i("camera frame: %s", layout)
+        }
+
+        framesSinceReport += 1
+
+        if (framesSinceReport >= StageTimings.DEFAULT_WINDOW) {
+            framesSinceReport = 0
+            Timber.i("pipeline timings (ms): %s", timings.summary())
+        }
+    }
 
     override fun release() {
         detector.release()

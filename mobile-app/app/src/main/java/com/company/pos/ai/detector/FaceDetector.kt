@@ -8,8 +8,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import com.company.pos.ai.model.FaceBoundingBox
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import timber.log.Timber
 
@@ -26,6 +29,16 @@ class FaceDetector(
     private val decoder = YuNetDecoder(scoreThreshold = scoreThreshold, nmsThreshold = nmsThreshold)
     private val environment: OrtEnvironment?
     private val session: OrtSession?
+
+    private val canvas = Bitmap.createBitmap(YuNetDecoder.INPUT_SIZE, YuNetDecoder.INPUT_SIZE, Bitmap.Config.ARGB_8888)
+    private val pixels = IntArray(YuNetDecoder.INPUT_SIZE * YuNetDecoder.INPUT_SIZE)
+    private val scalingPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val inputPlanes: FloatBuffer =
+        ByteBuffer
+            .allocateDirect(3 * YuNetDecoder.INPUT_SIZE * YuNetDecoder.INPUT_SIZE * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+    private val inference = Any()
 
     init {
         var loadedEnvironment: OrtEnvironment? = null
@@ -52,7 +65,9 @@ class FaceDetector(
     }
 
     /** Faces in [bitmap] coordinates, best first. Empty when none is found or the model is absent. */
-    fun detectFaces(bitmap: Bitmap): List<FaceBoundingBox> {
+    fun detectFaces(bitmap: Bitmap): List<FaceBoundingBox> = synchronized(inference) { detect(bitmap) }
+
+    private fun detect(bitmap: Bitmap): List<FaceBoundingBox> {
         val activeSession = session ?: return emptyList()
         val activeEnvironment = environment ?: return emptyList()
         val letterbox = Letterbox(bitmap.width, bitmap.height)
@@ -98,28 +113,32 @@ class FaceDetector(
             landmarks = FloatArray(face.landmarks.size) { letterbox.toSource(face.landmarks[it]) },
         )
 
-    /** YuNet expects BGR planes of raw 0..255 values; the frame is scaled in at the top-left. */
+    /**
+     * YuNet expects BGR planes of raw 0..255 values; the frame is scaled in at the top-left. The
+     * canvas, the pixel array and the direct float buffer are the same objects for every frame:
+     * rebuilding them cost about 10 MB of garbage per frame, and a direct buffer is handed to ONNX
+     * Runtime without a copy.
+     */
     private fun bgrPlanes(
         bitmap: Bitmap,
         letterbox: Letterbox,
     ): FloatBuffer {
         val size = YuNetDecoder.INPUT_SIZE
-        val canvasBitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(size * size)
 
-        Canvas(canvasBitmap).apply {
+        Canvas(canvas).apply {
             drawColor(Color.BLACK)
             drawBitmap(
-                Bitmap.createScaledBitmap(bitmap, letterbox.scaledWidth, letterbox.scaledHeight, true),
-                0f,
-                0f,
-                Paint(Paint.FILTER_BITMAP_FLAG),
+                bitmap,
+                Rect(0, 0, bitmap.width, bitmap.height),
+                Rect(0, 0, letterbox.scaledWidth, letterbox.scaledHeight),
+                scalingPaint,
             )
         }
-        canvasBitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-        canvasBitmap.recycle()
+        canvas.getPixels(pixels, 0, size, 0, 0, size, size)
 
-        val planes = FloatBuffer.allocate(3 * size * size)
+        val planes = inputPlanes
+
+        planes.clear()
 
         for (index in pixels.indices) {
             val pixel = pixels[index]
@@ -134,6 +153,7 @@ class FaceDetector(
 
     fun release() {
         session?.close()
+        canvas.recycle()
     }
 
     companion object {

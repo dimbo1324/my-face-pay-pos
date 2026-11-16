@@ -1,14 +1,9 @@
 package com.company.pos.utils
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.graphics.Matrix
-import android.graphics.Rect
-import android.graphics.YuvImage
 import androidx.camera.core.ImageProxy
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
 
 /**
  * High-performance image conversion and processing utilities for POS hardware.
@@ -16,34 +11,53 @@ import java.nio.ByteBuffer
  */
 object ImageUtils {
     /**
-     * Converts CameraX ImageProxy (YUV_420_888) to a rotated RGB Bitmap.
+     * Converts a CameraX frame (YUV_420_888) into an upright ARGB bitmap in one pass, honouring
+     * the row and pixel strides of its planes. [buffers] is reused from frame to frame, so the
+     * only allocation is the bitmap itself.
      */
     @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
-    fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap? {
+    fun imageProxyToBitmap(
+        imageProxy: ImageProxy,
+        buffers: FrameBuffers = FrameBuffers(),
+    ): Bitmap? {
         val image = imageProxy.image ?: return null
         if (imageProxy.format != ImageFormat.YUV_420_888) return null
 
-        val nv21Bytes = yuv420ToNv21(imageProxy)
-        val yuvImage =
-            YuvImage(
-                nv21Bytes,
-                ImageFormat.NV21,
-                imageProxy.width,
-                imageProxy.height,
-                null,
+        val planes = imageProxy.planes
+        val frame =
+            YuvPlanes(
+                width = imageProxy.width,
+                height = imageProxy.height,
+                y = planes[0].buffer,
+                yRowStride = planes[0].rowStride,
+                u = planes[1].buffer,
+                v = planes[2].buffer,
+                uvRowStride = planes[1].rowStride,
+                uvPixelStride = planes[1].pixelStride,
             )
+        val argb = buffers.argb(frame.width * frame.height)
+        val (width, height) = YuvConverter.toArgb(frame, imageProxy.imageInfo.rotationDegrees, argb)
 
-        val out = ByteArrayOutputStream()
-        yuvImage.compressToJpeg(Rect(0, 0, imageProxy.width, imageProxy.height), 80, out)
-        val imageBytes = out.toByteArray()
-        val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size) ?: return null
+        return Bitmap.createBitmap(argb, 0, width, width, height, Bitmap.Config.ARGB_8888)
+    }
 
-        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
-        return if (rotationDegrees != 0) {
-            rotateBitmap(bitmap, rotationDegrees.toFloat())
-        } else {
-            bitmap
-        }
+    /** How the camera lays a frame out; logged whenever it changes, so a device can be diagnosed from its log. */
+    @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+    fun layoutOf(imageProxy: ImageProxy): String? {
+        if (imageProxy.image == null) return null
+
+        val planes = imageProxy.planes
+
+        return "%dx%d format=%d rotation=%d yRowStride=%d uvRowStride=%d uvPixelStride=%d".format(
+            java.util.Locale.ROOT,
+            imageProxy.width,
+            imageProxy.height,
+            imageProxy.format,
+            imageProxy.imageInfo.rotationDegrees,
+            planes[0].rowStride,
+            planes[1].rowStride,
+            planes[1].pixelStride,
+        )
     }
 
     /**
@@ -59,49 +73,6 @@ object ImageUtils {
             bitmap.recycle()
         }
         return rotated
-    }
-
-    /**
-     * Efficiently extracts NV21 byte array from YUV_420_888 planes.
-     */
-    private fun yuv420ToNv21(imageProxy: ImageProxy): ByteArray {
-        val yPlane = imageProxy.planes[0]
-        val uPlane = imageProxy.planes[1]
-        val vPlane = imageProxy.planes[2]
-
-        val yBuffer: ByteBuffer = yPlane.buffer
-        val uBuffer: ByteBuffer = uPlane.buffer
-        val vBuffer: ByteBuffer = vPlane.buffer
-
-        val ySize = yBuffer.remaining()
-        val uSize = uBuffer.remaining()
-        val vSize = vBuffer.remaining()
-
-        val nv21 = ByteArray(ySize + (imageProxy.width * imageProxy.height / 2))
-
-        // Copy Y plane
-        yBuffer.get(nv21, 0, ySize)
-
-        // Interleave V and U planes for NV21
-        val vRowStride = vPlane.rowStride
-        val vPixelStride = vPlane.pixelStride
-        val uPixelStride = uPlane.pixelStride
-
-        var offset = ySize
-        val width = imageProxy.width
-        val height = imageProxy.height
-
-        for (row in 0 until height / 2) {
-            for (col in 0 until width / 2) {
-                val vIndex = row * vRowStride + col * vPixelStride
-                val uIndex = row * uPlane.rowStride + col * uPixelStride
-
-                nv21[offset++] = vBuffer.get(vIndex)
-                nv21[offset++] = uBuffer.get(uIndex)
-            }
-        }
-
-        return nv21
     }
 
     /**
@@ -171,5 +142,22 @@ object ImageUtils {
         if (count == 0) return 0f
         val mean = sum / count
         return ((sqSum / count) - (mean * mean)).toFloat()
+    }
+}
+
+/**
+ * Buffers one pipeline reuses for every frame, so that analysing a frame does not allocate
+ * megabytes of garbage on a device with 1 GB of memory. Not thread-safe: one frame at a time.
+ */
+class FrameBuffers {
+    private var pixels = IntArray(0)
+
+    /** An int buffer of at least [size] entries; grows once, to the size of the camera frame. */
+    fun argb(size: Int): IntArray {
+        if (pixels.size < size) {
+            pixels = IntArray(size)
+        }
+
+        return pixels
     }
 }

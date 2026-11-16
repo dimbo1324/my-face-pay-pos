@@ -1,31 +1,15 @@
-# Task: liveness seam, slices 1 and 2 (audit item Г-01)
+# Task: Android terminal blockers — Г-04, Г-17, Г-31, Г-30, Г-32
 
-Owner instruction 2026-11-16: continue the audit items; then "proto and the body limit".
-Branch feat/liveness-seam from main; no merge into main and no push until the owner asks.
+Owner instruction 2026-11-16: implement Г-04 (frame conversion, reused buffers, stage timings),
+Г-17 (primary face), Г-30, Г-31, Г-32 from start to end. One branch feat/android-terminal-blockers
+from main, one commit per item; no merge into main and no push until the owner asks.
 `+` done, `-` not done or partly done.
 
-## Slice 1 (0335e31)
+## Г-04: frame conversion, buffers, timings
 
-[+] LivenessChecker takes a LivenessInput; the check runs on the blocking pool and is timed as inference step "liveness"; an error or a panic of the model is an internal error, never a pass
-[-] Not verified: that the thread test fails on the old inline call (the trait signature changed)
-
-## Slice 2: the wide crop on the wire and a per-route body limit
-
-[+] proto: EncodedImage (rgb24 or jpeg) in common/v1, ExtractRequest.context = 5 and frames = 6; buf lint and buf breaking against main are clean; a round trip test, and an old request without the fields still reads
-[+] gateway: IdentificationRequestJson takes an optional context (encoding rgb24 or jpeg, sides 1..=512, at most 192 KiB decoded, rgb24 exactly width x height x 3, not empty); invalid means 400 invalid_request; it is passed on in ExtractRequest.context. Enrollment passes none
-[+] gateway: IDENTIFICATION_BODY_BYTES = 384 KiB for POST /api/v1/identifications only, 128 KiB elsewhere; an e2e scenario checks a 224x224 context is served, five invalid contexts are refused, and the same body on /enrollments is 413
-[+] terminal-v1.yaml and contracts.md updated (ContextImage schema, the two limits); old terminals and old gateways keep working because every new field is optional
-[+] 167 tests in gateway, proto, in-memory e2e and worker pass; clippy --workspace --all-targets --all-features is clean
-[-] The worker ignores the context for now: nothing reads it, so no behaviour changed and the rollout order (worker, identity, gateway, APK) is not exercised
-[-] The Docker e2e binaries and the full cargo xtask gate were not re-run on this slice
-
-## Not in this task (stays open, see general.md Г-01)
-
-[-] The composite check (any SPOOF is SPOOF), the first own checks on the context, a flag that requires the context, the smile gesture and the frames
-[-] The Android side: wide crop from the source frame, the MiniFASNet preprocessing
-[-] Choosing a model and clearing its weights licence (owner and lawyer: Q-01, П-4)
-[-] NATS max_payload for an ExtractRequest with a context and frames was not checked against the server configuration
-
-## Completion
-
-[+] Checklist filled; final report in Russian
+[+] YuvConverter: YUV_420_888 to ARGB in one pass with the row stride of the luma and the row and pixel strides of the chroma, rotation applied on the way, into a reused buffer; no NV21, no JPEG round trip
+[+] FrameBuffers (one int buffer per pipeline); the detector reuses its canvas bitmap, its pixel array and a direct float buffer, scales in the draw call (no intermediate bitmap) and serialises inference
+[+] StageTimings: convert, detect, best shot, liveness over the last 30 frames; the camera frame layout is logged when it changes, the timings every 30 frames
+[+] 13 JVM tests: padded and tight strides give the same picture, planar and interleaved chroma agree, every quarter turn, colours, refusals, buffer reuse, timing statistics
+[-] Not verified on a device: whether the real camera of the NEW9220 has a row stride wider than the width, what the real timings are, and that the memory per frame fell; the numbers (about 16 MB per frame before) are the audit's count of buffer sizes, not a measurement
+[-] BestShotSelector and the sharpness score still allocate per candidate (see AND-07)
