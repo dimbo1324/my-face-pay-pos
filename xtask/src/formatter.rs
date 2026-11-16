@@ -200,12 +200,28 @@ impl<'a> Formatter<'a> {
     ) -> anyhow::Result<()> {
         let root = self.workspace.root();
         let wrapper = Programs::gradle_wrapper(root);
+        let mut invocation = Invocation::new(&wrapper.display().to_string())
+            .args(tasks)
+            .args(["--console=plain"])
+            .current_dir(&root.join("mobile-app"));
 
-        self.shell.run(
-            &Invocation::new(&wrapper.display().to_string())
-                .args(tasks)
-                .args(["--console=plain"])
-                .current_dir(&root.join("mobile-app")),
+        // On Windows the JVM often cannot open its loopback pipe in the default temp directory.
+        if cfg!(windows)
+            && let Some(directory) = Programs::jvm_socket_directory()
+            && let Some(options) = Programs::java_tool_options(
+                std::env::var("JAVA_TOOL_OPTIONS").ok().as_deref(),
+                &directory,
+            )
+        {
+            self.workspace
+                .log(&format!("JAVA_TOOL_OPTIONS={options} (Gradle on Windows)"));
+            invocation = invocation.env("JAVA_TOOL_OPTIONS", &options);
+        }
+
+        self.shell.run(&invocation).context(
+            "if the log says \"Unable to establish loopback connection\", the JVM cannot open its \
+             socket directory: set JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a short ASCII \
+             directory> (.ai/project/16-command-reference.md)",
         )
     }
 

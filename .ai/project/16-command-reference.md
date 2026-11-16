@@ -60,9 +60,11 @@ identity 8081, worker 8082, audit 8083, Prometheus 9090, Grafana 3000. Copy
 ## Windows notes
 
 - Run hooks and xtask from Git Bash or PowerShell; both work.
-- If a JVM tool (Gradle, Android CLI) fails with "Unable to establish loopback
-  connection", the temp directory path is unusable for AF_UNIX sockets. Set
-  `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\Users\<you>\.android\tmp`.
+- On Windows `cargo xtask` runs Gradle with `-Djdk.net.unixdomain.tmpdir=<home>\.android\tmp` in `JAVA_TOOL_OPTIONS`
+  itself, unless that property is already set, so `fmt`, `lint` and the gate need no manual
+  step. For a JVM tool started by hand (Gradle, the Android CLI) that fails with "Unable to
+  establish loopback connection", the temp directory path is unusable for AF_UNIX sockets: set
+  the same variable to a short ASCII directory.
 - `sdkmanager` is deprecated: use `android sdk install <package>` from
   `cmdline-tools/latest/bin`.
 

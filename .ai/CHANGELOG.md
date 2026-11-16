@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-16
+
+- Command reference: on Windows `cargo xtask` now sets the JVM socket-directory workaround for
+  Gradle itself; the note about "Unable to establish loopback connection" says so. Why: the
+  gate's ktlint stage failed on Windows until the variable was set by hand (audit item Г-36).
+  Decided by: owner (instruction to proceed with the audit items).
+
 ## 2026-11-06
 
 - Project map repository list gains `demo/` and `deploy/nats`. Why: stage S6 added them.
