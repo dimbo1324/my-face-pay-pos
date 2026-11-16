@@ -1,35 +1,27 @@
-# Task: S11 waves 1 and 2 — operations foundation and audit integrity
+# Task: week-1 fixes from the general audit (Г-07, Г-08, Г-14, Г-24)
 
-Owner instruction 2026-11-09: implement waves 1 and 2 of stage S11 in
-docs/__arch__/ROADMAP.md at once. Agents work on separate branches; the lead reviews and
-merges into feat/s11-ops-and-audit. `+` done, `-` not done or partly done (with a note).
+Owner instruction 2026-11-16: proceed to the fixes of audit/output/general.md. Scope is the
+four cheap items with the largest consequences. Work stays on this branch: no merge into
+main and no push until the owner asks. `+` done, `-` not done or partly done (with a note).
 
 ## Preparation
 
-[+] Integration branch feat/s11-ops-and-audit from main
-[+] Agent briefs with disjoint file ownership
+[ ] Branch fix/week1-money-and-config from main (main is level with origin/main b16013c)
+[ ] Checklist committed before the work
 
-## Wave 1 — operations foundation
+## Implementation
 
-[+] Metrics: Prometheus endpoint on every service, instrumentation (liveness refusals, mTLS failures, stuck payments, outbox size, latencies, B6/E4 limit hits), Grafana dashboards and alert rules
-[+] Backups: encrypted PostgreSQL and Qdrant backups, verified restore, erasures re-applied after a restore
+[ ] Г-07: NATS request timeout is owned by NatsTransport only (client default of 10 s removed), test
+[ ] Г-08: a resumed sale never gets a non-authoritative declined; payer check skipped for a resume, bus and adapter outages become unknown, tests
+[ ] Г-14: identity and worker thresholds validated at start, NaN refuses, tests
+[ ] Г-24: audit events never reference unconfirmed ids; audit-service separates permanent and transient store errors, tests
 
-## Wave 2 — audit integrity
+## Verification
 
-[+] Bank-channel audit through the acknowledged publish and the outbox; audit dedup by event_id (proto, column, ON CONFLICT DO NOTHING)
-[+] Tamper evidence: hash chain over audit rows, verification command, export of chain segments to write-once storage
-[+] Terminal admin API (register, block, revoke) with audit and operator identity; bank operator attribution in bank-channel audit events
+[ ] Narrow tests after each item
+[ ] cargo xtask gate
 
-## Review and completion
+## Completion
 
-[+] Security review of the combined diff, fixes (one High and four Medium findings; M3 stored-row comparison and the M4 enrollment intent are not done, see threat-model 7.9)
-[+] Docs: overview, threat model, contracts, secure deployment, ROADMAP S11 status
-[+] cargo xtask gate: all stages PASS on 2026-11-10T02:32:37Z (313 Rust tests including the Docker ones)
-[+] Merge into main and push (owner: merge into main and push, last commit is the current project, 2026-11-09)
-
-## Not done or not verified
-
-- Restore of a revoked terminal was never run against a real database (open-questions 31).
-- Backups were verified on a real stack only before the review fixes; the S11 audit scheduling and write-once export mount are deployment work.
-- Metrics alert thresholds are starting values; Alertmanager routing is not configured.
-- `.ai/project/16-command-reference.md` is not updated (rules-evolution process).
+[ ] Checklist filled with + and -
+[ ] Final report in Russian
