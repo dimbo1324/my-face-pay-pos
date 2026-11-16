@@ -46,7 +46,45 @@ pub struct IdentityConfig {
     pub search_limit: u64,
 }
 
+/// A decision setting that would make the service say yes to the wrong person, or never say
+/// anything but no.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("identity setting {0} is out of range")]
+pub struct ConfigError(pub &'static str);
+
 impl IdentityConfig {
+    /// Refuses thresholds that cannot have come from a calibration: a threshold that is not a
+    /// number, is not above zero or not below one would match anybody (or nobody). Call it
+    /// before the service connects to anything.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let open_unit = |value: f32| value.is_finite() && value > 0.0 && value < 1.0;
+
+        if !open_unit(self.match_threshold) {
+            return Err(ConfigError("match_threshold"));
+        }
+
+        if !open_unit(self.duplicate_threshold) {
+            return Err(ConfigError("duplicate_threshold"));
+        }
+
+        if !(self.ambiguity_margin.is_finite()
+            && self.ambiguity_margin > 0.0
+            && self.ambiguity_margin <= 0.5)
+        {
+            return Err(ConfigError("ambiguity_margin"));
+        }
+
+        if !(2..=100).contains(&self.search_limit) {
+            return Err(ConfigError("search_limit"));
+        }
+
+        if self.dimension == 0 {
+            return Err(ConfigError("dimension"));
+        }
+
+        Ok(())
+    }
+
     fn accepts(
         &self,
         model: Option<&ModelRef>,
@@ -203,6 +241,15 @@ impl IdentityEngine {
         response
     }
 
+    /// Whether `score` reaches `threshold`. Callers ask `!reaches(..)` to refuse, so a score
+    /// or threshold that is not a number is a refusal: `NaN >= x` is false.
+    fn reaches(
+        score: f32,
+        threshold: f32,
+    ) -> bool {
+        score >= threshold
+    }
+
     /// Match, no match, or ambiguity, from hits ordered best first.
     fn decide<'a>(
         &self,
@@ -212,7 +259,8 @@ impl IdentityEngine {
             return (Decision::NotFound, None);
         };
 
-        if best.score < self.config.match_threshold {
+        // Written so that a score or threshold that is not a number is a refusal, not a match.
+        if !Self::reaches(best.score, self.config.match_threshold) {
             return (Decision::NotFound, Some(best));
         }
 

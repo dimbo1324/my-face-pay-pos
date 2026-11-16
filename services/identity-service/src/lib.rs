@@ -4,6 +4,7 @@
 mod engine;
 mod metrics;
 
+pub use engine::ConfigError;
 pub use engine::IdentityConfig;
 pub use engine::IdentityEngine;
 use facepay_messaging::Handler;
@@ -49,6 +50,8 @@ pub async fn run(
     registry: facepay_platform::MetricsRegistry,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    config.identity.validate()?;
+
     let transport = facepay_messaging::NatsTransport::new(
         facepay_messaging::connect_with(
             facepay_messaging::ConnectOptions::new(config.nats_url.as_str())

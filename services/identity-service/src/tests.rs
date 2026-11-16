@@ -464,3 +464,67 @@ async fn the_handlers_cover_every_identity_subject_and_answer_garbage_with_a_ref
         );
     }
 }
+
+#[test]
+fn a_calibrated_looking_configuration_is_accepted() {
+    assert_eq!(config().validate(), Ok(()));
+}
+
+#[test]
+fn thresholds_that_would_match_anybody_or_nobody_stop_the_service() {
+    type Break = fn(&mut IdentityConfig);
+
+    let broken: [(&str, Break); 14] = [
+        ("match_threshold", |c| c.match_threshold = f32::NAN),
+        ("match_threshold", |c| c.match_threshold = f32::INFINITY),
+        ("match_threshold", |c| c.match_threshold = 0.0),
+        ("match_threshold", |c| c.match_threshold = -0.5),
+        ("match_threshold", |c| c.match_threshold = 1.0),
+        ("duplicate_threshold", |c| c.duplicate_threshold = f32::NAN),
+        ("duplicate_threshold", |c| c.duplicate_threshold = 1.5),
+        ("ambiguity_margin", |c| c.ambiguity_margin = 0.0),
+        ("ambiguity_margin", |c| c.ambiguity_margin = -0.01),
+        ("ambiguity_margin", |c| c.ambiguity_margin = f32::NAN),
+        ("search_limit", |c| c.search_limit = 0),
+        ("search_limit", |c| c.search_limit = 1),
+        ("search_limit", |c| c.search_limit = 101),
+        ("dimension", |c| c.dimension = 0),
+    ];
+
+    for (setting, break_it) in broken {
+        let mut broken_config = config();
+
+        break_it(&mut broken_config);
+
+        assert_eq!(
+            broken_config.validate(),
+            Err(ConfigError(setting)),
+            "{broken_config:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_threshold_that_is_not_a_number_never_produces_a_match() {
+    let f = fixture(true);
+    let enrolled = f
+        .engine
+        .enroll(enroll(f.tenant, vec![1.0, 0.0, 0.0, 0.0], "Martina"))
+        .await;
+
+    assert_eq!(enrolled.outcome, Outcome::Ok as i32);
+
+    let careless = IdentityEngine::new(
+        f.directory.clone(),
+        f.index.clone(),
+        IdentityConfig {
+            match_threshold: f32::NAN,
+            ..config()
+        },
+    );
+    let answer = careless
+        .identify(identify(f.tenant, vec![1.0, 0.0, 0.0, 0.0]))
+        .await;
+
+    assert_ne!(answer.decision, Decision::Matched as i32);
+}

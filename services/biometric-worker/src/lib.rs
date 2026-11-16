@@ -120,6 +120,13 @@ impl ServiceConfig {
     pub fn validate(&self) -> Result<(), ConfigError> {
         let finite_positive = |value: f32| value.is_finite() && value > 0.0;
 
+        QualityLimits {
+            min_face_confidence: self.min_face_confidence,
+            min_sharpness: self.min_sharpness,
+        }
+        .is_sound()
+        .map_err(ConfigError::Setting)?;
+
         if !finite_positive(self.min_face_side) {
             return Err(ConfigError::Setting("min_face_side"));
         }

@@ -37,6 +37,24 @@ pub struct QualityLimits {
     pub min_sharpness: f32,
 }
 
+impl QualityLimits {
+    /// A limit that is not a number, or is not above zero, would let every crop through.
+    /// Confidence is a probability, so it cannot exceed 1.
+    pub(crate) fn is_sound(self) -> Result<(), &'static str> {
+        let positive = |value: f32| value.is_finite() && value > 0.0;
+
+        if !(positive(self.min_face_confidence) && self.min_face_confidence <= 1.0) {
+            return Err("min_face_confidence");
+        }
+
+        if !positive(self.min_sharpness) {
+            return Err("min_sharpness");
+        }
+
+        Ok(())
+    }
+}
+
 /// Turns photos into crops; absent on a worker that was not given a face detector.
 struct PhotoPipeline {
     normalizer: Arc<dyn FaceNormalizer>,
@@ -67,6 +85,15 @@ impl std::fmt::Debug for WorkerEngine {
 }
 
 impl WorkerEngine {
+    /// Whether `value` reaches `limit`. Callers ask `!reaches(..)` to refuse, so a value or a
+    /// limit that is not a number is a refusal: `NaN >= x` is false.
+    fn reaches(
+        value: f32,
+        limit: f32,
+    ) -> bool {
+        value >= limit
+    }
+
     pub fn new(
         embedder: Arc<dyn Embedder>,
         liveness: Arc<dyn LivenessChecker>,
@@ -264,8 +291,9 @@ impl WorkerEngine {
             return refuse(Decision::QualityRejected, "no quality report");
         };
 
-        if quality.face_confidence < self.limits.min_face_confidence
-            || quality.sharpness < self.limits.min_sharpness
+        // Written so that a value that is not a number is a refusal, not a pass.
+        if !(Self::reaches(quality.face_confidence, self.limits.min_face_confidence)
+            && Self::reaches(quality.sharpness, self.limits.min_sharpness))
         {
             self.metrics.quality_refused(QualityRefusal::BelowLimits);
 
@@ -469,5 +497,78 @@ mod tests {
             engine(LivenessVerdict::Live).extract(missing).await.refusal,
             Decision::QualityRejected as i32
         );
+    }
+
+    #[tokio::test]
+    async fn a_confidence_that_is_not_a_number_is_a_refusal() {
+        let response = engine(LivenessVerdict::Live)
+            .extract(request(Some(crop(1)), f32::NAN))
+            .await;
+
+        assert_eq!(response.refusal, Decision::QualityRejected as i32);
+    }
+
+    #[test]
+    fn limits_that_would_let_every_crop_through_are_unsound() {
+        let sound = QualityLimits {
+            min_face_confidence: 0.5,
+            min_sharpness: 20.0,
+        };
+
+        assert_eq!(sound.is_sound(), Ok(()));
+
+        for (setting, limits) in [
+            (
+                "min_face_confidence",
+                QualityLimits {
+                    min_face_confidence: f32::NAN,
+                    ..sound
+                },
+            ),
+            (
+                "min_face_confidence",
+                QualityLimits {
+                    min_face_confidence: 0.0,
+                    ..sound
+                },
+            ),
+            (
+                "min_face_confidence",
+                QualityLimits {
+                    min_face_confidence: -1.0,
+                    ..sound
+                },
+            ),
+            (
+                "min_face_confidence",
+                QualityLimits {
+                    min_face_confidence: 1.5,
+                    ..sound
+                },
+            ),
+            (
+                "min_sharpness",
+                QualityLimits {
+                    min_sharpness: f32::NAN,
+                    ..sound
+                },
+            ),
+            (
+                "min_sharpness",
+                QualityLimits {
+                    min_sharpness: 0.0,
+                    ..sound
+                },
+            ),
+            (
+                "min_sharpness",
+                QualityLimits {
+                    min_sharpness: f32::NEG_INFINITY,
+                    ..sound
+                },
+            ),
+        ] {
+            assert_eq!(limits.is_sound(), Err(setting), "{limits:?}");
+        }
     }
 }
