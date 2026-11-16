@@ -77,6 +77,11 @@ The contract has no status endpoint; the terminal asks about a sale by sending i
   never seen is answered `declined` with `decision_invalid` (or the other refusal reason), and
   that answer clears the record. The terminal's clear-on-`declined` is therefore sound: a
   `declined` for a known request id is the stored, authoritative result.
+- A retry inside the resume window is held to the same rule. The payer is not checked again
+  (it was checked when the decision was spent, and a payer blocked since must not turn an
+  approved sale into `declined`), and "nobody answered the sale" or an `UNAVAILABLE` from the
+  adapter is `unknown`, not `declined` with `processor_unavailable`: the first attempt may
+  have been approved with only its answer lost. A first attempt keeps `processor_unavailable`.
 - A payment that stays unknown for good keeps the record, and so keeps face sales blocked on
   that terminal until the gateway gives a final answer; the classic payment path (card, phone,
   QR) stays available. There is no operator override yet (open question).

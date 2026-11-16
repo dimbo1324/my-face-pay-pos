@@ -113,6 +113,9 @@ pub(crate) struct VoidResponseJson {
 struct Settlement {
     request_text: String,
     payer: Uuid,
+    /// The sale is a retry of one already sent to the adapter, so an answer that says the
+    /// request provably never arrived cannot be trusted: the first attempt may have.
+    resumed: bool,
     started: Instant,
 }
 
@@ -210,7 +213,7 @@ impl GatewayService {
             .ok_or_else(|| {
                 ApiError::new(ApiErrorKind::InvalidRequest).for_request(&request_text)
             })?;
-        let payer = match self
+        let standing = match self
             .authorise_payer(
                 &terminal,
                 SaleIntent {
@@ -227,7 +230,7 @@ impl GatewayService {
             .await
             .map_err(|kind| ApiError::new(kind).for_request(&request_text))?
         {
-            Ok(payer) => payer,
+            Ok(standing) => standing,
             Err(refusal) => {
                 self.metrics.paid(refusal.status);
 
@@ -237,7 +240,8 @@ impl GatewayService {
         let service = Arc::clone(self);
         let settlement = Settlement {
             request_text: request_text.clone(),
-            payer,
+            payer: standing.user_id(),
+            resumed: matches!(standing, Standing::Resumed { .. }),
             started,
         };
         let task = tokio::spawn(
@@ -269,6 +273,7 @@ impl GatewayService {
         let Settlement {
             request_text,
             payer,
+            resumed,
             started,
         } = settlement;
         let request_text = request_text.as_str();
@@ -295,7 +300,7 @@ impl GatewayService {
                 },
             )
             .await;
-        let report = Self::sale_report(request_text, answer).map_err(fail)?;
+        let report = Self::sale_report(request_text, answer, resumed).map_err(fail)?;
 
         tracing::info!(status = report.body.status, "payment answered");
 
@@ -309,12 +314,13 @@ impl GatewayService {
 
     /// Decides whether the payment may go ahead and who pays. The payer is the user of the
     /// identification decision, spent here. `Ok(Err(..))` is the refusal to give the terminal;
-    /// an `Err` is an outage, in which nothing was spent that a retry cannot recognise.
+    /// an `Err` is an outage, in which nothing was spent that a retry cannot recognise. The
+    /// standing says whether this is the first attempt or a retry.
     async fn authorise_payer(
         &self,
         terminal: &TerminalRecord,
         intent: SaleIntent<'_>,
-    ) -> Result<Result<Uuid, PaymentResponseJson>, ApiErrorKind> {
+    ) -> Result<Result<Standing, PaymentResponseJson>, ApiErrorKind> {
         let SaleIntent {
             identification_request_id,
             request_id,
@@ -341,6 +347,14 @@ impl GatewayService {
         };
         let payer = standing.user_id();
 
+        // A retry of a spent decision is not a new charge: the payer was checked when the
+        // decision was spent, and the first attempt may already have been approved. A payer
+        // blocked since then must not turn it into a `declined`, which the terminal takes as
+        // "nothing was charged"; the adapter answers with what it stored.
+        if matches!(standing, Standing::Resumed { .. }) {
+            return Ok(Ok(standing));
+        }
+
         if !self
             .directory
             .user_exists(terminal.tenant_id, payer)
@@ -356,18 +370,17 @@ impl GatewayService {
             return Ok(Err(Self::declined(&request_text, "not_permitted")));
         }
 
-        if matches!(standing, Standing::Fresh { .. })
-            && let Err(refusal) = self
-                .decisions
-                .spend(terminal, identification_request_id, payer, attempt)
-                .await?
+        if let Err(refusal) = self
+            .decisions
+            .spend(terminal, identification_request_id, payer, attempt)
+            .await?
         {
             return Ok(Err(self
                 .known_sale_or_refuse(terminal, &request_text, refusal, started)
                 .await));
         }
 
-        Ok(Ok(payer))
+        Ok(Ok(standing))
     }
 
     /// Reverses a payment of this terminal. It needs no identification: the processor is
@@ -509,6 +522,7 @@ impl GatewayService {
                         processor_reference: response.processor_reference,
                         ..SaleResponse::default()
                     }),
+                    true,
                 )
                 .unwrap_or_else(|_| SaleReport::unknown(request_text, None))
             }
@@ -563,14 +577,26 @@ impl GatewayService {
     /// Maps what came back from the adapter to the terminal's answer, per the table in
     /// `docs/architecture/payments.md`. An `Err` is a request problem, which no money
     /// followed.
+    ///
+    /// "The adapter never got it" (nobody listening, or an adapter that could not store the
+    /// request) proves nothing for a `resumed` sale: the first attempt may have been approved
+    /// and only its answer lost, so the answer is `unknown`, never `declined`.
     fn sale_report(
         request_id: &str,
         answer: Result<SaleResponse, MessagingError>,
+        resumed: bool,
     ) -> Result<SaleReport, ApiErrorKind> {
+        let unavailable = |request_id: &str| {
+            if resumed {
+                SaleReport::unknown(request_id, None)
+            } else {
+                SaleReport::unavailable(request_id)
+            }
+        };
         let response = match answer {
             Ok(response) => response,
             Err(MessagingError::NoResponders { .. }) => {
-                return Ok(SaleReport::unavailable(request_id));
+                return Ok(unavailable(request_id));
             }
             Err(error) => {
                 tracing::error!(%error, "payment-adapter did not answer; the sale may have gone through");
@@ -593,7 +619,7 @@ impl GatewayService {
                 ),
                 _ => SaleReport::unknown(request_id, payment_id),
             }),
-            Ok(Outcome::Unavailable) => Ok(SaleReport::unavailable(request_id)),
+            Ok(Outcome::Unavailable) => Ok(unavailable(request_id)),
             Ok(Outcome::Rejected) => Err(
                 if DeclineReason::try_from(response.reason)
                     == Ok(DeclineReason::IdempotencyConflict)

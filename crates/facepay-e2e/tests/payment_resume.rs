@@ -68,6 +68,9 @@ impl PaymentProcessor for FixedProcessor {
 struct World {
     stack: Stack,
     identification: Uuid,
+    directory: Arc<InMemoryDirectory>,
+    tenant: Uuid,
+    customer: Uuid,
 }
 
 impl World {
@@ -96,7 +99,7 @@ impl World {
 
         let stack = Stack::assemble(
             Parts {
-                directory,
+                directory: directory.clone(),
                 index: Arc::new(InMemoryIndex::new()),
                 nonces: Arc::new(InMemoryNonceStore::new()),
                 audit_outbox: Arc::new(InMemoryOutboxStore::new()),
@@ -122,12 +125,22 @@ impl World {
 
         assert_eq!(enrolled.json["accepted"], true, "{:?}", enrolled.json);
 
+        let customer = Uuid::parse_str(enrolled.json["userId"].as_str().expect("a user id"))
+            .expect("a UUID user id");
         let identification = Self::identify(&stack).await;
 
         Self {
             stack,
             identification,
+            directory,
+            tenant,
+            customer,
         }
+    }
+
+    /// Blocks the customer the way an operator does, after they were identified.
+    fn block_customer(&self) {
+        assert!(self.directory.block_user(self.tenant, self.customer));
     }
 
     async fn identify(stack: &Stack) -> Uuid {
@@ -295,4 +308,54 @@ async fn a_resume_inside_the_window_behaves_as_before() {
 
     assert_eq!(resumed["status"], "approved");
     assert_eq!(resumed["paymentId"], first["paymentId"]);
+}
+
+#[tokio::test]
+async fn a_resume_of_an_approved_sale_for_a_payer_blocked_since_is_still_approved() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let world = World::new(Some(approved())).await;
+    let request = Uuid::new_v4();
+    let first = world.pay(request).await;
+
+    assert_eq!(first["status"], "approved");
+
+    world.block_customer();
+    world.stack.advance_clock(5);
+
+    let resumed = world.pay(request).await;
+
+    assert_eq!(resumed["status"], "approved", "{resumed:?}");
+    assert_eq!(resumed["paymentId"], first["paymentId"]);
+}
+
+#[tokio::test]
+async fn a_new_sale_for_a_blocked_payer_is_still_declined() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let world = World::new(Some(approved())).await;
+
+    world.block_customer();
+
+    let refused = world.pay(Uuid::new_v4()).await;
+
+    assert_eq!(refused["status"], "declined");
+    assert_eq!(refused["reason"], "not_permitted");
+}
+
+#[tokio::test]
+async fn an_unreachable_adapter_on_a_resume_inside_the_window_is_never_a_decline() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let world = World::new(None).await;
+    let request = Uuid::new_v4();
+    let first = world.pay(request).await;
+
+    assert_eq!(first["reason"], "processor_unavailable");
+
+    world.stack.advance_clock(5);
+
+    let resumed = world.pay(request).await;
+
+    assert_eq!(resumed["status"], "unknown", "{resumed:?}");
 }
