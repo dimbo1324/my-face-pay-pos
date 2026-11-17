@@ -8,7 +8,9 @@ import com.company.pos.data.api.TerminalApi
 import com.company.pos.data.network.ApiClient
 import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.CertificatePins
+import com.company.pos.data.network.ClockMonitor
 import com.company.pos.data.network.GatewayCa
+import com.company.pos.data.network.GatewayClockMonitor
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.network.WallClock
@@ -98,6 +100,9 @@ class AppContainer(
     }
 
     val wallClock: WallClock by lazy { SystemWallClock() }
+
+    /** How far the terminal clock is from the gateway's; measured at start and before every checkout. */
+    val clockMonitor: ClockMonitor by lazy { GatewayClockMonitor(terminalApi, wallClock) }
 
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 

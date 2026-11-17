@@ -55,6 +55,8 @@
     <string name="fail_rate_limited_subtitle">Esperá un momento o pagá de otra forma</string>
     <string name="fail_replayed_title">Solicitud rechazada</string>
     <string name="fail_replayed_subtitle">Probá de nuevo o pagá de otra forma</string>
+    <string name="fail_clock_title">El reloj del terminal es incorrecto</string>
+    <string name="fail_clock_subtitle">Corregí la fecha y la hora del terminal y probá de nuevo</string>
     <string name="fail_unavailable_title">Servicio no disponible</string>
     <string name="fail_unavailable_subtitle">No pudimos contactar al servidor. Pagá de otra forma</string>
     <string name="action_pay_another_way">Pagar de otra forma</string>

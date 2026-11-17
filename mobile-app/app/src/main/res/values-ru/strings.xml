@@ -53,6 +53,8 @@
     <string name="fail_rate_limited_subtitle">Подождите немного или оплатите другим способом</string>
     <string name="fail_replayed_title">Запрос отклонён</string>
     <string name="fail_replayed_subtitle">Попробуйте ещё раз или оплатите другим способом</string>
+    <string name="fail_clock_title">Часы терминала неверны</string>
+    <string name="fail_clock_subtitle">Исправьте дату и время на терминале и повторите</string>
     <string name="fail_unavailable_title">Сервис недоступен</string>
     <string name="fail_unavailable_subtitle">Не удалось связаться с сервером. Оплатите другим способом</string>
     <string name="action_pay_another_way">Оплатить другим способом</string>

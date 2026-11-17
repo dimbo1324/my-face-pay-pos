@@ -2,6 +2,7 @@ package com.company.pos.data.api
 
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -72,8 +73,18 @@ data class VoidResponseDto(
     val status: String?,
 )
 
+data class HealthDto(
+    val status: String?,
+    val version: String?,
+    val serverTime: String?,
+)
+
 /** Terminal side of the gateway API; the terminal is identified by its mTLS certificate. */
 interface TerminalApi {
+    /** The gateway's own clock; needs no nonce or timestamp. */
+    @GET("api/v1/health")
+    suspend fun health(): Response<HealthDto>
+
     @POST("api/v1/identifications")
     suspend fun identify(
         @Header("X-Request-Id") requestId: String,

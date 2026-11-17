@@ -9,6 +9,7 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.company.pos.ui.feedback.FeedbackPlayer
@@ -17,6 +18,7 @@ import com.company.pos.ui.payment.PaymentViewModel
 import com.company.pos.ui.terminal.TerminalBuild
 import com.company.pos.ui.terminal.TerminalRoute
 import com.company.pos.ui.terminal.TerminalViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val container by lazy { (application as PosApplication).container }
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
                     container.paymentRepository,
                     container.pendingPaymentStore,
                     container.wallClock,
+                    clockMonitor = container.clockMonitor,
                 )
             }
         }
@@ -50,6 +53,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         enterKioskPresentation()
         feedbackPlayer = SoundPoolFeedbackPlayer(this, window.decorView)
+        lifecycleScope.launch { container.clockMonitor.refresh() }
 
         val build = TerminalBuild(versionName = container.config.versionName, demo = container.config.isDebug)
 

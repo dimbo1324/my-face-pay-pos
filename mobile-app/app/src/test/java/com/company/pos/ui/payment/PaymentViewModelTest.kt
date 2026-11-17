@@ -6,6 +6,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
 import com.company.pos.ai.PipelineResult
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.data.network.ClockMonitor
+import com.company.pos.data.network.ClockStatus
+import com.company.pos.data.network.StaticClockMonitor
 import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.domain.Currency
@@ -135,6 +138,86 @@ class PaymentViewModelTest {
 
             assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
             assertNull(viewModel.state.value.face)
+        }
+
+    private fun checkoutWith(monitor: ClockMonitor) =
+        PaymentViewModel(processor, repository, payments, pendingStore, clock, timing, monitor) { "tx-${++ids}" }
+
+    @Test
+    fun `a clock found wrong when the checkout starts ends it with an explanation and sends nothing`() =
+        runTest(main.dispatcher) {
+            val checkout = checkoutWith(StaticClockMonitor().apply { next = ClockStatus.Skewed(300) })
+
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            advanceUntilIdle()
+            checkout.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(Phase.Failure(FailureReason.CLOCK_WRONG), checkout.state.value.phase)
+            assertTrue(repository.requests.isEmpty())
+        }
+
+    @Test
+    fun `a clock known to be wrong holds the frames back until it is measured again`() =
+        runTest(main.dispatcher) {
+            val monitor = StaticClockMonitor(ClockStatus.Skewed(300)).apply { next = ClockStatus.InSync(0) }
+            val checkout = checkoutWith(monitor)
+
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+
+            assertTrue("no face is sent before the new measurement", repository.requests.isEmpty())
+
+            advanceUntilIdle()
+            checkout.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(1, repository.requests.size)
+        }
+
+    @Test
+    fun `an unknown clock blocks nothing`() =
+        runTest(main.dispatcher) {
+            val checkout = checkoutWith(StaticClockMonitor(ClockStatus.Unknown))
+
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(1, repository.requests.size)
+        }
+
+    @Test
+    fun `a replay refusal with a wrong clock is reported as the clock`() =
+        runTest(main.dispatcher) {
+            val monitor = StaticClockMonitor().apply { next = ClockStatus.InSync(1) }
+            val checkout = checkoutWith(monitor)
+
+            repository.outcome = IdentificationOutcome.Refused(RefusalReason.REPLAYED)
+            checkout.begin(amount, mirrored = true)
+            monitor.next = ClockStatus.Skewed(400)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(Phase.Failure(FailureReason.CLOCK_WRONG), checkout.state.value.phase)
+        }
+
+    @Test
+    fun `a replay refusal with the clock in sync stays a replay`() =
+        runTest(main.dispatcher) {
+            val checkout = checkoutWith(StaticClockMonitor().apply { next = ClockStatus.InSync(2) })
+
+            repository.outcome = IdentificationOutcome.Refused(RefusalReason.REPLAYED)
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(Phase.Failure(FailureReason.REPLAYED), checkout.state.value.phase)
         }
 
     @Test

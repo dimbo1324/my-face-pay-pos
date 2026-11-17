@@ -30,3 +30,15 @@ from main, one commit per item; no merge into main and no push until the owner a
 [+] Deliberately not cancelled: the sale, the write of the pending record and its clearing. Aborting those would leave an approved sale marked unresolved; they cannot start once a cancel is possible (a held charge locks cancel)
 [+] All 262 Android unit tests pass
 [-] Not verified on a device or against the real gateway; a frame that was in the detector when the attempt changed still finishes its inference (the model call cannot be interrupted) and its result is dropped
+
+## Г-30: a wrong terminal clock is told apart from a replay
+
+[+] GatewayClockMonitor measures the gateway's time through GET /api/v1/health (no nonce or timestamp needed), takes the middle of the round trip, and classifies the skew against 30 seconds (half of the window the gateway enforces); unreachable gateway, an error status or a garbled time leave the status Unknown and block nothing
+[+] Measured at app start (MainActivity) and at the start of every attempt; a clock already known wrong holds the frames back until it is measured again, so no face is sent to be refused; a wrong clock found at the start ends the attempt with a new failure CLOCK_WRONG (title and subtitle in Spanish, English and Russian)
+[+] The 409 that the gateway uses for both a repeated nonce and an expired timestamp is re-checked against the clock: a wrong clock is reported as such, a clock in sync stays a replay
+[+] The clock is never corrected silently: that would defeat the window the gateway enforces
+[+] 8 monitor tests and 5 ViewModel tests; the whole Android suite, lint and ktlint pass
+[-] The screen does not show the number of seconds (the failure texts are plain resources); the number is logged and goes to the diagnostics screen
+[-] Not done from the audit: reading the Problem body of the response (request_replayed, idempotency_key_reused, terminal_unauthorized, terminal_forbidden) to tell them apart; payments still treat every 4xx as unconfirmed (AND-03, not in this task)
+[-] Not verified against the real gateway or a device with a wrong clock
+[-] PaymentViewModel takes the monitor as an optional parameter (the default measures nothing); only MainActivity constructs it in production

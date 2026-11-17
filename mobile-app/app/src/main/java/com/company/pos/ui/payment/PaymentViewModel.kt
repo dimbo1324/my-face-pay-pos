@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
+import com.company.pos.data.network.ClockMonitor
+import com.company.pos.data.network.ClockStatus
+import com.company.pos.data.network.StaticClockMonitor
 import com.company.pos.data.network.WallClock
 import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.repository.IdentificationRepository
@@ -15,6 +18,7 @@ import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
 import com.company.pos.domain.PaymentId
 import com.company.pos.domain.PendingPayment
+import com.company.pos.domain.RefusalReason
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.VoidOutcome
@@ -60,6 +64,8 @@ class PaymentViewModel(
     private val pendingPayments: PendingPaymentStore,
     private val clock: WallClock,
     private val timing: PaymentTiming = PaymentTiming(),
+    /** Production passes the gateway monitor; the default measures nothing and blocks nothing. */
+    private val clockMonitor: ClockMonitor = StaticClockMonitor(),
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PaymentUiState())
@@ -73,6 +79,10 @@ class PaymentViewModel(
     private var approvedPayment: PaymentId? = null
     private var voidRequestId: String? = null
     private var identificationLookup: Deferred<IdentificationOutcome>? = null
+
+    /** False while the clock is known to be wrong and not yet re-measured: no face is sent. */
+    @Volatile
+    private var framesAllowed = true
 
     /** Counts the attempts, so that an answer meant for an earlier one is recognised and dropped. */
     @Volatile
@@ -205,7 +215,7 @@ class PaymentViewModel(
 
     /** CameraX entry point. Every frame is closed exactly once, whatever happens. */
     fun onFrame(image: ImageProxy) {
-        if (!active || !mutableState.value.phase.acceptsFrames ||
+        if (!active || !framesAllowed || !mutableState.value.phase.acceptsFrames ||
             !inFlight.compareAndSet(false, true)
         ) {
             image.close()
@@ -294,8 +304,55 @@ class PaymentViewModel(
 
         if (outcome is IdentificationOutcome.Matched) {
             charge(outcome.customer, amount, identificationId)
+        } else if (outcome is IdentificationOutcome.Refused && outcome.reason == RefusalReason.REPLAYED) {
+            showResult(replayedPhase(outcome, mine))
         } else {
             showResult(PaymentOutcome.toPhase(outcome))
+        }
+    }
+
+    /**
+     * The gateway answers a timestamp outside its window with the same refusal as a repeated
+     * nonce. When the terminal's clock is the cause, saying so is the difference between a
+     * cashier who fixes the date and one who tries again forever.
+     */
+    private suspend fun replayedPhase(
+        outcome: IdentificationOutcome,
+        mine: Int,
+    ): Phase {
+        val status = clockMonitor.refresh()
+
+        return if (mine == attempt && status is ClockStatus.Skewed) {
+            Phase.Failure(FailureReason.CLOCK_WRONG)
+        } else {
+            PaymentOutcome.toPhase(outcome)
+        }
+    }
+
+    /**
+     * Measures the clock against the gateway's when an attempt starts. A clock already known to
+     * be wrong holds the frames back until the new measurement says otherwise, so no face is sent
+     * to be refused; a wrong clock found now ends the attempt with an explanation.
+     */
+    private fun checkClock() {
+        val mine = attempt
+
+        framesAllowed = clockMonitor.status.value !is ClockStatus.Skewed
+
+        viewModelScope.launch {
+            val fresh = clockMonitor.refresh()
+
+            if (mine != attempt || !active) {
+                return@launch
+            }
+
+            if (fresh is ClockStatus.Skewed) {
+                if (mutableState.value.phase.acceptsFrames) {
+                    showResult(Phase.Failure(FailureReason.CLOCK_WRONG))
+                }
+            } else {
+                framesAllowed = true
+            }
         }
     }
 
@@ -449,6 +506,7 @@ class PaymentViewModel(
         mutableState.value = PaymentUiState(amount = amount)
         active = true
         Timber.i("checkout started: request=%s currency=%s", transactionId, amount.currency.code)
+        checkClock()
     }
 
     /**

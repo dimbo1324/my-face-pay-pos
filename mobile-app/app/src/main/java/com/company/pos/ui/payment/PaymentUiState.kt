@@ -48,6 +48,9 @@ enum class FailureReason {
     PAYMENT_DECLINED,
     PAYMENT_NOT_CONFIRMED,
     VOID_NOT_CONFIRMED,
+
+    /** The terminal clock is off by more than the gateway accepts; every request would be refused. */
+    CLOCK_WRONG,
     ;
 
     /**

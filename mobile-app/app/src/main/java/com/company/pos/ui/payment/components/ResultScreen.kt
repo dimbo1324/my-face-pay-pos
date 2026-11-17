@@ -82,6 +82,7 @@ object FailureTexts {
             FailureReason.PAYMENT_DECLINED -> R.string.pay_declined_title
             FailureReason.PAYMENT_NOT_CONFIRMED -> R.string.pay_not_confirmed_title
             FailureReason.VOID_NOT_CONFIRMED -> R.string.void_not_confirmed_title
+            FailureReason.CLOCK_WRONG -> R.string.fail_clock_title
         }
 
     fun subtitle(reason: FailureReason): Int =
@@ -101,6 +102,7 @@ object FailureTexts {
             FailureReason.PAYMENT_DECLINED -> R.string.pay_declined_subtitle
             FailureReason.PAYMENT_NOT_CONFIRMED -> R.string.pay_not_confirmed_subtitle
             FailureReason.VOID_NOT_CONFIRMED -> R.string.void_not_confirmed_subtitle
+            FailureReason.CLOCK_WRONG -> R.string.fail_clock_subtitle
         }
 }
 

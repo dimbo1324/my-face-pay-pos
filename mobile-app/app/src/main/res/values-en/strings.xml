@@ -53,6 +53,8 @@
     <string name="fail_rate_limited_subtitle">Wait a moment or pay another way</string>
     <string name="fail_replayed_title">Request rejected</string>
     <string name="fail_replayed_subtitle">Try again or pay another way</string>
+    <string name="fail_clock_title">The terminal clock is wrong</string>
+    <string name="fail_clock_subtitle">Set the correct date and time on the terminal, then try again</string>
     <string name="fail_unavailable_title">Service unavailable</string>
     <string name="fail_unavailable_subtitle">We couldn\'t reach the server. Pay another way</string>
     <string name="action_pay_another_way">Pay another way</string>
