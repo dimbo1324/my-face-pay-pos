@@ -29,7 +29,7 @@ data class FaceTracking(
     val frame: FrameSpec,
 )
 
-enum class FaceHint { MOVE_CLOSER, MOVE_BACK, CENTER_FACE }
+enum class FaceHint { MOVE_CLOSER, MOVE_BACK, CENTER_FACE, ONE_PERSON }
 
 /** Why a checkout did not end in an approved payment; none of these is ever shown as success. */
 enum class FailureReason {

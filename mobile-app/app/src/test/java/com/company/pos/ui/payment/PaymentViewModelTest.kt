@@ -136,6 +136,35 @@ class PaymentViewModelTest {
         }
 
     @Test
+    fun `several people in the frame ask for one person and send nothing`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(PipelineResult.SeveralPeople)
+
+            viewModel.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(Phase.Aligning(FaceHint.ONE_PERSON), viewModel.state.value.phase)
+            assertNull(viewModel.state.value.face)
+            assertTrue(repository.requests.isEmpty())
+        }
+
+    @Test
+    fun `a face alone again after several people goes back to guiding the customer`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = true)
+            processor.enqueue(PipelineResult.SeveralPeople, face())
+
+            repeat(2) {
+                viewModel.onFrame(frame())
+                advanceUntilIdle()
+            }
+
+            assertTrue(viewModel.state.value.phase is Phase.Aligning)
+            assertTrue((viewModel.state.value.phase as Phase.Aligning).hint != FaceHint.ONE_PERSON)
+        }
+
+    @Test
     fun `a completed best shot is identified under the transaction id`() =
         runTest(main.dispatcher) {
             viewModel.begin(amount, mirrored = true)

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CenterFocusWeak
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +61,7 @@ data class ScanStatus(
                         FaceHint.MOVE_CLOSER -> ScanStatus(R.string.hint_closer, R.string.hint_subtitle, Tone.GUIDE)
                         FaceHint.MOVE_BACK -> ScanStatus(R.string.hint_back, R.string.hint_subtitle, Tone.GUIDE)
                         FaceHint.CENTER_FACE -> ScanStatus(R.string.hint_center, R.string.hint_subtitle, Tone.GUIDE)
+                        FaceHint.ONE_PERSON -> ScanStatus(R.string.hint_one_person, R.string.hint_subtitle, Tone.GUIDE)
                         null -> ScanStatus(R.string.phase_aligned_title, R.string.phase_aligned_subtitle, Tone.ACTIVE)
                     }
                 }
@@ -143,6 +145,7 @@ private fun Phase.icon(): ImageVector? =
                 FaceHint.MOVE_CLOSER -> Icons.Rounded.ZoomIn
                 FaceHint.MOVE_BACK -> Icons.Rounded.ZoomOut
                 FaceHint.CENTER_FACE -> Icons.Rounded.CenterFocusWeak
+                FaceHint.ONE_PERSON -> Icons.Rounded.Groups
                 null -> Icons.Rounded.CenterFocusStrong
             }
         }

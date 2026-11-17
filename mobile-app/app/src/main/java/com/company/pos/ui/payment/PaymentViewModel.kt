@@ -232,6 +232,11 @@ class PaymentViewModel(
                 mutableState.update { it.copy(phase = Phase.WaitingForFace, face = null) }
             }
 
+            PipelineResult.SeveralPeople -> {
+                hintStabilizer.reset()
+                mutableState.update { it.copy(phase = Phase.Aligning(FaceHint.ONE_PERSON), face = null) }
+            }
+
             is PipelineResult.FaceDetected -> {
                 val frame = FrameSpec(result.frameWidth, result.frameHeight, mirrored)
                 val rect = result.boundingBox.rect

@@ -17,6 +17,9 @@ import timber.log.Timber
 sealed interface PipelineResult {
     data object NoFaceDetected : PipelineResult
 
+    /** A second person stands about as close as the customer; nothing is chosen and nothing is sent. */
+    data object SeveralPeople : PipelineResult
+
     data class FaceDetected(
         val boundingBox: FaceBoundingBox,
         val frameWidth: Int,
@@ -50,6 +53,7 @@ class BiometricPipeline(
     private val bestShotSelector = BestShotSelector()
     private val livenessDetector = LivenessDetector(context)
     private val buffers = FrameBuffers()
+    private val primaryFaces = PrimaryFacePolicy()
     private var lastLayout: String? = null
     private var framesSinceReport = 0
 
@@ -77,7 +81,26 @@ class BiometricPipeline(
                 return@withContext PipelineResult.NoFaceDetected
             }
 
-            val primaryFace = faces.first()
+            val primaryFace =
+                when (val choice = primaryFaces.choose(faces.map { it.region() })) {
+                    FaceSelection.NoFace -> {
+                        bitmap.recycle()
+                        return@withContext PipelineResult.NoFaceDetected
+                    }
+
+                    FaceSelection.SeveralPeople -> {
+                        bitmap.recycle()
+                        // Whatever was collected while one person stood there must not be sent now.
+                        bestShotSelector.reset()
+                        Timber.i("several people in the frame (%d faces): nothing is sent", faces.size)
+
+                        return@withContext PipelineResult.SeveralPeople
+                    }
+
+                    is FaceSelection.Single -> {
+                        faces[choice.index]
+                    }
+                }
             val frameWidth = bitmap.width
             val frameHeight = bitmap.height
 
@@ -141,3 +164,5 @@ class BiometricPipeline(
         livenessDetector.release()
     }
 }
+
+private fun FaceBoundingBox.region() = FaceRegion(rect.left, rect.top, rect.right, rect.bottom)

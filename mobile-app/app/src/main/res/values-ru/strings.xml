@@ -13,6 +13,7 @@
     <string name="hint_closer">Подойдите ближе</string>
     <string name="hint_back">Отойдите чуть дальше</string>
     <string name="hint_center">Встаньте по центру</string>
+    <string name="hint_one_person">Перед камерой должен быть один человек</string>
     <string name="hint_subtitle">Держите лицо в овале</string>
     <string name="phase_processing_title">Проверяем…</string>
     <string name="phase_processing_subtitle">Это займёт секунду</string>

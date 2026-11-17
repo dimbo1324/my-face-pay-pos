@@ -15,6 +15,7 @@
     <string name="hint_closer">Acercate un poco</string>
     <string name="hint_back">Alejate un poco</string>
     <string name="hint_center">Centrá tu rostro</string>
+    <string name="hint_one_person">Una sola persona frente a la cámara</string>
     <string name="hint_subtitle">Mantené el rostro dentro del óvalo</string>
     <string name="phase_processing_title">Verificando…</string>
     <string name="phase_processing_subtitle">Esto toma solo un segundo</string>

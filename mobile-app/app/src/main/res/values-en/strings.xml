@@ -13,6 +13,7 @@
     <string name="hint_closer">Move a little closer</string>
     <string name="hint_back">Move back a little</string>
     <string name="hint_center">Center your face</string>
+    <string name="hint_one_person">Only one person in front of the camera</string>
     <string name="hint_subtitle">Keep your face inside the oval</string>
     <string name="phase_processing_title">Verifying…</string>
     <string name="phase_processing_subtitle">This takes just a second</string>
