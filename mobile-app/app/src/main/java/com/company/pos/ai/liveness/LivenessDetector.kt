@@ -49,6 +49,9 @@ class LivenessDetector(
         }
     }
 
+    /** Whether the on-device liveness model is loaded; without it the hint is always unavailable. */
+    val isLoaded: Boolean get() = isInitialized
+
     /** Reads the liveness hint of an aligned face crop. */
     fun readHint(faceCrop: Bitmap): LivenessHint {
         val session = ortSession

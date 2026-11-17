@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.company.pos.ui.components.CameraPreview
+import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
 import timber.log.Timber
@@ -24,6 +25,7 @@ fun TerminalRoute(
     payment: PaymentViewModel,
     build: TerminalBuild,
     feedbackPlayer: FeedbackPlayer,
+    diagnostics: DiagnosticsViewModel? = null,
 ) {
     val context = LocalContext.current
     var granted by remember {
@@ -50,6 +52,7 @@ fun TerminalRoute(
         feedbackPlayer = feedbackPlayer,
         cameraGranted = granted,
         onRequestCamera = { launcher.launch(Manifest.permission.CAMERA) },
+        diagnostics = diagnostics,
         camera = { lens -> CameraPreview(lens = lens, onFrameAvailable = payment::onFrame) },
     )
 }

@@ -64,6 +64,9 @@ class FaceDetector(
         session = loadedSession
     }
 
+    /** Whether the model file was found and loaded; without it no face is ever found. */
+    val isLoaded: Boolean get() = session != null
+
     /** Faces in [bitmap] coordinates, best first. Empty when none is found or the model is absent. */
     fun detectFaces(bitmap: Bitmap): List<FaceBoundingBox> = synchronized(inference) { detect(bitmap) }
 

@@ -24,6 +24,7 @@ import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.ui.designsystem.PrimaryButton
+import com.company.pos.ui.designsystem.SecondaryButton
 import com.company.pos.ui.designsystem.SegmentedControl
 import com.company.pos.ui.theme.PosTheme
 
@@ -35,6 +36,7 @@ data class SettingsActions(
     val onCameraLens: (CameraLens) -> Unit,
     val onFaceFrame: (Boolean) -> Unit,
     val onDismiss: () -> Unit,
+    val onDiagnostics: () -> Unit = {},
 )
 
 /** Cashier settings, opened from the amount screen. Every change applies immediately. */
@@ -103,6 +105,13 @@ fun SettingsSheet(
                     settings.showFaceFrame,
                     actions.onFaceFrame,
                     "toggle-face-frame",
+                )
+            }
+            if (diagnostics) {
+                SecondaryButton(
+                    text = stringResource(R.string.diag_title),
+                    onClick = actions.onDiagnostics,
+                    modifier = Modifier.fillMaxWidth().testTag("open-diagnostics"),
                 )
             }
             Text(

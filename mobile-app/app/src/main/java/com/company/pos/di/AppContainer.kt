@@ -9,8 +9,10 @@ import com.company.pos.data.network.ApiClient
 import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.CertificatePins
 import com.company.pos.data.network.ClockMonitor
+import com.company.pos.data.network.DeviceTls
 import com.company.pos.data.network.GatewayCa
 import com.company.pos.data.network.GatewayClockMonitor
+import com.company.pos.data.network.GatewayConnectionProbe
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.network.WallClock
@@ -24,6 +26,9 @@ import com.company.pos.data.settings.SettingsStore
 import com.company.pos.data.settings.SharedPreferencesSettingsStore
 import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.StandardFlowPayment
+import com.company.pos.ui.diagnostics.BuildFacts
+import com.company.pos.ui.diagnostics.DiagnosticsViewModel
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Build-time configuration of one terminal build. */
 data class AppConfig(
@@ -107,4 +112,23 @@ class AppContainer(
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 
     val faceProcessor: FaceFrameProcessor by lazy { BiometricPipeline(context) }
+
+    /** Builds the model behind the diagnostics screen; the screen exists in debug builds only. */
+    fun newDiagnostics(): DiagnosticsViewModel =
+        DiagnosticsViewModel(
+            build =
+                BuildFacts(
+                    versionName = config.versionName,
+                    gatewayHost = runCatching { config.backendUrl.toHttpUrl().host }.getOrDefault(config.backendUrl),
+                    gatewayCaConfigured = config.gatewayCaPem.isNotBlank(),
+                    pinCount = config.certificatePins.size,
+                    debug = config.isDebug,
+                ),
+            identityPresent = DeviceTls::hasIdentity,
+            processor = faceProcessor::diagnostics,
+            connection = GatewayConnectionProbe(terminalApi),
+            clockMonitor = clockMonitor,
+            pendingPayments = pendingPaymentStore,
+            wallClock = wallClock,
+        )
 }

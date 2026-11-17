@@ -84,4 +84,45 @@
     <string name="pay_not_confirmed_subtitle">Списание могло произойти. Проверьте у кассира до выдачи товара; если списания не было, оплатите другим способом</string>
     <string name="void_not_confirmed_title">Отмена не подтверждена</string>
     <string name="void_not_confirmed_subtitle">Списание может остаться в силе. Проверьте у кассира, прежде чем продолжить</string>
+
+    <!-- Diagnostics (debug builds) -->
+    <string name="diag_title">Диагностика терминала</string>
+    <string name="diag_close">Закрыть</string>
+    <string name="diag_check">Проверить соединение</string>
+    <string name="diag_checking">Проверка…</string>
+    <string name="diag_yes">да</string>
+    <string name="diag_no">нет</string>
+    <string name="diag_unknown">не измерено</string>
+    <string name="diag_none">нет данных</string>
+    <string name="diag_row_version">Версия</string>
+    <string name="diag_row_gateway">Сервер</string>
+    <string name="diag_row_client_cert">Идентичность терминала (сертификат)</string>
+    <string name="diag_row_gateway_ca">CA сервера</string>
+    <string name="diag_row_pins">Закреплённые ключи</string>
+    <string name="diag_row_clock">Часы относительно сервера</string>
+    <string name="diag_row_connection">Соединение</string>
+    <string name="diag_row_detector">Модель детекции загружена</string>
+    <string name="diag_row_liveness_model">Модель живости загружена</string>
+    <string name="diag_row_frame">Камера (последний кадр)</string>
+    <string name="diag_row_timings">Время по этапам</string>
+    <string name="diag_row_unresolved">Неразрешённый платёж</string>
+    <string name="diag_ca_configured">задан в сборке</string>
+    <string name="diag_ca_system">системное хранилище</string>
+    <string name="diag_clock_in_sync">в норме (%1$d с)</string>
+    <string name="diag_clock_skewed">РАСХОЖДЕНИЕ: %1$d с</string>
+    <string name="diag_conn_untested">не проверялось</string>
+    <string name="diag_conn_ok">доступен, %1$d мс</string>
+    <string name="diag_conn_cert_untrusted">сертификат сервера не доверенный (в сборке нет CA)</string>
+    <string name="diag_conn_cert_mismatch">сертификат не совпадает с сервером или с закреплённым ключом</string>
+    <string name="diag_conn_tls">не удалось TLS-рукопожатие (сервер отклонил сертификат терминала?)</string>
+    <string name="diag_conn_unreachable">по этому адресу никто не отвечает</string>
+    <string name="diag_conn_timeout">время ожидания истекло</string>
+    <string name="diag_conn_http">сервер ответил HTTP %1$d</string>
+    <string name="diag_conn_other">неизвестная ошибка</string>
+    <string name="diag_no_frames">ни один кадр ещё не пришёл</string>
+    <string name="diag_unresolved_format">%1$s · %2$s · %3$d с назад</string>
+    <string name="diag_reset">Забыть неразрешённый платёж</string>
+    <string name="diag_reset_warning">Клиент мог заплатить. Сначала проверьте в банке.</string>
+    <string name="diag_reset_confirm">Да, забыть</string>
+    <string name="diag_reset_cancel">Нет, оставить</string>
 </resources>

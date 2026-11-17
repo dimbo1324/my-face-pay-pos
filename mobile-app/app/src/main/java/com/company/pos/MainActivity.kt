@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.feedback.SoundPoolFeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
@@ -46,6 +47,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val diagnosticsViewModel: DiagnosticsViewModel by viewModels {
+        viewModelFactory { initializer { container.newDiagnostics() } }
+    }
+
     private lateinit var feedbackPlayer: FeedbackPlayer
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +68,7 @@ class MainActivity : ComponentActivity() {
                 payment = paymentViewModel,
                 build = build,
                 feedbackPlayer = feedbackPlayer,
+                diagnostics = if (build.demo) diagnosticsViewModel else null,
             )
         }
     }

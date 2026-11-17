@@ -32,11 +32,33 @@ sealed interface PipelineResult {
     ) : PipelineResult
 }
 
+/** What the pipeline can say about itself, for the diagnostics screen. */
+data class ProcessorDiagnostics(
+    val detectorLoaded: Boolean,
+    val livenessModelLoaded: Boolean,
+    /** The camera frame layout last seen, or null when no frame has arrived yet. */
+    val frameLayout: String?,
+    val timings: Map<Stage, StageStats>,
+) {
+    companion object {
+        val NONE =
+            ProcessorDiagnostics(
+                detectorLoaded = false,
+                livenessModelLoaded = false,
+                frameLayout = null,
+                timings = emptyMap(),
+            )
+    }
+}
+
 /** Turns camera frames into biometric results; the seam that lets the UI be tested. */
 interface FaceFrameProcessor {
     fun startNewTransaction()
 
     suspend fun processFrame(imageProxy: ImageProxy): PipelineResult
+
+    /** What the processor knows about its own state; nothing for a stand-in. */
+    fun diagnostics(): ProcessorDiagnostics = ProcessorDiagnostics.NONE
 
     fun release()
 }
@@ -157,6 +179,14 @@ class BiometricPipeline(
             Timber.i("pipeline timings (ms): %s", timings.summary())
         }
     }
+
+    override fun diagnostics() =
+        ProcessorDiagnostics(
+            detectorLoaded = detector.isLoaded,
+            livenessModelLoaded = livenessDetector.isLoaded,
+            frameLayout = lastLayout,
+            timings = timings.snapshot(),
+        )
 
     override fun release() {
         detector.release()

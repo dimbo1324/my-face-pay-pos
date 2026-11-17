@@ -179,6 +179,16 @@ internal object DeviceTls {
      */
     const val CLIENT_KEY_ALIAS = "facepay-terminal"
 
+    /** Whether the terminal identity (the key and certificate for mTLS) is in the Keystore. */
+    fun hasIdentity(): Boolean =
+        try {
+            KeyStore.getInstance(KEYSTORE).apply { load(null) }.containsAlias(CLIENT_KEY_ALIAS)
+        } catch (error: GeneralSecurityException) {
+            false
+        } catch (error: IOException) {
+            false
+        }
+
     /**
      * The server trust: the CA of `gatewayCaPem` when one is configured, and then only that CA,
      * otherwise the system store. A configured CA that is not usable never falls back to the

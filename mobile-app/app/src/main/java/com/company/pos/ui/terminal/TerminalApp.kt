@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,8 +17,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.company.pos.domain.CameraLens
 import com.company.pos.ui.designsystem.ClampedFontScale
+import com.company.pos.ui.diagnostics.DiagnosticsActions
+import com.company.pos.ui.diagnostics.DiagnosticsScreen
+import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.entry.AmountEntryScreen
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.feedback.LocalFeedback
@@ -53,11 +60,13 @@ fun TerminalApp(
     feedbackPlayer: FeedbackPlayer,
     cameraGranted: Boolean,
     onRequestCamera: () -> Unit,
+    diagnostics: DiagnosticsViewModel? = null,
     camera: @Composable (CameraLens) -> Unit,
 ) {
     val state by terminal.state.collectAsState()
     val checkout by payment.state.collectAsState()
     var settingsOpen by remember { mutableStateOf(false) }
+    var diagnosticsOpen by remember { mutableStateOf(false) }
     val settings = state.settings
 
     LaunchedEffect(payment) {
@@ -139,6 +148,28 @@ fun TerminalApp(
                             }
                         }
 
+                        if (diagnosticsOpen && diagnostics != null) {
+                            val diagnosticsState by diagnostics.state.collectAsState()
+
+                            Dialog(
+                                onDismissRequest = { diagnosticsOpen = false },
+                                properties = DialogProperties(usePlatformDefaultWidth = false),
+                            ) {
+                                DiagnosticsScreen(
+                                    state = diagnosticsState,
+                                    actions =
+                                        DiagnosticsActions(
+                                            onRefresh = diagnostics::refresh,
+                                            onClose = { diagnosticsOpen = false },
+                                            onRequestReset = diagnostics::requestReset,
+                                            onConfirmReset = diagnostics::confirmReset,
+                                            onCancelReset = diagnostics::cancelReset,
+                                        ),
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+
                         if (settingsOpen) {
                             SettingsSheet(
                                 settings = settings,
@@ -152,6 +183,11 @@ fun TerminalApp(
                                         onCameraLens = terminal::selectCameraLens,
                                         onFaceFrame = terminal::setFaceFrameVisible,
                                         onDismiss = { settingsOpen = false },
+                                        onDiagnostics = {
+                                            settingsOpen = false
+                                            diagnosticsOpen = true
+                                            diagnostics?.refresh()
+                                        },
                                     ),
                             )
                         }

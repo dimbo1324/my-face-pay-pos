@@ -42,3 +42,14 @@ from main, one commit per item; no merge into main and no push until the owner a
 [-] Not done from the audit: reading the Problem body of the response (request_replayed, idempotency_key_reused, terminal_unauthorized, terminal_forbidden) to tell them apart; payments still treat every 4xx as unconfirmed (AND-03, not in this task)
 [-] Not verified against the real gateway or a device with a wrong clock
 [-] PaymentViewModel takes the monitor as an optional parameter (the default measures nothing); only MainActivity constructs it in production
+
+## Г-32: the diagnostics screen
+
+[+] A screen opened from the settings sheet of a debug build only (the entry and the ViewModel exist only when the build is a debug one): version, gateway host, whether the terminal identity is in the Keystore, whether a gateway CA is set in the build, the number of pins, the clock against the gateway, the connection check, whether the detector and the liveness models are loaded, the last camera frame layout, the time per pipeline step, and the unresolved sale
+[+] ConnectionProbe: GET /api/v1/health over the real TLS configuration; a failure is named by what happened (certificate not trusted, pin or host mismatch, TLS handshake, unreachable, timeout, HTTP status) and the message of the exception is never kept, because it can carry a host and a certificate subject
+[+] Resetting an unresolved sale: debug builds only, two steps, a warning that the customer may have paid, a WARN line in the log; a release build and a single call do nothing
+[+] Strings in Spanish, English and Russian; 17 new tests (probe 8, view model 9); the whole Android suite (291 tests), lint and ktlint pass
+[-] Not done: no Compose test of the screen or of the entry in the settings sheet, so the layout and the Dialog are unseen; the first run on a device is the first time anyone sees it
+[-] Not done (AND-15): an explicit error state on the checkout when the camera or a model fails; the diagnostics only report it
+[-] Not done: the pipeline timings show only after frames were analysed; the camera permission and the camera binding state are not reported
+[-] The reset button helps the audit's AND-03 case for a demo; the real fix (reading the Problem body and telling a final 4xx from an unconfirmed sale) is still open
