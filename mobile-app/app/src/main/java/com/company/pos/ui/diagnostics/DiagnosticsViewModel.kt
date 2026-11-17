@@ -77,7 +77,7 @@ class DiagnosticsViewModel(
                 identity = identityPresent(),
                 connection = null,
                 checking = false,
-                processor = processor(),
+                processor = ProcessorDiagnostics.NONE,
                 resetStep = ResetStep.NONE,
             ),
         )

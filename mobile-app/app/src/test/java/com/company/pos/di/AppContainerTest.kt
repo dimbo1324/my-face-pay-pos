@@ -8,6 +8,7 @@ import com.company.pos.data.repository.GatewayIdentificationRepository
 import com.company.pos.data.repository.GatewayPaymentRepository
 import com.company.pos.domain.TerminalSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -52,6 +53,19 @@ class AppContainerTest {
     @Test
     fun `settings come from shared preferences`() {
         assertEquals(TerminalSettings(), AppContainer(context, config()).settingsStore.settings.value)
+    }
+
+    @Test
+    fun `the diagnostics model describes this build and keeps its secrets out`() {
+        val screen = AppContainer(context, config(pins = emptyList())).newDiagnostics()
+        val build = screen.state.value.build
+
+        assertEquals("gateway.test", build.gatewayHost)
+        assertEquals("1.0", build.versionName)
+        assertEquals(0, build.pinCount)
+        assertTrue(build.debug)
+        assertFalse(build.gatewayCaConfigured)
+        assertFalse("no terminal identity exists in a test", screen.state.value.clientCertificatePresent)
     }
 
     @Test(expected = IllegalArgumentException::class)

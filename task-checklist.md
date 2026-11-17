@@ -49,7 +49,12 @@ from main, one commit per item; no merge into main and no push until the owner a
 [+] ConnectionProbe: GET /api/v1/health over the real TLS configuration; a failure is named by what happened (certificate not trusted, pin or host mismatch, TLS handshake, unreachable, timeout, HTTP status) and the message of the exception is never kept, because it can carry a host and a certificate subject
 [+] Resetting an unresolved sale: debug builds only, two steps, a warning that the customer may have paid, a WARN line in the log; a release build and a single call do nothing
 [+] Strings in Spanish, English and Russian; 17 new tests (probe 8, view model 9); the whole Android suite (291 tests), lint and ktlint pass
-[-] Not done: no Compose test of the screen or of the entry in the settings sheet, so the layout and the Dialog are unseen; the first run on a device is the first time anyone sees it
+[+] Compose tests of the screen (every row, the reset steps, the three languages) and of the way in from the settings sheet through the Dialog, run under Robolectric; the layout on a real display is still unseen
 [-] Not done (AND-15): an explicit error state on the checkout when the camera or a model fails; the diagnostics only report it
 [-] Not done: the pipeline timings show only after frames were analysed; the camera permission and the camera binding state are not reported
 [-] The reset button helps the audit's AND-03 case for a demo; the real fix (reading the Problem body and telling a final 4xx from an unconfirmed sale) is still open
+
+## Coverage gate
+
+[+] The first gate run on this branch failed on the Kover line coverage rule (91.0 percent against 95): the diagnostics screen had no tests. It was covered with tests, not excluded from the report (the audit item AND-29 criticises exactly that); the rule now passes. The diagnostics model no longer reads the pipeline when it is created (so the models are not loaded early), and the AppContainer reads it lazily
+[-] I reported the first gate run as green before reading its summary, which showed the Android stage red; it was corrected the same turn

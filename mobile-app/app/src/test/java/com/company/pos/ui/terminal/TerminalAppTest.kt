@@ -9,9 +9,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.company.pos.ai.PipelineResult
+import com.company.pos.ai.ProcessorDiagnostics
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.data.network.ConnectionCheck
+import com.company.pos.data.network.ConnectionProbe
+import com.company.pos.data.network.StaticClockMonitor
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
@@ -28,6 +33,8 @@ import com.company.pos.testing.RecordingRepository
 import com.company.pos.testing.ScriptedFrameProcessor
 import com.company.pos.testing.TERMINAL_QUALIFIERS
 import com.company.pos.testing.testCapture
+import com.company.pos.ui.diagnostics.BuildFacts
+import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.feedback.Cue
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
@@ -65,7 +72,10 @@ class TerminalAppTest {
     private val lenses = mutableListOf<CameraLens>()
     private var permissionRequests = 0
 
-    private fun show(granted: Boolean = true) {
+    private fun show(
+        granted: Boolean = true,
+        diagnostics: DiagnosticsViewModel? = null,
+    ) {
         compose.setContent {
             TerminalApp(
                 terminal = terminal,
@@ -74,6 +84,7 @@ class TerminalAppTest {
                 feedbackPlayer = feedback,
                 cameraGranted = granted,
                 onRequestCamera = { permissionRequests++ },
+                diagnostics = diagnostics,
                 camera = { lens -> lenses += lens },
             )
         }
@@ -186,6 +197,43 @@ class TerminalAppTest {
         compose.onNodeWithTag("key-8").performClick()
 
         assertEquals(listOf(Cue.TAP), feedback.played)
+    }
+
+    @Test
+    fun `the diagnostics open from the settings sheet, check the connection and close`() {
+        val probe =
+            object : ConnectionProbe {
+                var checks = 0
+
+                override suspend fun check(): ConnectionCheck {
+                    checks += 1
+
+                    return ConnectionCheck.Reachable(200, 7)
+                }
+            }
+        val diagnostics =
+            DiagnosticsViewModel(
+                BuildFacts("9.9.9", "gateway.test", gatewayCaConfigured = false, pinCount = 0, debug = true),
+                { true },
+                { ProcessorDiagnostics.NONE },
+                probe,
+                StaticClockMonitor(),
+                pendingStore,
+                FixedWallClock(),
+            )
+
+        show(diagnostics = diagnostics)
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithTag("open-diagnostics").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("diagnostics-screen"))
+        compose.waitUntilExactlyOneExists(hasText("reachable, 7 ms"))
+
+        assertEquals(1, probe.checks)
+
+        compose.onNodeWithTag("diagnostics-close").performScrollTo().performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("diagnostics-screen"))
     }
 
     @Test

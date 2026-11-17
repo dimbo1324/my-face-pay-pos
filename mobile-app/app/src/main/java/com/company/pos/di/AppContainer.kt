@@ -125,7 +125,7 @@ class AppContainer(
                     debug = config.isDebug,
                 ),
             identityPresent = DeviceTls::hasIdentity,
-            processor = faceProcessor::diagnostics,
+            processor = { faceProcessor.diagnostics() },
             connection = GatewayConnectionProbe(terminalApi),
             clockMonitor = clockMonitor,
             pendingPayments = pendingPaymentStore,
