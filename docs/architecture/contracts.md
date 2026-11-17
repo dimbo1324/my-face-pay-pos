@@ -115,8 +115,15 @@ Rules that follow from the invariants:
   redelivery of the same message.
 - Errors are RFC 9457 problem documents with a stable `code`; no stack traces, SQL or
   biometric values.
-- Payload limit: 128 KiB, and 384 KiB for `POST /api/v1/identifications`, which may carry an
-  optional `context` image (at most 192 KiB before base64). A crop is 37 632 bytes (50 176
+- Payload limit: 128 KiB, and 384 KiB for `POST /api/v1/identifications` and
+  `POST /api/v1/enrollments`, which may carry an optional `context` image (at most 192 KiB
+  before base64).
+- Terminal enrollment (operator mode on a `can_enroll` terminal, G-03): the `Idempotency-Key`
+  is reserved before the face is processed, so a racing retry gets `503` with `Retry-After`
+  instead of a second user; an optional `consent` (`version`, `grantedAt`) is recorded in the
+  audit reason as `CONSENT version=<v> granted_at=<unix seconds>`;
+  `FACEPAY_GATEWAY__REQUIRE_ENROLLMENT_CONSENT=true` refuses an enrollment without it
+  (`422 consent_required`). A crop is 37 632 bytes (50 176
   base64 characters). The worker request carries it as `ExtractRequest.context` and the last
   frames as `ExtractRequest.frames` (additive proto fields; a request without them still reads).
 

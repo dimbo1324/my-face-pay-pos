@@ -253,7 +253,7 @@ async fn guards(stack: &Stack) {
 
     let mut huge = Stack::face_body(2, 0, "live");
 
-    huge["padding"] = "x".repeat(gateway::IDENTIFICATION_BODY_BYTES).into();
+    huge["padding"] = "x".repeat(gateway::FACE_BODY_BYTES).into();
 
     let too_large = stack
         .send("POST", "/api/v1/identifications", &regular, Some(huge))
@@ -330,9 +330,40 @@ async fn guards(stack: &Stack) {
         .await;
 
     assert_eq!(
-        (enrolment_with_context.status, code(&enrolment_with_context)),
+        enrolment_with_context.status,
+        StatusCode::OK,
+        "an enrollment carries the same context as an identification"
+    );
+
+    if let Some(user) = enrolment_with_context.json["userId"].as_str() {
+        let mut eraser = Call::from(ENROLLING_TERMINAL);
+
+        eraser.idempotency_key = None;
+
+        let erased = stack
+            .send("DELETE", &format!("/api/v1/users/{user}"), &eraser, None)
+            .await;
+
+        assert_eq!(
+            erased.status,
+            StatusCode::NO_CONTENT,
+            "the extra user is erased"
+        );
+    }
+
+    let mut too_big = with_context("rgb24", 224, 224, 224 * 224 * 3);
+
+    too_big["padding"] = "x".repeat(gateway::FACE_BODY_BYTES).into();
+    enrolling.idempotency_key = Some(Uuid::new_v4());
+
+    let enrolment_too_big = stack
+        .send("POST", "/api/v1/enrollments", &enrolling, Some(too_big))
+        .await;
+
+    assert_eq!(
+        (enrolment_too_big.status, code(&enrolment_too_big)),
         (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
-        "the bigger body is for identifications only"
+        "the enrollment body is bounded like the identification body"
     );
 
     let nothing = stack

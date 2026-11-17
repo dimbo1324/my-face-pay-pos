@@ -27,9 +27,9 @@ use tower_http::timeout::TimeoutLayer;
 /// Largest accepted request body: a 112×112 crop is 50 KiB as base64.
 pub const MAX_BODY_BYTES: usize = 128 * 1024;
 
-/// Largest identification body: the crop plus an optional context image of up to 192 KiB, which
-/// is 256 KiB as base64. The other routes keep [`MAX_BODY_BYTES`].
-pub const IDENTIFICATION_BODY_BYTES: usize = 384 * 1024;
+/// Largest identification or enrollment body: the crop plus an optional context image of up to
+/// 192 KiB, which is 256 KiB as base64. The other routes keep [`MAX_BODY_BYTES`].
+pub const FACE_BODY_BYTES: usize = 384 * 1024;
 
 type Shared = State<Arc<GatewayService>>;
 
@@ -100,7 +100,7 @@ async fn identify(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, ApiError> {
-    let body = read_body(body, IDENTIFICATION_BODY_BYTES).await?;
+    let body = read_body(body, FACE_BODY_BYTES).await?;
     let answer = service
         .identify(fingerprint.as_ref().map(|e| &e.0), &headers, &body)
         .await?;
@@ -114,7 +114,7 @@ async fn enroll(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, ApiError> {
-    let body = read_body(body, MAX_BODY_BYTES).await?;
+    let body = read_body(body, FACE_BODY_BYTES).await?;
     let outcome = service
         .enroll(fingerprint.as_ref().map(|e| &e.0), &headers, &body)
         .await?;

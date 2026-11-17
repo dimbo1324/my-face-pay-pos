@@ -1,5 +1,8 @@
 //! JSON shapes of the bank API (`contracts/openapi/bank-v1.yaml`) and their validation.
 
+use crate::api::CONSENT_SKEW_SECONDS;
+use crate::api::MAX_CONSENT_VERSION;
+use crate::api::is_token_byte;
 use crate::bank::error::BankErrorKind;
 use crate::digest_key::DigestKey;
 use base64::Engine as _;
@@ -13,11 +16,6 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 const MAX_CUSTOMER_REF: usize = 128;
-
-const MAX_CONSENT_VERSION: usize = 64;
-
-/// How far ahead of the gateway clock a consent moment may lie (clock skew).
-const CONSENT_SKEW_SECONDS: i64 = 300;
 
 // No `Debug` on the types that hold the photo: a stray `{:?}` must not be able to print it.
 #[derive(Deserialize)]
@@ -103,10 +101,6 @@ pub(crate) struct StoredEnrollment {
 /// A customer reference is a bank-chosen pseudonym: short, printable, no spaces.
 pub(crate) fn valid_customer_ref(reference: &str) -> bool {
     (1..=MAX_CUSTOMER_REF).contains(&reference.len()) && reference.bytes().all(is_token_byte)
-}
-
-fn is_token_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-')
 }
 
 fn rfc3339(unix: i64) -> Result<String, BankErrorKind> {

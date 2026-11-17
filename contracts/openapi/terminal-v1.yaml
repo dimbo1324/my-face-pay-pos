@@ -123,6 +123,8 @@ paths:
           $ref: "#/components/responses/Replayed"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ConsentRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -461,6 +463,31 @@ components:
           $ref: "#/components/schemas/Quality"
         liveness:
           $ref: "#/components/schemas/Liveness"
+        context:
+          $ref: "#/components/schemas/ContextImage"
+        consent:
+          $ref: "#/components/schemas/Consent"
+    Consent:
+      type: object
+      description: >-
+        The customer's consent to biometric enrollment, as the operator confirmed it at the
+        terminal. Optional unless the deployment requires it (`422 consent_required`). A consent
+        that is present is checked: the version is a token of at most 64 characters (letters,
+        digits and `._:-`) and the moment is RFC 3339, not more than 5 minutes ahead of the
+        gateway clock; otherwise `400 invalid_request`. The gateway records the version and the
+        moment in the audit event of the enrollment.
+      required: [version, grantedAt]
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._:-]+$"
+          description: Which consent text the customer accepted.
+        grantedAt:
+          type: string
+          format: date-time
     EnrollmentResponse:
       type: object
       required: [requestId, accepted]
@@ -585,6 +612,7 @@ components:
             - payload_too_large
             - rate_limited
             - temporarily_unavailable
+            - consent_required
         requestId:
           type: string
           format: uuid
@@ -623,7 +651,16 @@ components:
     PayloadTooLarge:
       description: >-
         Body larger than the route allows (`payload_too_large`): 128 KiB, and 384 KiB for
-        `POST /api/v1/identifications`, which may carry a context image.
+        `POST /api/v1/identifications` and `POST /api/v1/enrollments`, which may carry a context
+        image.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ConsentRequired:
+      description: >-
+        The deployment requires the customer's consent on enrollment and the request carries
+        none (`consent_required`). Nothing was processed.
       content:
         application/problem+json:
           schema:

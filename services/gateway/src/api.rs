@@ -123,6 +123,79 @@ pub(crate) struct EnrollmentRequestJson {
     pub(crate) crop: CropJson,
     pub(crate) quality: QualityJson,
     pub(crate) liveness: LivenessJson,
+    /// The same wider view as on identification, for the server's liveness check.
+    #[serde(default)]
+    pub(crate) context: Option<ContextJson>,
+    /// The customer's consent as the operator confirmed it. Optional unless the gateway
+    /// requires it (`require_enrollment_consent`).
+    #[serde(default)]
+    pub(crate) consent: Option<ConsentJson>,
+}
+
+/// Longest consent version, the same bound as on the bank channel.
+pub(crate) const MAX_CONSENT_VERSION: usize = 64;
+
+/// How far ahead of the gateway clock a consent moment may lie (clock skew).
+pub(crate) const CONSENT_SKEW_SECONDS: i64 = 300;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ConsentJson {
+    /// Which consent text the customer accepted, for example `es-UY-2026-11`.
+    pub(crate) version: String,
+    /// When it was accepted, RFC 3339.
+    pub(crate) granted_at: String,
+}
+
+/// A consent that passed its checks: what the audit event records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ValidConsent {
+    pub(crate) version: String,
+    pub(crate) granted_at_unix: i64,
+}
+
+impl ConsentJson {
+    /// The consent, or `None` when the version is not a short token or the moment is not
+    /// RFC 3339 or lies in the future beyond the allowed skew.
+    pub(crate) fn validate(
+        &self,
+        now_unix: i64,
+    ) -> Option<ValidConsent> {
+        if self.version.is_empty()
+            || self.version.len() > MAX_CONSENT_VERSION
+            || !self.version.bytes().all(is_token_byte)
+        {
+            return None;
+        }
+
+        let granted_at_unix = time::OffsetDateTime::parse(
+            &self.granted_at,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .ok()?
+        .unix_timestamp();
+
+        (granted_at_unix <= now_unix.saturating_add(CONSENT_SKEW_SECONDS)).then(|| ValidConsent {
+            version: self.version.clone(),
+            granted_at_unix,
+        })
+    }
+}
+
+impl ValidConsent {
+    /// The audit reason of an enrollment made under this consent. The version is a token, so
+    /// it cannot break the `key=value` layout.
+    pub(crate) fn audit_reason(&self) -> String {
+        format!(
+            "CONSENT version={} granted_at={}",
+            self.version, self.granted_at_unix
+        )
+    }
+}
+
+/// The characters of a version or reference token: letters, digits and `._:-`.
+pub(crate) fn is_token_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-')
 }
 
 #[derive(Debug, Serialize, PartialEq)]

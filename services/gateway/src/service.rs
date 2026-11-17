@@ -163,6 +163,7 @@ pub struct GatewayService {
     pub(crate) decisions: DecisionLedger,
     audit: AuditPublisher,
     request_timeout: std::time::Duration,
+    require_enrollment_consent: bool,
     pub(crate) metrics: GatewayMetrics,
 }
 
@@ -201,6 +202,7 @@ impl GatewayService {
             enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
             decisions: DecisionLedger::new(stores.decisions),
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            require_enrollment_consent: false,
             metrics: GatewayMetrics::detached(),
         }
     }
@@ -224,6 +226,16 @@ impl GatewayService {
         request_timeout: std::time::Duration,
     ) -> Self {
         self.request_timeout = request_timeout;
+        self
+    }
+
+    /// Refuses a terminal enrollment without the customer's consent (`consent_required`).
+    #[must_use]
+    pub fn with_enrollment_consent_required(
+        mut self,
+        required: bool,
+    ) -> Self {
+        self.require_enrollment_consent = required;
         self
     }
 
@@ -511,13 +523,30 @@ impl GatewayService {
             None => None,
         };
 
+        let consent = match &request.consent {
+            Some(consent) => Some(
+                consent
+                    .validate((self.clock)())
+                    .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?,
+            ),
+            None if self.require_enrollment_consent => {
+                tracing::info!("enrollment refused: the customer's consent is missing");
+
+                return Err(fail(ApiErrorKind::ConsentRequired));
+            }
+            None => None,
+        };
+
         if let Some(user) = user_id {
             self.require_creator(terminal, user, request_id).await?;
         }
 
-        let Some(evidence) =
-            FaceEvidence::parse(&request.crop, &request.quality, &request.liveness, None)
-        else {
+        let Some(evidence) = FaceEvidence::parse(
+            &request.crop,
+            &request.quality,
+            &request.liveness,
+            request.context.as_ref(),
+        ) else {
             return Err(fail(ApiErrorKind::InvalidRequest));
         };
         let quality = evidence.quality;
@@ -527,6 +556,10 @@ impl GatewayService {
 
         audit.liveness = extracted.liveness.as_ref().map_or(0, |l| l.verdict);
         audit.model.clone_from(&extracted.model);
+
+        if let Some(consent) = &consent {
+            audit.reason = consent.audit_reason();
+        }
 
         let response = if extracted.outcome == Outcome::Ok as i32 {
             let candidate = Candidate {

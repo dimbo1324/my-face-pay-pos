@@ -77,6 +77,8 @@ pub struct Parts {
     pub transport: Arc<dyn Transport>,
     pub rate_limit: u32,
     pub liveness: LivenessVerdict,
+    /// Whether the gateway refuses an enrollment without the customer's consent.
+    pub require_enrollment_consent: bool,
 }
 
 /// A request as the terminal sends it.
@@ -184,7 +186,8 @@ impl Stack {
             RateLimiter::new(parts.rate_limit, Duration::from_secs(60)),
             Arc::new(move || clock_for_service.load(Ordering::SeqCst)),
         )
-        .with_metrics(GatewayMetrics::new(&metrics));
+        .with_metrics(GatewayMetrics::new(&metrics))
+        .with_enrollment_consent_required(parts.require_enrollment_consent);
 
         Self {
             app: gateway::router(Arc::new(service)),

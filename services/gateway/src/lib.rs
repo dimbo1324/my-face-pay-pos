@@ -66,7 +66,7 @@ pub use operator_id::OperatorId;
 pub use problem::ApiError;
 pub use problem::ApiErrorKind;
 pub use problem::Problem;
-pub use router::IDENTIFICATION_BODY_BYTES;
+pub use router::FACE_BODY_BYTES;
 pub use router::MAX_BODY_BYTES;
 pub use router::router;
 #[cfg(any(test, debug_assertions))]
@@ -156,6 +156,11 @@ pub struct ServiceConfig {
     /// single server, 3 on a three-node cluster. It only matters when the bucket is created.
     #[serde(default = "default_audit_outbox_replicas")]
     pub audit_outbox_replicas: usize,
+    /// Refuse a terminal enrollment that carries no consent of the customer
+    /// (`FACEPAY_GATEWAY__REQUIRE_ENROLLMENT_CONSENT`, `422 consent_required`). Off by default,
+    /// so terminals that do not send consent keep working until the deployment requires it.
+    #[serde(default)]
+    pub require_enrollment_consent: bool,
 }
 
 const fn default_audit_outbox_replicas() -> usize {
@@ -361,6 +366,7 @@ async fn open_service(
     .with_metrics(metrics)
     .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
     .with_request_timeout(Duration::from_secs(config.request_timeout_seconds))
+    .with_enrollment_consent_required(config.require_enrollment_consent)
     .with_payment_bus(facepay_messaging::Bus::new(Arc::new(
         facepay_messaging::NatsTransport::new(client.clone())
             .with_request_timeout(Duration::from_millis(config.payment_timeout_ms)),

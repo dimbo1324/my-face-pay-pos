@@ -18,6 +18,8 @@ pub enum ApiErrorKind {
     PayloadTooLarge,
     RateLimited,
     TemporarilyUnavailable,
+    /// The gateway requires the customer's consent on an enrollment and none was sent.
+    ConsentRequired,
 }
 
 impl ApiErrorKind {
@@ -30,6 +32,7 @@ impl ApiErrorKind {
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::TemporarilyUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::ConsentRequired => StatusCode::UNPROCESSABLE_ENTITY,
         }
     }
 
@@ -43,6 +46,7 @@ impl ApiErrorKind {
             Self::PayloadTooLarge => "payload_too_large",
             Self::RateLimited => "rate_limited",
             Self::TemporarilyUnavailable => "temporarily_unavailable",
+            Self::ConsentRequired => "consent_required",
         }
     }
 
@@ -56,6 +60,7 @@ impl ApiErrorKind {
             Self::PayloadTooLarge => "The request body is too large",
             Self::RateLimited => "Too many requests",
             Self::TemporarilyUnavailable => "A dependency is unavailable",
+            Self::ConsentRequired => "The customer's consent is required",
         }
     }
 }
@@ -162,12 +167,14 @@ mod tests {
             ApiErrorKind::PayloadTooLarge,
             ApiErrorKind::RateLimited,
             ApiErrorKind::TemporarilyUnavailable,
+            ApiErrorKind::ConsentRequired,
         ];
         let codes: std::collections::HashSet<_> = kinds.iter().map(|kind| kind.code()).collect();
 
         assert_eq!(codes.len(), kinds.len());
         assert_eq!(ApiErrorKind::RequestReplayed.status(), StatusCode::CONFLICT);
         assert_eq!(ApiErrorKind::RateLimited.status().as_u16(), 429);
+        assert_eq!(ApiErrorKind::ConsentRequired.status().as_u16(), 422);
     }
 
     #[test]

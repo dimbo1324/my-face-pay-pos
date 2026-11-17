@@ -106,6 +106,7 @@ impl World {
                 transport: transport.clone(),
                 rate_limit: 1_000,
                 liveness: LivenessVerdict::Live,
+                require_enrollment_consent: false,
             },
             Stack::identity_config(Stack::dimension()),
             async move |subject, handler| serving.serve(subject.name(), handler),

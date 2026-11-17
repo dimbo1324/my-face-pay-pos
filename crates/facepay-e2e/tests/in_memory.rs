@@ -37,6 +37,14 @@ async fn world(
     rate_limit: u32,
     liveness: LivenessVerdict,
 ) -> World {
+    world_with(rate_limit, liveness, false).await
+}
+
+async fn world_with(
+    rate_limit: u32,
+    liveness: LivenessVerdict,
+    require_enrollment_consent: bool,
+) -> World {
     TestLogging::install("facepay-e2e-in-memory");
 
     let directory = Arc::new(InMemoryDirectory::new());
@@ -57,6 +65,7 @@ async fn world(
             transport: transport.clone(),
             rate_limit,
             liveness,
+            require_enrollment_consent,
         },
         Stack::identity_config(Stack::dimension()),
         async move |subject, handler| serving.serve(subject.name(), handler),
@@ -169,6 +178,105 @@ async fn retries_racing_under_one_key_enroll_the_face_once() {
         1,
         "the face was enrolled once"
     );
+}
+
+async fn enroll_with_consent(
+    world: &World,
+    consent: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    let mut call = Call::from(ENROLLING_TERMINAL);
+    let mut body = Stack::face_body(1, 0, "live");
+
+    call.idempotency_key = Some(Uuid::new_v4());
+
+    if let Some(consent) = consent {
+        body["consent"] = consent;
+    }
+
+    let answer = world
+        .stack
+        .send("POST", "/api/v1/enrollments", &call, Some(body))
+        .await;
+
+    (answer.status, answer.json)
+}
+
+fn recorded_reasons(world: &World) -> Vec<String> {
+    world
+        .transport
+        .published()
+        .into_iter()
+        .map(|(_, payload)| AuditEvent::decode(payload).expect("an audit event"))
+        .filter(|event| event.kind == EventKind::Enrollment as i32)
+        .map(|event| event.reason)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_deployment_that_requires_consent_refuses_an_enrollment_without_it() {
+    let world = world_with(1_000, LivenessVerdict::Live, true).await;
+
+    let (status, json) = enroll_with_consent(&world, None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json["code"], "consent_required");
+    assert_eq!(
+        world.directory.active_templates(),
+        0,
+        "no face was enrolled"
+    );
+}
+
+#[tokio::test]
+async fn an_enrollment_with_consent_records_it_in_the_audit_event() {
+    let world = world_with(1_000, LivenessVerdict::Live, true).await;
+
+    let (status, json) = enroll_with_consent(
+        &world,
+        Some(
+            serde_json::json!({ "version": "es-UY-2026-11", "grantedAt": "2026-11-16T12:00:00Z" }),
+        ),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["accepted"], true);
+    assert_eq!(
+        recorded_reasons(&world),
+        vec!["CONSENT version=es-UY-2026-11 granted_at=1794830400".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn a_malformed_consent_is_refused_whether_required_or_not() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+    let malformed = [
+        serde_json::json!({ "version": "", "grantedAt": "2026-11-16T12:00:00Z" }),
+        serde_json::json!({ "version": "has spaces", "grantedAt": "2026-11-16T12:00:00Z" }),
+        serde_json::json!({ "version": "v1", "grantedAt": "yesterday" }),
+        serde_json::json!({ "version": "v1", "grantedAt": "2099-01-01T00:00:00Z" }),
+        serde_json::json!({ "version": "v1" }),
+    ];
+
+    for consent in malformed {
+        let (status, json) = enroll_with_consent(&world, Some(consent.clone())).await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{consent}");
+        assert_eq!(json["code"], "invalid_request");
+    }
+
+    assert_eq!(world.directory.active_templates(), 0);
+}
+
+#[tokio::test]
+async fn without_the_requirement_an_enrollment_needs_no_consent() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+
+    let (status, json) = enroll_with_consent(&world, None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["accepted"], true);
+    assert_eq!(recorded_reasons(&world), vec![String::new()]);
 }
 
 async fn enroll(world: &World) -> (StatusCode, serde_json::Value) {

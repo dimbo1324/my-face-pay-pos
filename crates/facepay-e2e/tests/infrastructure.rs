@@ -166,6 +166,7 @@ async fn the_customer_journey_works_on_real_infrastructure() {
             transport: transport.clone(),
             rate_limit: 1_000,
             liveness: LivenessVerdict::Live,
+            require_enrollment_consent: false,
         },
         Stack::identity_config(Stack::dimension()),
         async move |subject, handler| {
@@ -223,8 +224,8 @@ async fn the_customer_journey_works_on_real_infrastructure() {
     .get("n");
 
     assert_eq!(
-        erased, 1,
-        "the erased user keeps its row but loses its name"
+        erased, 2,
+        "both erased users (the journey's and the one enrolled with a context image) keep their          row but lose their name"
     );
     assert!(
         sqlx::query("UPDATE audit_events SET reason = 'tampered'")
