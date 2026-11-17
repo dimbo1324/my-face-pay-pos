@@ -80,6 +80,12 @@ paths:
         user that this same terminal created earlier; any other `userId` (a user of the bank
         channel, of another terminal or tenant, or one that does not exist) is refused with
         `403 terminal_forbidden`.
+
+        The `Idempotency-Key` is reserved before the face is processed. A retry with the same
+        key and body that arrives while the first request is still at work is answered
+        `503 temporarily_unavailable` with `Retry-After`; it is never enrolled a second time.
+        Retry with the same key and body after the hint. A request that failed without an
+        answer (any `503`) releases its key, so the retry does the work.
       parameters:
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/Nonce"

@@ -12,7 +12,15 @@ use uuid::Uuid;
 /// (`FACEPAY_IDEMPOTENCY`) is shared with the bank channel and expires its entries itself.
 pub(crate) const IDEMPOTENCY_TTL_SECONDS: u64 = 24 * 60 * 60;
 
-/// What a finished enrollment leaves in the idempotency store.
+/// After this long a reservation without an answer is taken to belong to a gateway that died
+/// while it worked, and the next request with the key may take it over. Far longer than one
+/// enrollment can take (two bus calls with their timeouts), so a slow request is never doubled.
+pub(crate) const RESERVATION_STALE_SECONDS: i64 = 5 * 60;
+
+/// What a retry is told to wait while the first request with its key is still at work.
+pub(crate) const IN_PROGRESS_RETRY_SECONDS: u64 = 5;
+
+/// What an enrollment leaves in the idempotency store: first a reservation, then its answer.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredEnrollment {
@@ -21,12 +29,41 @@ pub(crate) struct StoredEnrollment {
     /// unkeyed SHA-256 instead; it never matches, so a request that reuses such a key is
     /// refused as a key reuse until the entry expires (at most 24 hours).
     pub(crate) request_digest: String,
-    pub(crate) response: EnrollmentResponseJson,
+    /// The answer, once there is one; absent while the first request is at work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) response: Option<EnrollmentResponseJson>,
+    /// When the key was reserved, in seconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reserved_at_unix: Option<i64>,
+}
+
+/// The right of one request to work under an idempotency key. It ends with
+/// [`EnrollmentLedger::complete`] or [`EnrollmentLedger::release`].
+#[derive(Debug)]
+pub(crate) struct Reservation {
+    scope: String,
+    digest: String,
+}
+
+/// What [`EnrollmentLedger::claim`] found under a key.
+#[derive(Debug)]
+pub(crate) enum Claim {
+    /// The key is this request's now: do the work, then complete or release it.
+    Owned(Reservation),
+    /// An earlier request with the same body was answered. If that answer no longer holds,
+    /// [`EnrollmentLedger::take_over`] makes the key this request's.
+    Answered(Reservation, EnrollmentResponseJson),
+    /// An earlier request with the same body is still at work; nothing is to be done now.
+    InProgress,
 }
 
 /// The terminal enrollment answers by idempotency key, kept in a store every gateway
 /// instance shares. Entries are scoped by tenant and terminal, so one terminal cannot read
 /// or block another's keys, and are kept apart from the bank channel's.
+///
+/// A key is reserved before the face is sent anywhere, so a retry that arrives while the
+/// first request still works is not enrolled a second time (which would give one face two
+/// users, and every later identification of that person `ambiguous`).
 pub(crate) struct EnrollmentLedger {
     store: Arc<dyn IdempotencyStore>,
     key: DigestKey,
@@ -50,30 +87,132 @@ impl EnrollmentLedger {
         )
     }
 
-    /// The digest to store for `body`. Failing to build one is an outage, never "no digest".
-    pub(crate) fn digest(
+    /// Reserves `scope` for a request with `body`, or says what an earlier request with the
+    /// key left. The same key with another body is refused. An unreachable or unreadable store
+    /// is an outage, never "free to go": a retry must not enroll twice.
+    pub(crate) async fn claim(
         &self,
+        scope: String,
         body: &[u8],
-    ) -> Result<String, ApiErrorKind> {
-        self.key.digest(body).ok_or_else(|| {
-            tracing::error!("the enrollment digest cannot be computed");
+        now_unix: i64,
+    ) -> Result<Claim, ApiErrorKind> {
+        let reservation = Reservation {
+            scope,
+            digest: self.digest(body)?,
+        };
 
-            ApiErrorKind::TemporarilyUnavailable
-        })
+        if self.reserve(&reservation, now_unix).await? {
+            return Ok(Claim::Owned(reservation));
+        }
+
+        let Some(first) = self.recall(&reservation.scope).await? else {
+            // The entry expired or was released between the two calls; one more try decides.
+            return if self.reserve(&reservation, now_unix).await? {
+                Ok(Claim::Owned(reservation))
+            } else {
+                Ok(Claim::InProgress)
+            };
+        };
+
+        if !self.key.matches(body, &first.request_digest) {
+            return Err(ApiErrorKind::IdempotencyKeyReused);
+        }
+
+        if let Some(response) = first.response {
+            return Ok(Claim::Answered(reservation, response));
+        }
+
+        let stale = first
+            .reserved_at_unix
+            .is_none_or(|at| now_unix.saturating_sub(at) >= RESERVATION_STALE_SECONDS);
+
+        if !stale {
+            return Ok(Claim::InProgress);
+        }
+
+        tracing::warn!("an abandoned enrollment reservation is taken over");
+        self.take_over(&reservation, now_unix).await?;
+
+        Ok(Claim::Owned(reservation))
     }
 
-    /// Whether `stored` answers a request with exactly this `body`.
-    pub(crate) fn matches(
+    /// Makes a key whose stored answer no longer holds this request's again.
+    pub(crate) async fn take_over(
         &self,
-        stored: &StoredEnrollment,
-        body: &[u8],
-    ) -> bool {
-        self.key.matches(body, &stored.request_digest)
+        reservation: &Reservation,
+        now_unix: i64,
+    ) -> Result<(), ApiErrorKind> {
+        let pending = Self::encode(&StoredEnrollment {
+            request_digest: reservation.digest.clone(),
+            response: None,
+            reserved_at_unix: Some(now_unix),
+        })?;
+
+        self.store
+            .replace(&reservation.scope, pending)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "idempotency store unavailable");
+
+                ApiErrorKind::TemporarilyUnavailable
+            })
     }
 
-    /// The earlier answer under `scope`. An unreachable or unreadable store is an outage,
-    /// never "no earlier answer": a retry must not enroll twice.
-    pub(crate) async fn recall(
+    /// Keeps the answer of an owned key. The enrollment already happened, so a store failure
+    /// is reported and the answer is still returned to the terminal; the reservation then
+    /// stays until it is stale, and a later retry is refused as a duplicate of the face.
+    pub(crate) async fn complete(
+        &self,
+        reservation: Reservation,
+        response: &EnrollmentResponseJson,
+    ) {
+        let stored = StoredEnrollment {
+            request_digest: reservation.digest,
+            response: Some(response.clone()),
+            reserved_at_unix: None,
+        };
+        let Ok(value) = Self::encode(&stored) else {
+            return;
+        };
+
+        if let Err(error) = self.store.replace(&reservation.scope, value).await {
+            tracing::error!(%error, "idempotent answer could not be stored");
+        }
+    }
+
+    /// Gives an owned key up after a failure that left no answer, so a retry can do the work.
+    /// When the store refuses, the key stays reserved until it is stale.
+    pub(crate) async fn release(
+        &self,
+        reservation: Reservation,
+    ) {
+        if let Err(error) = self.store.forget(&reservation.scope).await {
+            tracing::error!(%error, "enrollment reservation could not be released");
+        }
+    }
+
+    async fn reserve(
+        &self,
+        reservation: &Reservation,
+        now_unix: i64,
+    ) -> Result<bool, ApiErrorKind> {
+        let pending = Self::encode(&StoredEnrollment {
+            request_digest: reservation.digest.clone(),
+            response: None,
+            reserved_at_unix: Some(now_unix),
+        })?;
+
+        self.store
+            .remember(&reservation.scope, pending)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "idempotency store unavailable");
+
+                ApiErrorKind::TemporarilyUnavailable
+            })
+    }
+
+    async fn recall(
         &self,
         scope: &str,
     ) -> Result<Option<StoredEnrollment>, ApiErrorKind> {
@@ -94,24 +233,24 @@ impl EnrollmentLedger {
             .transpose()
     }
 
-    /// Keeps the answer. The enrollment already happened, so a store failure is reported and
-    /// the answer is still returned to the terminal.
-    pub(crate) async fn remember(
+    /// The digest to store for `body`. Failing to build one is an outage, never "no digest".
+    fn digest(
         &self,
-        scope: &str,
-        request_digest: String,
-        response: &EnrollmentResponseJson,
-    ) {
-        let stored = StoredEnrollment {
-            request_digest,
-            response: response.clone(),
-        };
+        body: &[u8],
+    ) -> Result<String, ApiErrorKind> {
+        self.key.digest(body).ok_or_else(|| {
+            tracing::error!("the enrollment digest cannot be computed");
 
-        if let Ok(value) = serde_json::to_vec(&stored)
-            && let Err(error) = self.store.remember(scope, value).await
-        {
-            tracing::warn!(%error, "idempotent answer could not be stored");
-        }
+            ApiErrorKind::TemporarilyUnavailable
+        })
+    }
+
+    fn encode(stored: &StoredEnrollment) -> Result<Vec<u8>, ApiErrorKind> {
+        serde_json::to_vec(stored).map_err(|_| {
+            tracing::error!("an idempotency entry cannot be encoded");
+
+            ApiErrorKind::TemporarilyUnavailable
+        })
     }
 }
 
@@ -123,16 +262,21 @@ mod tests {
 
     const SCOPE: &str = "terminal-enrollment.tenant.terminal.key";
 
-    fn ledger(key_byte: u8) -> EnrollmentLedger {
-        EnrollmentLedger::new(
-            Arc::new(InMemoryIdempotencyStore::new()),
+    const NOW: i64 = 1_800_000_000;
+
+    fn ledger(key_byte: u8) -> (EnrollmentLedger, Arc<InMemoryIdempotencyStore>) {
+        let store = Arc::new(InMemoryIdempotencyStore::new());
+        let ledger = EnrollmentLedger::new(
+            store.clone(),
             DigestKey::from_bytes(
                 (0_u8..32)
                     .map(|index| index.wrapping_add(key_byte))
                     .collect(),
             )
             .unwrap(),
-        )
+        );
+
+        (ledger, store)
     }
 
     fn response() -> EnrollmentResponseJson {
@@ -146,41 +290,214 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_replay_with_the_same_body_finds_the_stored_answer() {
-        TestLogging::install(env!("CARGO_CRATE_NAME"));
-
-        let ledger = ledger(1);
-        let digest = ledger.digest(b"enrollment body").unwrap();
-
-        ledger.remember(SCOPE, digest, &response()).await;
-
-        let stored = ledger.recall(SCOPE).await.unwrap().unwrap();
-
-        assert!(ledger.matches(&stored, b"enrollment body"));
-        assert_eq!(stored.response, response());
+    async fn owned(
+        ledger: &EnrollmentLedger,
+        body: &[u8],
+        now: i64,
+    ) -> Reservation {
+        match ledger.claim(SCOPE.to_owned(), body, now).await.unwrap() {
+            Claim::Owned(reservation) => reservation,
+            other => panic!("expected the key to be free, got {other:?}"),
+        }
     }
 
     #[tokio::test]
-    async fn a_replay_with_another_body_conflicts() {
+    async fn a_retry_while_the_first_request_works_does_not_get_the_key() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let ledger = ledger(1);
+        let (ledger, _) = ledger(1);
+        let _first = owned(&ledger, b"enrollment body", NOW).await;
+
+        let second = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW + 10)
+            .await
+            .unwrap();
+
+        assert!(matches!(second, Claim::InProgress));
+    }
+
+    #[tokio::test]
+    async fn concurrent_claims_give_the_key_to_exactly_one() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let ledger = Arc::new(ledger);
+        let claims = (0..8).map(|_| {
+            let ledger = ledger.clone();
+
+            tokio::spawn(async move {
+                ledger
+                    .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+                    .await
+                    .unwrap()
+            })
+        });
+        let mut owners = 0;
+
+        for claim in claims {
+            if matches!(claim.await.unwrap(), Claim::Owned(_)) {
+                owners += 1;
+            }
+        }
+
+        assert_eq!(owners, 1);
+    }
+
+    #[tokio::test]
+    async fn a_completed_key_answers_a_retry_with_the_same_body() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let first = owned(&ledger, b"enrollment body", NOW).await;
+
+        ledger.complete(first, &response()).await;
+
+        let retry = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW + 1)
+            .await
+            .unwrap();
+
+        assert!(matches!(retry, Claim::Answered(_, answer) if answer == response()));
+    }
+
+    #[tokio::test]
+    async fn another_body_under_the_key_conflicts_whether_answered_or_not() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let first = owned(&ledger, b"enrollment body", NOW).await;
+
+        let while_working = ledger.claim(SCOPE.to_owned(), b"another body", NOW).await;
+
+        ledger.complete(first, &response()).await;
+
+        let after = ledger.claim(SCOPE.to_owned(), b"another body", NOW).await;
+
+        assert!(matches!(
+            while_working,
+            Err(ApiErrorKind::IdempotencyKeyReused)
+        ));
+        assert!(matches!(after, Err(ApiErrorKind::IdempotencyKeyReused)));
+    }
+
+    #[tokio::test]
+    async fn a_released_key_can_be_claimed_again() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let first = owned(&ledger, b"enrollment body", NOW).await;
+
+        ledger.release(first).await;
+
+        owned(&ledger, b"enrollment body", NOW + 1).await;
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_reservation_is_taken_over_only_once_stale() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let _abandoned = owned(&ledger, b"enrollment body", NOW).await;
+
+        let early = ledger
+            .claim(
+                SCOPE.to_owned(),
+                b"enrollment body",
+                NOW + RESERVATION_STALE_SECONDS - 1,
+            )
+            .await
+            .unwrap();
+        let late = ledger
+            .claim(
+                SCOPE.to_owned(),
+                b"enrollment body",
+                NOW + RESERVATION_STALE_SECONDS,
+            )
+            .await
+            .unwrap();
+        let after_takeover = ledger
+            .claim(
+                SCOPE.to_owned(),
+                b"enrollment body",
+                NOW + RESERVATION_STALE_SECONDS + 1,
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(early, Claim::InProgress));
+        assert!(matches!(late, Claim::Owned(_)));
+        assert!(matches!(after_takeover, Claim::InProgress));
+    }
+
+    #[tokio::test]
+    async fn a_taken_over_answer_is_replaced_by_the_new_one() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let first = owned(&ledger, b"enrollment body", NOW).await;
+
+        ledger.complete(first, &response()).await;
+
+        let Claim::Answered(again, _) = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+            .await
+            .unwrap()
+        else {
+            panic!("expected the stored answer");
+        };
+
+        ledger.take_over(&again, NOW).await.unwrap();
+
+        let while_redoing = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+            .await
+            .unwrap();
+        let fresh = EnrollmentResponseJson {
+            user_id: Some("another user".to_owned()),
+            ..response()
+        };
+
+        ledger.complete(again, &fresh).await;
+
+        let retry = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+            .await
+            .unwrap();
+
+        assert!(matches!(while_redoing, Claim::InProgress));
+        assert!(matches!(retry, Claim::Answered(_, answer) if answer == fresh));
+    }
+
+    #[tokio::test]
+    async fn an_entry_of_an_older_gateway_is_still_read() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, store) = ledger(1);
         let digest = ledger.digest(b"enrollment body").unwrap();
+        let old = serde_json::json!({
+            "requestDigest": digest,
+            "response": response(),
+        });
 
-        ledger.remember(SCOPE, digest, &response()).await;
+        store
+            .remember(SCOPE, serde_json::to_vec(&old).unwrap())
+            .await
+            .unwrap();
 
-        let stored = ledger.recall(SCOPE).await.unwrap().unwrap();
+        let retry = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+            .await
+            .unwrap();
 
-        assert!(!ledger.matches(&stored, b"another body"));
+        assert!(matches!(retry, Claim::Answered(_, answer) if answer == response()));
     }
 
     #[tokio::test]
     async fn the_stored_digest_is_keyed_and_leaks_no_plain_hash() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let first = ledger(1).digest(b"enrollment body").unwrap();
-        let second = ledger(2).digest(b"enrollment body").unwrap();
+        let first = ledger(1).0.digest(b"enrollment body").unwrap();
+        let second = ledger(2).0.digest(b"enrollment body").unwrap();
 
         assert_ne!(first, second);
         assert!(!first.contains(&base64_sha256(b"enrollment body")));
@@ -190,15 +507,22 @@ mod tests {
     async fn an_entry_with_a_plain_digest_conflicts_without_failing() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let ledger = ledger(1);
+        let (ledger, store) = ledger(1);
+        let old = serde_json::json!({
+            "requestDigest": base64_sha256(b"enrollment body"),
+            "response": response(),
+        });
 
-        ledger
-            .remember(SCOPE, base64_sha256(b"enrollment body"), &response())
+        store
+            .remember(SCOPE, serde_json::to_vec(&old).unwrap())
+            .await
+            .unwrap();
+
+        let retry = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
             .await;
 
-        let stored = ledger.recall(SCOPE).await.unwrap().unwrap();
-
-        assert!(!ledger.matches(&stored, b"enrollment body"));
+        assert!(matches!(retry, Err(ApiErrorKind::IdempotencyKeyReused)));
     }
 
     fn base64_sha256(body: &[u8]) -> String {

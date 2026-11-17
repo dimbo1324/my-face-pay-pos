@@ -117,6 +117,60 @@ async fn a_flooding_terminal_is_throttled() {
     scenarios::rate_limiting(&world(3, LivenessVerdict::Live).await.stack).await;
 }
 
+#[tokio::test]
+async fn retries_racing_under_one_key_enroll_the_face_once() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+    let key = Uuid::new_v4();
+    let attempts = (0..6).map(|_| {
+        let mut call = Call::from(ENROLLING_TERMINAL);
+
+        call.idempotency_key = Some(key);
+
+        let stack = &world.stack;
+
+        async move {
+            stack
+                .send(
+                    "POST",
+                    "/api/v1/enrollments",
+                    &call,
+                    Some(Stack::face_body(1, 0, "live")),
+                )
+                .await
+        }
+    });
+    let answers = futures::future::join_all(attempts).await;
+    let users: std::collections::HashSet<String> = answers
+        .iter()
+        .filter(|answer| answer.status == StatusCode::OK)
+        .map(|answer| {
+            answer.json["userId"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+
+    for answer in &answers {
+        assert!(
+            answer.status == StatusCode::OK || answer.status == StatusCode::SERVICE_UNAVAILABLE,
+            "a retry is answered or told to wait: {:?}",
+            answer.status
+        );
+    }
+
+    assert_eq!(
+        users.len(),
+        1,
+        "every answer names the same user: {users:?}"
+    );
+    assert_eq!(
+        world.directory.active_templates(),
+        1,
+        "the face was enrolled once"
+    );
+}
+
 async fn enroll(world: &World) -> (StatusCode, serde_json::Value) {
     let mut call = Call::from(ENROLLING_TERMINAL);
 

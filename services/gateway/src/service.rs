@@ -12,7 +12,9 @@ use crate::decision::DecisionLedger;
 use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::guard::ReplayGuard;
+use crate::idempotency::Claim;
 use crate::idempotency::EnrollmentLedger;
+use crate::idempotency::IN_PROGRESS_RETRY_SECONDS;
 use crate::metrics::GatewayMetrics;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
@@ -439,27 +441,69 @@ impl GatewayService {
             .and_then(|value| Uuid::parse_str(value).ok())
             .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
         let scope = EnrollmentLedger::scope(&terminal, key);
-        let digest = self.enrollments.digest(body).map_err(fail)?;
+        let now = (self.clock)();
 
-        if let Some(first) = self.enrollments.recall(&scope).await.map_err(fail)? {
-            if !self.enrollments.matches(&first, body) {
-                return Err(fail(ApiErrorKind::IdempotencyKeyReused));
+        let reservation = match self
+            .enrollments
+            .claim(scope, body, now)
+            .await
+            .map_err(fail)?
+        {
+            Claim::Owned(reservation) => reservation,
+            Claim::InProgress => {
+                tracing::info!("the first request with this idempotency key is still at work");
+
+                return Err(fail(ApiErrorKind::TemporarilyUnavailable)
+                    .retry_after(IN_PROGRESS_RETRY_SECONDS));
             }
+            Claim::Answered(reservation, first) => {
+                if self.still_enrolled(&terminal, &first).await.map_err(fail)? {
+                    return Ok(EnrollmentOutcome {
+                        body: first,
+                        replayed: true,
+                    });
+                }
 
-            if self
-                .still_enrolled(&terminal, &first.response)
-                .await
-                .map_err(fail)?
-            {
-                return Ok(EnrollmentOutcome {
-                    body: first.response,
-                    replayed: true,
-                });
+                tracing::info!("idempotent answer is stale; the request is processed afresh");
+                self.enrollments
+                    .take_over(&reservation, now)
+                    .await
+                    .map_err(fail)?;
+
+                reservation
             }
+        };
 
-            tracing::info!("idempotent answer is stale; the request is processed afresh");
+        match self
+            .enroll_reserved(&terminal, &request_id, body, started)
+            .await
+        {
+            Ok(response) => {
+                self.enrollments.complete(reservation, &response).await;
+
+                Ok(EnrollmentOutcome {
+                    body: response,
+                    replayed: false,
+                })
+            }
+            Err(error) => {
+                self.enrollments.release(reservation).await;
+
+                Err(error)
+            }
         }
+    }
 
+    /// The enrollment itself, under an idempotency key this request holds. Every error leaves
+    /// no enrollment behind that the terminal was not told about, so the key is released.
+    async fn enroll_reserved(
+        &self,
+        terminal: &TerminalRecord,
+        request_id: &str,
+        body: &[u8],
+        started: Instant,
+    ) -> Result<EnrollmentResponseJson, ApiError> {
+        let fail = |kind: ApiErrorKind| ApiError::new(kind).for_request(request_id);
         let request: EnrollmentRequestJson =
             serde_json::from_slice(body).map_err(|_| fail(ApiErrorKind::InvalidRequest))?;
         let user_id = match request.user_id.as_deref() {
@@ -468,7 +512,7 @@ impl GatewayService {
         };
 
         if let Some(user) = user_id {
-            self.require_creator(&terminal, user, &request_id).await?;
+            self.require_creator(terminal, user, request_id).await?;
         }
 
         let Some(evidence) =
@@ -478,8 +522,8 @@ impl GatewayService {
         };
         let quality = evidence.quality;
 
-        let extracted = self.extract(&request_id, evidence).await.map_err(fail)?;
-        let mut audit = self.audit(&terminal, &request_id, EventKind::Enrollment);
+        let extracted = self.extract(request_id, evidence).await.map_err(fail)?;
+        let mut audit = self.audit(terminal, request_id, EventKind::Enrollment);
 
         audit.liveness = extracted.liveness.as_ref().map_or(0, |l| l.verdict);
         audit.model.clone_from(&extracted.model);
@@ -491,7 +535,7 @@ impl GatewayService {
                 quality,
             };
 
-            self.enroll_extracted(&terminal, extracted, candidate, &mut audit)
+            self.enroll_extracted(terminal, extracted, candidate, &mut audit)
                 .await
                 .map_err(fail)?
         } else {
@@ -501,7 +545,7 @@ impl GatewayService {
             audit.decision = refusal as i32;
 
             EnrollmentResponseJson {
-                request_id: request_id.clone(),
+                request_id: request_id.to_owned(),
                 accepted: false,
                 refusal: Some(decision_name(refusal).to_owned()),
                 user_id: None,
@@ -514,12 +558,8 @@ impl GatewayService {
         // as a duplicate of the face just enrolled. So the terminal still gets its answer; an
         // event the stream does not acknowledge goes to the audit outbox.
         self.audit_durable(audit, started, None).await;
-        self.enrollments.remember(&scope, digest, &response).await;
 
-        Ok(EnrollmentOutcome {
-            body: response,
-            replayed: false,
-        })
+        Ok(response)
     }
 
     /// Whether a stored enrollment answer still holds: an accepted one names a user, who may

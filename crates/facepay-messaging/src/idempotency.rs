@@ -23,6 +23,20 @@ pub trait IdempotencyStore: Send + Sync + 'static {
         key: &str,
         value: Vec<u8>,
     ) -> Result<bool, MessagingError>;
+
+    /// Stores `value` under `key` whether or not it holds one already.
+    async fn replace(
+        &self,
+        key: &str,
+        value: Vec<u8>,
+    ) -> Result<(), MessagingError>;
+
+    /// Removes `key`, so the next [`IdempotencyStore::remember`] of it succeeds. Removing a
+    /// key that holds nothing is not an error.
+    async fn forget(
+        &self,
+        key: &str,
+    ) -> Result<(), MessagingError>;
 }
 
 /// [`IdempotencyStore`] on a JetStream key-value bucket whose entries expire on their own.
@@ -88,6 +102,28 @@ impl IdempotencyStore for KvIdempotencyStore {
             Err(error) => Err(MessagingError::JetStream(error.to_string())),
         }
     }
+
+    async fn replace(
+        &self,
+        key: &str,
+        value: Vec<u8>,
+    ) -> Result<(), MessagingError> {
+        self.bucket
+            .put(key, value.into())
+            .await
+            .map(|_| ())
+            .map_err(|error| MessagingError::JetStream(error.to_string()))
+    }
+
+    async fn forget(
+        &self,
+        key: &str,
+    ) -> Result<(), MessagingError> {
+        self.bucket
+            .delete(key)
+            .await
+            .map_err(|error| MessagingError::JetStream(error.to_string()))
+    }
 }
 
 /// [`IdempotencyStore`] in memory, for tests and single-process runs. Entries never expire.
@@ -133,5 +169,65 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
         entries.insert(key.to_owned(), value);
 
         Ok(true)
+    }
+
+    async fn replace(
+        &self,
+        key: &str,
+        value: Vec<u8>,
+    ) -> Result<(), MessagingError> {
+        self.entries
+            .lock()
+            .map_err(|_| MessagingError::JetStream("lock poisoned".to_owned()))?
+            .insert(key.to_owned(), value);
+
+        Ok(())
+    }
+
+    async fn forget(
+        &self,
+        key: &str,
+    ) -> Result<(), MessagingError> {
+        self.entries
+            .lock()
+            .map_err(|_| MessagingError::JetStream("lock poisoned".to_owned()))?
+            .remove(key);
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+
+    #[tokio::test]
+    async fn remember_keeps_the_first_value_and_replace_overwrites_it() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = InMemoryIdempotencyStore::new();
+
+        assert!(store.remember("key", b"first".to_vec()).await.unwrap());
+        assert!(!store.remember("key", b"second".to_vec()).await.unwrap());
+        assert_eq!(store.recall("key").await.unwrap(), Some(b"first".to_vec()));
+
+        store.replace("key", b"third".to_vec()).await.unwrap();
+
+        assert_eq!(store.recall("key").await.unwrap(), Some(b"third".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn a_forgotten_key_can_be_remembered_again() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = InMemoryIdempotencyStore::new();
+
+        store.remember("key", b"first".to_vec()).await.unwrap();
+        store.forget("key").await.unwrap();
+        store.forget("never stored").await.unwrap();
+
+        assert_eq!(store.recall("key").await.unwrap(), None);
+        assert!(store.remember("key", b"second".to_vec()).await.unwrap());
     }
 }

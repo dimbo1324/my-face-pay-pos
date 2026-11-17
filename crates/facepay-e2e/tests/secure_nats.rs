@@ -293,6 +293,26 @@ async fn every_service_completes_its_real_flow_under_its_permissions() {
         idempotency.recall("k-1").await.unwrap().as_deref(),
         Some(&b"first"[..])
     );
+
+    idempotency
+        .replace("k-1", b"second".to_vec())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        idempotency.recall("k-1").await.unwrap().as_deref(),
+        Some(&b"second"[..])
+    );
+
+    idempotency.forget("k-1").await.unwrap();
+
+    assert!(idempotency.recall("k-1").await.unwrap().is_none());
+    assert!(
+        idempotency
+            .remember("k-1", b"third".to_vec())
+            .await
+            .unwrap()
+    );
     assert!(decisions.issue("d-1", b"decision".to_vec()).await.unwrap());
     assert!(decisions.lookup("d-1").await.unwrap().is_some());
     assert!(matches!(
