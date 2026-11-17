@@ -38,6 +38,32 @@ data class IdentificationRequestDto(
     val liveness: LivenessDto,
 )
 
+/** The customer's consent as the operator confirmed it at the terminal. */
+data class ConsentDto(
+    val version: String,
+    val grantedAt: String,
+)
+
+/**
+ * An operator enrollment. It never carries a customer name: the person is known to the system
+ * only by the pseudonymous id the gateway returns.
+ */
+data class EnrollmentRequestDto(
+    val crop: FaceCropDto,
+    val quality: QualityDto,
+    val liveness: LivenessDto,
+    val consent: ConsentDto?,
+)
+
+data class EnrollmentResponseDto(
+    val requestId: String?,
+    val accepted: Boolean?,
+    val refusal: String?,
+    val userId: String?,
+    val templateId: String?,
+    val duplicateOfUserId: String?,
+)
+
 data class PersonDto(
     val userId: String?,
     val displayName: String?,
@@ -92,6 +118,16 @@ interface TerminalApi {
         @Header("X-Timestamp") timestamp: String,
         @Body body: IdentificationRequestDto,
     ): Response<IdentificationResponseDto>
+
+    /** Needs a terminal the gateway lets enroll (`canEnroll`). */
+    @POST("api/v1/enrollments")
+    suspend fun enroll(
+        @Header("X-Request-Id") requestId: String,
+        @Header("X-Nonce") nonce: String,
+        @Header("X-Timestamp") timestamp: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body body: EnrollmentRequestDto,
+    ): Response<EnrollmentResponseDto>
 
     @POST("api/v1/payments")
     suspend fun pay(

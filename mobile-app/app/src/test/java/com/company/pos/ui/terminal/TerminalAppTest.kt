@@ -17,9 +17,14 @@ import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.data.network.ConnectionCheck
 import com.company.pos.data.network.ConnectionProbe
 import com.company.pos.data.network.StaticClockMonitor
+import com.company.pos.data.repository.EnrollmentAttempt
+import com.company.pos.data.repository.EnrollmentRepository
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
+import com.company.pos.domain.EnrollmentConsent
+import com.company.pos.domain.EnrollmentOutcome
+import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.Money
 import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.SaleRequest
@@ -35,6 +40,7 @@ import com.company.pos.testing.TERMINAL_QUALIFIERS
 import com.company.pos.testing.testCapture
 import com.company.pos.ui.diagnostics.BuildFacts
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
+import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.Cue
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
@@ -71,10 +77,12 @@ class TerminalAppTest {
         )
     private val lenses = mutableListOf<CameraLens>()
     private var permissionRequests = 0
+    private var frameSink: ((ImageProxy) -> Unit)? = null
 
     private fun show(
         granted: Boolean = true,
         diagnostics: DiagnosticsViewModel? = null,
+        enrollment: EnrollmentViewModel? = null,
     ) {
         compose.setContent {
             TerminalApp(
@@ -85,7 +93,11 @@ class TerminalAppTest {
                 cameraGranted = granted,
                 onRequestCamera = { permissionRequests++ },
                 diagnostics = diagnostics,
-                camera = { lens -> lenses += lens },
+                enrollment = enrollment,
+                camera = { lens, onFrame ->
+                    lenses += lens
+                    frameSink = onFrame
+                },
             )
         }
     }
@@ -165,7 +177,7 @@ class TerminalAppTest {
                 feedbackPlayer = feedback,
                 cameraGranted = true,
                 onRequestCamera = {},
-                camera = {},
+                camera = { _, _ -> },
             )
         }
 
@@ -234,6 +246,54 @@ class TerminalAppTest {
 
         compose.onNodeWithTag("diagnostics-close").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasTestTag("diagnostics-screen"))
+    }
+
+    @Test
+    fun `the operator enrolls a person from the settings sheet of a debug build`() {
+        val attempts = mutableListOf<EnrollmentAttempt>()
+        val enrollments =
+            object : EnrollmentRepository {
+                override suspend fun enroll(
+                    capture: FaceCapture,
+                    consent: EnrollmentConsent,
+                    attempt: EnrollmentAttempt,
+                ): EnrollmentOutcome {
+                    attempts += attempt
+
+                    return EnrollmentOutcome.Enrolled(RecordingRepository.USER_ID)
+                }
+            }
+        val enrollment = EnrollmentViewModel(processor, enrollments, FixedWallClock(), "demo-1")
+
+        show(enrollment = enrollment)
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithTag("open-enrollment").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("enrollment-screen"))
+        compose.onNodeWithText("Versión del texto: demo-1").assertExists()
+        compose.onNodeWithTag("enrollment-consent").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("enrollment-camera"))
+        compose.waitUntil(timeoutMillis = 5_000) { frameSink != null }
+
+        processor.enqueue(PipelineResult.Completed(testCapture()))
+        compose.runOnIdle { frameSink!!.invoke(mockk(relaxed = true)) }
+        compose.waitUntilExactlyOneExists(hasText("Registrado. Referencia: …c4d5e6f7"), timeoutMillis = 5_000)
+
+        assertEquals(1, attempts.size)
+
+        compose.onNodeWithTag("enrollment-close").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("enrollment-screen"))
+    }
+
+    @Test
+    fun `without an enrollment model the settings sheet offers no enrollment`() {
+        show()
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithTag("open-diagnostics").assertExists()
+        compose.onNodeWithTag("open-enrollment").assertDoesNotExist()
     }
 
     @Test

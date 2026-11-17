@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.company.pos.ui.components.CameraPreview
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
+import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
 import timber.log.Timber
@@ -26,6 +27,7 @@ fun TerminalRoute(
     build: TerminalBuild,
     feedbackPlayer: FeedbackPlayer,
     diagnostics: DiagnosticsViewModel? = null,
+    enrollment: EnrollmentViewModel? = null,
 ) {
     val context = LocalContext.current
     var granted by remember {
@@ -53,6 +55,7 @@ fun TerminalRoute(
         cameraGranted = granted,
         onRequestCamera = { launcher.launch(Manifest.permission.CAMERA) },
         diagnostics = diagnostics,
-        camera = { lens -> CameraPreview(lens = lens, onFrameAvailable = payment::onFrame) },
+        enrollment = enrollment,
+        camera = { lens, onFrame -> CameraPreview(lens = lens, onFrameAvailable = onFrame) },
     )
 }

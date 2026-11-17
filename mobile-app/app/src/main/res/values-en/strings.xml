@@ -125,4 +125,24 @@
     <string name="diag_reset_warning">The customer may have paid. Check with the bank before forgetting it.</string>
     <string name="diag_reset_confirm">Yes, forget it</string>
     <string name="diag_reset_cancel">No, keep it</string>
+    <string name="enr_title">Operator: enrollment</string>
+    <string name="enr_consent_text">Before enrolling, the customer agrees that their face is used to pay. Read them the consent text and confirm only if they agreed.</string>
+    <string name="enr_consent_version">Text version: %1$s</string>
+    <string name="enr_consent_confirm">The customer agreed</string>
+    <string name="enr_waiting">The customer looks at the camera</string>
+    <string name="enr_sending">Enrolling…</string>
+    <string name="enr_enrolled">Enrolled. Reference: …%1$s</string>
+    <string name="enr_already">This face is already enrolled</string>
+    <string name="enr_refused_liveness">Refused: a live person was not confirmed</string>
+    <string name="enr_refused_quality">Refused: the picture is not good enough</string>
+    <string name="enr_refused_not_permitted">This terminal may not enroll</string>
+    <string name="enr_refused_consent">The server requires the customer\'s consent</string>
+    <string name="enr_refused_replayed">Refused: check the terminal\'s clock</string>
+    <string name="enr_refused_rate">Too many attempts, wait a moment</string>
+    <string name="enr_refused_other">The server refused the enrollment</string>
+    <string name="enr_unconfirmed">No answer arrived. Sending again is safe: it never enrolls twice.</string>
+    <string name="enr_resend">Send again</string>
+    <string name="enr_next">Next person</string>
+    <string name="enr_cancel">Cancel</string>
+    <string name="enr_close">Close</string>
 </resources>

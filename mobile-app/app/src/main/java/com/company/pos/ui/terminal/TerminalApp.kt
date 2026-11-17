@@ -1,5 +1,6 @@
 package com.company.pos.ui.terminal
 
+import androidx.camera.core.ImageProxy
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
@@ -25,6 +26,9 @@ import com.company.pos.ui.designsystem.ClampedFontScale
 import com.company.pos.ui.diagnostics.DiagnosticsActions
 import com.company.pos.ui.diagnostics.DiagnosticsScreen
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
+import com.company.pos.ui.enrollment.EnrollmentActions
+import com.company.pos.ui.enrollment.EnrollmentScreen
+import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.entry.AmountEntryScreen
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.feedback.LocalFeedback
@@ -61,12 +65,14 @@ fun TerminalApp(
     cameraGranted: Boolean,
     onRequestCamera: () -> Unit,
     diagnostics: DiagnosticsViewModel? = null,
-    camera: @Composable (CameraLens) -> Unit,
+    enrollment: EnrollmentViewModel? = null,
+    camera: @Composable (CameraLens, (ImageProxy) -> Unit) -> Unit,
 ) {
     val state by terminal.state.collectAsState()
     val checkout by payment.state.collectAsState()
     var settingsOpen by remember { mutableStateOf(false) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
+    var enrollmentOpen by remember { mutableStateOf(false) }
     val settings = state.settings
 
     LaunchedEffect(payment) {
@@ -134,7 +140,7 @@ fun TerminalApp(
                                                 payment::voidPayment,
                                             ),
                                         onLanguageSelected = terminal::selectLanguage,
-                                        camera = { camera(settings.cameraLens) },
+                                        camera = { camera(settings.cameraLens, payment::onFrame) },
                                     )
                                 }
 
@@ -170,11 +176,43 @@ fun TerminalApp(
                             }
                         }
 
+                        if (enrollmentOpen && enrollment != null) {
+                            val enrollmentPhase by enrollment.state.collectAsState()
+                            val closeEnrollment = {
+                                enrollment.close()
+                                enrollmentOpen = false
+                            }
+
+                            Dialog(
+                                onDismissRequest = closeEnrollment,
+                                properties = DialogProperties(usePlatformDefaultWidth = false),
+                            ) {
+                                // A dialog gets the platform context again, so the chosen language
+                                // is applied once more inside it.
+                                LocalizedContent(settings.language) {
+                                    EnrollmentScreen(
+                                        phase = enrollmentPhase,
+                                        consentVersion = enrollment.consentVersion,
+                                        actions =
+                                            EnrollmentActions(
+                                                onConfirmConsent = enrollment::confirmConsent,
+                                                onResend = enrollment::resend,
+                                                onStartOver = enrollment::startOver,
+                                                onClose = closeEnrollment,
+                                            ),
+                                        camera = { camera(settings.cameraLens, enrollment::onFrame) },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+
                         if (settingsOpen) {
                             SettingsSheet(
                                 settings = settings,
                                 versionName = build.versionName,
                                 diagnostics = build.demo,
+                                enrollment = build.demo && enrollment != null,
                                 actions =
                                     SettingsActions(
                                         onLanguage = terminal::selectLanguage,
@@ -187,6 +225,10 @@ fun TerminalApp(
                                             settingsOpen = false
                                             diagnosticsOpen = true
                                             diagnostics?.refresh()
+                                        },
+                                        onEnrollment = {
+                                            settingsOpen = false
+                                            enrollmentOpen = true
                                         },
                                     ),
                             )

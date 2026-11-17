@@ -127,4 +127,24 @@
     <string name="diag_reset_warning">El cliente puede haber pagado. Verificá con el banco antes de olvidarlo.</string>
     <string name="diag_reset_confirm">Sí, olvidar</string>
     <string name="diag_reset_cancel">No, conservar</string>
+    <string name="enr_title">Operador: registro</string>
+    <string name="enr_consent_text">Antes de registrar, el cliente acepta que su rostro se use para pagar. Leele el texto de consentimiento y confirmá solo si aceptó.</string>
+    <string name="enr_consent_version">Versión del texto: %1$s</string>
+    <string name="enr_consent_confirm">El cliente aceptó</string>
+    <string name="enr_waiting">El cliente mira a la cámara</string>
+    <string name="enr_sending">Registrando…</string>
+    <string name="enr_enrolled">Registrado. Referencia: …%1$s</string>
+    <string name="enr_already">Este rostro ya está registrado</string>
+    <string name="enr_refused_liveness">Rechazado: no se confirmó que sea una persona en vivo</string>
+    <string name="enr_refused_quality">Rechazado: la imagen no tiene calidad suficiente</string>
+    <string name="enr_refused_not_permitted">Este terminal no tiene permiso para registrar</string>
+    <string name="enr_refused_consent">El servidor exige el consentimiento del cliente</string>
+    <string name="enr_refused_replayed">Rechazado: revisá la hora del terminal</string>
+    <string name="enr_refused_rate">Demasiados intentos, esperá un momento</string>
+    <string name="enr_refused_other">El servidor rechazó el registro</string>
+    <string name="enr_unconfirmed">No llegó la respuesta. Reenviar es seguro: no registra dos veces.</string>
+    <string name="enr_resend">Reenviar</string>
+    <string name="enr_next">Siguiente persona</string>
+    <string name="enr_cancel">Cancelar</string>
+    <string name="enr_close">Cerrar</string>
 </resources>

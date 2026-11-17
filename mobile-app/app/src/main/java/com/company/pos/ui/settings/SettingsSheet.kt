@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -37,6 +39,7 @@ data class SettingsActions(
     val onFaceFrame: (Boolean) -> Unit,
     val onDismiss: () -> Unit,
     val onDiagnostics: () -> Unit = {},
+    val onEnrollment: () -> Unit = {},
 )
 
 /** Cashier settings, opened from the amount screen. Every change applies immediately. */
@@ -46,6 +49,7 @@ fun SettingsSheet(
     versionName: String,
     diagnostics: Boolean,
     actions: SettingsActions,
+    enrollment: Boolean = false,
 ) {
     val colors = PosTheme.colors
 
@@ -59,6 +63,7 @@ fun SettingsSheet(
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -112,6 +117,13 @@ fun SettingsSheet(
                     text = stringResource(R.string.diag_title),
                     onClick = actions.onDiagnostics,
                     modifier = Modifier.fillMaxWidth().testTag("open-diagnostics"),
+                )
+            }
+            if (enrollment) {
+                SecondaryButton(
+                    text = stringResource(R.string.enr_title),
+                    onClick = actions.onEnrollment,
+                    modifier = Modifier.fillMaxWidth().testTag("open-enrollment"),
                 )
             }
             Text(

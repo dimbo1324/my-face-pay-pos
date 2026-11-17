@@ -125,4 +125,24 @@
     <string name="diag_reset_warning">Клиент мог заплатить. Сначала проверьте в банке.</string>
     <string name="diag_reset_confirm">Да, забыть</string>
     <string name="diag_reset_cancel">Нет, оставить</string>
+    <string name="enr_title">Оператор: регистрация</string>
+    <string name="enr_consent_text">Перед регистрацией клиент соглашается, что его лицо используется для оплаты. Прочитайте ему текст согласия и подтвердите, только если он согласился.</string>
+    <string name="enr_consent_version">Версия текста: %1$s</string>
+    <string name="enr_consent_confirm">Клиент согласен</string>
+    <string name="enr_waiting">Клиент смотрит в камеру</string>
+    <string name="enr_sending">Регистрация…</string>
+    <string name="enr_enrolled">Зарегистрирован. Номер: …%1$s</string>
+    <string name="enr_already">Это лицо уже зарегистрировано</string>
+    <string name="enr_refused_liveness">Отказ: не подтверждено, что перед камерой живой человек</string>
+    <string name="enr_refused_quality">Отказ: недостаточное качество снимка</string>
+    <string name="enr_refused_not_permitted">Этому терминалу регистрация не разрешена</string>
+    <string name="enr_refused_consent">Сервер требует согласия клиента</string>
+    <string name="enr_refused_replayed">Отказ: проверьте время на терминале</string>
+    <string name="enr_refused_rate">Слишком много попыток, подождите</string>
+    <string name="enr_refused_other">Сервер отклонил регистрацию</string>
+    <string name="enr_unconfirmed">Ответ не пришёл. Повторная отправка безопасна: дважды не зарегистрирует.</string>
+    <string name="enr_resend">Отправить снова</string>
+    <string name="enr_next">Следующий клиент</string>
+    <string name="enr_cancel">Отмена</string>
+    <string name="enr_close">Закрыть</string>
 </resources>

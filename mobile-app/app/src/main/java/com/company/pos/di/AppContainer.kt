@@ -18,6 +18,8 @@ import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.network.WallClock
 import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.pending.SharedPreferencesPendingPaymentStore
+import com.company.pos.data.repository.EnrollmentRepository
+import com.company.pos.data.repository.GatewayEnrollmentRepository
 import com.company.pos.data.repository.GatewayIdentificationRepository
 import com.company.pos.data.repository.GatewayPaymentRepository
 import com.company.pos.data.repository.IdentificationRepository
@@ -28,6 +30,7 @@ import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.ui.diagnostics.BuildFacts
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
+import com.company.pos.ui.enrollment.EnrollmentViewModel
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Build-time configuration of one terminal build. */
@@ -98,6 +101,10 @@ class AppContainer(
         GatewayPaymentRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
     }
 
+    private val enrollmentRepository: EnrollmentRepository by lazy {
+        GatewayEnrollmentRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
+    }
+
     val pendingPaymentStore: PendingPaymentStore by lazy {
         SharedPreferencesPendingPaymentStore(
             context.getSharedPreferences(SharedPreferencesPendingPaymentStore.FILE_NAME, Context.MODE_PRIVATE),
@@ -112,6 +119,15 @@ class AppContainer(
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 
     val faceProcessor: FaceFrameProcessor by lazy { BiometricPipeline(context) }
+
+    /** Builds the operator enrollment model; the screen exists in debug builds only. */
+    fun newEnrollment(): EnrollmentViewModel =
+        EnrollmentViewModel(
+            processor = faceProcessor,
+            enrollments = enrollmentRepository,
+            clock = wallClock,
+            consentVersion = ENROLLMENT_CONSENT_VERSION,
+        )
 
     /** Builds the model behind the diagnostics screen; the screen exists in debug builds only. */
     fun newDiagnostics(): DiagnosticsViewModel =
@@ -131,4 +147,12 @@ class AppContainer(
             pendingPayments = pendingPaymentStore,
             wallClock = wallClock,
         )
+
+    companion object {
+        /**
+         * Version of the consent text the operator reads to the customer. The text itself is not
+         * approved yet (a lawyer's task, audit item G-41); this name says so in every audit event.
+         */
+        const val ENROLLMENT_CONSENT_VERSION = "demo-unapproved-1"
+    }
 }

@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
+import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.feedback.SoundPoolFeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
@@ -51,6 +52,10 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { container.newDiagnostics() } }
     }
 
+    private val enrollmentViewModel: EnrollmentViewModel by viewModels {
+        viewModelFactory { initializer { container.newEnrollment() } }
+    }
+
     private lateinit var feedbackPlayer: FeedbackPlayer
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 build = build,
                 feedbackPlayer = feedbackPlayer,
                 diagnostics = if (build.demo) diagnosticsViewModel else null,
+                enrollment = if (build.demo) enrollmentViewModel else null,
             )
         }
     }

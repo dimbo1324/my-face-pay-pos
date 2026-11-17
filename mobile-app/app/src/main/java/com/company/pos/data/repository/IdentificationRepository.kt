@@ -1,10 +1,7 @@
 package com.company.pos.data.repository
 
-import com.company.pos.data.api.FaceCropDto
 import com.company.pos.data.api.IdentificationRequestDto
 import com.company.pos.data.api.IdentificationResponseDto
-import com.company.pos.data.api.LivenessDto
-import com.company.pos.data.api.QualityDto
 import com.company.pos.data.api.TerminalApi
 import com.company.pos.data.network.NonceGenerator
 import com.company.pos.data.network.Rfc3339
@@ -15,8 +12,6 @@ import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.RefusalReason
 import com.google.gson.JsonParseException
 import java.io.IOException
-import java.util.Base64
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -82,26 +77,9 @@ class GatewayIdentificationRepository(
 
     private fun toRequest(capture: FaceCapture): IdentificationRequestDto =
         IdentificationRequestDto(
-            crop =
-                FaceCropDto(
-                    format = "rgb24",
-                    width = FaceCapture.SIDE,
-                    height = FaceCapture.SIDE,
-                    data = Base64.getEncoder().encodeToString(capture.rgb),
-                ),
-            quality =
-                QualityDto(
-                    faceConfidence = capture.quality.faceConfidence,
-                    sharpness = capture.quality.sharpness,
-                    faceWidthRatio = capture.quality.faceWidthRatio,
-                ),
-            liveness =
-                LivenessDto(
-                    verdict = capture.liveness.verdict.wireName,
-                    score = capture.liveness.score,
-                    modelId = capture.liveness.modelId,
-                    modelVersion = capture.liveness.modelVersion,
-                ),
+            crop = CaptureWire.crop(capture),
+            quality = CaptureWire.quality(capture),
+            liveness = CaptureWire.liveness(capture),
         )
 
     private fun interpret(
@@ -165,7 +143,7 @@ class GatewayIdentificationRepository(
         val person = body.person
         val userId = person?.userId
 
-        if (person == null || userId == null || !userId.isUuid()) {
+        if (person == null || userId == null || !CaptureWire.isUuid(userId)) {
             Timber.w("matched answer carries no valid person: request=%s", requestId)
 
             return UNAVAILABLE
@@ -175,14 +153,6 @@ class GatewayIdentificationRepository(
             CustomerReference(userId = userId, displayName = person.displayName?.takeIf { it.isNotBlank() }),
         )
     }
-
-    private fun String.isUuid(): Boolean =
-        try {
-            UUID.fromString(this)
-            true
-        } catch (_: IllegalArgumentException) {
-            false
-        }
 
     private fun IdentificationOutcome.describe(): String =
         when (this) {
