@@ -22,7 +22,9 @@ import com.company.pos.ui.payment.PaymentUiState.Phase
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +72,11 @@ class PaymentViewModel(
     private var saleRequestId: String? = null
     private var approvedPayment: PaymentId? = null
     private var voidRequestId: String? = null
+    private var identificationLookup: Deferred<IdentificationOutcome>? = null
+
+    /** Counts the attempts, so that an answer meant for an earlier one is recognised and dropped. */
+    @Volatile
+    private var attempt = 0
 
     @Volatile
     private var active = false
@@ -206,14 +213,19 @@ class PaymentViewModel(
             return
         }
 
+        val mine = attempt
+
         viewModelScope.launch {
             try {
-                handle(processor.processFrame(image))
+                handle(processor.processFrame(image), mine)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: RuntimeException) {
                 Timber.e(error, "frame processing failed: request=%s", transactionId)
-                showResult(Phase.Failure(FailureReason.UNKNOWN))
+
+                if (mine == attempt) {
+                    showResult(Phase.Failure(FailureReason.UNKNOWN))
+                }
             } finally {
                 inFlight.set(false)
                 image.close()
@@ -221,8 +233,11 @@ class PaymentViewModel(
         }
     }
 
-    private suspend fun handle(result: PipelineResult) {
-        if (!active || !mutableState.value.phase.acceptsFrames) {
+    private suspend fun handle(
+        result: PipelineResult,
+        mine: Int,
+    ) {
+        if (mine != attempt || !active || !mutableState.value.phase.acceptsFrames) {
             return
         }
 
@@ -247,35 +262,55 @@ class PaymentViewModel(
             }
 
             is PipelineResult.Completed -> {
-                identify(result.capture)
+                identify(result.capture, mine)
             }
         }
     }
 
-    private suspend fun identify(capture: FaceCapture) {
+    private suspend fun identify(
+        capture: FaceCapture,
+        mine: Int,
+    ) {
+        // What this attempt is, taken now: by the time the gateway answers, the cashier may have
+        // cancelled and started another sale with another amount and another request id.
+        val identificationId = transactionId
+        val amount = mutableState.value.amount
+
         hintStabilizer.reset()
         mutableState.update { it.copy(phase = Phase.Processing, face = null) }
-        Timber.i("best shot accepted, identifying: request=%s", transactionId)
+        Timber.i("best shot accepted, identifying: request=%s", identificationId)
 
-        val outcome = identifications.identify(capture, transactionId)
+        val lookup = viewModelScope.async { identifications.identify(capture, identificationId) }
+
+        identificationLookup = lookup
+
+        val outcome = lookup.await()
+
+        if (mine != attempt || !active) {
+            Timber.w("identification answer of an earlier attempt dropped: request=%s", identificationId)
+
+            return
+        }
 
         if (outcome is IdentificationOutcome.Matched) {
-            charge(outcome.customer)
+            charge(outcome.customer, amount, identificationId)
         } else {
             showResult(PaymentOutcome.toPhase(outcome))
         }
     }
 
-    private suspend fun charge(customer: CustomerReference) {
-        val amount = mutableState.value.amount
-
+    private suspend fun charge(
+        customer: CustomerReference,
+        amount: Money?,
+        identificationId: String,
+    ) {
         if (!active || amount == null || saleRequestId != null) {
-            Timber.w("charge skipped: request=%s active=%s", transactionId, active)
+            Timber.w("charge skipped: request=%s active=%s", identificationId, active)
 
             return
         }
 
-        val request = SaleRequest(newTransactionId(), transactionId, amount)
+        val request = SaleRequest(newTransactionId(), identificationId, amount)
 
         saleRequestId = request.requestId
         mutableState.update { it.copy(phase = Phase.Paying, face = null) }
@@ -391,7 +426,15 @@ class PaymentViewModel(
         return true
     }
 
+    /** Drops what an earlier attempt still has in flight before it can reach this one. */
+    private fun abandonAttempt() {
+        attempt += 1
+        identificationLookup?.cancel()
+        identificationLookup = null
+    }
+
     private fun resetForAttempt(identificationRequestId: String) {
+        abandonAttempt()
         timeoutJob?.cancel()
         hintStabilizer.reset()
         processor.startNewTransaction()
@@ -418,6 +461,7 @@ class PaymentViewModel(
         }
 
         active = false
+        abandonAttempt()
         timeoutJob?.cancel()
         hintStabilizer.reset()
         mutableEvents.tryEmit(event)

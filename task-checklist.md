@@ -22,3 +22,11 @@ from main, one commit per item; no merge into main and no push until the owner a
 [-] Not done: the audit also asked that the face intersect a central zone; the existing hint and the best-shot selector already demand a centred face before a shot is taken, so it was not duplicated
 [-] Not done: the number of faces is not sent to the server (a contract change, to agree first)
 [-] The 40 percent ratio is not calibrated; it needs people standing behind a customer in the office
+
+## Г-31: the result of a cancelled attempt in a new sale
+
+[+] Reproduced first: three new ViewModel tests failed on the old code (the late answer charged the next sale, the identification request was not aborted, the new attempt got no frames)
+[+] Fix: an attempt counter; an identification that belongs to an earlier attempt is dropped; the identification request runs as its own job and is cancelled on cancel and on a new attempt; the amount and the identification id are taken when the attempt starts, not when the answer arrives; late frame errors of an old attempt no longer touch the new one
+[+] Deliberately not cancelled: the sale, the write of the pending record and its clearing. Aborting those would leave an approved sale marked unresolved; they cannot start once a cancel is possible (a held charge locks cancel)
+[+] All 262 Android unit tests pass
+[-] Not verified on a device or against the real gateway; a frame that was in the detector when the attempt changed still finishes its inference (the model call cannot be interrupted) and its result is dropped

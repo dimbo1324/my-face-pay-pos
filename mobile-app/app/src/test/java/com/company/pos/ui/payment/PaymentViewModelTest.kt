@@ -30,10 +30,12 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -337,6 +339,81 @@ class PaymentViewModelTest {
             verify(exactly = 1) { late.close() }
             assertTrue(repository.requests.isEmpty())
             assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
+        }
+
+    /** An identification that answers only when the test says so; [uninterruptible] ignores cancellation. */
+    private class GatedIdentification(
+        private val uninterruptible: Boolean,
+    ) : IdentificationRepository {
+        val answer = CompletableDeferred<IdentificationOutcome>()
+        val requests = mutableListOf<String>()
+
+        override suspend fun identify(
+            capture: FaceCapture,
+            requestId: String,
+        ): IdentificationOutcome {
+            requests += requestId
+
+            return if (uninterruptible) withContext(NonCancellable) { answer.await() } else answer.await()
+        }
+    }
+
+    private fun lateAnswerOfACancelledAttempt(uninterruptible: Boolean) =
+        runTest(main.dispatcher) {
+            val gated = GatedIdentification(uninterruptible)
+            val checkout = PaymentViewModel(processor, gated, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+            val other = Money(9_900, Currency.UYU)
+
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            runCurrent()
+
+            assertEquals(Phase.Processing, checkout.state.value.phase)
+
+            checkout.cancel()
+            checkout.begin(other, mirrored = true)
+
+            assertEquals(Phase.WaitingForFace, checkout.state.value.phase)
+
+            // The first customer is identified, long after the cashier moved on.
+            gated.answer.complete(RecordingRepository.approved())
+            runCurrent()
+            advanceUntilIdle()
+
+            assertTrue("nothing may be charged for the old attempt", payments.sales.isEmpty())
+            assertEquals(Phase.WaitingForFace, checkout.state.value.phase)
+            assertEquals(other, checkout.state.value.amount)
+        }
+
+    @Test
+    fun `the late answer of a cancelled attempt never charges the next one`() =
+        lateAnswerOfACancelledAttempt(uninterruptible = true)
+
+    @Test
+    fun `cancelling an attempt aborts its identification request`() =
+        lateAnswerOfACancelledAttempt(uninterruptible = false)
+
+    @Test
+    fun `a new attempt after a cancel gets its frames even while the old identification is still running`() =
+        runTest(main.dispatcher) {
+            val gated = GatedIdentification(uninterruptible = true)
+            val checkout = PaymentViewModel(processor, gated, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            runCurrent()
+            checkout.cancel()
+            checkout.begin(amount, mirrored = true)
+            processor.enqueue(face())
+
+            gated.answer.complete(RecordingRepository.approved())
+            runCurrent()
+            checkout.onFrame(frame())
+            runCurrent()
+
+            assertTrue(checkout.state.value.phase is Phase.Aligning)
         }
 
     @Test
