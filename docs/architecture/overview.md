@@ -110,6 +110,15 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   confirmed" and keeps the screen for the cashier. An approved sale can be cancelled once
   while the receipt is on screen (`POST /api/v1/payments/{paymentId}/void`). A call whose
   outcome is unclear is repeated once with the same request id and a fresh nonce.
+- Operator enrollment (G-03, debug builds only, settings sheet → "Operator: enrollment"):
+  the operator confirms the customer's consent (version `demo-unapproved-1` until a lawyer
+  approves the text), the face is captured through the same camera and pipeline as a checkout
+  and sent to `POST /api/v1/enrollments` with the consent and without a name
+  (`EnrollmentViewModel`, `GatewayEnrollmentRepository`). One request id and idempotency key
+  per attempt; a lost answer is resent with the same capture and key; the capture is dropped
+  when the attempt ends. The gateway reserves the key before processing, so racing retries
+  never create two users. Needs a terminal registered with `canEnroll`; until the server
+  liveness model exists every enrollment is refused with `liveness_failed`.
 - Unresolved sale (`PendingPaymentStore`, SharedPreferences file `pending_payment`): the
   attempt (request id, identification request id, amount, currency, creation time) is written
   before the sale is sent and cleared only after an approved or declined result is shown,

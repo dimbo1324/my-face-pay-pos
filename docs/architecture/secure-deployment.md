@@ -144,6 +144,16 @@ Operator procedures:
 - **Register a terminal.** `cargo xtask pki terminal <id>`, then `POST` the fingerprint, a
   label and `canEnroll` to the tenant's terminals. A mistyped fingerprint creates a terminal
   nobody can use; block or revoke it, because identity fields cannot be edited.
+- **Enroll people at the terminal (demo, G-03).** Operator mode exists in debug builds of the
+  app only (settings sheet → "Operator: enrollment") and works only for a terminal registered
+  with `canEnroll: true`. Because `canEnroll` cannot be changed on an existing terminal, give
+  the demo device a **second** certificate and registration for enrolling (`cargo xtask pki
+  terminal <id>-enroll`, `POST` with `canEnroll: true`), install that identity only for the
+  enrollment session, and `revoke` that registration when the show is over; the device keeps
+  its ordinary registration for payments. Every enrollment is audited (kind `ENROLLMENT`) with
+  the consent version in the reason (`CONSENT version=demo-unapproved-1 ...` until a lawyer
+  approves the consent text). Until the server-side liveness check exists (G-01), every
+  enrollment is refused with `liveness_failed`.
 - **Lose a terminal.** `block` stops it on its next request (the gateway looks the terminal
   up in PostgreSQL on every request and caches nothing); `unblock` restores it. `revoke` is
   permanent: the database refuses every later change of that row, so replace the device with a
@@ -220,6 +230,7 @@ The overlay sets these for the gateway (`FACEPAY_GATEWAY__` prefix); the gateway
 | `PAYMENT_TIMEOUT_MS`                                                                          | wait for the payment adapter; default 30 000, 1 000 to 130 000                                                                                                                                                  |
 | `ENROLLMENT_DIGEST_KEY` or `ENROLLMENT_DIGEST_KEY_FILE`                                       | **required, exactly one**: base64 of at least 32 random bytes that are not all equal (`openssl rand -base64 32`); the gateway does not start without it, in debug builds too. The overlay sets the `_FILE` form |
 | `AUDIT_OUTBOX_REPLICAS`                                                                       | replicas of the `FACEPAY_AUDIT_OUTBOX` bucket; 1 (default), 3 on a three-node cluster; read when the bucket is created                                                                                          |
+| `REQUIRE_ENROLLMENT_CONSENT`                                                                  | `true`: a terminal enrollment without the customer's consent is refused with `422 consent_required`; default `false`                                                                                            |
 
 The digest key keys the HMAC of an enrollment body in the idempotency store. In the secure
 overlay it arrives as a file from the compose config `gateway_enrollment_digest_key`, rendered
