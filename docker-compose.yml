@@ -42,7 +42,7 @@ x-facepay-service: &facepay-service
 
 services:
   nats:
-    image: nats:2.15.2-alpine
+    image: nats:2.15.3-alpine
     command: ["--config=/etc/nats/nats.conf"]
     ports:
       - "4222:4222"
