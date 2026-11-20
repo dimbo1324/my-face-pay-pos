@@ -1,0 +1,9 @@
+# Exact packages for models-storage/convert_to_onnx.py (checked with Python 3.14.7, Windows x64).
+# Another PyTorch may export different bytes and fail the SHA-256 check in models.json.
+# Install into a git-ignored virtual environment:
+#   python -m venv out/venv-models
+#   out/venv-models/Scripts/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu
+#   out/venv-models/Scripts/python -m pip install -r models-storage/requirements-convert.txt
+torch==2.15.0+cpu
+onnx==1.23.2
+numpy==2.5.5

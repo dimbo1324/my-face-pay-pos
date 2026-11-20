@@ -22,14 +22,20 @@
     "liveness_minifasnet_v2_2.7_80x80.onnx": {
       "source": "2.7_80x80_MiniFASNetV2.pth",
       "architecture": "MiniFASNetV2",
-      "input": [80, 80],
-      "sha256": "not recorded yet"
+      "input": [
+        80,
+        80
+      ],
+      "sha256": "1cb86b65b7e204950a10a868049e1012c0892f6f908dc93587f29cf3b3794419"
     },
     "liveness_minifasnet_v1se_4.0_80x80.onnx": {
       "source": "4_0_0_80x80_MiniFASNetV1SE.pth",
       "architecture": "MiniFASNetV1SE",
-      "input": [80, 80],
-      "sha256": "not recorded yet"
+      "input": [
+        80,
+        80
+      ],
+      "sha256": "0a4539e34fd8428967614df33657edbc8ffc0404049104a22dc7eb1589f378a9"
     }
   }
 }
