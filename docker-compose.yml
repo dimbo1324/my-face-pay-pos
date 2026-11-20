@@ -179,6 +179,8 @@ services:
     # The customer's processing interface is not agreed: the subjects below are placeholders
     # (see docs/architecture/payments.md). The image never contains the simulator; use
     # `cargo run -p payment-adapter --features simulator` with processor_mode=simulator for demos.
+    # The customer's processing will be reached over ISO 8583 host to host (decision D-22),
+    # a processor mode that does not exist yet.
     environment:
       FACEPAY_PAYMENT_ADAPTER__NATS_URL: nats:4222
       FACEPAY_PAYMENT_ADAPTER__DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}

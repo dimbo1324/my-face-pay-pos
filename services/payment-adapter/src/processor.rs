@@ -106,6 +106,12 @@ pub enum ReversalVerdict {
 /// The payment processor behind the adapter. Implementations never fail with an error:
 /// every failure is a verdict that says what is and is not known, so a caller cannot
 /// forget to handle it or mistake it for success.
+///
+/// Implementations today: the simulator, which is the processor of the MVP demo, and a
+/// placeholder JSON stand over NATS (`bank`). The customer's processing will be a third one,
+/// ISO 8583 host to host (decision D-22, not built until the specification arrives): it
+/// answers [`Resolution::Reversal`], implements `reverse` and sends [`SaleOrder::trace`]
+/// as fields 11 and 7. Only that implementation may know the ISO 8583 message format.
 #[async_trait]
 pub trait PaymentProcessor: Send + Sync + std::fmt::Debug + 'static {
     async fn sale(

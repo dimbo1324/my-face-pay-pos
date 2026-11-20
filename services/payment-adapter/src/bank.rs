@@ -6,6 +6,10 @@
 //! [`WireVoid`], [`WireStatus`] and [`WireReply`] once the real interface exists; nothing
 //! outside this module knows the format.
 //!
+//! The customer decided on ISO 8583 host to host (D-22): that is a separate implementation
+//! of the trait with its own codec and TCP transport, not a change of this JSON, and once it
+//! exists this placeholder can go.
+//!
 //! The reading rule is one-sided on purpose: only a reply that parses, carries the expected
 //! version and payment id, and says exactly `approved` with a usable reference is an
 //! approval. Everything else (a timeout, a transport error, garbage, a surprise value) is

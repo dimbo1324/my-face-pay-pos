@@ -5,6 +5,9 @@
 //! Minor units ending in 51 are declined for insufficient funds, ending in 77 for an
 //! exceeded limit; ending in 99 the processor "does not answer" (the sale is recorded on
 //! its side and only a status query reveals it); anything else is approved.
+//!
+//! It is the processor of the MVP demo (decision D-30) until the customer's processing is
+//! reached over ISO 8583 host to host (D-22) by its own implementation of the trait.
 
 use crate::PaymentProcessor;
 use crate::SaleOrder;

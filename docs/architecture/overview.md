@@ -5,6 +5,9 @@ State as of 2026-11-08, branch `security/wave1` at `0bc82d6` (committed
 `docs/__arch__/ROADMAP.md`. This document describes the code as it is; the intended product
 is in `docs/__arch__/BLUEPRINT.md`.
 
+Since 2026-11-20 the project is in its MVP phase: the work follows the MVP section of
+`docs/__arch__/ROADMAP.md` and `.ai/project/17-mvp-scope.md`; nothing below changed with it.
+
 ## Backend (Rust workspace)
 
 - `crates/facepay-platform` — the shared runtime every service uses:
@@ -340,7 +343,8 @@ terminal ──POST /api/v1/identifications──▶ gateway ── matched ─�
 terminal ──POST /api/v1/payments (identificationRequestId, amount)──▶ gateway
 gateway  ── decision of this terminal, <= 120 s old, payer still active, spent once ──
 gateway  ──[audit: sale requested, acknowledged]──▶ AUDIT stream
-gateway  ──[request-reply facepay.payments.v1.sale]──▶ payment-adapter ──▶ processor (NATS)
+gateway  ──[request-reply facepay.payments.v1.sale]──▶ payment-adapter ──▶ processor
+           (MVP: simulator; later: ISO 8583 host to host)
 terminal ◀── approved | declined(reason) | unknown
 ```
 
@@ -353,10 +357,12 @@ terminal ◀── approved | declined(reason) | unknown
   (`StatusRequest.idempotency_key`, `PaymentStore::payment_by_key`). Approved stays approved,
   pending or unknown is `unknown`, only a never-seen request id keeps the refusal, and any
   failure to ask is `unknown`. The adapter must be upgraded before the gateway.
-- `processor_mode=bank` talks to the customer's processing stand over NATS request-reply.
-  The wire format and subjects in `services/payment-adapter/src/bank.rs` are a placeholder:
-  the interface is not agreed. `processor_mode=simulator` exists only with the `simulator`
-  cargo feature, which does not compile in release and is not in the images.
+- `processor_mode=bank` talks to a stand over NATS request-reply. The wire format and
+  subjects in `services/payment-adapter/src/bank.rs` are a placeholder: the interface is not
+  agreed. `processor_mode=simulator` exists only with the `simulator` cargo feature, which
+  does not compile in release and is not in the images; it is the processor of the MVP demo.
+  The customer's processing will be an ISO 8583 host-to-host implementation of
+  `PaymentProcessor` (not built; it waits for the specification).
 - `POST /api/v1/payments/{paymentId}/void` asks the adapter to reverse a payment of the same
   terminal; it needs no identification. There is no terminal status endpoint; an `unknown`
   sale is resolved by repeating the request, by the adapter's `status` subject, or by the

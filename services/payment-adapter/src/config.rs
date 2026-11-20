@@ -31,10 +31,11 @@ pub struct ServiceConfig {
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProcessorMode {
-    /// The customer's processing stand over NATS.
+    /// A processing stand over NATS with a placeholder JSON format. The customer's
+    /// ISO 8583 host-to-host processing (D-22) will be a mode of its own.
     Bank,
     /// Answers from the amount alone; exists only in debug builds with the `simulator`
-    /// feature.
+    /// feature. The processor of the MVP demo.
     Simulator,
 }
 

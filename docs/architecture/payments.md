@@ -5,10 +5,18 @@ currency**: both come from the terminal, travel with the sale request and are st
 The `payment-adapter` service (port 8084) turns a sale from the gateway into a call to the
 payment processor and keeps an auditable record of what happened.
 
-The processor is the customer's own processing demo stand, reached over NATS. **Its
-interface is not agreed** (see "Questions for the customer"); everything that depends on it
-lives in one module (`services/payment-adapter/src/bank.rs`) behind the `PaymentProcessor`
-trait.
+The processor sits behind the `PaymentProcessor` trait, and only its implementation knows a
+wire format:
+
+- **MVP (now, decision D-30):** the simulator (see "Simulator") is the processor of the demo on
+  the owner's server. Everything before it is real; only the money is imitated.
+- **Later (decision D-22):** the customer's processing, reached over **ISO 8583 host to host**
+  by a new implementation of the trait (codec, TCP transport, reversal; see "Trace and
+  reversal seam"). It is not built: the specification has not arrived. Internal transport up
+  to `payment-adapter` stays NATS (D-27).
+- **Placeholder:** `services/payment-adapter/src/bank.rs` speaks an invented JSON over NATS.
+  It is not the customer's interface (see "Questions for the customer"); it exists so the
+  adapter can run against a stand, and the ISO 8583 implementation replaces it.
 
 ## Flow
 
@@ -295,6 +303,11 @@ trace of the original message. So the trace exists before the message is sent.
 
 `cargo run -p payment-adapter --features simulator` with
 `FACEPAY_PAYMENT_ADAPTER__PROCESSOR_MODE=simulator`.
+
+The simulator is the processor of the MVP (D-30) until the ISO 8583 implementation exists.
+MVP step M5 (`docs/__arch__/ROADMAP.md`) makes it behave like a bank: test accounts with a
+balance, a decline on insufficient funds, void, status and a visible ledger. The rules
+below describe it as it is now.
 
 - The `simulator` cargo feature is off by default, does not compile in release
   (`compile_error!` under `not(debug_assertions)`) and is never enabled in a Docker image;
