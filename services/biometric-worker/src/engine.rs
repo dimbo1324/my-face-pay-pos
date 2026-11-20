@@ -4,6 +4,7 @@ use crate::LivenessChecker;
 use crate::LivenessInput;
 use crate::NormalizeError;
 use crate::SERVICE;
+use crate::context::ContextImage;
 use crate::metrics::Inference;
 use crate::metrics::QualityRefusal;
 use crate::metrics::QueueRefusalKind;
@@ -303,7 +304,21 @@ impl WorkerEngine {
             return refuse(Decision::QualityRejected, "quality below the limits");
         }
 
-        let liveness = match self.check_liveness(crop).await {
+        let context = match request
+            .context
+            .as_ref()
+            .map(ContextImage::decode)
+            .transpose()
+        {
+            Ok(context) => context,
+            Err(error) => {
+                self.metrics.quality_refused(QualityRefusal::InvalidContext);
+
+                return refuse(Decision::QualityRejected, &error.to_string());
+            }
+        };
+
+        let liveness = match self.check_liveness(crop, context).await {
             Ok(result) => result,
             Err(reason) => return Self::failed(envelope, &reason),
         };
@@ -359,13 +374,18 @@ impl WorkerEngine {
     async fn check_liveness(
         &self,
         crop: &FaceCrop,
+        context: Option<image::RgbImage>,
     ) -> Result<LivenessResult, String> {
         let model = Arc::clone(&self.liveness);
         let owned = crop.clone();
         let started = Instant::now();
-        let joined =
-            tokio::task::spawn_blocking(move || model.check(&LivenessInput { aligned: &owned }))
-                .await;
+        let joined = tokio::task::spawn_blocking(move || {
+            model.check(&LivenessInput {
+                aligned: &owned,
+                context: context.as_ref(),
+            })
+        })
+        .await;
 
         self.metrics
             .inferred(Inference::Liveness, started.elapsed());
@@ -591,6 +611,95 @@ mod tests {
         ] {
             assert_eq!(limits.is_sound(), Err(setting), "{limits:?}");
         }
+    }
+
+    /// Records the size of the wide view each check received.
+    #[derive(Debug, Default)]
+    struct SeesContext(std::sync::Mutex<Vec<Option<(u32, u32)>>>);
+
+    impl LivenessChecker for SeesContext {
+        fn check(
+            &self,
+            input: &LivenessInput<'_>,
+        ) -> Result<LivenessResult, ModelError> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(input.context.map(image::RgbImage::dimensions));
+
+            Ok(LivenessResult {
+                verdict: LivenessVerdict::Live as i32,
+                score: 0.9,
+                ..LivenessResult::default()
+            })
+        }
+    }
+
+    fn context(
+        width: u32,
+        height: u32,
+        bytes: usize,
+    ) -> facepay_proto::facepay::common::v1::EncodedImage {
+        facepay_proto::facepay::common::v1::EncodedImage {
+            encoding: facepay_proto::facepay::common::v1::encoded_image::Encoding::Rgb24 as i32,
+            width,
+            height,
+            data: vec![50; bytes],
+        }
+    }
+
+    #[tokio::test]
+    async fn the_wide_view_reaches_the_liveness_check_decoded_and_its_absence_too() {
+        let checker = Arc::new(SeesContext::default());
+        let engine = WorkerEngine::new(
+            Arc::new(DeterministicEmbedder::new()),
+            Arc::clone(&checker) as Arc<dyn LivenessChecker>,
+            QualityLimits {
+                min_face_confidence: 0.5,
+                min_sharpness: 20.0,
+            },
+        );
+        let mut with_view = request(Some(crop(1)), 0.9);
+
+        with_view.context = Some(context(64, 48, 64 * 48 * 3));
+
+        assert_eq!(engine.extract(with_view).await.outcome, Outcome::Ok as i32);
+        assert_eq!(
+            engine.extract(request(Some(crop(1)), 0.9)).await.outcome,
+            Outcome::Ok as i32
+        );
+        assert_eq!(*checker.0.lock().unwrap(), vec![Some((64, 48)), None]);
+    }
+
+    #[tokio::test]
+    async fn a_broken_wide_view_is_refused_before_any_model_runs() {
+        let registry = facepay_platform::MetricsRegistry::new();
+        let metrics = WorkerMetrics::new(&registry);
+        let checker = Arc::new(SeesContext::default());
+        let engine = WorkerEngine::new(
+            Arc::new(DeterministicEmbedder::new()),
+            Arc::clone(&checker) as Arc<dyn LivenessChecker>,
+            QualityLimits {
+                min_face_confidence: 0.5,
+                min_sharpness: 20.0,
+            },
+        )
+        .with_metrics(metrics.clone());
+        let mut broken = request(Some(crop(1)), 0.9);
+
+        broken.context = Some(context(64, 48, 10));
+
+        let response = engine.extract(broken).await;
+
+        assert_eq!(response.refusal, Decision::QualityRejected as i32);
+        assert_eq!(response.embedding, Vec::<f32>::new());
+        assert_eq!(*checker.0.lock().unwrap(), Vec::new());
+        assert!(
+            registry
+                .render()
+                .unwrap()
+                .contains(r#"facepay_worker_quality_refusals_total{reason="invalid_context"} 1"#)
+        );
     }
 
     #[derive(Debug)]

@@ -112,9 +112,9 @@ def main() -> int:
     ]
 
     if record:
-        REGISTRY.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
+        REGISTRY.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8", newline="\n")
         REFERENCE.parent.mkdir(parents=True, exist_ok=True)
-        REFERENCE.write_text(json.dumps(references, indent=2) + "\n", encoding="utf-8")
+        REFERENCE.write_text(json.dumps(references, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     return 0 if all(results) else 1
 

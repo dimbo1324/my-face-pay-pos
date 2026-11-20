@@ -38,7 +38,10 @@ mod tests {
     #[test]
     fn it_never_confirms_liveness() {
         let result = UndecidedLiveness::new()
-            .check(&LivenessInput { aligned: &crop(1) })
+            .check(&LivenessInput {
+                aligned: &crop(1),
+                context: None,
+            })
             .expect("no failure");
 
         assert_eq!(result.verdict, LivenessVerdict::Uncertain as i32);

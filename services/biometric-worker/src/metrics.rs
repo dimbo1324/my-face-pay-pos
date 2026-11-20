@@ -12,6 +12,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum QualityRefusal {
     InvalidCrop,
+    InvalidContext,
     NoQualityReport,
     BelowLimits,
 }
@@ -82,6 +83,7 @@ impl WorkerMetrics {
     ) {
         let reason = match refusal {
             QualityRefusal::InvalidCrop => "invalid_crop",
+            QualityRefusal::InvalidContext => "invalid_context",
             QualityRefusal::NoQualityReport => "no_quality_report",
             QualityRefusal::BelowLimits => "below_limits",
         };
@@ -134,10 +136,15 @@ impl WorkerMetrics {
     }
 
     pub fn quality_refusals(&self) -> u64 {
-        ["invalid_crop", "no_quality_report", "below_limits"]
-            .into_iter()
-            .map(|reason| self.quality_refusals.get([reason]))
-            .sum()
+        [
+            "invalid_crop",
+            "invalid_context",
+            "no_quality_report",
+            "below_limits",
+        ]
+        .into_iter()
+        .map(|reason| self.quality_refusals.get([reason]))
+        .sum()
     }
 
     pub fn liveness_refusals(&self) -> u64 {

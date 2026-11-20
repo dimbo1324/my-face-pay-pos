@@ -3,10 +3,14 @@
 //!
 //! The models sit behind [`Embedder`], [`Detector`] and [`LivenessChecker`]. The reference
 //! embedding comes from `SFace` ([`SfaceEmbedder`]), photos are normalised by `YuNet`
-//! ([`YuNetDetector`] inside a [`PhotoNormalizer`]); the server has no cleared liveness model
-//! yet, so [`UndecidedLiveness`] never confirms. Tests use the stand-ins from [`testing`].
+//! ([`YuNetDetector`] inside a [`PhotoNormalizer`]); liveness is `MiniFASNet`
+//! ([`MiniFasLiveness`]) on the wide view the terminal sends, or [`UndecidedLiveness`], which
+//! never confirms, when no liveness model is configured. Tests use the stand-ins from
+//! [`testing`].
 
 mod align;
+mod antispoof;
+mod context;
 mod detector;
 mod engine;
 mod liveness;
@@ -20,6 +24,11 @@ mod photo_queue_tests;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+pub use antispoof::MiniFasLiveness;
+pub use antispoof::MiniFasPatch;
+pub use antispoof::OnnxPatchClassifier;
+pub use antispoof::PATCH_SIDE;
+pub use antispoof::PatchClassifier;
 pub use detector::DetectorThresholds;
 pub use detector::YuNetDetector;
 pub use engine::QualityLimits;
@@ -96,6 +105,22 @@ pub struct ServiceConfig {
     /// 60000); after that it is refused with the `unavailable` outcome.
     #[serde(default = "default_photo_queue_timeout_ms")]
     pub photo_queue_timeout_ms: u64,
+    /// The server's liveness models (`FACEPAY_BIOMETRIC_WORKER__LIVENESS__*`). Without them
+    /// the worker never confirms liveness, so every identification and enrollment is refused.
+    #[serde(default)]
+    pub liveness: Option<LivenessModelsConfig>,
+}
+
+/// The two `MiniFASNet` networks converted by `models-storage/convert_to_onnx.py`, the SHA-256
+/// each file must have, and the averaged probability of a live face (strictly between 0 and
+/// 1) a view must reach. The threshold is not calibrated yet (MVP step M2, stage S8).
+#[derive(Debug, serde::Deserialize)]
+pub struct LivenessModelsConfig {
+    pub v2_model_path: std::path::PathBuf,
+    pub v2_model_sha256: String,
+    pub v1se_model_path: std::path::PathBuf,
+    pub v1se_model_sha256: String,
+    pub threshold: f32,
 }
 
 const fn default_max_waiting_photos() -> usize {
@@ -148,7 +173,33 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("photo_queue_timeout_ms"));
         }
 
+        if let Some(liveness) = &self.liveness
+            && !(liveness.threshold > 0.0 && liveness.threshold < 1.0)
+        {
+            return Err(ConfigError::Setting("liveness.threshold"));
+        }
+
         Ok(())
+    }
+
+    /// `MiniFASNet` on `detector` when the liveness models are configured; otherwise a check
+    /// that never confirms, announced at start because nobody can pass it.
+    fn liveness_checker(
+        &self,
+        detector: Arc<dyn Detector>,
+    ) -> Result<Arc<dyn LivenessChecker>, LoadError> {
+        let Some(models) = &self.liveness else {
+            tracing::warn!("no liveness models are configured: every face is refused as uncertain");
+
+            return Ok(Arc::new(UndecidedLiveness::new()));
+        };
+
+        Ok(Arc::new(MiniFasLiveness::load(
+            detector,
+            (&models.v2_model_path, &models.v2_model_sha256),
+            (&models.v1se_model_path, &models.v1se_model_sha256),
+            models.threshold,
+        )?))
     }
 
     /// Checks the photo limit against the NATS server's `max_payload`, known once connected.
@@ -190,16 +241,17 @@ pub async fn run(
             dimension: config.dimension,
         },
     )?;
-    let detector = YuNetDetector::load(
+    let detector: Arc<dyn Detector> = Arc::new(YuNetDetector::load(
         &config.detector_model_path,
         &config.detector_model_sha256,
         DetectorThresholds {
             score: config.detector_score_threshold,
             nms: config.detector_nms_threshold,
         },
-    )?;
+    )?);
+    let liveness = config.liveness_checker(Arc::clone(&detector))?;
     let normalizer = PhotoNormalizer::new(
-        Arc::new(detector),
+        detector,
         PhotoLimits {
             max_bytes: config.max_photo_bytes,
             max_pixels: config.max_photo_pixels,
@@ -209,7 +261,7 @@ pub async fn run(
     let engine = Arc::new(
         WorkerEngine::new(
             Arc::new(embedder),
-            Arc::new(UndecidedLiveness::new()),
+            liveness,
             QualityLimits {
                 min_face_confidence: config.min_face_confidence,
                 min_sharpness: config.min_sharpness,
