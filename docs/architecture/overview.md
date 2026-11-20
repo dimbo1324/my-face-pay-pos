@@ -373,7 +373,8 @@ terminal ◀── approved | declined(reason) | unknown
 - `processor_mode=bank` talks to a stand over NATS request-reply. The wire format and
   subjects in `services/payment-adapter/src/bank.rs` are a placeholder: the interface is not
   agreed. `processor_mode=simulator` exists only with the `simulator` cargo feature, which
-  does not compile in release and is not in the images; it is the processor of the MVP demo.
+  does not compile in release and is not in the images; it is the processor of the MVP demo,
+  with a demo account per payer and currency (balance, insufficient funds, void, journal).
   The customer's processing will be an ISO 8583 host-to-host implementation of
   `PaymentProcessor` (not built; it waits for the specification).
 - `POST /api/v1/payments/{paymentId}/void` asks the adapter to reverse a payment of the same
