@@ -31,7 +31,6 @@ google-services.json
 *.param
 *.bin
 /mobile-app/app/src/main/assets/models/*
-!/mobile-app/app/src/main/assets/models/.gitkeep
 
 # --- Biometric samples and personal data must never reach git ---------------------------
 /datasets/
