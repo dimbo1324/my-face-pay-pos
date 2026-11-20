@@ -9,17 +9,17 @@ network calls, and the durations logged so the cycle can be measured on the term
 
 ## Implementation
 
-[ ] BestShot sends a centred face the detector is sure of at once (BestShotPolicy); otherwise the 1.2 s window stays
-[ ] The camera frame is closed right after it is read, before identification and payment
-[ ] identify and payment log their duration (`elapsed_ms`); identify logs the size of the wide view
+[+] BestShot sends a centred face the detector is sure of at once (BestShotPolicy, confidence 0.8, uncalibrated); otherwise the 1.2 s window stays
+[+] The camera frame is closed right after it is read, before identification and payment
+[+] identify and payment log their duration (`elapsed_ms`); identify logs the size of the wide view
 
 ## Verification
 
-[ ] Tests: the policy, the frame closed before the identification goes out; the Android suite, lint and coverage
-[ ] cargo xtask gate green
+[+] Tests: the policy (3), the frame closed before the identification goes out (1); the Android suite, lint and coverage pass
+[+] cargo xtask gate green at 2026-11-20T23:13:04Z: all eight stages, 434 Rust tests passed (1 skipped)
 
 ## Completion
 
-[ ] ROADMAP M3 status; the owner's decisions of 2026-11-20 (order M3, M5, then M4; branches only) and the items for the owner recorded in open-questions.md
-[ ] Checklist filled with `+` / `-`
-[-] The measurement on a terminal is the owner's: it needs the device
+[+] ROADMAP M3 status; decision D-38 (order M3, M5, then M4; branches only) and the items for the owner recorded in open-questions.md
+[+] Checklist filled with `+` / `-`
+[-] Not done: the measurement on a terminal (needs the device); the window and the early confidence are uncalibrated
