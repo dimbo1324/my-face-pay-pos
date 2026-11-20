@@ -344,11 +344,11 @@ components:
       description: >-
         A wider view around the face, for the server's own liveness check: passive presentation
         attack detection looks at what surrounds the face (the edge of a sheet or a screen,
-        glare, moire), which the tight crop has cut away. Optional: a terminal that does not
-        send it is served as before. A deployment may later require it; then a request without it
-        is refused with
-        `liveness_failed`. The gateway does not interpret the picture; it passes it on to the
-        biometric worker.
+        glare, moire), which the tight crop has cut away. Optional in the schema, but the
+        server's liveness check needs it: a request without it, or with a view where no face
+        is found, is refused with `liveness_failed`; a view that cannot be decoded is refused
+        with `quality_rejected`. The gateway does not interpret the picture; it passes it on to
+        the biometric worker.
       required: [encoding, width, height, data]
       properties:
         encoding:

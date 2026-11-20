@@ -195,7 +195,10 @@
     `FACEPAY_TERMINAL_CA_FILE` (по умолчанию `./out/pki/terminal-ca.crt`, никогда не `ca.crt`) и
     `FACEPAY_PAYMENT_ADAPTER__RECONCILER__*` (`ENABLED`, `INTERVAL_SECS`, `GRACE_SECS`,
     `RETRY_AFTER_SECS`, `BATCH_SIZE`, `MAX_ATTEMPTS`, `MAX_AGE_SECS`,
-    `GATEWAY_PAYMENT_TIMEOUT_MS`; список и умолчания — `docs/architecture/payments.md`). Заодно
+    `GATEWAY_PAYMENT_TIMEOUT_MS`; список и умолчания — `docs/architecture/payments.md`).
+    С шага M2 MVP (2026-11-20) обязательна и `FACEPAY_LIVENESS_THRESHOLD` — порог живости
+    MiniFASNet, строго между 0 и 1; до калибровки — неоткалиброванная заглушка, как у других
+    порогов. Заодно
     правило `.ai/project/16-command-reference.md` (таблица переменных) не описывает эти
     переменные: обновить через процесс эволюции правил (`.ai/universal/08-rules-evolution.md`),
     ассистенты `.ai/` не меняют без решения владельца.

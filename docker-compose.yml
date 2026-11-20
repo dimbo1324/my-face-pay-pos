@@ -149,6 +149,13 @@ services:
       FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_BYTES: 5242880
       FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_PIXELS: 16000000
       FACEPAY_BIOMETRIC_WORKER__PHOTO_CONCURRENCY: 2
+      # Server liveness on MiniFASNet: run models-storage/convert_to_onnx.py first. The
+      # checksums are the ones recorded in models-storage/models.json.
+      FACEPAY_BIOMETRIC_WORKER__LIVENESS__V2_MODEL_PATH: /models/liveness_minifasnet_v2_2.7_80x80.onnx
+      FACEPAY_BIOMETRIC_WORKER__LIVENESS__V2_MODEL_SHA256: 1cb86b65b7e204950a10a868049e1012c0892f6f908dc93587f29cf3b3794419
+      FACEPAY_BIOMETRIC_WORKER__LIVENESS__V1SE_MODEL_PATH: /models/liveness_minifasnet_v1se_4.0_80x80.onnx
+      FACEPAY_BIOMETRIC_WORKER__LIVENESS__V1SE_MODEL_SHA256: 0a4539e34fd8428967614df33657edbc8ffc0404049104a22dc7eb1589f378a9
+      FACEPAY_BIOMETRIC_WORKER__LIVENESS__THRESHOLD: ${FACEPAY_LIVENESS_THRESHOLD:?set an uncalibrated placeholder until stage S8}
     volumes:
       - ./models-storage/cache:/models:ro
     ports:

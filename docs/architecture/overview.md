@@ -49,11 +49,20 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - `services/biometric-worker` — crop validation, server liveness, reference embedding, behind
   `Embedder` and `LivenessChecker`. `SfaceEmbedder` runs SFace (OpenCV Zoo, `tract-onnx`,
   128 values) after verifying the weights' SHA-256; the binary refuses to start without
-  the file, with a wrong checksum or a wrong dimension. Server liveness has no cleared
-  model: `UndecidedLiveness` answers `UNCERTAIN`, so every extraction is refused until one
-  exists. The `testing` feature offers a deterministic stand-in used only by tests.
-  Settings: `FACEPAY_BIOMETRIC_WORKER__{NATS_URL,MODEL_PATH,MODEL_SHA256,MODEL_ID,
-  MODEL_VERSION,DIMENSION,MIN_FACE_CONFIDENCE,MIN_SHARPNESS}`.
+  the file, with a wrong checksum or a wrong dimension. Server liveness (MVP step M2) is
+  `MiniFasLiveness`: the wide view the terminal sends (`ExtractRequest.context`, decoded and
+  size-checked, EXIF orientation applied) is searched for the largest face with YuNet (once
+  more on a doubled canvas when the face is too large for the detector); the face box widened
+  2.7 and 4.0 times is resized to 80x80 like OpenCV's `INTER_LINEAR` and fed as BGR 0..255 to
+  `MiniFASNetV2` and `MiniFASNetV1SE` (ONNX on `tract`, SHA-256 checked); their softmax is
+  averaged. `LIVE` needs class 1 to win and reach `LIVENESS__THRESHOLD`; class 1 below it is
+  `UNCERTAIN`, any other winner `SPOOF`; no view or no face is `UNCERTAIN`; a broken view is a
+  quality refusal (`invalid_context`). Without the `LIVENESS__*` settings the worker keeps
+  `UndecidedLiveness`, which never confirms, and warns at start. The `testing` feature offers
+  a deterministic stand-in used only by tests. Settings:
+  `FACEPAY_BIOMETRIC_WORKER__{NATS_URL,MODEL_PATH,MODEL_SHA256,MODEL_ID,MODEL_VERSION,
+  DIMENSION,MIN_FACE_CONFIDENCE,MIN_SHARPNESS}` and `LIVENESS__{V2_MODEL_PATH,
+  V2_MODEL_SHA256,V1SE_MODEL_PATH,V1SE_MODEL_SHA256,THRESHOLD}`.
 - `services/identity-service` — identify (match, not found, ambiguous), enroll (with
   duplicate detection), revoke, erase; thresholds and model come from configuration only. A
   template whose user is `blocked` or erased is no candidate (`active_templates` joins
@@ -61,8 +70,8 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - `services/audit-service` — JetStream consumer writing the append-only `audit_events`.
 - `crates/facepay-e2e` — the whole stack in one process: scenarios run on in-memory parts
   and, unchanged, on containers (`tests/infrastructure.rs`, needs Docker).
-- Known limits: the server liveness model does not exist (every enrollment and extraction is
-  refused); thresholds are not calibrated (stage S8); the rate limiter is per gateway
+- Known limits: the liveness threshold is not calibrated and the liveness check was verified
+  only on the authors' three sample photos, not on the terminal's camera; thresholds are not calibrated (stage S8); the rate limiter is per gateway
   instance (in memory); the quality scores of the crop are the terminal's and are not
   re-measured on the server; the audit events of a refusal (`ACCESS_DENIED`) are best effort
   (logged at `error` level when lost); the audit events of an enrollment and of the result of
@@ -100,8 +109,11 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   surfaces, rolling-digit amounts, animated scan ring, success burst, failure shake;
   synthesised sounds and haptics through `SoundPoolFeedbackPlayer` (can be muted).
 - Network: `POST /api/v1/identifications` of `contracts/openapi/terminal-v1.yaml`; the
-  terminal sends the aligned 112x112 crop, quality scores and a light liveness hint, never
-  an embedding. Only an explicit `matched` answer for the same request id confirms a
+  terminal sends the aligned 112x112 crop, quality scores, a light liveness hint and the wide
+  view around the face (`context`: the face box widened 4 times, moved inside the frame, at
+  most 320 pixels a side, JPEG quality 95; cut by `BestShotSelector` when the frame is
+  offered, `ContextRegion`), never an embedding. Without a wide view the server refuses the
+  liveness check. Only an explicit `matched` answer for the same request id confirms a
   customer; every error, timeout or other decision is a refusal. Every non-success screen
   offers "pay another way" (still a hook, `ClassicPaymentHook`). Base URL, timeouts and
   certificate pins come from Gradle properties; a release build refuses to start without
@@ -120,8 +132,8 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   (`EnrollmentViewModel`, `GatewayEnrollmentRepository`). One request id and idempotency key
   per attempt; a lost answer is resent with the same capture and key; the capture is dropped
   when the attempt ends. The gateway reserves the key before processing, so racing retries
-  never create two users. Needs a terminal registered with `canEnroll`; until the server
-  liveness model exists every enrollment is refused with `liveness_failed`.
+  never create two users. Needs a terminal registered with `canEnroll`; the enrollment carries
+  the wide view like an identification.
 - Unresolved sale (`PendingPaymentStore`, SharedPreferences file `pending_payment`): the
   attempt (request id, identification request id, amount, currency, creation time) is written
   before the sale is sent and cleared only after an approved or declined result is shown,
@@ -207,8 +219,9 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
   enrollment digest key, the same key for both channels.
 - `demo/bank-app/index.html` is a demo-only page served by the gateway at `/demo/bank`
   under the `demo` cargo feature, which does not compile in release.
-- Every enrollment is refused with `liveness` until a cleared server liveness model
-  exists; this is deliberate (fail closed).
+- Every bank-channel enrollment is refused with `liveness`: a bank photo has no wide view
+  from a live camera, so the server liveness check answers `UNCERTAIN` (fail closed; policy
+  is open question 31).
 - Operator attribution (D5): an optional (`bank.require_operator_id` makes it required)
   `X-Operator-Id` header is validated and appended to the reason of the bank audit events as
   `op=<id>`; the platform trusts the bank for its truth.

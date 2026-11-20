@@ -26,12 +26,13 @@ The check needs no lawyer: it is a reading of the primary source, recorded below
 
 ## Licence register
 
-| Model      | Purpose                               | Source                                                                          | Version                                  | SHA-256                                                            | Weights licence                                    | Status                                     |
-| ---------- | ------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------ |
-| YuNet      | face detection (terminal and server)  | OpenCV Zoo `face_detection_yunet`                                               | 2023mar                                  | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` | MIT                                                | cleared                                    |
-| SFace      | reference embedding, 128-dim (server) | OpenCV Zoo `face_recognition_sface`                                             | 2021dec                                  | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79` | Apache-2.0                                         | cleared with a caveat                      |
-| AuraFace   | reference embedding (alternative)     | Hugging Face `fal/AuraFace-v1`, `glintr100.onnx`                                | v1                                       | not recorded: download failed                                      | Apache-2.0 (model card)                            | candidate, not downloaded                  |
-| MiniFASNet | liveness (server)                     | GitHub `minivision-ai/Silent-Face-Anti-Spoofing`, `resources/anti_spoof_models` | weights of 2020-07-14 (commit `f679b7c`) | recorded in MVP step M2 with the ONNX conversion                   | Apache-2.0 (repository licence, weights inside it) | cleared (D-33), anti-spoofing weights only |
+| Model           | Purpose                               | Source                                                                                                                  | Version               | SHA-256                                                                                                                                            | Weights licence                                    | Status                    |
+| --------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------- |
+| YuNet           | face detection (terminal and server)  | OpenCV Zoo `face_detection_yunet`                                                                                       | 2023mar               | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`                                                                                 | MIT                                                | cleared                   |
+| SFace           | reference embedding, 128-dim (server) | OpenCV Zoo `face_recognition_sface`                                                                                     | 2021dec               | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`                                                                                 | Apache-2.0                                         | cleared with a caveat     |
+| AuraFace        | reference embedding (alternative)     | Hugging Face `fal/AuraFace-v1`, `glintr100.onnx`                                                                        | v1                    | not recorded: download failed                                                                                                                      | Apache-2.0 (model card)                            | candidate, not downloaded |
+| MiniFASNet V2   | liveness (server), box x2.7           | GitHub `minivision-ai/Silent-Face-Anti-Spoofing` at `b6d5f04`, `resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth` | weights of 2020-07-14 | `.pth` `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0`, ONNX `1cb86b65b7e204950a10a868049e1012c0892f6f908dc93587f29cf3b3794419` | Apache-2.0 (repository licence, weights inside it) | cleared (D-33)            |
+| MiniFASNet V1SE | liveness (server), box x4.0           | same repository, `resources/anti_spoof_models/4_0_0_80x80_MiniFASNetV1SE.pth`                                           | weights of 2020-07-14 | `.pth` `84ee1d37d96894d5e82de5a57df044ef80a58be2b218b5ed7cdfd875ec2f5990`, ONNX `0a4539e34fd8428967614df33657edbc8ffc0404049104a22dc7eb1589f378a9` | Apache-2.0 (repository licence, weights inside it) | cleared (D-33)            |
 
 Verified 2026-11-05 from the licence files and model cards named above; YuNet, SFace and
 MiniFASNet checked again on 2026-11-20 against the rule above.
@@ -64,6 +65,34 @@ MiniFASNet checked again on 2026-11-20 against the rule above.
   is Apache-2.0. The 261 MB weights could not be fetched (connection reset by the host
   on 2026-11-05), so no checksum or embedding dimension is recorded. Do not register it
   as usable before both are confirmed.
-- Until MVP step M2 wires MiniFASNet in, the worker keeps answering `UNCERTAIN`, which the
-  whole chain turns into a refusal.
+- **MiniFASNet checksums**: the `.pth` checksums we computed on 2026-11-20 equal the ones a
+  third party published in issue #147 of the authors' repository.
+
+## Converting MiniFASNet to ONNX
+
+The authors publish PyTorch weights, the worker runs ONNX. `models-storage/convert_to_onnx.py`
+fetches the two `.pth` files (SHA-256 checked), loads them as plain tensors
+(`weights_only`, so a weights file cannot run code), builds the networks from the reviewed
+copy in `minifasnet/architecture.py` (Apache-2.0, licence and changes in that folder),
+exports ONNX into `cache/` and checks each file against the SHA-256 under `conversions` in
+`models.json`. It also checks the logits of a fixed synthetic input against
+`services/biometric-worker/tests/fixtures/minifasnet_reference.json`; the worker's tests
+compare their own inference of the ONNX files with the same numbers.
+
+```text
+python -m venv out/venv-models
+out/venv-models/Scripts/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu
+out/venv-models/Scripts/python -m pip install -r models-storage/requirements-convert.txt
+out/venv-models/Scripts/python -I models-storage/convert_to_onnx.py
+```
+
+On Linux the interpreter is `out/venv-models/bin/python`. The exact packages matter: another
+PyTorch may write other bytes and fail the checksum. `--record` rewrites the checksums and the
+reference; use it only for an intended change and commit both files.
+
+Checked on 2026-11-20: two conversions in a row gave the same bytes; `tract` gives the same
+logits as PyTorch (difference below 0.001); the authors' three sample photos (two attacks, one
+live face) got the right verdicts end to end with YuNet. Not checked yet: the terminal's camera,
+attacks with our own phones and printouts, the threshold.
+
 - Excluded: InsightFace pretrained weights (non-commercial).
