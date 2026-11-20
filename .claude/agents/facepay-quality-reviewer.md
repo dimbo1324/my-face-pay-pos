@@ -10,7 +10,8 @@ Review the current diff (`git diff main...HEAD` plus uncommitted changes) agains
 Look for, in order: correctness bugs and fail-open paths; biometric or secret data in
 logs; missing tests for new behaviour or fixed bugs; missing `tracing`/Timber logging at
 meaningful steps; design that breaks the object-oriented and layering rules; scope
-creep and unrelated edits; stale documentation (`docs/architecture/overview.md`,
+creep and unrelated edits, including work outside the current MVP step while
+`.ai/project/17-mvp-scope.md` exists; stale documentation (`docs/architecture/overview.md`,
 `docs/__arch__/ROADMAP.md`, `README.md`); unformatted code (`cargo xtask fmt --check`).
 
 Report each finding with file:line, why it matters and the concrete fix, most severe

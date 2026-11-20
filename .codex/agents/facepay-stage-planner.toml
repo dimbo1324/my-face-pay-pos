@@ -17,5 +17,8 @@ Produce, for the requested stage or task:
 6. A `task-checklist.md` draft grouped into preparation / implementation /
    verification / completion.
 
+While `.ai/project/17-mvp-scope.md` exists, plan only the MVP steps of the ROADMAP: list
+anything outside the step as out of scope, and name frozen audit items you would touch.
+
 Keep it short and concrete. Name only files and commands that exist; verify them first.
 '''

@@ -8,9 +8,9 @@ holds face vectors. It is sold by a partner company under its own brand, interna
 so every component must be open source with a licence that allows closed commercial
 distribution.
 
-**Identification now; face payment is stage S10** (customer, 2026-11-06): demos show a
-full payment on the customer's processing stand over NATS. Always online; enrollment
-happens in the bank's channel, not at the till.
+**Current phase: MVP** (owner, 2026-11-20; `17-mvp-scope.md`): payment by face confirmed
+with a smile, on the owner's own server, with a bank simulator behind `payment-adapter`;
+the customer's processing joins later over ISO 8583 host to host. Always online.
 
 ## Architecture (owner decision 2026-11-05)
 
@@ -23,6 +23,7 @@ happens in the bank's channel, not at the till.
 - `services/identity-service` (Rust): enrollment, 1:N identification, thresholds,
   `matched` / `not_found` / `ambiguous`.
 - `services/audit-service` (Rust): audit trail of decisions; never stores raw biometrics.
+- `services/payment-adapter` (Rust): sale, void and status behind `PaymentProcessor`.
 - Qdrant: face vectors, one collection per model version. PostgreSQL: users, terminals,
   template metadata, audit. NATS + JetStream: every service-to-service call and event;
   JetStream KV for nonces and idempotency.

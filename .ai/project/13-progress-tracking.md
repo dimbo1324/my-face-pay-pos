@@ -21,8 +21,8 @@ project stands and where it is going — **from files, not from memory**.
 
 1. `git status --short --branch` and
    `git log -15 --date=iso-strict --pretty=format:"%h %cd %s"`.
-2. `docs/__arch__/ROADMAP.md`: a stage with a `**Статус.**` line is done; the first stage
-   without one is next.
+2. `docs/__arch__/ROADMAP.md`: during the MVP the next task is the first open step of its
+   MVP section; a stage's state is the word in the summary table, not its `**Статус.**` line.
 3. `docs/architecture/overview.md` — what exists in the code right now.
 4. `task-checklist.md` — the previous task, and whether it finished cleanly.
 5. `docs/__arch__/open-questions.md` — whether a decision changes the plan.

@@ -31,7 +31,10 @@ These rules hold in every task and override convenience.
 
 ## Third-party models
 
-- A model is usable only after its weights' licence is confirmed for closed commercial
-  use and recorded with source, version and SHA-256 in `models-storage/`.
+- A model is usable only when its author published the **weights** under an explicit
+  permissive licence (Apache-2.0, MIT, BSD) with no research-only or non-commercial
+  reservation; no licence, a non-commercial one, or any doubt means no (owner, 2026-11-20).
+  Fine-tune only on our own data. Record source, version, SHA-256 and licence in
+  `models-storage/README.md`.
 - Model files are never committed to git; they are fetched by a script that verifies the
   checksum.

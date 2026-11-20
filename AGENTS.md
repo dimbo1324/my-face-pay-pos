@@ -311,9 +311,9 @@ holds face vectors. It is sold by a partner company under its own brand, interna
 so every component must be open source with a licence that allows closed commercial
 distribution.
 
-**Identification now; face payment is stage S10** (customer, 2026-11-06): demos show a
-full payment on the customer's processing stand over NATS. Always online; enrollment
-happens in the bank's channel, not at the till.
+**Current phase: MVP** (owner, 2026-11-20; `17-mvp-scope.md`): payment by face confirmed
+with a smile, on the owner's own server, with a bank simulator behind `payment-adapter`;
+the customer's processing joins later over ISO 8583 host to host. Always online.
 
 ## Architecture (owner decision 2026-11-05)
 
@@ -326,6 +326,7 @@ happens in the bank's channel, not at the till.
 - `services/identity-service` (Rust): enrollment, 1:N identification, thresholds,
   `matched` / `not_found` / `ambiguous`.
 - `services/audit-service` (Rust): audit trail of decisions; never stores raw biometrics.
+- `services/payment-adapter` (Rust): sale, void and status behind `PaymentProcessor`.
 - Qdrant: face vectors, one collection per model version. PostgreSQL: users, terminals,
   template metadata, audit. NATS + JetStream: every service-to-service call and event;
   JetStream KV for nonces and idempotency.
@@ -368,64 +369,6 @@ Do not mix languages inside one file.
 `docs/__arch__/reference/` holds the original customer chat and the first specification
 draft: read-only history, superseded wherever later decisions differ. The full map of
 state documents is in the progress-tracking module.
-
----
-
-<!-- module: .ai/project/11-commands.md -->
-
-# Project Commands and Quality Gates
-
-All commands run from the repository root (Windows: PowerShell or Git Bash).
-
-## The xtask runner — the one door
-
-```text
-cargo xtask gate            full quality gate — mandatory before merging to main
-cargo xtask gate --quick    quick gate — what the pre-push hook runs
-cargo xtask fmt             format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON
-cargo xtask fmt --check     verify formatting without writing
-cargo xtask lint            clippy, buf lint, ktlint, Android lint
-cargo xtask test            Rust tests (nextest) and Android unit tests
-cargo xtask deny            cargo-deny: advisories, licences, bans, sources
-cargo xtask sync-agents     regenerate AGENTS.md and .codex/ from .ai/ and .claude/
-cargo xtask install-hooks   once per clone: format on commit, message check, gate on push
-cargo xtask doctor          read-only toolchain diagnostics
-cargo xtask android-logs    copy the app's on-device logs into out/logs/android/
-cargo xtask device-report   collect a terminal's passport through adb (stage S2)
-cargo xtask db-migrate      apply db/migrations (--revert undoes the last one)
-```
-
-Prefer these over hand-assembled command sequences. Every invocation leaves a transcript
-in `out/logs/xtask/` and the gate leaves `out/reports/gate-latest.json`.
-
-## Formatting
-
-- Never run bare `cargo fmt`: the vertical layout options are unstable and run on the
-  pinned nightly named in `xtask/src/toolchain.rs`. `cargo xtask fmt` does it right.
-- Rust formatting is rustfmt plus an item-spacing pass (exactly one blank line between
-  items); Kotlin is ktlint (`ktlint_official`); Protobuf is `buf format`; config and
-  documentation files are dprint.
-- The pre-commit hook formats staged files; a partially staged file is skipped and
-  named. The pre-push hook refuses an unformatted or lint-failing push.
-
-## Gate policy
-
-- The full gate must be green before merging into `main`; the quick gate is the minimum
-  for any push. Documentation- and configuration-only changes still run it.
-- `sync-agents --check` is part of the gate: drift between `AGENTS.md`/`.codex/` and
-  their sources breaks the build on purpose.
-- A missing optional formatter (`buf`, `dprint`) is a warning locally and an error in CI.
-- CI (`.github/workflows/ci.yml`) runs the same xtask commands. A red CI run is read
-  through the uploaded `out/` artifact before guessing.
-
-## Assistant workspaces — source and mirrors
-
-- `.ai/universal/*.md`, `.ai/project/*.md` → generated `AGENTS.md`.
-- `.claude/agents/*.md` → generated `.codex/agents/*.toml`.
-- `.claude/skills/<name>/SKILL.md` → generated `.codex/skills/<name>/SKILL.md`.
-- Edit only the sources, then run `cargo xtask sync-agents` and commit both sides.
-
-Detailed per-layer commands and platform notes: `16-command-reference.md`.
 
 ---
 
@@ -524,8 +467,8 @@ project stands and where it is going — **from files, not from memory**.
 
 1. `git status --short --branch` and
    `git log -15 --date=iso-strict --pretty=format:"%h %cd %s"`.
-2. `docs/__arch__/ROADMAP.md`: a stage with a `**Статус.**` line is done; the first stage
-   without one is next.
+2. `docs/__arch__/ROADMAP.md`: during the MVP the next task is the first open step of its
+   MVP section; a stage's state is the word in the summary table, not its `**Статус.**` line.
 3. `docs/architecture/overview.md` — what exists in the code right now.
 4. `task-checklist.md` — the previous task, and whether it finished cleanly.
 5. `docs/__arch__/open-questions.md` — whether a decision changes the plan.
@@ -599,10 +542,50 @@ These rules hold in every task and override convenience.
 
 ## Third-party models
 
-- A model is usable only after its weights' licence is confirmed for closed commercial
-  use and recorded with source, version and SHA-256 in `models-storage/`.
+- A model is usable only when its author published the **weights** under an explicit
+  permissive licence (Apache-2.0, MIT, BSD) with no research-only or non-commercial
+  reservation; no licence, a non-commercial one, or any doubt means no (owner, 2026-11-20).
+  Fine-tune only on our own data. Record source, version, SHA-256 and licence in
+  `models-storage/README.md`.
 - Model files are never committed to git; they are fetched by a script that verifies the
   checksum.
+
+---
+
+<!-- module: .ai/project/17-mvp-scope.md -->
+
+# MVP Scope and Working Mode
+
+Owner decision 2026-11-20 (D-29…D-37 in `docs/__arch__/open-questions.md`). It holds until
+the owner declares the MVP finished; then this module is deleted.
+
+## Goal
+
+A working, fast demo on fully open-source components, deployed on the owner's own server,
+for the owner's investors and bank sponsors: enroll on the terminal, identify, confirm the
+payment with a smile, refuse a photo on a phone screen. A bank simulator imitates the money;
+everything before the bank is real.
+
+## Scope
+
+- Work only on the steps of the MVP section of `docs/__arch__/ROADMAP.md`, one at a time,
+  in order. Its stop criteria define done for the whole MVP.
+- Keep the architecture as it is (services, NATS, PostgreSQL, Qdrant, mTLS). Do not rewrite
+  it or extend it beyond what a step needs.
+- Audit items (`Г-xx`) and findings not listed in a step are frozen: record what you notice
+  in the step report, do not fix it.
+- Fail closed in the demo too: no pass-through liveness, no mock success. The smile is
+  mandatory by default; only a debug-build setting turns it off.
+- The bank simulator is the MVP processor. ISO 8583 host to host replaces it later behind
+  the same `PaymentProcessor` trait; keep the "ISO 8583 later" notes at that seam true.
+
+## Working mode (overrides the checklist and progress-tracking modules where they differ)
+
+- The full `cargo xtask gate` before every merge into `main` stays mandatory.
+- One branch per MVP step. The checklist is written before and filled after, as always.
+- State documents (ROADMAP, overview, open questions) are updated when a step closes, not
+  after every slice.
+- The report after a step is short: what was done, what was checked, what was not, risks.
 
 ---
 
@@ -631,6 +614,12 @@ Never weaken a rule to make a task easier — propose changes instead; autonomou
 File: `.ai/universal/09-time-and-timestamps.md`
 
 Read and report every date at full precision — hours, minutes, seconds, zone. For git use `--date=iso-strict` (`git log --pretty=format:"%h %cd %s"`); `--oneline`, `--date=short` and "2 days ago" never answer *when*.
+
+## Project Commands and Quality Gates
+
+File: `.ai/project/11-commands.md`
+
+Every routine job goes through `cargo xtask …` (gate, fmt, lint, test, deny, sync-agents, pki, db-migrate, backup); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `.ai/` and `.claude/` sources, then `cargo xtask sync-agents`.
 
 ## Logging and Observability
 

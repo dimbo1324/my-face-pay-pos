@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-20
+
+- New project module `17-mvp-scope.md`: the MVP goal, work only on the MVP steps of the
+  ROADMAP, frozen audit items, fail-closed in the demo, the simulator as the MVP processor
+  with ISO 8583 later, and a lighter working mode (state documents updated when a step
+  closes, short reports; the full gate before merge stays). Why: the project kept growing
+  past what the investor demo needs. Decided by: owner (D-29…D-35).
+- `11-commands.md` moved to the extended tier to make room in `AGENTS.md`, and its command
+  list gained `pki`, `backup`, `restore`, `audit-verify`, `audit-export`. Why: `AGENTS.md`
+  had 8 bytes left of its budget (audit item Г-39). Decided by: owner (D-36).
+- `15-biometric-security.md`: the model licence rule — explicit permissive licence on the
+  weights, no doubt, fine-tuning only on our own data — replaces "confirmed for closed
+  commercial use", which had no criterion and led to "ask a lawyer". Decided by: owner, the
+  customer wants open source without lawyers (D-32).
+- `10-project-map.md` names the MVP phase and `payment-adapter`; `13-progress-tracking.md`
+  no longer says a `**Статус.**` line means a stage is done (it is also on partial stages).
+  Why: both were false (Г-39). Decided by: executor, factual correction.
+- Agents `facepay-stage-planner` and `facepay-quality-reviewer` check the MVP scope.
+
 ## 2026-11-16
 
 - Command reference: on Windows `cargo xtask` now sets the JVM socket-directory workaround for

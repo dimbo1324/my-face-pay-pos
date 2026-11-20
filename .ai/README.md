@@ -9,7 +9,8 @@ Gemini CLI, Cursor, GitHub Copilot, and any future agent) working in this reposi
 .ai/universal/*.md   Portable rules, valid for any project. No project names, paths or
                      stack specifics.
 .ai/project/*.md     Rules specific to FacePay POS: map, commands, engineering rules,
-                     progress tracking, logging, biometric security, command reference.
+                     progress tracking, logging, biometric security, command reference,
+                     MVP scope (temporary, until the owner closes the MVP).
 CLAUDE.md            Claude Code entry point. Imports every module with @path syntax.
 AGENTS.md            Entry point for Codex, Gemini (through GEMINI.md), Cursor, Copilot.
                      GENERATED from the modules. Never edit by hand.

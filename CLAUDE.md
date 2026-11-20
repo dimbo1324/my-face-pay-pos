@@ -38,6 +38,7 @@ hand-assembled commands. Run `cargo xtask gate` before declaring a task done.
 - @.ai/project/14-logging.md
 - @.ai/project/15-biometric-security.md
 - @.ai/project/16-command-reference.md
+- @.ai/project/17-mvp-scope.md
 
 ## Claude Code workspace
 

@@ -1,5 +1,9 @@
 # Project Commands and Quality Gates
 
+<!-- tier: extended -->
+
+> **Essence.** Every routine job goes through `cargo xtask …` (gate, fmt, lint, test, deny, sync-agents, pki, db-migrate, backup); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `.ai/` and `.claude/` sources, then `cargo xtask sync-agents`.
+
 All commands run from the repository root (Windows: PowerShell or Git Bash).
 
 ## The xtask runner — the one door
@@ -18,6 +22,11 @@ cargo xtask doctor          read-only toolchain diagnostics
 cargo xtask android-logs    copy the app's on-device logs into out/logs/android/
 cargo xtask device-report   collect a terminal's passport through adb (stage S2)
 cargo xtask db-migrate      apply db/migrations (--revert undoes the last one)
+cargo xtask pki             dev PKI: CAs, server and terminal certificates, pins
+cargo xtask backup          encrypted PostgreSQL and Qdrant backup
+cargo xtask restore         restore a backup and re-apply later erasures
+cargo xtask audit-verify    verify the hash chain of the audit rows
+cargo xtask audit-export    export audit segments
 ```
 
 Prefer these over hand-assembled command sequences. Every invocation leaves a transcript
