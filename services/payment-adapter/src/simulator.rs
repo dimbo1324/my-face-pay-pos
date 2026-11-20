@@ -1,10 +1,14 @@
-//! A processor for demos that answers from the amount alone. It is compiled only with the
-//! `simulator` feature and only in debug builds, and every reference it hands out starts
+//! A processor for demos that behaves like a bank with test accounts. It is compiled only with
+//! the `simulator` feature and only in debug builds, and every reference it hands out starts
 //! with [`SIMULATED_PREFIX`], so a simulated payment cannot pass for a real one.
 //!
-//! Minor units ending in 51 are declined for insufficient funds, ending in 77 for an
-//! exceeded limit; ending in 99 the processor "does not answer" (the sale is recorded on
-//! its side and only a status query reveals it); anything else is approved.
+//! Every payer has one demo account per currency, opened with the configured balance on the
+//! first sale. A sale debits the account or is declined for insufficient funds; the payment id
+//! is the idempotency key, so a repeated sale gets the recorded answer and never debits twice;
+//! a void credits the amount back once. Two demo switches stay for scripted scenes: minor
+//! units ending in 77 are declined for an exceeded limit, ending in 99 the sale is debited but
+//! "not answered", so only a status query reveals it. The ledger lives in memory and is lost on
+//! restart; the `payments` table keeps the adapter's own record of every payment.
 //!
 //! It is the processor of the MVP demo (decision D-30) until the customer's processing is
 //! reached over ISO 8583 host to host (D-22) by its own implementation of the trait.
@@ -12,57 +16,215 @@
 use crate::PaymentProcessor;
 use crate::SaleOrder;
 use crate::SaleVerdict;
+use crate::SimulatorConfig;
 use crate::StatusQuery;
 use crate::StatusVerdict;
 use crate::VoidOrder;
 use crate::VoidVerdict;
 use async_trait::async_trait;
+use facepay_store::Currency;
 use facepay_store::PaymentReason;
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use uuid::Uuid;
 
 pub const SIMULATED_PREFIX: &str = "SIMULATED:";
 
+/// Operations the journal keeps; older ones are dropped.
+const JOURNAL_LENGTH: usize = 1_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ledger {
+enum State {
     Approved,
     Declined(PaymentReason),
     Voided,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy)]
+struct Payment {
+    payer: Uuid,
+    currency: Currency,
+    amount_minor: i64,
+    state: State,
+    /// The demo switch that holds back the answer of an approved sale.
+    unanswered: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Account {
+    uyu_minor: i64,
+    usd_minor: i64,
+}
+
+impl Account {
+    fn balance(
+        &mut self,
+        currency: Currency,
+    ) -> &mut i64 {
+        match currency {
+            Currency::Uyu => &mut self.uyu_minor,
+            Currency::Usd => &mut self.usd_minor,
+        }
+    }
+}
+
+/// What the simulated bank did, as its journal records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Sale,
+    Decline(PaymentReason),
+    Void,
+}
+
+/// One line of the journal: the operation, its payment and the balance it left behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JournalEntry {
+    pub payment_id: Uuid,
+    pub operation: Operation,
+    pub currency: Currency,
+    pub amount_minor: i64,
+    pub balance_after_minor: i64,
+}
+
+#[derive(Debug)]
+struct Bank {
+    payments: HashMap<Uuid, Payment>,
+    accounts: HashMap<Uuid, Account>,
+    journal: VecDeque<JournalEntry>,
+}
+
+#[derive(Debug)]
 pub struct SimulatedProcessor {
-    ledger: Mutex<HashMap<Uuid, Ledger>>,
+    opening: SimulatorConfig,
+    bank: Mutex<Bank>,
 }
 
 impl SimulatedProcessor {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(opening: SimulatorConfig) -> Self {
+        Self {
+            opening,
+            bank: Mutex::new(Bank {
+                payments: HashMap::new(),
+                accounts: HashMap::new(),
+                journal: VecDeque::new(),
+            }),
+        }
     }
 
     fn reference(payment_id: Uuid) -> String {
         format!("{SIMULATED_PREFIX}{payment_id}")
     }
 
-    fn record(
+    /// The last operations, oldest first.
+    pub fn journal(&self) -> Vec<JournalEntry> {
+        self.bank
+            .lock()
+            .map(|bank| bank.journal.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// The balance of a payer's demo account; the opening balance before the first sale.
+    pub fn balance(
         &self,
-        payment_id: Uuid,
-        entry: Ledger,
-    ) {
-        if let Ok(mut ledger) = self.ledger.lock() {
-            ledger.insert(payment_id, entry);
+        payer: Uuid,
+        currency: Currency,
+    ) -> Option<i64> {
+        let bank = self.bank.lock().ok()?;
+        let mut account = bank
+            .accounts
+            .get(&payer)
+            .copied()
+            .unwrap_or_else(|| self.opened());
+
+        Some(*account.balance(currency))
+    }
+
+    fn opened(&self) -> Account {
+        Account {
+            uyu_minor: self.opening.opening_balance_uyu_minor,
+            usd_minor: self.opening.opening_balance_usd_minor,
         }
     }
 
-    fn entry(
-        &self,
+    fn verdict(
         payment_id: Uuid,
-    ) -> Option<Ledger> {
-        self.ledger
-            .lock()
-            .ok()
-            .and_then(|ledger| ledger.get(&payment_id).copied())
+        payment: &Payment,
+    ) -> SaleVerdict {
+        match payment.state {
+            State::Approved if payment.unanswered => SaleVerdict::Unknown,
+            State::Approved | State::Voided => SaleVerdict::Approved {
+                processor_reference: Self::reference(payment_id),
+            },
+            State::Declined(reason) => SaleVerdict::Declined {
+                reason,
+                processor_reference: Some(Self::reference(payment_id)),
+            },
+        }
+    }
+
+    fn write(
+        bank: &mut Bank,
+        entry: JournalEntry,
+    ) {
+        tracing::info!(
+            payment_id = %entry.payment_id,
+            operation = ?entry.operation,
+            currency = ?entry.currency,
+            amount_minor = entry.amount_minor,
+            balance_after_minor = entry.balance_after_minor,
+            "simulated bank operation"
+        );
+
+        if bank.journal.len() == JOURNAL_LENGTH {
+            bank.journal.pop_front();
+        }
+
+        bank.journal.push_back(entry);
+    }
+
+    fn settle(
+        &self,
+        bank: &mut Bank,
+        order: &SaleOrder,
+    ) -> Payment {
+        let opened = self.opened();
+        let account = bank.accounts.entry(order.user_id).or_insert(opened);
+        let balance = account.balance(order.currency);
+        let mut payment = Payment {
+            payer: order.user_id,
+            currency: order.currency,
+            amount_minor: order.amount_minor,
+            state: State::Approved,
+            unanswered: order.amount_minor % 100 == 99,
+        };
+        let operation = if order.amount_minor % 100 == 77 {
+            payment.state = State::Declined(PaymentReason::LimitExceeded);
+
+            Operation::Decline(PaymentReason::LimitExceeded)
+        } else if *balance < order.amount_minor {
+            payment.state = State::Declined(PaymentReason::InsufficientFunds);
+
+            Operation::Decline(PaymentReason::InsufficientFunds)
+        } else {
+            *balance -= order.amount_minor;
+
+            Operation::Sale
+        };
+        let balance_after_minor = *balance;
+
+        Self::write(
+            bank,
+            JournalEntry {
+                payment_id: order.payment_id,
+                operation,
+                currency: order.currency,
+                amount_minor: order.amount_minor,
+                balance_after_minor,
+            },
+        );
+
+        payment
     }
 }
 
@@ -73,44 +235,23 @@ impl PaymentProcessor for SimulatedProcessor {
         &self,
         order: &SaleOrder,
     ) -> SaleVerdict {
-        let reference = Self::reference(order.payment_id);
-
         tracing::warn!("simulated processor in use: no money moves");
 
-        match order.amount_minor % 100 {
-            51 => {
-                let reason = PaymentReason::InsufficientFunds;
+        let Ok(mut bank) = self.bank.lock() else {
+            tracing::error!("the simulated ledger is unusable; the sale is unknown");
 
-                self.record(order.payment_id, Ledger::Declined(reason));
+            return SaleVerdict::Unknown;
+        };
 
-                SaleVerdict::Declined {
-                    reason,
-                    processor_reference: Some(reference),
-                }
-            }
-            77 => {
-                let reason = PaymentReason::LimitExceeded;
-
-                self.record(order.payment_id, Ledger::Declined(reason));
-
-                SaleVerdict::Declined {
-                    reason,
-                    processor_reference: Some(reference),
-                }
-            }
-            99 => {
-                self.record(order.payment_id, Ledger::Approved);
-
-                SaleVerdict::Unknown
-            }
-            _ => {
-                self.record(order.payment_id, Ledger::Approved);
-
-                SaleVerdict::Approved {
-                    processor_reference: reference,
-                }
-            }
+        if let Some(recorded) = bank.payments.get(&order.payment_id) {
+            return Self::verdict(order.payment_id, recorded);
         }
+
+        let payment = self.settle(&mut bank, order);
+
+        bank.payments.insert(order.payment_id, payment);
+
+        Self::verdict(order.payment_id, &payment)
     }
 
     #[tracing::instrument(skip_all, fields(payment_id = %order.payment_id))]
@@ -118,23 +259,52 @@ impl PaymentProcessor for SimulatedProcessor {
         &self,
         order: &VoidOrder,
     ) -> VoidVerdict {
-        match self.entry(order.payment_id) {
-            Some(Ledger::Approved | Ledger::Voided) => {
-                self.record(order.payment_id, Ledger::Voided);
+        let Ok(mut bank) = self.bank.lock() else {
+            tracing::error!("the simulated ledger is unusable; the void is unknown");
 
-                VoidVerdict::Voided
-            }
-            Some(Ledger::Declined(_)) => VoidVerdict::Refused,
-            None if order
+            return VoidVerdict::Unknown;
+        };
+        let Some(mut payment) = bank.payments.get(&order.payment_id).copied() else {
+            // A reference this simulator handed out before a restart: its ledger is gone, the
+            // void is accepted so the demo can go on.
+            return if order
                 .processor_reference
                 .as_deref()
-                .is_some_and(|reference| reference.starts_with(SIMULATED_PREFIX)) =>
+                .is_some_and(|reference| reference.starts_with(SIMULATED_PREFIX))
             {
-                self.record(order.payment_id, Ledger::Voided);
+                VoidVerdict::Voided
+            } else {
+                VoidVerdict::Unknown
+            };
+        };
+
+        match payment.state {
+            State::Voided => VoidVerdict::Voided,
+            State::Declined(_) => VoidVerdict::Refused,
+            State::Approved => {
+                let opened = self.opened();
+                let account = bank.accounts.entry(payment.payer).or_insert(opened);
+                let balance = account.balance(payment.currency);
+
+                *balance += payment.amount_minor;
+
+                let balance_after_minor = *balance;
+
+                payment.state = State::Voided;
+                bank.payments.insert(order.payment_id, payment);
+                Self::write(
+                    &mut bank,
+                    JournalEntry {
+                        payment_id: order.payment_id,
+                        operation: Operation::Void,
+                        currency: payment.currency,
+                        amount_minor: payment.amount_minor,
+                        balance_after_minor,
+                    },
+                );
 
                 VoidVerdict::Voided
             }
-            None => VoidVerdict::Unknown,
         }
     }
 
@@ -143,13 +313,233 @@ impl PaymentProcessor for SimulatedProcessor {
         &self,
         query: &StatusQuery,
     ) -> StatusVerdict {
-        match self.entry(query.payment_id) {
-            Some(Ledger::Approved) => StatusVerdict::Approved {
+        let Ok(bank) = self.bank.lock() else {
+            tracing::error!("the simulated ledger is unusable; the status is unknown");
+
+            return StatusVerdict::Unknown;
+        };
+
+        match bank
+            .payments
+            .get(&query.payment_id)
+            .map(|payment| payment.state)
+        {
+            Some(State::Approved) => StatusVerdict::Approved {
                 processor_reference: Self::reference(query.payment_id),
             },
-            Some(Ledger::Declined(reason)) => StatusVerdict::Declined { reason },
-            Some(Ledger::Voided) => StatusVerdict::Voided,
+            Some(State::Declined(reason)) => StatusVerdict::Declined { reason },
+            Some(State::Voided) => StatusVerdict::Voided,
             None => StatusVerdict::NotFound,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAYER: Uuid = Uuid::from_u128(0x1f9c_2b7a_4d5e_4f60_8a71_92b3_c4d5_e6f7);
+
+    fn bank() -> SimulatedProcessor {
+        SimulatedProcessor::new(SimulatorConfig {
+            opening_balance_uyu_minor: 10_000,
+            opening_balance_usd_minor: 500,
+        })
+    }
+
+    fn sale(
+        payment: u128,
+        amount_minor: i64,
+        currency: Currency,
+    ) -> SaleOrder {
+        SaleOrder {
+            payment_id: Uuid::from_u128(payment),
+            tenant_id: Uuid::from_u128(1),
+            terminal_id: Uuid::from_u128(2),
+            user_id: PAYER,
+            amount_minor,
+            currency,
+            merchant_reference: None,
+            trace: None,
+        }
+    }
+
+    fn void(payment: u128) -> VoidOrder {
+        VoidOrder {
+            payment_id: Uuid::from_u128(payment),
+            processor_reference: None,
+        }
+    }
+
+    fn status(payment: u128) -> StatusQuery {
+        StatusQuery {
+            payment_id: Uuid::from_u128(payment),
+            processor_reference: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sale_within_the_balance_is_approved_and_debited() {
+        let bank = bank();
+
+        assert!(matches!(
+            bank.sale(&sale(10, 4_000, Currency::Uyu)).await,
+            SaleVerdict::Approved { processor_reference } if processor_reference.starts_with(SIMULATED_PREFIX)
+        ));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(6_000));
+        assert_eq!(bank.balance(PAYER, Currency::Usd), Some(500));
+    }
+
+    #[tokio::test]
+    async fn a_sale_above_the_balance_is_declined_and_debits_nothing() {
+        let bank = bank();
+
+        bank.sale(&sale(10, 8_000, Currency::Uyu)).await;
+
+        assert!(matches!(
+            bank.sale(&sale(11, 3_000, Currency::Uyu)).await,
+            SaleVerdict::Declined {
+                reason: PaymentReason::InsufficientFunds,
+                ..
+            }
+        ));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(2_000));
+    }
+
+    #[tokio::test]
+    async fn a_repeated_sale_gets_the_same_answer_and_never_debits_twice() {
+        let bank = bank();
+        let first = bank.sale(&sale(10, 4_000, Currency::Uyu)).await;
+        let again = bank.sale(&sale(10, 4_000, Currency::Uyu)).await;
+
+        assert_eq!(first, again);
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(6_000));
+        assert_eq!(bank.journal().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_void_credits_the_amount_back_once() {
+        let bank = bank();
+
+        bank.sale(&sale(10, 4_000, Currency::Uyu)).await;
+
+        assert_eq!(bank.void(&void(10)).await, VoidVerdict::Voided);
+        assert_eq!(bank.void(&void(10)).await, VoidVerdict::Voided);
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(10_000));
+        assert_eq!(bank.status(&status(10)).await, StatusVerdict::Voided);
+    }
+
+    #[tokio::test]
+    async fn a_declined_sale_cannot_be_voided_and_an_unknown_one_is_unknown() {
+        let bank = bank();
+
+        bank.sale(&sale(10, 20_000, Currency::Uyu)).await;
+
+        assert_eq!(bank.void(&void(10)).await, VoidVerdict::Refused);
+        assert_eq!(bank.void(&void(99)).await, VoidVerdict::Unknown);
+        assert_eq!(
+            bank.void(&VoidOrder {
+                payment_id: Uuid::from_u128(98),
+                processor_reference: Some(format!("{SIMULATED_PREFIX}before-a-restart")),
+            })
+            .await,
+            VoidVerdict::Voided
+        );
+    }
+
+    #[tokio::test]
+    async fn status_follows_the_ledger() {
+        let bank = bank();
+
+        bank.sale(&sale(10, 1_000, Currency::Uyu)).await;
+        bank.sale(&sale(11, 90_000, Currency::Uyu)).await;
+
+        assert!(matches!(
+            bank.status(&status(10)).await,
+            StatusVerdict::Approved { .. }
+        ));
+        assert_eq!(
+            bank.status(&status(11)).await,
+            StatusVerdict::Declined {
+                reason: PaymentReason::InsufficientFunds
+            }
+        );
+        assert_eq!(bank.status(&status(12)).await, StatusVerdict::NotFound);
+    }
+
+    #[tokio::test]
+    async fn the_demo_switches_decline_for_a_limit_and_hold_back_an_answer() {
+        let bank = bank();
+
+        assert!(matches!(
+            bank.sale(&sale(10, 177, Currency::Uyu)).await,
+            SaleVerdict::Declined {
+                reason: PaymentReason::LimitExceeded,
+                ..
+            }
+        ));
+        assert_eq!(
+            bank.sale(&sale(11, 199, Currency::Uyu)).await,
+            SaleVerdict::Unknown
+        );
+        assert_eq!(
+            bank.sale(&sale(11, 199, Currency::Uyu)).await,
+            SaleVerdict::Unknown
+        );
+        assert!(matches!(
+            bank.status(&status(11)).await,
+            StatusVerdict::Approved { .. }
+        ));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(9_801));
+    }
+
+    #[tokio::test]
+    async fn currencies_and_payers_have_their_own_accounts() {
+        let bank = bank();
+        let mut other = sale(11, 300, Currency::Uyu);
+
+        other.user_id = Uuid::from_u128(7);
+        bank.sale(&sale(10, 400, Currency::Usd)).await;
+        bank.sale(&other).await;
+
+        assert_eq!(bank.balance(PAYER, Currency::Usd), Some(100));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(10_000));
+        assert_eq!(bank.balance(Uuid::from_u128(7), Currency::Uyu), Some(9_700));
+    }
+
+    #[tokio::test]
+    async fn the_journal_records_every_operation_with_the_balance_after_it() {
+        let bank = bank();
+
+        bank.sale(&sale(10, 4_000, Currency::Uyu)).await;
+        bank.sale(&sale(11, 9_000, Currency::Uyu)).await;
+        bank.void(&void(10)).await;
+
+        let journal = bank.journal();
+
+        assert_eq!(
+            journal
+                .iter()
+                .map(|entry| (entry.operation, entry.balance_after_minor))
+                .collect::<Vec<_>>(),
+            vec![
+                (Operation::Sale, 6_000),
+                (Operation::Decline(PaymentReason::InsufficientFunds), 6_000),
+                (Operation::Void, 10_000),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_negative_opening_balance_is_refused() {
+        assert_eq!(SimulatorConfig::default().validate(), Ok(()));
+        assert_eq!(
+            SimulatorConfig {
+                opening_balance_uyu_minor: -1,
+                ..SimulatorConfig::default()
+            }
+            .validate(),
+            Err(crate::ConfigError::BadSimulator)
+        );
     }
 }

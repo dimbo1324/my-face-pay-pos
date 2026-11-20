@@ -33,6 +33,7 @@ pub use config::ConfigError;
 pub use config::ProcessorMode;
 pub use config::ReconcilerConfig;
 pub use config::ServiceConfig;
+pub use config::SimulatorConfig;
 pub use engine::PaymentEngine;
 use facepay_messaging::Handler;
 use facepay_messaging::Transport;
@@ -90,9 +91,10 @@ impl ServiceConfig {
             }
             #[cfg(feature = "simulator")]
             ProcessorMode::Simulator => {
+                self.simulator.validate()?;
                 tracing::warn!("SIMULATED payments: no money moves and no bank is asked");
 
-                Ok(Arc::new(SimulatedProcessor::new()))
+                Ok(Arc::new(SimulatedProcessor::new(self.simulator)))
             }
             #[cfg(not(feature = "simulator"))]
             ProcessorMode::Simulator => Err(ConfigError::SimulatorNotCompiled),

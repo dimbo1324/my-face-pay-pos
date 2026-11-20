@@ -26,6 +26,41 @@ pub struct ServiceConfig {
     /// Off unless enabled explicitly.
     #[serde(default)]
     pub reconciler: ReconcilerConfig,
+    /// The demo accounts of the simulator (`FACEPAY_PAYMENT_ADAPTER__SIMULATOR__*`); read only
+    /// when `processor_mode` is `simulator`.
+    #[serde(default)]
+    pub simulator: SimulatorConfig,
+}
+
+/// The balance every payer's demo account opens with, per currency, in minor units. Demo
+/// money only: the simulator exists in debug builds and moves nothing.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SimulatorConfig {
+    pub opening_balance_uyu_minor: i64,
+    pub opening_balance_usd_minor: i64,
+}
+
+impl Default for SimulatorConfig {
+    /// 50 000,00 pesos and 1 000,00 dollars: enough for a demo, small enough that a large sale
+    /// shows a decline for insufficient funds.
+    fn default() -> Self {
+        Self {
+            opening_balance_uyu_minor: 5_000_000,
+            opening_balance_usd_minor: 100_000,
+        }
+    }
+}
+
+impl SimulatorConfig {
+    /// A negative opening balance would make every sale a decline.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.opening_balance_uyu_minor < 0 || self.opening_balance_usd_minor < 0 {
+            return Err(ConfigError::BadSimulator);
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -34,8 +69,8 @@ pub enum ProcessorMode {
     /// A processing stand over NATS with a placeholder JSON format. The customer's
     /// ISO 8583 host-to-host processing (D-22) will be a mode of its own.
     Bank,
-    /// Answers from the amount alone; exists only in debug builds with the `simulator`
-    /// feature. The processor of the MVP demo.
+    /// Demo accounts with a balance per payer and currency; exists only in debug builds with
+    /// the `simulator` feature. The processor of the MVP demo.
     Simulator,
 }
 
@@ -181,6 +216,9 @@ pub enum ConfigError {
 
     #[error("reconciler setting `{0}` is out of range")]
     BadReconciler(&'static str),
+
+    #[error("a simulator opening balance must not be negative")]
+    BadSimulator,
 
     #[error(
         "reconciler grace_secs ({grace_secs} s) must exceed the slowest bank timeout plus          the gateway payment timeout ({required_ms} ms)"
