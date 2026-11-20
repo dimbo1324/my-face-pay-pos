@@ -74,6 +74,33 @@ class PaymentViewModelTest {
     private fun completed() = PipelineResult.Completed(testCapture())
 
     @Test
+    fun `the camera frame is given back before the identification goes out`() =
+        runTest(main.dispatcher) {
+            val image = frame()
+            var closedWhenAsked: Boolean? = null
+            val observing =
+                object : com.company.pos.data.repository.IdentificationRepository {
+                    override suspend fun identify(
+                        capture: com.company.pos.domain.FaceCapture,
+                        requestId: String,
+                    ): com.company.pos.domain.IdentificationOutcome {
+                        closedWhenAsked = runCatching { verify(exactly = 1) { image.close() } }.isSuccess
+
+                        return RecordingRepository.approved()
+                    }
+                }
+            val model = PaymentViewModel(processor, observing, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+
+            model.begin(amount, mirrored = false)
+            processor.enqueue(completed())
+            model.onFrame(image)
+            advanceUntilIdle()
+
+            assertEquals(true, closedWhenAsked)
+            verify(exactly = 1) { image.close() }
+        }
+
+    @Test
     fun `frames before the checkout begins are closed and ignored`() =
         runTest(main.dispatcher) {
             val image = frame()

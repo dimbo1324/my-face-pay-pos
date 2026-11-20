@@ -42,11 +42,24 @@ class GatewayIdentificationRepository(
         requestId: String,
     ): IdentificationOutcome =
         withContext(dispatcher) {
-            Timber.i("identify started: request=%s crop_bytes=%d", requestId, capture.rgb.size)
+            Timber.i(
+                "identify started: request=%s crop_bytes=%d context_bytes=%d",
+                requestId,
+                capture.rgb.size,
+                capture.context?.jpeg?.size ?: 0,
+            )
 
+            val started =
+                kotlin.time.TimeSource.Monotonic
+                    .markNow()
             val outcome = send(capture, requestId)
 
-            Timber.i("identify finished: request=%s outcome=%s", requestId, outcome.describe())
+            Timber.i(
+                "identify finished: request=%s outcome=%s elapsed_ms=%d",
+                requestId,
+                outcome.describe(),
+                started.elapsedNow().inWholeMilliseconds,
+            )
 
             outcome
         }

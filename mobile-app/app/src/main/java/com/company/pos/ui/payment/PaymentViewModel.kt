@@ -227,7 +227,16 @@ class PaymentViewModel(
 
         viewModelScope.launch {
             try {
-                handle(processor.processFrame(image), mine)
+                // The camera buffer goes back as soon as the frame is read, not after the network
+                // calls a completed capture leads to: those take hundreds of milliseconds.
+                val result =
+                    try {
+                        processor.processFrame(image)
+                    } finally {
+                        image.close()
+                    }
+
+                handle(result, mine)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: RuntimeException) {
@@ -238,7 +247,6 @@ class PaymentViewModel(
                 }
             } finally {
                 inFlight.set(false)
-                image.close()
             }
         }
     }

@@ -28,7 +28,7 @@ class BestShotSelector(
     private val minSharpnessThreshold: Float = 50f,
     private val minFaceAreaRatio: Float = 0.08f,
     private val maxFaceAreaRatio: Float = 0.65f,
-    private val candidateWindowMs: Long = 1_200L,
+    private val policy: BestShotPolicy = BestShotPolicy(),
 ) {
     private val candidates = mutableListOf<BestShotCandidate>()
     private var windowStartTime = 0L
@@ -103,8 +103,8 @@ class BestShotSelector(
 
         candidates.add(candidate)
 
-        // Return best shot if window time expired or top score achieved
-        if (currentTime - windowStartTime >= candidateWindowMs) {
+        // Return the best shot at once for a good face, otherwise when the window has passed
+        if (policy.shouldSend(quality.isCentered, face.score, currentTime - windowStartTime)) {
             return selectAndClearBest()
         }
 

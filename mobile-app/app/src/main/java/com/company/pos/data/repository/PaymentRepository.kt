@@ -57,12 +57,20 @@ class GatewayPaymentRepository(
         withContext(dispatcher) {
             Timber.i("payment started: request=%s", request.requestId)
 
+            val started =
+                kotlin.time.TimeSource.Monotonic
+                    .markNow()
             val outcome =
                 attempt(request.requestId, "payment") { attemptNumber ->
                     sendSale(request, attemptNumber)
                 }
 
-            Timber.i("payment finished: request=%s outcome=%s", request.requestId, outcome.describe())
+            Timber.i(
+                "payment finished: request=%s outcome=%s elapsed_ms=%d",
+                request.requestId,
+                outcome.describe(),
+                started.elapsedNow().inWholeMilliseconds,
+            )
 
             outcome
         }
