@@ -32,10 +32,19 @@ data class LivenessDto(
     val modelVersion: String,
 )
 
+/** The wide view around the face (`ContextImage`); left out of the JSON when absent. */
+data class ContextDto(
+    val encoding: String,
+    val width: Int,
+    val height: Int,
+    val data: String,
+)
+
 data class IdentificationRequestDto(
     val crop: FaceCropDto,
     val quality: QualityDto,
     val liveness: LivenessDto,
+    val context: ContextDto? = null,
 )
 
 /** The customer's consent as the operator confirmed it at the terminal. */
@@ -53,6 +62,7 @@ data class EnrollmentRequestDto(
     val quality: QualityDto,
     val liveness: LivenessDto,
     val consent: ConsentDto?,
+    val context: ContextDto? = null,
 )
 
 data class EnrollmentResponseDto(

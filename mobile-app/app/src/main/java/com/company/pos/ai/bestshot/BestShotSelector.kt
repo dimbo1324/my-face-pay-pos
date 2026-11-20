@@ -1,6 +1,7 @@
 package com.company.pos.ai.bestshot
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.RectF
 import com.company.pos.ai.align.FaceAligner
 import com.company.pos.ai.model.FaceBoundingBox
@@ -10,6 +11,8 @@ import kotlin.math.abs
 
 data class BestShotCandidate(
     val faceBitmap: Bitmap,
+    /** The wide view around the face for the server's liveness check; null when it cannot be cut. */
+    val contextBitmap: Bitmap?,
     val boundingBox: FaceBoundingBox,
     val quality: FrameQuality,
     val totalScore: Float,
@@ -91,6 +94,7 @@ class BestShotSelector(
         val candidate =
             BestShotCandidate(
                 faceBitmap = faceCrop,
+                contextBitmap = cutContext(frameBitmap, face),
                 boundingBox = face,
                 quality = quality,
                 totalScore = totalScore,
@@ -116,12 +120,8 @@ class BestShotSelector(
         candidates.sortByDescending { it.totalScore }
         val best = candidates.first()
 
-        // Recycle remaining non-selected face bitmaps to prevent memory leaks
-        candidates.drop(1).forEach { candidate ->
-            if (!candidate.faceBitmap.isRecycled) {
-                candidate.faceBitmap.recycle()
-            }
-        }
+        // Recycle remaining non-selected bitmaps to prevent memory leaks
+        candidates.drop(1).forEach { candidate -> recycle(candidate) }
 
         candidates.clear()
         windowStartTime = 0L
@@ -129,12 +129,36 @@ class BestShotSelector(
     }
 
     fun reset() {
-        candidates.forEach {
-            if (!it.faceBitmap.isRecycled) {
-                it.faceBitmap.recycle()
-            }
-        }
+        candidates.forEach { recycle(it) }
         candidates.clear()
         windowStartTime = 0L
+    }
+
+    private fun recycle(candidate: BestShotCandidate) {
+        if (!candidate.faceBitmap.isRecycled) candidate.faceBitmap.recycle()
+        candidate.contextBitmap?.takeIf { !it.isRecycled }?.recycle()
+    }
+
+    /**
+     * Copies the wide view out of the frame now: the frame's pixels are reused for the next
+     * camera image, so a later copy would show another moment.
+     */
+    private fun cutContext(
+        frame: Bitmap,
+        face: FaceBoundingBox,
+    ): Bitmap? {
+        val region =
+            ContextRegion.around(
+                face.rect.left,
+                face.rect.top,
+                face.rect.right,
+                face.rect.bottom,
+                frame.width,
+                frame.height,
+            ) ?: return null
+        val (width, height) = region.outputSize()
+        val scale = Matrix().apply { setScale(width.toFloat() / region.width, height.toFloat() / region.height) }
+
+        return Bitmap.createBitmap(frame, region.left, region.top, region.width, region.height, scale, true)
     }
 }

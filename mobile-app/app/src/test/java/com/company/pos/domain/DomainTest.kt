@@ -7,6 +7,31 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+class ContextViewTest {
+    @Test
+    fun `a wide view needs bytes and a size the gateway accepts`() {
+        ContextView(byteArrayOf(1), 1, 512)
+
+        for ((bytes, width, height) in listOf(
+            Triple(ByteArray(0), 10, 10),
+            Triple(byteArrayOf(1), 0, 10),
+            Triple(byteArrayOf(1), 10, 513),
+        )) {
+            assertTrue(runCatching { ContextView(bytes, width, height) }.isFailure)
+        }
+    }
+
+    @Test
+    fun `neither the view nor the capture prints its pixels`() {
+        val view = ContextView(byteArrayOf(9, 9, 9, 9), 320, 240)
+        val capture =
+            FaceCapture(ByteArray(FaceCapture.CROP_BYTES), QualityScores(0.9f, 120f), LivenessHint.UNAVAILABLE, view)
+
+        assertEquals("ContextView(320x240, bytes=4)", view.toString())
+        assertEquals("FaceCapture(bytes=37632, context=ContextView(320x240, bytes=4))", capture.toString())
+    }
+}
+
 class CurrencyTest {
     @Test
     fun `peso is the default and uses the Uruguayan symbol`() {

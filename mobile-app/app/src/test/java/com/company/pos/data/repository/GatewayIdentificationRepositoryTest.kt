@@ -10,6 +10,7 @@ import com.company.pos.domain.CustomerReference
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.RefusalReason
 import com.company.pos.testing.testCapture
+import com.company.pos.testing.testContext
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
@@ -61,6 +62,24 @@ class GatewayIdentificationRepositoryTest {
             assertEquals("rgb24", body.captured.crop.format)
             assertEquals(50_176, body.captured.crop.data.length)
             assertEquals("uncertain", body.captured.liveness.verdict)
+            assertEquals(null, body.captured.context)
+        }
+
+    @Test
+    fun `sends the wide view as a JPEG when the capture has one`() =
+        runTest {
+            val body = slot<IdentificationRequestDto>()
+
+            coEvery { api.identify("req-1", "nonce-1", any(), capture(body)) } returns Response.success(matched)
+
+            repository(testScheduler).identify(testCapture(testContext()), "req-1")
+
+            val context = requireNotNull(body.captured.context)
+
+            assertEquals("jpeg", context.encoding)
+            assertEquals(320, context.width)
+            assertEquals(240, context.height)
+            assertEquals("AQID", context.data)
         }
 
     @Test

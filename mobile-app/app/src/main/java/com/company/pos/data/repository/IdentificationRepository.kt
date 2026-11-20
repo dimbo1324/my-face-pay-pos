@@ -80,6 +80,7 @@ class GatewayIdentificationRepository(
             crop = CaptureWire.crop(capture),
             quality = CaptureWire.quality(capture),
             liveness = CaptureWire.liveness(capture),
+            context = CaptureWire.context(capture),
         )
 
     private fun interpret(

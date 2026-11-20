@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import androidx.camera.core.ImageProxy
+import com.company.pos.domain.ContextView
+import java.io.ByteArrayOutputStream
 
 /**
  * High-performance image conversion and processing utilities for POS hardware.
@@ -74,6 +76,24 @@ object ImageUtils {
         }
         return rotated
     }
+
+    /**
+     * Encodes the wide view around the face as a JPEG for the server's liveness check, at a
+     * quality high enough to keep the texture of a screen or a printout. Null when the bitmap
+     * cannot be encoded; the server then refuses the liveness check, it never passes it.
+     */
+    fun toContextView(bitmap: Bitmap): ContextView? {
+        val output = ByteArrayOutputStream()
+
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, CONTEXT_JPEG_QUALITY, output)) return null
+
+        return output
+            .toByteArray()
+            .takeIf { it.isNotEmpty() }
+            ?.let { ContextView(it, bitmap.width, bitmap.height) }
+    }
+
+    private const val CONTEXT_JPEG_QUALITY = 95
 
     /**
      * Packs a bitmap into tightly packed 8-bit RGB (row by row, no alpha), the wire format of

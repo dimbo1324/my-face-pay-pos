@@ -153,9 +153,16 @@ class BiometricPipeline(
 
                 Timber.i("best shot ready: liveness_hint=%s", liveness.verdict)
 
-                PipelineResult.Completed(FaceCapture(ImageUtils.toRgb24(bestShot.faceBitmap), quality, liveness))
+                val context = bestShot.contextBitmap?.let { ImageUtils.toContextView(it) }
+
+                if (context == null) Timber.w("best shot has no wide view: the server will refuse its liveness")
+
+                PipelineResult.Completed(
+                    FaceCapture(ImageUtils.toRgb24(bestShot.faceBitmap), quality, liveness, context),
+                )
             } finally {
                 bestShot.faceBitmap.recycle()
+                bestShot.contextBitmap?.recycle()
             }
         }
 

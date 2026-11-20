@@ -81,6 +81,7 @@ class GatewayEnrollmentRepository(
                             quality = CaptureWire.quality(capture),
                             liveness = CaptureWire.liveness(capture),
                             consent = ConsentDto(consent.version, Rfc3339.format(consent.grantedAt)),
+                            context = CaptureWire.context(capture),
                         ),
                 )
 

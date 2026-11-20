@@ -143,8 +143,13 @@ class RecordingPayments(
     }
 }
 
-fun testCapture(): FaceCapture =
-    FaceCapture(ByteArray(FaceCapture.CROP_BYTES), QualityScores(0.9f, 120f, 0.4f), LivenessHint.UNAVAILABLE)
+fun testCapture(context: com.company.pos.domain.ContextView? = null): FaceCapture =
+    FaceCapture(ByteArray(FaceCapture.CROP_BYTES), QualityScores(0.9f, 120f, 0.4f), LivenessHint.UNAVAILABLE, context)
+
+/** A stand-in wide view: three bytes that pose as a JPEG of 320x240 pixels. */
+fun testContext(): com.company.pos.domain.ContextView =
+    com.company.pos.domain
+        .ContextView(byteArrayOf(1, 2, 3), 320, 240)
 
 /** A clock that stands still at [epochSecond] until a test moves it. */
 class FixedWallClock(

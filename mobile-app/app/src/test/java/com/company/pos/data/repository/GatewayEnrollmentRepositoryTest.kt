@@ -62,10 +62,22 @@ class GatewayEnrollmentRepositoryTest {
             coEvery { api.enroll("req-1", "nonce-1", "2026-11-16T12:00:01Z", "key-1", capture(body)) } returns
                 Response.success(accepted)
 
-            val result = repository(testScheduler).enroll(testCapture(), consent, attempt)
+            val result =
+                repository(
+                    testScheduler,
+                ).enroll(
+                    com.company.pos.testing
+                        .testCapture(
+                            com.company.pos.testing
+                                .testContext(),
+                        ),
+                    consent,
+                    attempt,
+                )
 
             assertEquals(EnrollmentOutcome.Enrolled(userId), result)
             assertEquals(50_176, body.captured.crop.data.length)
+            assertEquals("jpeg", body.captured.context?.encoding)
             assertEquals("es-UY-2026-11", body.captured.consent?.version)
             assertEquals("2026-11-16T12:00:00Z", body.captured.consent?.grantedAt)
             assertFalse(Gson().toJson(body.captured).contains("displayName"))

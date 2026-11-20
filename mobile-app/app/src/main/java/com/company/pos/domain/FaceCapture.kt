@@ -44,20 +44,45 @@ data class QualityScores(
 }
 
 /**
+ * The wide view around the face, as a JPEG of [width] x [height] pixels (each side 1 to
+ * [MAX_SIDE]): what the server's liveness check looks at. Like the crop it lives only in memory
+ * for one request, and [toString] hides the bytes.
+ */
+class ContextView(
+    val jpeg: ByteArray,
+    val width: Int,
+    val height: Int,
+) {
+    init {
+        require(jpeg.isNotEmpty()) { "a wide view needs its bytes" }
+        require(width in 1..MAX_SIDE && height in 1..MAX_SIDE) { "a wide view is 1 to $MAX_SIDE pixels a side" }
+    }
+
+    override fun toString(): String = "ContextView(${width}x$height, bytes=${jpeg.size})"
+
+    companion object {
+        /** The gateway's limit (`CONTEXT_MAX_SIDE`). */
+        const val MAX_SIDE = 512
+    }
+}
+
+/**
  * One aligned 112x112 face crop (tightly packed 8-bit RGB) with its quality and liveness
- * hint: everything the terminal sends for identification. The pixels live only in memory
- * for the span of one request; [toString] hides them so a log line can never leak them.
+ * hint, and the wide view around it when one could be cut: everything the terminal sends for
+ * identification. The pixels live only in memory for the span of one request; [toString] hides
+ * them so a log line can never leak them.
  */
 class FaceCapture(
     val rgb: ByteArray,
     val quality: QualityScores,
     val liveness: LivenessHint,
+    val context: ContextView? = null,
 ) {
     init {
         require(rgb.size == CROP_BYTES) { "a crop is exactly $CROP_BYTES bytes, got ${rgb.size}" }
     }
 
-    override fun toString(): String = "FaceCapture(bytes=${rgb.size})"
+    override fun toString(): String = "FaceCapture(bytes=${rgb.size}, context=$context)"
 
     companion object {
         const val SIDE = 112

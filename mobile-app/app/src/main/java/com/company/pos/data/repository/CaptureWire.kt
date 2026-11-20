@@ -1,5 +1,6 @@
 package com.company.pos.data.repository
 
+import com.company.pos.data.api.ContextDto
 import com.company.pos.data.api.FaceCropDto
 import com.company.pos.data.api.LivenessDto
 import com.company.pos.data.api.QualityDto
@@ -16,6 +17,16 @@ internal object CaptureWire {
             height = FaceCapture.SIDE,
             data = Base64.getEncoder().encodeToString(capture.rgb),
         )
+
+    fun context(capture: FaceCapture): ContextDto? =
+        capture.context?.let {
+            ContextDto(
+                encoding = "jpeg",
+                width = it.width,
+                height = it.height,
+                data = Base64.getEncoder().encodeToString(it.jpeg),
+            )
+        }
 
     fun quality(capture: FaceCapture): QualityDto =
         QualityDto(
