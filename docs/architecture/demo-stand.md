@@ -62,6 +62,7 @@ the data volumes.
 | 5432   | PostgreSQL (TLS)                     | 127.0.0.1       |
 | 6333/4 | Qdrant (TLS, API key)                | 127.0.0.1       |
 | 8080-4 | health and metrics of services       | 127.0.0.1       |
+| 8085   | bank screen of the simulator         | 127.0.0.1       |
 | 9090   | Prometheus (profile `observability`) | 127.0.0.1       |
 | 3000   | Grafana (profile `observability`)    | 127.0.0.1       |
 
@@ -137,6 +138,32 @@ payment adapter's `environment` in `docker-compose.stand.yml`.
 The terminal offers the currencies of its own list (`mobile-app/.../domain/Currency.kt`) in the
 settings sheet; the conventional unit (`XXX`) is shown as "у.е." and covers any market the
 named currencies do not.
+
+## Bank screen
+
+A read-only page that shows what the simulated bank sees, for the presenter's laptop (an
+investor screen next to the terminal): for the latest operation the client, the balance before,
+the amount debited or refunded and the balance left, the balances of the recent clients in every
+registry currency, and the last 50 operations (sale, decline with its reason, void) with the
+balance before and after. Times are UTC to the second. Russian by default, an `EN` button
+switches the language; it refreshes itself every 1.5 seconds and says so when the data is stale.
+
+It is served by the payment adapter on `127.0.0.1:8085` of the server
+(`FACEPAY_PAYMENT_ADAPTER__SIMULATOR__SCREEN_BIND_ADDRESS` in `docker-compose.stand.yml`).
+Open `http://127.0.0.1:8085/` in a browser on the server, or from the laptop through an SSH
+tunnel:
+
+```text
+ssh -L 8085:127.0.0.1:8085 <server>
+```
+
+and then `http://127.0.0.1:8085/` on the laptop. Never publish the port on another interface and
+never point a terminal at it: the terminal must not see balances. Clients appear only as the
+first eight digits of their pseudonymous id; there are no names and nothing biometric. The page
+exists only in the simulator's debug build and only while the simulator is the processor; it
+is plain HTTP on the loopback interface, so the tunnel is its protection. It answers only a
+request addressed to `127.0.0.1`, `localhost` or `[::1]` (any port) and refuses any other host
+name with 421, so a web page cannot read it through DNS rebinding: open it by one of those names.
 
 ## What the demo does not prove
 

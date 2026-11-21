@@ -338,12 +338,26 @@ Since MVP step M5 it behaves like a bank with test accounts.
 - Two demo switches by `amount_minor % 100`: `77` → declined `limit_exceeded`; `99` → debited
   but not answered (`unknown`), after which a status query reveals the approval.
 - Journal: every sale, decline and void is one `info` line ("simulated bank operation") with
-  the payment id, the operation, the currency, the amount and the balance after it, and the
-  last 1000 stay in memory (`SimulatedProcessor::journal`). A ledger that cannot be locked
-  answers `unknown`, never an approval.
+  the payment id, the operation (and the decline reason), the currency, the amount, the balance
+  before and after it and the instant (RFC 3339, UTC), and the last 1000 stay in memory
+  (`SimulatedProcessor::journal`) with the payer's pseudonymous id. A ledger that cannot be
+  locked answers `unknown`, never an approval.
 - Every reference it returns starts with `SIMULATED:`; a warning is logged at start and on
   every sale. The ledger is in memory and is lost on restart; the `payments` table keeps the
   adapter's own record.
+- Bank screen: with `SIMULATOR__SCREEN_BIND_ADDRESS` set (a socket address, off when unset)
+  the adapter serves a read-only page of the ledger for the presenter's laptop
+  (`src/bank_screen.rs`): `GET /` is one self-contained HTML page (Russian, an English switch,
+  no external fetch, a strict content security policy) that polls `GET /api/ledger` every
+  1.5 s. The JSON holds the last 50 operations newest first (time, payment and payer as an
+  eight-digit prefix, operation, reason, currency, amount and balances before and after as
+  decimals in the currency's minor digits) and the balances of up to 10 recent payers. Other
+  methods get 405; a `Host` other than `127.0.0.1`, `localhost` or `[::1]` (any port) gets 421
+  and a warning with the route, against DNS rebinding. It is served only when the simulator is the processor (an address set for
+  `bank` is logged and ignored) and never to a terminal; a bind failure stops the start, an
+  unusable ledger answers 503. The listener logs its start and stop with the address, every
+  request at `debug` with the route and the response size, never the body. The demo stand
+  publishes it on `127.0.0.1:8085` ([demo-stand](demo-stand.md), "Bank screen").
 
 ## Placeholder wire format (INTERFACE NOT AGREED)
 
@@ -385,6 +399,7 @@ Service `payment-adapter`, prefix `FACEPAY_PAYMENT_ADAPTER__`, no defaults:
 | `DATABASE_URL`                                                              | PostgreSQL (a `Secret`, never logged)                                                                                                                              |
 | `PROCESSOR_MODE`                                                            | `bank` or `simulator` (simulator needs the cargo feature)                                                                                                          |
 | `SIMULATOR__OPENING_BALANCES_MINOR__<CODE>`                                 | opening balance of the demo accounts in that registry currency (simulator only; registry default when unset, not negative)                                         |
+| `SIMULATOR__SCREEN_BIND_ADDRESS`                                            | address of the read-only bank screen, e.g. `127.0.0.1:8085` (simulator only; off when unset)                                                                       |
 | `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                                                                                                                         |
 | `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                                                                                                                                   |
 | `RECONCILER__ENABLED`                                                       | `false` by default; turns the reconciler on                                                                                                                        |

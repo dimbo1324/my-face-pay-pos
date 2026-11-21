@@ -13,7 +13,8 @@
 #   services start only after it exits successfully;
 # - the payment adapter as a DEBUG build with the bank simulator (decisions D-29, D-30): this
 #   is the owner's stand, never a customer's, and no money moves;
-# - `info` logs and Docker log rotation; Prometheus and Grafana on the loopback interface.
+# - `info` logs and Docker log rotation; Prometheus and Grafana on the loopback interface;
+# - the bank screen of the simulator on 127.0.0.1:8085, for the presenter's laptop only.
 #
 # Thresholds are variables of out/stand/stand.env (FACEPAY_MATCH_THRESHOLD,
 # FACEPAY_LIVENESS_THRESHOLD, ...): edit the file and run `facepay-stand up` again, nothing is
@@ -102,6 +103,12 @@ services:
     environment:
       FACEPAY_LOG__FILTER: info
       FACEPAY_PAYMENT_ADAPTER__PROCESSOR_MODE: simulator
+      # The bank screen: a read-only page of the simulated ledger for the presenter's laptop,
+      # on the loopback interface only (open it over `ssh -L 8085:127.0.0.1:8085 <server>`).
+      FACEPAY_PAYMENT_ADAPTER__SIMULATOR__SCREEN_BIND_ADDRESS: 0.0.0.0:8085
+    ports: !override
+      - "127.0.0.1:8084:8080"
+      - "127.0.0.1:8085:8085"
 
   prometheus:
     logging: *stand-logging

@@ -1,12 +1,13 @@
 use facepay_store::Currency;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 /// Everything the service needs from its environment (`FACEPAY_PAYMENT_ADAPTER__*`). The
 /// links (`nats_url`, `database_url`) and `processor_mode` have no default: a missing one stops
 /// the service instead of guessing. TLS and authentication are off unless set; the reconciler
-/// (off) and the simulator's opening balances have documented defaults.
+/// (off), the simulator's opening balances and its bank screen (off) have documented defaults.
 #[derive(Debug, Deserialize)]
 pub struct ServiceConfig {
     pub nats_url: String,
@@ -30,8 +31,8 @@ pub struct ServiceConfig {
     /// Off unless enabled explicitly.
     #[serde(default)]
     pub reconciler: ReconcilerConfig,
-    /// The demo accounts of the simulator (`FACEPAY_PAYMENT_ADAPTER__SIMULATOR__*`); read only
-    /// when `processor_mode` is `simulator`.
+    /// The demo accounts and the bank screen of the simulator
+    /// (`FACEPAY_PAYMENT_ADAPTER__SIMULATOR__*`); read only when `processor_mode` is `simulator`.
     #[serde(default)]
     pub simulator: SimulatorConfig,
 }
@@ -45,6 +46,10 @@ pub struct SimulatorConfig {
     /// Overrides by ISO code, in any letter case:
     /// `FACEPAY_PAYMENT_ADAPTER__SIMULATOR__OPENING_BALANCES_MINOR__RUB=500000`.
     pub opening_balances_minor: BTreeMap<String, i64>,
+    /// Where the bank screen listens (`...__SIMULATOR__SCREEN_BIND_ADDRESS=127.0.0.1:8085`): a
+    /// read-only page of the simulated ledger for the presenter's laptop, never for a
+    /// terminal. Off when unset, and never served unless the simulator is the processor.
+    pub screen_bind_address: Option<SocketAddr>,
 }
 
 impl SimulatorConfig {

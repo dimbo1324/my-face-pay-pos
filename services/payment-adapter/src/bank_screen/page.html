@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Демо-банк</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        line-height: 1.35;
+        color: #1b1f24;
+        background: #f3f5f7;
+      }
+
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 16px 24px 32px;
+      }
+
+      .banner {
+        padding: 10px 16px;
+        font-weight: 600;
+        text-align: center;
+        color: #5c3b00;
+        background: #ffe8a3;
+        border-bottom: 2px solid #c98a00;
+      }
+
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: baseline;
+        justify-content: space-between;
+        margin: 16px 0;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 1.8rem;
+      }
+
+      h2 {
+        margin: 0 0 12px;
+        font-size: 1.2rem;
+      }
+
+      section {
+        margin: 16px 0;
+        padding: 16px 20px;
+        background: #fff;
+        border: 1px solid #d5dae0;
+        border-radius: 6px;
+      }
+
+      button {
+        padding: 6px 14px;
+        font: inherit;
+        font-weight: 600;
+        color: #0b5cad;
+        background: #fff;
+        border: 1px solid #0b5cad;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+
+      #status {
+        margin-right: 12px;
+        color: #4a525c;
+      }
+
+      #status.stale {
+        color: #a61b1b;
+        font-weight: 600;
+      }
+
+      .story {
+        font-size: 1.6rem;
+      }
+
+      .story .client {
+        color: #4a525c;
+      }
+
+      .story .numbers {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 40px;
+        margin-top: 12px;
+      }
+
+      .story .figure span {
+        display: block;
+        font-size: 0.95rem;
+        color: #4a525c;
+      }
+
+      .story .figure b {
+        font-size: 2.4rem;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .story .when {
+        margin-top: 8px;
+        font-size: 1.05rem;
+        color: #4a525c;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 1.1rem;
+      }
+
+      th,
+      td {
+        padding: 8px 10px;
+        text-align: left;
+        border-bottom: 1px solid #e3e7eb;
+        white-space: nowrap;
+      }
+
+      th {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #4a525c;
+      }
+
+      td.money,
+      th.money {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .id {
+        font-family: ui-monospace, monospace;
+      }
+
+      .sale {
+        color: #a61b1b;
+      }
+
+      .void {
+        color: #1b7f3b;
+      }
+
+      .decline {
+        color: #6b7480;
+      }
+
+      .empty {
+        color: #6b7480;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="banner" data-text="banner"></div>
+    <main>
+      <header>
+        <h1 data-text="title"></h1>
+        <div>
+          <span id="status"></span>
+          <button id="language" type="button"></button>
+        </div>
+      </header>
+
+      <section>
+        <h2 data-text="latest"></h2>
+        <div id="story" class="story"></div>
+      </section>
+
+      <section>
+        <h2 data-text="accounts"></h2>
+        <table>
+          <thead id="accounts-head"></thead>
+          <tbody id="accounts"></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2 data-text="operations"></h2>
+        <table>
+          <thead>
+            <tr>
+              <th data-text="time"></th>
+              <th data-text="client"></th>
+              <th data-text="operation"></th>
+              <th class="money" data-text="amount"></th>
+              <th class="money" data-text="before"></th>
+              <th class="money" data-text="after"></th>
+              <th data-text="payment"></th>
+            </tr>
+          </thead>
+          <tbody id="operations"></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script>
+      "use strict";
+
+      const POLL_MS = 1500;
+
+      const TEXT = {
+        ru: {
+          banner: "ДЕМО: симулятор банка, деньги не движутся. Экран для ведущего, не для терминала.",
+          title: "Демо-банк: что видит банк",
+          latest: "Последняя операция",
+          accounts: "Счета клиентов",
+          operations: "Последние операции",
+          time: "Время (UTC)",
+          client: "Клиент",
+          operation: "Операция",
+          amount: "Сумма",
+          before: "Было",
+          after: "Стало",
+          payment: "Платёж",
+          had: "Было",
+          moved: { sale: "Списано", void: "Возвращено", decline: "Отказано" },
+          left: "Осталось",
+          sale: "Списание",
+          void: "Отмена, возврат",
+          decline: "Отказ",
+          noOperations: "Операций пока нет.",
+          updated: "Обновлено",
+          stale: "Нет связи с банком, данные устарели",
+          switchTo: "EN",
+          units: { XXX: "у.е." },
+          reasons: {
+            insufficient_funds: "недостаточно средств",
+            limit_exceeded: "превышен лимит",
+            not_permitted: "операция запрещена",
+            processor_unavailable: "банк недоступен",
+            invalid_request: "неверный запрос",
+          },
+          group: " ",
+          point: ",",
+        },
+        en: {
+          banner: "DEMO: bank simulator, no money moves. A screen for the presenter, not for a terminal.",
+          title: "Demo bank: what the bank sees",
+          latest: "Latest operation",
+          accounts: "Client accounts",
+          operations: "Latest operations",
+          time: "Time (UTC)",
+          client: "Client",
+          operation: "Operation",
+          amount: "Amount",
+          before: "Before",
+          after: "After",
+          payment: "Payment",
+          had: "Had",
+          moved: { sale: "Debited", void: "Refunded", decline: "Declined" },
+          left: "Left",
+          sale: "Debit",
+          void: "Void, refund",
+          decline: "Declined",
+          noOperations: "No operations yet.",
+          updated: "Updated",
+          stale: "No connection to the bank, the data is stale",
+          switchTo: "RU",
+          units: { XXX: "c.u." },
+          reasons: {
+            insufficient_funds: "insufficient funds",
+            limit_exceeded: "limit exceeded",
+            not_permitted: "not permitted",
+            processor_unavailable: "bank unavailable",
+            invalid_request: "invalid request",
+          },
+          group: ",",
+          point: ".",
+        },
+      };
+
+      let language = localStorage.getItem("facepay-bank-screen-language") === "en" ? "en" : "ru";
+      let latest = null;
+      let stale = false;
+
+      function t() {
+        return TEXT[language];
+      }
+
+      function unit(code) {
+        return t().units[code] || code;
+      }
+
+      function money(decimal, code) {
+        const negative = decimal.startsWith("-");
+        const [whole, fraction] = (negative ? decimal.slice(1) : decimal).split(".");
+        const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, t().group);
+        const number = fraction === undefined ? grouped : grouped + t().point + fraction;
+
+        return (negative ? "-" : "") + number + " " + unit(code);
+      }
+
+      function element(tag, text, className) {
+        const node = document.createElement(tag);
+
+        if (text !== undefined) {
+          node.textContent = text;
+        }
+
+        if (className) {
+          node.className = className;
+        }
+
+        return node;
+      }
+
+      function operationLabel(operation) {
+        const label = t()[operation.operation] || operation.operation;
+
+        if (operation.reason) {
+          return label + ": " + (t().reasons[operation.reason] || operation.reason);
+        }
+
+        return label;
+      }
+
+      function signedAmount(operation) {
+        const sign = { sale: "−", void: "+" }[operation.operation] || "";
+
+        return sign + money(operation.amount, operation.currency);
+      }
+
+      function renderStatic() {
+        document.documentElement.lang = language;
+        document.title = t().title;
+        document.querySelectorAll("[data-text]").forEach((node) => {
+          node.textContent = t()[node.dataset.text];
+        });
+        document.getElementById("language").textContent = t().switchTo;
+      }
+
+      function renderStatus() {
+        const status = document.getElementById("status");
+
+        status.className = stale ? "stale" : "";
+        status.textContent = stale
+          ? t().stale
+          : latest
+          ? t().updated + " " + latest.generated_at_text
+          : "";
+      }
+
+      function renderStory() {
+        const story = document.getElementById("story");
+
+        story.replaceChildren();
+
+        if (!latest || latest.operations.length === 0) {
+          story.append(element("div", t().noOperations, "empty"));
+
+          return;
+        }
+
+        const last = latest.operations[0];
+        const numbers = element("div", undefined, "numbers");
+
+        for (const [label, value, className] of [
+          [t().had, money(last.balance_before, last.currency), ""],
+          [t().moved[last.operation], signedAmount(last), last.operation],
+          [t().left, money(last.balance_after, last.currency), ""],
+        ]) {
+          const figure = element("div", undefined, "figure");
+
+          figure.append(element("span", label), element("b", value, className));
+          numbers.append(figure);
+        }
+
+        story.append(
+          element("div", t().client + " " + last.payer + "… · " + operationLabel(last), "client"),
+          numbers,
+          element("div", last.at_text, "when"),
+        );
+      }
+
+      function renderAccounts() {
+        const head = document.getElementById("accounts-head");
+        const body = document.getElementById("accounts");
+        const accounts = latest ? latest.accounts : [];
+        const codes = accounts.length > 0 ? accounts[0].balances.map((balance) => balance.currency) : [];
+        const row = element("tr");
+
+        row.append(element("th", t().client));
+        codes.forEach((code) => row.append(element("th", unit(code), "money")));
+        head.replaceChildren(row);
+        body.replaceChildren();
+
+        accounts.forEach((account) => {
+          const line = element("tr");
+
+          line.append(element("td", account.payer + "…", "id"));
+          account.balances.forEach((balance) => {
+            line.append(element("td", money(balance.amount, balance.currency), "money"));
+          });
+          body.append(line);
+        });
+      }
+
+      function renderOperations() {
+        const body = document.getElementById("operations");
+
+        body.replaceChildren();
+
+        (latest ? latest.operations : []).forEach((operation) => {
+          const line = element("tr");
+
+          line.append(
+            element("td", operation.at_text),
+            element("td", operation.payer + "…", "id"),
+            element("td", operationLabel(operation), operation.operation),
+            element("td", signedAmount(operation), "money " + operation.operation),
+            element("td", money(operation.balance_before, operation.currency), "money"),
+            element("td", money(operation.balance_after, operation.currency), "money"),
+            element("td", operation.payment + "…", "id"),
+          );
+          body.append(line);
+        });
+      }
+
+      function render() {
+        renderStatic();
+        renderStatus();
+        renderStory();
+        renderAccounts();
+        renderOperations();
+      }
+
+      async function poll() {
+        try {
+          const response = await fetch("api/ledger", { cache: "no-store" });
+
+          if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+          }
+
+          latest = await response.json();
+          stale = false;
+        } catch (error) {
+          stale = true;
+        }
+
+        render();
+        setTimeout(poll, POLL_MS);
+      }
+
+      document.getElementById("language").addEventListener("click", () => {
+        language = language === "ru" ? "en" : "ru";
+        localStorage.setItem("facepay-bank-screen-language", language);
+        render();
+      });
+
+      render();
+      poll();
+    </script>
+  </body>
+</html>

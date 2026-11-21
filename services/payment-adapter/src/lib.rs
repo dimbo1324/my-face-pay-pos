@@ -9,10 +9,14 @@ compile_error!(
 );
 
 mod bank;
+#[cfg(feature = "simulator")]
+mod bank_screen;
 mod clock;
 mod config;
 mod engine;
 mod metrics;
+#[cfg(test)]
+mod processing_tests;
 mod processor;
 mod reconciler;
 #[cfg(test)]
@@ -22,10 +26,14 @@ mod reconciler_tests;
 mod engine_tests;
 #[cfg(feature = "simulator")]
 mod simulator;
+#[cfg(feature = "simulator")]
+mod utc;
 mod validation;
 mod wire;
 
 pub use bank::NatsBankProcessor;
+#[cfg(feature = "simulator")]
+pub use bank_screen::BankScreen;
 pub use clock::Clock;
 pub use clock::SystemClock;
 pub use config::BankConfig;
@@ -38,6 +46,7 @@ pub use engine::PaymentEngine;
 use facepay_messaging::Handler;
 use facepay_messaging::Transport;
 use facepay_messaging::typed_handler;
+use facepay_platform::ShutdownSignal;
 use facepay_proto::Subject;
 use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::payments::v1::DeclineReason;
@@ -67,7 +76,9 @@ pub use reconciler::ReconcilerTotals;
 pub use simulator::SIMULATED_PREFIX;
 #[cfg(feature = "simulator")]
 pub use simulator::SimulatedProcessor;
+use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 
 pub const SERVICE: &str = "payment-adapter";
 
@@ -75,30 +86,112 @@ pub const SERVICE: &str = "payment-adapter";
 /// configured bank timeout, which the processor enforces itself, is the one that decides.
 const BANK_TIMEOUT_MARGIN: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// The processor the configuration asks for and, when the simulator is the processor and its
+/// screen is configured, the bank screen showing that simulator's ledger.
+#[derive(Debug)]
+pub struct Processing {
+    processor: Arc<dyn PaymentProcessor>,
+    #[cfg(feature = "simulator")]
+    screen: Option<(SocketAddr, Arc<SimulatedProcessor>)>,
+}
+
+impl Processing {
+    pub fn processor(&self) -> Arc<dyn PaymentProcessor> {
+        Arc::clone(&self.processor)
+    }
+
+    /// Whether [`Processing::start_screen`] would open a listener.
+    #[cfg(feature = "simulator")]
+    pub fn serves_screen(&self) -> bool {
+        self.screen.is_some()
+    }
+
+    /// Whether [`Processing::start_screen`] would open a listener: never without the
+    /// simulator.
+    #[cfg(not(feature = "simulator"))]
+    pub fn serves_screen(&self) -> bool {
+        false
+    }
+
+    /// Binds the bank screen and serves it until `shutdown`; nothing (`None`) unless the
+    /// simulator is the processor and the screen's address is configured. A bind failure stops
+    /// the start: the operator asked for the screen.
+    pub fn start_screen(
+        &self,
+        shutdown: ShutdownSignal,
+    ) -> std::io::Result<Option<JoinHandle<()>>> {
+        #[cfg(feature = "simulator")]
+        if let Some((address, ledger)) = &self.screen {
+            let ledger: Arc<dyn simulator::LedgerView> = ledger.clone();
+            let screen = BankScreen::bind(*address, ledger)?;
+
+            return Ok(Some(tokio::spawn(screen.serve(shutdown))));
+        }
+
+        drop(shutdown);
+
+        Ok(None)
+    }
+}
+
 impl ServiceConfig {
     /// The processor the configuration asks for, or why it cannot be had.
-    pub fn processor(
+    pub fn processing(
         &self,
         transport: Arc<dyn Transport>,
-    ) -> Result<Arc<dyn PaymentProcessor>, ConfigError> {
+    ) -> Result<Processing, ConfigError> {
+        let screen_address = self.bank_screen_address();
+
         match self.processor_mode {
             ProcessorMode::Bank => {
                 let bank = self.bank.clone().ok_or(ConfigError::BankSectionMissing)?;
 
                 bank.validate()?;
 
-                Ok(Arc::new(NatsBankProcessor::new(transport, bank)))
+                Ok(Processing {
+                    processor: Arc::new(NatsBankProcessor::new(transport, bank)),
+                    #[cfg(feature = "simulator")]
+                    screen: None,
+                })
             }
             #[cfg(feature = "simulator")]
             ProcessorMode::Simulator => {
                 self.simulator.validate()?;
                 tracing::warn!("SIMULATED payments: no money moves and no bank is asked");
 
-                Ok(Arc::new(SimulatedProcessor::new(self.simulator.clone())))
+                let simulator = Arc::new(SimulatedProcessor::new(self.simulator.clone()));
+
+                Ok(Processing {
+                    processor: Arc::clone(&simulator) as Arc<dyn PaymentProcessor>,
+                    screen: screen_address.map(|address| (address, simulator)),
+                })
             }
             #[cfg(not(feature = "simulator"))]
-            ProcessorMode::Simulator => Err(ConfigError::SimulatorNotCompiled),
+            ProcessorMode::Simulator => {
+                let _ = screen_address;
+
+                Err(ConfigError::SimulatorNotCompiled)
+            }
         }
+    }
+
+    /// Where the bank screen listens: only with the simulator compiled in, chosen as the
+    /// processor, and an address configured. Anything else serves nothing; an address set
+    /// for another processor is reported and ignored.
+    pub fn bank_screen_address(&self) -> Option<SocketAddr> {
+        let address = self.simulator.screen_bind_address?;
+
+        if cfg!(feature = "simulator") && self.processor_mode == ProcessorMode::Simulator {
+            return Some(address);
+        }
+
+        tracing::warn!(
+            %address,
+            mode = ?self.processor_mode,
+            "the bank screen address is ignored: the screen exists only with the simulator"
+        );
+
+        None
     }
 }
 
@@ -146,7 +239,7 @@ impl ServiceConfig {
 pub async fn run(
     config: ServiceConfig,
     registry: facepay_platform::MetricsRegistry,
-    shutdown: facepay_platform::ShutdownSignal,
+    shutdown: ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     config
         .reconciler
@@ -172,8 +265,9 @@ pub async fn run(
         _ => transport,
     };
     let metrics = PaymentMetrics::new(&registry);
+    let processing = config.processing(Arc::new(transport.clone()))?;
     let processor: Arc<dyn PaymentProcessor> = Arc::new(MeteredProcessor::new(
-        config.processor(Arc::new(transport.clone()))?,
+        processing.processor(),
         metrics.clone(),
     ));
     let store = facepay_store::PostgresDirectory::connect_with(
@@ -198,6 +292,8 @@ pub async fn run(
         transport.serve(subject.name(), handler).await?;
     }
 
+    let screen = processing.start_screen(shutdown.clone())?;
+
     let reconciling = reconciler.map(|reconciler| {
         let shutdown = shutdown.clone();
 
@@ -221,6 +317,12 @@ pub async fn run(
         && let Err(error) = task.await
     {
         tracing::error!(%error, "payment reconciler task failed");
+    }
+
+    if let Some(task) = screen
+        && let Err(error) = task.await
+    {
+        tracing::error!(%error, "bank screen task failed");
     }
 
     Ok(())

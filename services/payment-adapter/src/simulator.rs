@@ -21,13 +21,18 @@ use crate::StatusQuery;
 use crate::StatusVerdict;
 use crate::VoidOrder;
 use crate::VoidVerdict;
+use crate::clock::Clock;
+use crate::clock::SystemClock;
+use crate::utc::UtcInstant;
 use async_trait::async_trait;
 use facepay_store::Currency;
 use facepay_store::PaymentReason;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::SystemTime;
 use uuid::Uuid;
 
 pub const SIMULATED_PREFIX: &str = "SIMULATED:";
@@ -75,14 +80,64 @@ pub enum Operation {
     Void,
 }
 
-/// One line of the journal: the operation, its payment and the balance it left behind.
+impl Operation {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sale => "sale",
+            Self::Decline(_) => "decline",
+            Self::Void => "void",
+        }
+    }
+
+    pub const fn reason(self) -> Option<PaymentReason> {
+        match self {
+            Self::Decline(reason) => Some(reason),
+            Self::Sale | Self::Void => None,
+        }
+    }
+}
+
+/// One line of the journal: when, the operation, its payment and payer, and the balance of
+/// the payer's account in that currency before and after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JournalEntry {
+    pub at: SystemTime,
     pub payment_id: Uuid,
+    pub payer: Uuid,
     pub operation: Operation,
     pub currency: Currency,
     pub amount_minor: i64,
+    pub balance_before_minor: i64,
     pub balance_after_minor: i64,
+}
+
+/// The balances of one payer's demo account, one per registered currency in registry order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountSnapshot {
+    pub payer: Uuid,
+    pub balances: Vec<(Currency, i64)>,
+}
+
+/// A consistent copy of the latest part of the ledger, taken under one lock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerSnapshot {
+    /// The latest operations, newest first.
+    pub operations: Vec<JournalEntry>,
+    /// The payers of `operations`, the most recently active first.
+    pub accounts: Vec<AccountSnapshot>,
+    /// Operations the journal holds in all.
+    pub journal_length: usize,
+}
+
+/// A read-only view of a ledger for the bank screen.
+pub trait LedgerView: Send + Sync + std::fmt::Debug + 'static {
+    /// At most `operations` operations and `accounts` accounts; `None` when the ledger is
+    /// unusable.
+    fn snapshot(
+        &self,
+        operations: usize,
+        accounts: usize,
+    ) -> Option<LedgerSnapshot>;
 }
 
 #[derive(Debug)]
@@ -95,6 +150,7 @@ struct Bank {
 #[derive(Debug)]
 pub struct SimulatedProcessor {
     opening: SimulatorConfig,
+    clock: Arc<dyn Clock>,
     bank: Mutex<Bank>,
 }
 
@@ -102,12 +158,24 @@ impl SimulatedProcessor {
     pub fn new(opening: SimulatorConfig) -> Self {
         Self {
             opening,
+            clock: Arc::new(SystemClock),
             bank: Mutex::new(Bank {
                 payments: HashMap::new(),
                 accounts: HashMap::new(),
                 journal: VecDeque::new(),
             }),
         }
+    }
+
+    /// Stamps the journal with `clock` instead of the system clock.
+    #[must_use]
+    pub fn with_clock(
+        mut self,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        self.clock = clock;
+
+        self
     }
 
     fn reference(payment_id: Uuid) -> String {
@@ -169,10 +237,13 @@ impl SimulatedProcessor {
     ) {
         tracing::info!(
             payment_id = %entry.payment_id,
-            operation = ?entry.operation,
-            currency = ?entry.currency,
+            operation = entry.operation.name(),
+            reason = entry.operation.reason().map(PaymentReason::as_str),
+            currency = entry.currency.code(),
             amount_minor = entry.amount_minor,
+            balance_before_minor = entry.balance_before_minor,
             balance_after_minor = entry.balance_after_minor,
+            at = %UtcInstant::new(entry.at).rfc3339(),
             "simulated bank operation"
         );
 
@@ -193,6 +264,7 @@ impl SimulatedProcessor {
             .entry(order.user_id)
             .or_insert_with(|| self.opened());
         let balance = account.balance(order.currency);
+        let balance_before_minor = *balance;
         let mut payment = Payment {
             payer: order.user_id,
             currency: order.currency,
@@ -218,15 +290,80 @@ impl SimulatedProcessor {
         Self::write(
             bank,
             JournalEntry {
+                at: self.clock.now(),
                 payment_id: order.payment_id,
+                payer: order.user_id,
                 operation,
                 currency: order.currency,
                 amount_minor: order.amount_minor,
+                balance_before_minor,
                 balance_after_minor,
             },
         );
 
         payment
+    }
+}
+
+impl LedgerView for SimulatedProcessor {
+    fn snapshot(
+        &self,
+        operations: usize,
+        accounts: usize,
+    ) -> Option<LedgerSnapshot> {
+        let Ok(bank) = self.bank.lock() else {
+            tracing::error!("the simulated ledger is unusable; no snapshot");
+
+            return None;
+        };
+        let latest: Vec<JournalEntry> = bank
+            .journal
+            .iter()
+            .rev()
+            .take(operations)
+            .copied()
+            .collect();
+        let mut payers: Vec<Uuid> = Vec::new();
+
+        for entry in &latest {
+            if payers.len() == accounts {
+                break;
+            }
+
+            if !payers.contains(&entry.payer) {
+                payers.push(entry.payer);
+            }
+        }
+
+        let accounts = payers
+            .into_iter()
+            .map(|payer| {
+                let account = bank
+                    .accounts
+                    .get(&payer)
+                    .cloned()
+                    .unwrap_or_else(|| self.opened());
+
+                AccountSnapshot {
+                    payer,
+                    balances: Currency::ALL
+                        .iter()
+                        .map(|currency| {
+                            (
+                                *currency,
+                                account.balances.get(currency).copied().unwrap_or(0),
+                            )
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+
+        Some(LedgerSnapshot {
+            operations: latest,
+            accounts,
+            journal_length: bank.journal.len(),
+        })
     }
 }
 
@@ -289,6 +426,7 @@ impl PaymentProcessor for SimulatedProcessor {
                     .entry(payment.payer)
                     .or_insert_with(|| self.opened());
                 let balance = account.balance(payment.currency);
+                let balance_before_minor = *balance;
 
                 *balance += payment.amount_minor;
 
@@ -299,10 +437,13 @@ impl PaymentProcessor for SimulatedProcessor {
                 Self::write(
                     &mut bank,
                     JournalEntry {
+                        at: self.clock.now(),
                         payment_id: order.payment_id,
+                        payer: payment.payer,
                         operation: Operation::Void,
                         currency: payment.currency,
                         amount_minor: payment.amount_minor,
+                        balance_before_minor,
                         balance_after_minor,
                     },
                 );
@@ -341,6 +482,8 @@ impl PaymentProcessor for SimulatedProcessor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering;
 
     const PAYER: Uuid = Uuid::from_u128(0x1f9c_2b7a_4d5e_4f60_8a71_92b3_c4d5_e6f7);
 
@@ -350,6 +493,7 @@ mod tests {
                 ("uyu".to_owned(), 10_000),
                 ("USD".to_owned(), 500),
             ]),
+            ..SimulatorConfig::default()
         })
     }
 
@@ -513,6 +657,87 @@ mod tests {
         assert_eq!(bank.balance(Uuid::from_u128(7), Currency::Uyu), Some(9_700));
     }
 
+    /// Starts at 2026-11-21T14:03:12Z and moves one second forward on every reading.
+    #[derive(Debug)]
+    struct SteppingClock(AtomicU64);
+
+    impl Clock for SteppingClock {
+        fn now_unix(&self) -> i64 {
+            i64::try_from(self.0.fetch_add(1, Ordering::SeqCst)).unwrap_or(0)
+        }
+    }
+
+    fn stamped_bank() -> SimulatedProcessor {
+        bank().with_clock(Arc::new(SteppingClock(AtomicU64::new(1_795_269_792))))
+    }
+
+    #[tokio::test]
+    async fn every_journal_entry_carries_its_instant_payer_and_balances_before_and_after() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = stamped_bank();
+
+        bank.sale(&sale(10, 4_000, Currency::Uyu)).await;
+        bank.sale(&sale(11, 9_000, Currency::Uyu)).await;
+        bank.void(&void(10)).await;
+
+        let journal = bank.journal();
+
+        assert_eq!(
+            journal
+                .iter()
+                .map(|entry| (
+                    UtcInstant::new(entry.at).readable(),
+                    entry.payer,
+                    entry.balance_before_minor,
+                    entry.balance_after_minor,
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-11-21 14:03:12 UTC".to_owned(), PAYER, 10_000, 6_000),
+                ("2026-11-21 14:03:13 UTC".to_owned(), PAYER, 6_000, 6_000),
+                ("2026-11-21 14:03:14 UTC".to_owned(), PAYER, 6_000, 10_000),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_is_newest_first_bounded_and_lists_the_recent_payers() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = stamped_bank();
+        let mut other = sale(12, 300, Currency::Usd);
+
+        other.user_id = Uuid::from_u128(7);
+        bank.sale(&sale(10, 1_000, Currency::Uyu)).await;
+        bank.sale(&sale(11, 2_000, Currency::Uyu)).await;
+        bank.sale(&other).await;
+
+        let snapshot = bank.snapshot(2, 10).unwrap();
+
+        assert_eq!(snapshot.journal_length, 3);
+        assert_eq!(
+            snapshot
+                .operations
+                .iter()
+                .map(|entry| entry.payment_id)
+                .collect::<Vec<_>>(),
+            vec![Uuid::from_u128(12), Uuid::from_u128(11)]
+        );
+        assert_eq!(
+            snapshot
+                .accounts
+                .iter()
+                .map(|account| account.payer)
+                .collect::<Vec<_>>(),
+            vec![Uuid::from_u128(7), PAYER]
+        );
+        assert_eq!(snapshot.accounts[1].balances.len(), Currency::ALL.len());
+        assert_eq!(snapshot.accounts[1].balances[0], (Currency::Uyu, 7_000));
+        assert_eq!(bank.snapshot(3, 1).unwrap().accounts.len(), 1);
+        assert_eq!(bank.snapshot(0, 10).unwrap().accounts, Vec::new());
+    }
+
     #[tokio::test]
     async fn the_journal_records_every_operation_with_the_balance_after_it() {
         let bank = bank();
@@ -542,6 +767,7 @@ mod tests {
     ) -> SimulatorConfig {
         SimulatorConfig {
             opening_balances_minor: BTreeMap::from([(code.to_owned(), balance)]),
+            ..SimulatorConfig::default()
         }
     }
 
