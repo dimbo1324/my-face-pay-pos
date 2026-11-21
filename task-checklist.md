@@ -24,5 +24,5 @@ not done.
 [-] Not checked live: a real face enrollment and the identification answering `not_found` afterwards (no face photo may be in the repository; needs a person at the terminal), the Qdrant point deletion (covered by the existing erase tests)
 [+] Show scenario, stand manual, command catalog, ROADMAP, open questions, CHANGELOG updated; sync-agents
 [+] Android: unit tests and lint green; debug app built, installed and started on the `POS-terminal` emulator (main screen rendered, no crash); guide `docs/architecture/android-studio.md`, `mobile-app/local.properties` prepared (git-ignored)
-[ ] Final `cargo xtask gate` green (the first run failed only on my hand-written `local.properties`, fixed)
-[ ] Merge into `main`, push (the owner asked for it with this task), delete every other local and remote branch
+[+] Final `cargo xtask gate` green (2026-11-21T21:19:22Z, all eight stages; the first run failed only on my hand-written `local.properties`, fixed)
+[+] Merge into `main` fast-forward, push, every other local and remote branch deleted (done right after this commit)
