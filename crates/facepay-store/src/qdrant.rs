@@ -22,7 +22,7 @@ fn failure(error: impl std::fmt::Display) -> StoreError {
     StoreError::Index(error.to_string())
 }
 
-/// [`VectorIndex`] on Qdrant, cosine distance. The payload carries only ids and status.
+/// [`VectorIndex`] on Qdrant, cosine distance. The payload carries only ids.
 pub struct QdrantIndex {
     client: Qdrant,
 }
@@ -99,7 +99,6 @@ impl VectorIndex for QdrantIndex {
         payload.insert("tenant_id", point.tenant_id.to_string());
         payload.insert("user_id", point.user_id.to_string());
         payload.insert("template_id", point.template_id.to_string());
-        payload.insert("status", "active");
 
         let qdrant_point =
             PointStruct::new(point.template_id.to_string(), point.vector.clone(), payload);
@@ -129,10 +128,9 @@ impl VectorIndex for QdrantIndex {
             return Ok(Vec::new());
         }
 
-        let filter = Filter::must([
-            Condition::matches("tenant_id", tenant_id.to_string()),
-            Condition::matches("status", "active".to_owned()),
-        ]);
+        // Only the tenant is filtered here: whether a template's user is active is decided by
+        // PostgreSQL afterwards, so a status in the payload would only go stale.
+        let filter = Filter::must([Condition::matches("tenant_id", tenant_id.to_string())]);
         let response = self
             .client
             .search_points(
