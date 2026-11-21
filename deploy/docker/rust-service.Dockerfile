@@ -27,9 +27,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     test -n "${SERVICE}" \
     && cargo build --release --locked --package "${SERVICE}" \
-    && install -D "target/release/${SERVICE}" /out/service     && mkdir -p /out/logs
+    && install -D "target/release/${SERVICE}" /out/service \
+    && mkdir -p /out/logs
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
+# Distroless publishes no version tags; the digest pins the multi-arch index of `nonroot`.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2 AS runtime
 
 ARG SERVICE
 

@@ -1,8 +1,8 @@
 # The CI runs the same `cargo xtask` gate developers run locally, so a green local gate and
 # a green CI mean the same thing. Every job uploads `out/` (logs, JUnit, lint reports).
 #
-# First-party actions (actions/*, github/*, docker/*, gradle/*) are pinned to a major
-# version; third-party actions are pinned to a full commit SHA.
+# Every action is pinned to a full commit SHA with its release tag in a trailing comment;
+# Dependabot moves both together.
 
 name: CI
 
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -43,7 +43,10 @@ jobs:
       - name: Free runner disk space
         run: |
           df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup             /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium             /usr/local/lib/heroku /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy             /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/go
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
+            /usr/local/lib/heroku /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy \
+            /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/go
           sudo docker image prune --all --force
           df -h /
 
@@ -72,14 +75,14 @@ jobs:
           curl -fsSL https://dprint.dev/install.sh | sh -s "$DPRINT_VERSION"
           echo "$HOME/.dprint/bin" >> "$GITHUB_PATH"
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
 
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Fetch face models
         run: python3 -I models-storage/fetch_models.py
@@ -105,7 +108,7 @@ jobs:
         working-directory: mobile-app
         run: ./gradlew assembleDebug --console=plain
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: out-gate
@@ -113,7 +116,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-debug-apk
           path: mobile-app/app/build/outputs/apk/debug/*.apk
@@ -128,12 +131,12 @@ jobs:
       matrix:
         service: [gateway, identity-service, biometric-worker, audit-service, payment-adapter]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/docker/rust-service.Dockerfile
@@ -161,7 +164,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate docker-compose.yml
         run: docker compose --env-file .env.example --profile app --profile observability --profile backup config --quiet
