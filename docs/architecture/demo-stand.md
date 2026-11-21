@@ -138,6 +138,30 @@ The terminal offers the currencies of its own list (`mobile-app/.../domain/Curre
 settings sheet; the conventional unit (`XXX`) is shown as "у.е." and covers any market the
 named currencies do not.
 
+## Bank screen
+
+A read-only page that shows what the simulated bank sees, for the presenter's laptop (an
+investor screen next to the terminal): for the latest operation the client, the balance before,
+the amount debited or refunded and the balance left, the balances of the recent clients in every
+registry currency, and the last 50 operations (sale, decline with its reason, void) with the
+balance before and after. Times are UTC to the second. Russian by default, an `EN` button
+switches the language; it refreshes itself every 1.5 seconds and says so when the data is stale.
+
+It is served by the payment adapter on `127.0.0.1:8085` of the server
+(`FACEPAY_PAYMENT_ADAPTER__SIMULATOR__SCREEN_BIND_ADDRESS` in `docker-compose.stand.yml`).
+Open `http://127.0.0.1:8085/` in a browser on the server, or from the laptop through an SSH
+tunnel:
+
+```text
+ssh -L 8085:127.0.0.1:8085 <server>
+```
+
+and then `http://127.0.0.1:8085/` on the laptop. Never publish the port on another interface and
+never point a terminal at it: the terminal must not see balances. Clients appear only as the
+first eight digits of their pseudonymous id; there are no names and nothing biometric. The page
+exists only in the simulator's debug build and only while the simulator is the processor; it
+is plain HTTP on the loopback interface, so the tunnel is its protection.
+
 ## What the demo does not prove
 
 - Accuracy: thresholds are not calibrated; there is no FAR/FRR measurement.
