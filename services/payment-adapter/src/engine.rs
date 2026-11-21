@@ -294,6 +294,7 @@ impl PaymentEngine {
                 Ok(outcome) => outcome,
                 Err(()) => return failure(Outcome::Unavailable),
             },
+            PaymentStatus::VoidUnknown => self.send_void(record).await,
             _ => (record, false),
         };
 
@@ -468,6 +469,10 @@ impl PaymentEngine {
 
     /// Asks the processor about a payment that is not settled and stores a definite answer.
     /// Never sends a sale or a void again. A settled payment is returned as it is.
+    ///
+    /// `void_unknown` leaves only on `voided`: an `approved` status may describe the sale
+    /// before a void that is still on its way, so only an answer to the void itself may say
+    /// the sale stands.
     pub(crate) async fn resolve(
         &self,
         record: PaymentRecord,
@@ -495,9 +500,6 @@ impl PaymentEngine {
                 StatusVerdict::Declined { reason },
             ) => PaymentUpdate::declined(reason, None),
             (PaymentStatus::VoidUnknown, StatusVerdict::Voided) => PaymentUpdate::voided(),
-            (PaymentStatus::VoidUnknown, StatusVerdict::Approved { .. }) => {
-                PaymentUpdate::approved(None)
-            }
             (status, _) => {
                 tracing::info!(
                     status = status.as_str(),
@@ -518,10 +520,6 @@ impl PaymentEngine {
         &self,
         record: PaymentRecord,
     ) -> Result<(PaymentRecord, bool), ()> {
-        let order = VoidOrder {
-            payment_id: record.id,
-            processor_reference: record.processor_reference.clone(),
-        };
         let marked = match self
             .store
             .transition(record.tenant_id, record.id, &PaymentUpdate::void_unknown())
@@ -547,15 +545,29 @@ impl PaymentEngine {
             }
         };
 
-        let verdict = self.processor.void(&order).await;
+        Ok(self.send_void(marked).await)
+    }
 
-        Ok(match verdict {
+    /// Sends the void of a payment already marked `void_unknown` and stores an explicit
+    /// answer. Sending it again is safe: the payment id names the sale at the processor, and a
+    /// void can only give money back. Returns the payment afterwards and whether the processor
+    /// refused.
+    async fn send_void(
+        &self,
+        marked: PaymentRecord,
+    ) -> (PaymentRecord, bool) {
+        let order = VoidOrder {
+            payment_id: marked.id,
+            processor_reference: marked.processor_reference.clone(),
+        };
+
+        match self.processor.void(&order).await {
             VoidVerdict::Voided => (self.settle(marked, PaymentUpdate::voided()).await, false),
             VoidVerdict::Refused => (
                 self.settle(marked, PaymentUpdate::approved(None)).await,
                 true,
             ),
             VoidVerdict::Unknown => (marked, false),
-        })
+        }
     }
 }

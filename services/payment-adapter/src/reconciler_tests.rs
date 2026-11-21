@@ -633,18 +633,22 @@ async fn voids_are_reconciled_from_the_status_answer_only() {
 
     let harness = Harness::new();
     let voided = harness.payment("a", Seed::VoidUnknown).await;
-    let stands = harness.payment("b", Seed::VoidUnknown).await;
+    let approved_by_status = harness.payment("b", Seed::VoidUnknown).await;
     let unclear = harness.payment("c", Seed::VoidUnknown).await;
 
     harness.processor.answer(voided, StatusVerdict::Voided);
-    harness.processor.answer(stands, approved());
+    harness.processor.answer(approved_by_status, approved());
 
     let report = harness.pass_after_grace().await;
 
-    assert_eq!(report.resolved, 2);
-    assert_eq!(report.unresolved, 1);
+    assert_eq!(report.resolved, 1);
+    assert_eq!(report.unresolved, 2);
     assert_eq!(harness.status(voided).await, PaymentStatus::Voided);
-    assert_eq!(harness.status(stands).await, PaymentStatus::Approved);
+    assert_eq!(
+        harness.status(approved_by_status).await,
+        PaymentStatus::VoidUnknown,
+        "an approved status may predate the void, so it does not undo it"
+    );
     assert_eq!(harness.status(unclear).await, PaymentStatus::VoidUnknown);
     assert!(harness.processor.only_status_queries());
 }
