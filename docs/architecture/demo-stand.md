@@ -62,6 +62,7 @@ the data volumes.
 | 5432   | PostgreSQL (TLS)                     | 127.0.0.1       |
 | 6333/4 | Qdrant (TLS, API key)                | 127.0.0.1       |
 | 8080-4 | health and metrics of services       | 127.0.0.1       |
+| 8085   | bank screen of the simulator         | 127.0.0.1       |
 | 9090   | Prometheus (profile `observability`) | 127.0.0.1       |
 | 3000   | Grafana (profile `observability`)    | 127.0.0.1       |
 
@@ -160,7 +161,9 @@ and then `http://127.0.0.1:8085/` on the laptop. Never publish the port on anoth
 never point a terminal at it: the terminal must not see balances. Clients appear only as the
 first eight digits of their pseudonymous id; there are no names and nothing biometric. The page
 exists only in the simulator's debug build and only while the simulator is the processor; it
-is plain HTTP on the loopback interface, so the tunnel is its protection.
+is plain HTTP on the loopback interface, so the tunnel is its protection. It answers only a
+request addressed to `127.0.0.1`, `localhost` or `[::1]` (any port) and refuses any other host
+name with 421, so a web page cannot read it through DNS rebinding: open it by one of those names.
 
 ## What the demo does not prove
 
