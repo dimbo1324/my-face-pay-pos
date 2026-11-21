@@ -90,8 +90,13 @@ def convert(name: str, entry: dict, record: bool, references: dict) -> bool:
         return True
 
     expected_logits = references.get(name)
-    if expected_logits is None or any(abs(a - b) > TOLERANCE for a, b in zip(logits, expected_logits)):
-        print(f"BAD     {name}: logits {logits} differ from the reference {expected_logits}")
+    if (
+        expected_logits is None
+        or len(expected_logits) != len(logits)
+        or any(abs(a - b) > TOLERANCE for a, b in zip(logits, expected_logits))
+    ):
+        target.unlink()
+        print(f"BAD     {name}: logits {logits} differ from the reference {expected_logits}; file removed")
         return False
 
     if actual != entry["sha256"]:
