@@ -66,6 +66,8 @@ pub use operator_id::OperatorId;
 pub use problem::ApiError;
 pub use problem::ApiErrorKind;
 pub use problem::Problem;
+pub use problem::ProblemError;
+pub use problem::ProblemKind;
 pub use router::FACE_BODY_BYTES;
 pub use router::MAX_BODY_BYTES;
 pub use router::router;

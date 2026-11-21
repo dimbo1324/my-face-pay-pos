@@ -1,10 +1,6 @@
-use crate::problem::Problem;
-use axum::Json;
-use axum::http::HeaderValue;
+use crate::problem::ProblemError;
+use crate::problem::ProblemKind;
 use axum::http::StatusCode;
-use axum::http::header;
-use axum::response::IntoResponse;
-use axum::response::Response;
 
 /// Why a bank-channel request was refused. Each variant has a stable machine-readable code
 /// (see `contracts/openapi/bank-v1.yaml`).
@@ -27,8 +23,8 @@ pub enum BankErrorKind {
     TemporarilyUnavailable,
 }
 
-impl BankErrorKind {
-    pub const fn status(self) -> StatusCode {
+impl ProblemKind for BankErrorKind {
+    fn status(self) -> StatusCode {
         match self {
             Self::InvalidRequest => StatusCode::BAD_REQUEST,
             Self::ApiKeyInvalid => StatusCode::UNAUTHORIZED,
@@ -48,7 +44,7 @@ impl BankErrorKind {
         }
     }
 
-    pub const fn code(self) -> &'static str {
+    fn code(self) -> &'static str {
         match self {
             Self::InvalidRequest => "invalid_request",
             Self::ApiKeyInvalid => "api_key_invalid",
@@ -68,7 +64,7 @@ impl BankErrorKind {
         }
     }
 
-    const fn title(self) -> &'static str {
+    fn title(self) -> &'static str {
         match self {
             Self::InvalidRequest => "The request is malformed",
             Self::ApiKeyInvalid => "The API key is missing or wrong",
@@ -89,75 +85,6 @@ impl BankErrorKind {
     }
 }
 
-/// A refusal of a bank-channel request: a kind plus the request it belongs to. It becomes an
-/// RFC 9457 problem document and never carries a stack trace, SQL or biometric value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BankError {
-    kind: BankErrorKind,
-    request_id: Option<String>,
-    retry_after_seconds: Option<u64>,
-}
-
-impl BankError {
-    pub fn new(kind: BankErrorKind) -> Self {
-        Self {
-            kind,
-            request_id: None,
-            retry_after_seconds: None,
-        }
-    }
-
-    #[must_use]
-    pub fn for_request(
-        mut self,
-        request_id: &str,
-    ) -> Self {
-        self.request_id = Some(request_id.to_owned());
-
-        self
-    }
-
-    #[must_use]
-    pub fn retry_after(
-        mut self,
-        seconds: u64,
-    ) -> Self {
-        self.retry_after_seconds = Some(seconds);
-
-        self
-    }
-
-    pub fn kind(&self) -> BankErrorKind {
-        self.kind
-    }
-
-    pub fn problem(&self) -> Problem {
-        Problem {
-            kind_uri: format!("urn:facepay:problem:{}", self.kind.code()),
-            title: self.kind.title().to_owned(),
-            status: self.kind.status().as_u16(),
-            code: self.kind.code().to_owned(),
-            request_id: self.request_id.clone(),
-            retry_after_seconds: self.retry_after_seconds,
-        }
-    }
-}
-
-impl IntoResponse for BankError {
-    fn into_response(self) -> Response {
-        let mut response = (self.kind.status(), Json(self.problem())).into_response();
-
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/problem+json"),
-        );
-
-        if let Some(seconds) = self.retry_after_seconds {
-            response
-                .headers_mut()
-                .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
-        }
-
-        response
-    }
-}
+/// A refusal of a bank-channel request. It never carries a stack trace, SQL or biometric
+/// value.
+pub type BankError = ProblemError<BankErrorKind>;

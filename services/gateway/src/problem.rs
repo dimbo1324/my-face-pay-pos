@@ -6,6 +6,16 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use serde::Serialize;
 
+/// The refusals of one API (terminal, bank channel, admin): each has a stable
+/// machine-readable code from that API's OpenAPI contract, an HTTP status and a fixed title.
+pub trait ProblemKind: Copy + std::fmt::Debug + Eq {
+    fn status(self) -> StatusCode;
+
+    fn code(self) -> &'static str;
+
+    fn title(self) -> &'static str;
+}
+
 /// Why a request was refused before or instead of reaching a decision. Each variant has a
 /// stable machine-readable code (see the OpenAPI contract).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,8 +32,8 @@ pub enum ApiErrorKind {
     ConsentRequired,
 }
 
-impl ApiErrorKind {
-    pub const fn status(self) -> StatusCode {
+impl ProblemKind for ApiErrorKind {
+    fn status(self) -> StatusCode {
         match self {
             Self::InvalidRequest => StatusCode::BAD_REQUEST,
             Self::TerminalUnauthorized => StatusCode::UNAUTHORIZED,
@@ -36,7 +46,7 @@ impl ApiErrorKind {
         }
     }
 
-    pub const fn code(self) -> &'static str {
+    fn code(self) -> &'static str {
         match self {
             Self::InvalidRequest => "invalid_request",
             Self::TerminalUnauthorized => "terminal_unauthorized",
@@ -50,7 +60,7 @@ impl ApiErrorKind {
         }
     }
 
-    const fn title(self) -> &'static str {
+    fn title(self) -> &'static str {
         match self {
             Self::InvalidRequest => "The request is malformed",
             Self::TerminalUnauthorized => "The terminal is not recognised",
@@ -80,16 +90,21 @@ pub struct Problem {
     pub retry_after_seconds: Option<u64>,
 }
 
-/// An error answer: a kind plus the request it belongs to.
+/// An error answer of any of the gateway's APIs: a kind plus the request it belongs to. It
+/// becomes an RFC 9457 problem document (`application/problem+json`, with `Retry-After` when
+/// a retry hint is set); one type for every API, so a fix to the answer is made once.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApiError {
-    kind: ApiErrorKind,
+pub struct ProblemError<K> {
+    kind: K,
     request_id: Option<String>,
     retry_after_seconds: Option<u64>,
 }
 
-impl ApiError {
-    pub fn new(kind: ApiErrorKind) -> Self {
+/// A refusal of the terminal API.
+pub type ApiError = ProblemError<ApiErrorKind>;
+
+impl<K: ProblemKind> ProblemError<K> {
+    pub fn new(kind: K) -> Self {
         Self {
             kind,
             request_id: None,
@@ -117,7 +132,7 @@ impl ApiError {
         self
     }
 
-    pub fn kind(&self) -> ApiErrorKind {
+    pub fn kind(&self) -> K {
         self.kind
     }
 
@@ -133,7 +148,7 @@ impl ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
+impl<K: ProblemKind> IntoResponse for ProblemError<K> {
     fn into_response(self) -> Response {
         let mut response = (self.kind.status(), Json(self.problem())).into_response();
 

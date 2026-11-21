@@ -84,8 +84,9 @@ fn identifier(
     text: &str,
     request_id: Uuid,
 ) -> Result<Uuid, AdminError> {
-    Uuid::parse_str(text)
-        .map_err(|_| AdminError::new(AdminErrorKind::InvalidRequest, &request_id.to_string()))
+    Uuid::parse_str(text).map_err(|_| {
+        AdminError::new(AdminErrorKind::InvalidRequest).for_request(&request_id.to_string())
+    })
 }
 
 async fn operator_of(
@@ -114,7 +115,7 @@ async fn register(
         let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
             .await
             .map_err(|_| {
-                AdminError::new(AdminErrorKind::InvalidRequest, &request_id.to_string())
+                AdminError::new(AdminErrorKind::InvalidRequest).for_request(&request_id.to_string())
             })?;
 
         service

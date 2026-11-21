@@ -9,6 +9,7 @@ use crate::admin::operator::OperatorRegistry;
 use crate::audit::AuditPublisher;
 use crate::guard::RateLimiter;
 use crate::operator_id::OperatorId;
+use crate::problem::ProblemKind;
 use crate::service::Clock;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
@@ -101,7 +102,7 @@ impl<'a> Call<'a> {
         &self,
         kind: AdminErrorKind,
     ) -> AdminError {
-        AdminError::new(kind, &self.request_id.to_string())
+        AdminError::new(kind).for_request(&self.request_id.to_string())
     }
 }
 
@@ -171,8 +172,8 @@ impl AdminService {
         request_id: Uuid,
     ) -> Result<OperatorId, AdminError> {
         let text = request_id.to_string();
-        let fingerprint =
-            fingerprint.ok_or_else(|| AdminError::new(AdminErrorKind::Unauthenticated, &text))?;
+        let fingerprint = fingerprint
+            .ok_or_else(|| AdminError::new(AdminErrorKind::Unauthenticated).for_request(&text))?;
         let Some(operator) = self.operators.operator(fingerprint) else {
             let key = Self::fingerprint_key(&fingerprint.0);
 
@@ -189,7 +190,7 @@ impl AdminService {
                 );
             }
 
-            return Err(AdminError::new(AdminErrorKind::OperatorUnknown, &text));
+            return Err(AdminError::new(AdminErrorKind::OperatorUnknown).for_request(&text));
         };
 
         if let Err(error) = self.limiter.check(operator.limiter_key(), Instant::now()) {
@@ -198,7 +199,9 @@ impl AdminService {
 
             let wait = error.problem().retry_after_seconds.unwrap_or(1);
 
-            return Err(AdminError::new(AdminErrorKind::RateLimited, &text).retry_after(wait));
+            return Err(AdminError::new(AdminErrorKind::RateLimited)
+                .for_request(&text)
+                .retry_after(wait));
         }
 
         Ok(operator.clone())

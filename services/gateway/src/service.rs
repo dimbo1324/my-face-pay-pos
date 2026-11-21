@@ -18,6 +18,7 @@ use crate::idempotency::IN_PROGRESS_RETRY_SECONDS;
 use crate::metrics::GatewayMetrics;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
+use crate::problem::ProblemKind;
 use axum::http::HeaderMap;
 use facepay_messaging::Bus;
 use facepay_messaging::DecisionStore;
