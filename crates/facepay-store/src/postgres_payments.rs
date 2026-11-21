@@ -92,6 +92,7 @@ fn item(row: &PgRow) -> Result<ReconcileItem, StoreError> {
 
 #[async_trait]
 impl PaymentStore for PostgresDirectory {
+    #[tracing::instrument(skip_all, fields(payment_id = %payment.id))]
     async fn admit(
         &self,
         payment: &NewPayment,
@@ -152,6 +153,7 @@ impl PaymentStore for PostgresDirectory {
         })
     }
 
+    #[tracing::instrument(skip_all, fields(payment_id = %payment_id))]
     async fn payment(
         &self,
         tenant_id: Uuid,
@@ -171,6 +173,7 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all)]
     async fn payment_by_key(
         &self,
         tenant_id: Uuid,
@@ -190,6 +193,7 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(payment_id = %payment_id, to = update.status().as_str()))]
     async fn transition(
         &self,
         tenant_id: Uuid,
@@ -226,6 +230,7 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(limit = window.limit))]
     async fn claim_unresolved(
         &self,
         window: &ReconcileWindow,
@@ -261,6 +266,7 @@ impl PaymentStore for PostgresDirectory {
         rows.iter().map(item).collect()
     }
 
+    #[tracing::instrument(skip_all)]
     async fn give_up_unresolved(
         &self,
         window: &ReconcileWindow,

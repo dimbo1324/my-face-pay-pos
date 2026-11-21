@@ -63,6 +63,7 @@ impl QdrantIndex {
 
 #[async_trait]
 impl VectorIndex for QdrantIndex {
+    #[tracing::instrument(skip_all, fields(collection = %collection, dimension = dimension))]
     async fn ensure_collection(
         &self,
         collection: &str,
@@ -87,6 +88,7 @@ impl VectorIndex for QdrantIndex {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, fields(collection = %collection, template_id = %point.template_id))]
     async fn upsert(
         &self,
         collection: &str,
@@ -110,6 +112,7 @@ impl VectorIndex for QdrantIndex {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, fields(collection = %collection, limit = limit))]
     async fn search(
         &self,
         collection: &str,
@@ -161,6 +164,7 @@ impl VectorIndex for QdrantIndex {
             .collect()
     }
 
+    #[tracing::instrument(skip_all, fields(collection = %collection, templates = template_ids.len()))]
     async fn remove(
         &self,
         collection: &str,

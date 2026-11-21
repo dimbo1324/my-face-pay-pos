@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 #[async_trait]
 impl CustomerRegistry for PostgresDirectory {
+    #[tracing::instrument(skip_all)]
     async fn customer(
         &self,
         tenant_id: Uuid,
@@ -48,6 +49,7 @@ impl CustomerRegistry for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn bind(
         &self,
         tenant_id: Uuid,
@@ -95,6 +97,7 @@ impl CustomerRegistry for PostgresDirectory {
         Ok(true)
     }
 
+    #[tracing::instrument(skip_all)]
     async fn unbind(
         &self,
         tenant_id: Uuid,

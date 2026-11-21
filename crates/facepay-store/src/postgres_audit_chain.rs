@@ -94,7 +94,7 @@ impl AuditChainSource for PostgresAuditChain {
         })
     }
 
-    #[tracing::instrument(skip_all, fields(limit))]
+    #[tracing::instrument(skip_all, fields(limit = limit))]
     async fn legacy_rows(
         &self,
         after: Option<Uuid>,
@@ -113,7 +113,7 @@ impl AuditChainSource for PostgresAuditChain {
         Self::rows(&rows)
     }
 
-    #[tracing::instrument(skip_all, fields(after_seq, limit))]
+    #[tracing::instrument(skip_all, fields(after_seq = after_seq, limit = limit))]
     async fn chained_rows(
         &self,
         after_seq: i64,
@@ -131,7 +131,7 @@ impl AuditChainSource for PostgresAuditChain {
         Self::rows(&rows)
     }
 
-    #[tracing::instrument(skip_all, fields(seq))]
+    #[tracing::instrument(skip_all, fields(seq = seq))]
     async fn row_at(
         &self,
         seq: i64,

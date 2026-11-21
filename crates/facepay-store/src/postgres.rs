@@ -94,6 +94,7 @@ impl PostgresDirectory {
 
 #[async_trait]
 impl Directory for PostgresDirectory {
+    #[tracing::instrument(skip_all)]
     async fn terminal_by_fingerprint(
         &self,
         fingerprint: &str,
@@ -116,6 +117,7 @@ impl Directory for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %id))]
     async fn tenant(
         &self,
         id: Uuid,
@@ -134,6 +136,7 @@ impl Directory for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn display_name(
         &self,
         tenant_id: Uuid,
@@ -153,6 +156,7 @@ impl Directory for PostgresDirectory {
             .flatten())
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn user_exists(
         &self,
         tenant_id: Uuid,
@@ -169,6 +173,7 @@ impl Directory for PostgresDirectory {
         Ok(row.is_some())
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %tenant_id))]
     async fn create_user(
         &self,
         tenant_id: Uuid,
@@ -184,6 +189,7 @@ impl Directory for PostgresDirectory {
         Ok(row.try_get("id")?)
     }
 
+    #[tracing::instrument(skip_all, fields(terminal_id = %terminal_id))]
     async fn create_user_for_terminal(
         &self,
         tenant_id: Uuid,
@@ -203,6 +209,7 @@ impl Directory for PostgresDirectory {
         Ok(row.try_get("id")?)
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id, terminal_id = %terminal_id))]
     async fn user_created_by_terminal(
         &self,
         tenant_id: Uuid,
@@ -222,6 +229,7 @@ impl Directory for PostgresDirectory {
         Ok(row.is_some())
     }
 
+    #[tracing::instrument(skip_all, fields(template_id = %template.id))]
     async fn create_template(
         &self,
         template: &NewTemplate,
@@ -245,6 +253,7 @@ impl Directory for PostgresDirectory {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, fields(template_id = %template_id))]
     async fn revoke_template(
         &self,
         tenant_id: Uuid,
@@ -275,6 +284,7 @@ impl Directory for PostgresDirectory {
         Ok(template_records(rows)?.into_iter().next())
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn revoke_user_templates(
         &self,
         tenant_id: Uuid,
@@ -288,6 +298,7 @@ impl Directory for PostgresDirectory {
         Ok(pending)
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn erase_user(
         &self,
         tenant_id: Uuid,
@@ -309,6 +320,7 @@ impl Directory for PostgresDirectory {
         Ok(pending)
     }
 
+    #[tracing::instrument(skip_all, fields(candidates = template_ids.len()))]
     async fn active_templates(
         &self,
         tenant_id: Uuid,
@@ -327,6 +339,7 @@ impl Directory for PostgresDirectory {
         rows.into_iter().map(|row| Ok(row.try_get("id")?)).collect()
     }
 
+    #[tracing::instrument(skip_all, fields(templates = template_ids.len()))]
     async fn mark_vectors_removed(
         &self,
         tenant_id: Uuid,

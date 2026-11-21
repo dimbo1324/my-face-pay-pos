@@ -90,6 +90,7 @@ impl TraceAllocator for InMemoryTraceAllocator {
 /// adapter draws from the same one and no two instances send the same number.
 #[async_trait]
 impl TraceAllocator for PostgresDirectory {
+    #[tracing::instrument(skip_all)]
     async fn next(&self) -> Result<Stan, StoreError> {
         let row = sqlx::query("SELECT nextval('payment_stan_seq') AS number")
             .fetch_one(self.pool())
