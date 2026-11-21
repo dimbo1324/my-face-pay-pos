@@ -46,6 +46,10 @@ const VOID_PATH_DOWN: &str = include_str!(
 );
 const VOID_PATH_UP: &str =
     include_str!("../../../db/migrations/20261121100000_payments_void_through_void_unknown.up.sql");
+const STUCK_INDEX_DOWN: &str =
+    include_str!("../../../db/migrations/20261121100100_payments_stuck_index.down.sql");
+const STUCK_INDEX_UP: &str =
+    include_str!("../../../db/migrations/20261121100100_payments_stuck_index.up.sql");
 
 struct Database {
     _container: ContainerAsync<GenericImage>,
@@ -796,6 +800,68 @@ async fn a_void_reaches_voided_only_through_void_unknown_and_the_migration_rever
         .set_status(second, "voided")
         .await
         .expect("void_unknown to voided");
+}
+
+async fn indexes(database: &Database) -> HashSet<String> {
+    sqlx::query("SELECT indexname::text AS name FROM pg_indexes WHERE tablename = 'payments'")
+        .fetch_all(&database.pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get("name"))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_stuck_count_reads_an_index_by_updated_at_and_the_migration_reverts() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let present = indexes(&database).await;
+
+    assert!(present.contains("payments_stuck_idx"));
+    assert!(!present.contains("payments_unresolved_idx"));
+
+    let mut connection = database.pool.acquire().await.unwrap();
+
+    sqlx::query("SET enable_seqscan = off")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+
+    let plan: Vec<String> = sqlx::query(
+        "EXPLAIN SELECT status, COUNT(*) AS stuck FROM payments \
+         WHERE status IN ('pending', 'unknown', 'void_unknown') AND updated_at <= now() \
+         GROUP BY status",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get(0))
+    .collect();
+
+    drop(connection);
+
+    assert!(
+        plan.iter().any(|line| line.contains("payments_stuck_idx")),
+        "{plan:#?}"
+    );
+
+    sqlx::raw_sql(STUCK_INDEX_DOWN)
+        .execute(&database.pool)
+        .await
+        .expect("down applies");
+
+    let reverted = indexes(&database).await;
+
+    assert!(reverted.contains("payments_unresolved_idx"));
+    assert!(!reverted.contains("payments_stuck_idx"));
+
+    sqlx::raw_sql(STUCK_INDEX_UP)
+        .execute(&database.pool)
+        .await
+        .expect("up applies again");
 }
 
 #[tokio::test]
