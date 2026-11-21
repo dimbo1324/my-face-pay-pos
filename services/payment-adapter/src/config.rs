@@ -1,8 +1,10 @@
 use serde::Deserialize;
 use std::time::Duration;
 
-/// Everything the service needs from its environment (`FACEPAY_PAYMENT_ADAPTER__*`). Nothing
-/// has a default: a missing setting stops the service instead of guessing.
+/// Everything the service needs from its environment (`FACEPAY_PAYMENT_ADAPTER__*`). The
+/// links (`nats_url`, `database_url`) and `processor_mode` have no default: a missing one stops
+/// the service instead of guessing. TLS and authentication are off unless set; the reconciler
+/// (off) and the simulator's opening balances have documented defaults.
 #[derive(Debug, Deserialize)]
 pub struct ServiceConfig {
     pub nats_url: String,

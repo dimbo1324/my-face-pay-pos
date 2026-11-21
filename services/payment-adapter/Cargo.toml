@@ -30,6 +30,7 @@ tracing-subscriber.workspace = true
 workspace = true
 
 [features]
-# A processor that answers from the amount alone, for demos. Debug builds only (a release
-# build with this feature does not compile); never enabled in a Docker image or a release.
+# A simulated bank with demo accounts, the processor of the MVP demo. Debug builds only (a
+# release build with this feature does not compile); never enabled in a Docker image or a
+# release.
 simulator = []
