@@ -122,7 +122,6 @@ pub async fn connect_with(options: ConnectOptions) -> Result<async_nats::Client,
 pub struct NatsTransport {
     client: async_nats::Client,
     jetstream: jetstream::Context,
-    ack_timeout: Duration,
     request_timeout: Duration,
     max_concurrent_handlers: usize,
     dispatcher_metrics: DispatcherMetrics,
@@ -140,9 +139,10 @@ impl std::fmt::Debug for NatsTransport {
 impl NatsTransport {
     pub fn new(client: async_nats::Client) -> Self {
         Self {
-            jetstream: Self::jetstream_context(&client, ACK_TIMEOUT),
+            jetstream: jetstream::ContextBuilder::new()
+                .timeout(ACK_TIMEOUT)
+                .build(client.clone()),
             client,
-            ack_timeout: ACK_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_concurrent_handlers: DEFAULT_MAX_CONCURRENT_HANDLERS,
             dispatcher_metrics: DispatcherMetrics::detached(),
@@ -183,30 +183,6 @@ impl NatsTransport {
     ) -> Self {
         self.request_timeout = timeout;
         self
-    }
-
-    /// Changes how long [`Transport::publish_acked`] waits for the acknowledgement.
-    #[must_use]
-    pub fn with_ack_timeout(
-        mut self,
-        timeout: Duration,
-    ) -> Self {
-        self.jetstream = Self::jetstream_context(&self.client, timeout);
-        self.ack_timeout = timeout;
-        self
-    }
-
-    fn jetstream_context(
-        client: &async_nats::Client,
-        timeout: Duration,
-    ) -> jetstream::Context {
-        jetstream::ContextBuilder::new()
-            .timeout(timeout)
-            .build(client.clone())
-    }
-
-    pub fn client(&self) -> &async_nats::Client {
-        &self.client
     }
 
     /// Makes sure the audit stream exists, so events published before the audit service
@@ -323,20 +299,6 @@ impl Transport for NatsTransport {
         }
     }
 
-    async fn publish(
-        &self,
-        subject: &str,
-        payload: Bytes,
-    ) -> Result<(), MessagingError> {
-        self.client
-            .publish(subject.to_owned(), payload)
-            .await
-            .map_err(|error| MessagingError::Publish {
-                subject: subject.to_owned(),
-                reason: error.to_string(),
-            })
-    }
-
     async fn publish_acked(
         &self,
         subject: &str,
@@ -357,7 +319,7 @@ impl Transport for NatsTransport {
             subject: subject.to_owned(),
         };
 
-        match tokio::time::timeout(self.ack_timeout, publish).await {
+        match tokio::time::timeout(ACK_TIMEOUT, publish).await {
             Err(_) => Err(timed_out()),
             Ok(Ok(ack)) => {
                 if ack.duplicate {

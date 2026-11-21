@@ -6,9 +6,6 @@ pub enum MessagingError {
     #[error("request on {subject} failed: {reason}")]
     Request { subject: String, reason: String },
 
-    #[error("publish on {subject} failed: {reason}")]
-    Publish { subject: String, reason: String },
-
     #[error("publish on {subject} was not acknowledged within the timeout")]
     AckTimeout { subject: String },
 

@@ -15,13 +15,6 @@ pub trait Transport: Send + Sync + 'static {
         payload: Bytes,
     ) -> Result<Bytes, MessagingError>;
 
-    /// Sends a message nobody replies to.
-    async fn publish(
-        &self,
-        subject: &str,
-        payload: Bytes,
-    ) -> Result<(), MessagingError>;
-
     /// Publishes into a JetStream stream and waits for the server's acknowledgement.
     ///
     /// `message_id` becomes the `Nats-Msg-Id` header: publishing the same id again inside

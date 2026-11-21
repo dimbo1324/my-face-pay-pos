@@ -19,7 +19,7 @@ pub enum AckFailure {
 }
 
 /// A transport that never leaves the process: handlers are registered per subject and
-/// published events are recorded. For unit tests of services that talk over NATS.
+/// acknowledged events are recorded. For unit tests of services that talk over NATS.
 #[derive(Default)]
 pub struct InMemoryTransport {
     handlers: Mutex<HashMap<String, Handler>>,
@@ -132,18 +132,6 @@ impl Transport for InMemoryTransport {
         Ok(handler(payload).await)
     }
 
-    async fn publish(
-        &self,
-        subject: &str,
-        payload: Bytes,
-    ) -> Result<(), MessagingError> {
-        if let Ok(mut list) = self.published.lock() {
-            list.push((subject.to_owned(), payload));
-        }
-
-        Ok(())
-    }
-
     async fn publish_acked(
         &self,
         subject: &str,
@@ -222,8 +210,14 @@ mod tests {
     async fn published_events_are_recorded_in_order() {
         let transport = InMemoryTransport::new();
 
-        transport.publish("a", Bytes::from("1")).await.unwrap();
-        transport.publish("b", Bytes::from("2")).await.unwrap();
+        transport
+            .publish_acked("a", "1", Bytes::from("1"))
+            .await
+            .unwrap();
+        transport
+            .publish_acked("b", "2", Bytes::from("2"))
+            .await
+            .unwrap();
 
         let names: Vec<_> = transport
             .published()
