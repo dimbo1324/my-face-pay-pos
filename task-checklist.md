@@ -32,6 +32,6 @@ configuration without a rebuild; installing the APK and connecting the terminal 
 [+] Tests: `stand` command (9 unit tests), migrator against PostgreSQL in Docker
 [+] The stand brought up from scratch through the script on Docker Desktop: eight containers, five services ready, migrations applied, models converted in a Linux container and matching the reference, terminal registered, gateway accepts the terminal certificate and refuses a connection without one
 [-] Not run on a real Linux server; the APK was not built for the stand's address; no payment from a terminal (step M7)
-[ ] `cargo xtask gate` green
+[+] `cargo xtask gate` green (2026-11-21T16:27:48Z, all eight stages)
 [+] ROADMAP status of M6, overview, command reference, CHANGELOG and open questions updated
-[ ] Fast-forward merge into `main`; branch deleted
+[+] Fast-forward merge into `main`; branch deleted (done right after this commit)
