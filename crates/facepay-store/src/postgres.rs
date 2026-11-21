@@ -191,7 +191,8 @@ impl Directory for PostgresDirectory {
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
         let row = sqlx::query(
-            "INSERT INTO users (tenant_id, display_name, created_by_terminal)              VALUES ($1, $2, $3) RETURNING id",
+            "INSERT INTO users (tenant_id, display_name, created_by_terminal) \
+             VALUES ($1, $2, $3) RETURNING id",
         )
         .bind(tenant_id)
         .bind(display_name)
@@ -209,7 +210,8 @@ impl Directory for PostgresDirectory {
         terminal_id: Uuid,
     ) -> Result<bool, StoreError> {
         let row = sqlx::query(
-            "SELECT 1 AS present FROM users              WHERE id = $1 AND tenant_id = $2 AND created_by_terminal = $3",
+            "SELECT 1 AS present FROM users \
+             WHERE id = $1 AND tenant_id = $2 AND created_by_terminal = $3",
         )
         .bind(user_id)
         .bind(tenant_id)
@@ -313,7 +315,9 @@ impl Directory for PostgresDirectory {
         template_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, StoreError> {
         let rows = sqlx::query(
-            "SELECT t.id FROM templates t JOIN users u ON u.id = t.user_id              WHERE t.tenant_id = $1 AND t.id = ANY($2) AND t.status = 'active'                AND u.status = 'active'",
+            "SELECT t.id FROM templates t JOIN users u ON u.id = t.user_id \
+             WHERE t.tenant_id = $1 AND t.id = ANY($2) AND t.status = 'active' \
+               AND u.status = 'active'",
         )
         .bind(tenant_id)
         .bind(template_ids)

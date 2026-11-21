@@ -223,7 +223,8 @@ pub enum ConfigError {
     BadSimulator,
 
     #[error(
-        "reconciler grace_secs ({grace_secs} s) must exceed the slowest bank timeout plus          the gateway payment timeout ({required_ms} ms)"
+        "reconciler grace_secs ({grace_secs} s) must exceed the slowest bank timeout plus \
+         the gateway payment timeout ({required_ms} ms)"
     )]
     GraceTooShort { grace_secs: u64, required_ms: u128 },
 }

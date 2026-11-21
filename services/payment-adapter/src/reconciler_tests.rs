@@ -812,6 +812,14 @@ fn grace_must_outlast_the_slowest_bank_call_and_the_gateway_timeout() {
         Err(ConfigError::GraceTooShort { .. })
     ));
     assert_eq!(grace(151).validate_against(Some(&slow)), Ok(()));
+    assert_eq!(
+        grace(120)
+            .validate_against(Some(&slow))
+            .unwrap_err()
+            .to_string(),
+        "reconciler grace_secs (120 s) must exceed the slowest bank timeout plus the gateway \
+         payment timeout (150000 ms)"
+    );
 
     let void_slowest = bank_with(1_000, 100_000, 1_000);
 

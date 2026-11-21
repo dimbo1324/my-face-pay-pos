@@ -161,7 +161,9 @@ impl Database {
         let id = Uuid::new_v4();
 
         sqlx::query(
-            "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key,              request_hash, amount_minor, currency, status)              VALUES ($1, $2, $3, $4, $5, $6, 1000, 'UYU', $7)",
+            "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key, \
+             request_hash, amount_minor, currency, status) \
+             VALUES ($1, $2, $3, $4, $5, $6, 1000, 'UYU', $7)",
         )
         .bind(id)
         .bind(self.tenant)
@@ -182,7 +184,8 @@ impl Database {
         status: &str,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE payments SET status = $2,              reason = CASE WHEN $2 = 'declined' THEN 'not_permitted' END WHERE id = $1",
+            "UPDATE payments SET status = $2, \
+             reason = CASE WHEN $2 = 'declined' THEN 'not_permitted' END WHERE id = $1",
         )
         .bind(id)
         .bind(status)
