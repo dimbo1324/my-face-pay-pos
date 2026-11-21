@@ -1,23 +1,8 @@
-# Task: add the customer's SM3000 ISO 8583 materials to the repository
+# Task: write the SM3000 questions for the customer as a ready-to-send text
 
-Owner instruction 2026-11-21: study the protocol materials Vlad sent (a specification, three
-traces, a Secure8583 walkthrough and a screenshot explaining them), delete the screenshot, move
-the folder into the project with clear names and a README, commit, merge into `main`, push, and
-report whether the materials change current development. `+` done, `-` not done.
+Owner instruction 2026-11-21: put the questions raised by the SM3000 materials somewhere they can
+be sent from, then start the next MVP step. `+` done, `-` not done.
 
-## Study
-
-[+] Specification, traces and walkthrough read; the walkthrough reproduced independently
-[+] Impact on the MVP and on the ISO 8583 seam of `payment-adapter` assessed
-
-## Implementation
-
-[+] Screenshot deleted from the source folder
-[+] Materials moved to `docs/__arch__/reference/` with descriptive names and a README
-[+] Card data (PAN, track 2) redacted in the purchase trace before it reaches git
-[+] New questions for the customer recorded in `docs/__arch__/open-questions.md`
-
-## Verification and completion
-
-[+] `cargo xtask gate` green
-[+] Fast-forward merge into `main`, push, branch deleted
+[ ] `docs/__arch__/customer-questions-sm3000.md` written in Russian, ready to forward
+[ ] Linked from `docs/__arch__/open-questions.md`
+[ ] `cargo xtask gate` green; fast-forward merge into `main`; branch deleted
