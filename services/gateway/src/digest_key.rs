@@ -56,13 +56,13 @@ impl DigestKey {
 
     /// Wraps raw key bytes. There is no default key: callers, tests included, supply one.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, DigestKeyError> {
+        let bytes = Zeroizing::new(bytes);
+
         if bytes.len() < Self::MINIMUM_BYTES {
             return Err(DigestKeyError::TooShort {
                 minimum: Self::MINIMUM_BYTES,
             });
         }
-
-        let bytes = Zeroizing::new(bytes);
 
         if bytes.windows(2).all(|pair| pair[0] == pair[1]) {
             return Err(DigestKeyError::Weak);
@@ -95,11 +95,14 @@ impl DigestKey {
         }
     }
 
-    fn read(path: &Path) -> Result<String, DigestKeyError> {
-        std::fs::read_to_string(path).map_err(|source| DigestKeyError::Read {
-            path: path.display().to_string(),
-            source,
-        })
+    /// The file's text is wiped from memory when it is dropped, like the key decoded from it.
+    fn read(path: &Path) -> Result<Zeroizing<String>, DigestKeyError> {
+        std::fs::read_to_string(path)
+            .map(Zeroizing::new)
+            .map_err(|source| DigestKeyError::Read {
+                path: path.display().to_string(),
+                source,
+            })
     }
 
     fn keyed(

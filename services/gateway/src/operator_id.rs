@@ -1,7 +1,3 @@
-use sha2::Digest;
-use sha2::Sha256;
-use uuid::Uuid;
-
 /// A stable operator identifier: 1 to 64 characters of `[A-Za-z0-9._@-]`. The charset has no
 /// space, `=` or control character, so the id can sit in an audit `reason` as `op=<id>` and
 /// be parsed back unambiguously.
@@ -23,16 +19,6 @@ impl OperatorId {
 
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    /// A stable key for the rate limiter, which is keyed by UUID.
-    pub(crate) fn limiter_key(&self) -> Uuid {
-        let digest = Sha256::digest(self.0.as_bytes());
-        let mut bytes = [0_u8; 16];
-
-        bytes.copy_from_slice(&digest[..16]);
-
-        Uuid::from_bytes(bytes)
     }
 }
 

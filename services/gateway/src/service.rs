@@ -18,6 +18,7 @@ use crate::idempotency::IN_PROGRESS_RETRY_SECONDS;
 use crate::metrics::GatewayMetrics;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
+use crate::problem::ProblemKind;
 use axum::http::HeaderMap;
 use facepay_messaging::Bus;
 use facepay_messaging::DecisionStore;
@@ -121,6 +122,29 @@ impl std::fmt::Debug for GatewayStores {
     }
 }
 
+/// The buses of the terminal API. `general` carries the biometric, identity and audit calls.
+/// `payments` carries sales and voids, on a bus of its own built with the request timeout
+/// `payment_timeout`, because the adapter legitimately takes as long as the bank does; the
+/// same timeout sets how long a retried payment may resume a spent decision. There is no
+/// default: the general bus would cut a slow sale short and report it as `unknown`.
+pub struct GatewayBuses {
+    pub general: Bus,
+    pub payments: Bus,
+    pub payment_timeout: std::time::Duration,
+}
+
+impl std::fmt::Debug for GatewayBuses {
+    fn fmt(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        formatter
+            .debug_struct("GatewayBuses")
+            .field("payment_timeout", &self.payment_timeout)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a terminal sent about one face, checked and converted: the crop, the terminal's own
 /// reports, and the optional wider view for the server's liveness check.
 struct FaceEvidence {
@@ -186,21 +210,21 @@ fn header<'a>(
 impl GatewayService {
     pub fn new(
         stores: GatewayStores,
-        bus: Bus,
+        buses: GatewayBuses,
         replay: ReplayGuard,
         limiter: RateLimiter,
         clock: Clock,
     ) -> Self {
         Self {
             directory: stores.directory,
-            payment_bus: bus.clone(),
-            audit: AuditPublisher::new(bus.clone(), stores.audit_outbox),
-            bus,
+            payment_bus: buses.payments,
+            audit: AuditPublisher::new(buses.general.clone(), stores.audit_outbox),
+            bus: buses.general,
             replay,
             limiter,
             clock,
             enrollments: EnrollmentLedger::new(stores.idempotency, stores.enrollment_digest_key),
-            decisions: DecisionLedger::new(stores.decisions),
+            decisions: DecisionLedger::new(stores.decisions, buses.payment_timeout),
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             require_enrollment_consent: false,
             metrics: GatewayMetrics::detached(),
@@ -246,29 +270,6 @@ impl GatewayService {
     /// The outbox whose drain task the caller runs for the lifetime of the service.
     pub fn audit_outbox(&self) -> &Arc<AuditOutbox> {
         self.audit.outbox()
-    }
-
-    /// Tells the decision ledger how long the payment adapter is awaited, so a retry of a
-    /// payment is accepted for as long as the first attempt may still have been in flight.
-    #[must_use]
-    pub fn with_payment_timeout(
-        mut self,
-        payment_timeout: std::time::Duration,
-    ) -> Self {
-        self.decisions = self.decisions.with_payment_timeout(payment_timeout);
-        self
-    }
-
-    /// Sends payment requests over `bus` instead of the general one. The payment adapter
-    /// legitimately takes as long as the bank does, so its bus needs a longer request timeout
-    /// than the biometric calls.
-    #[must_use]
-    pub fn with_payment_bus(
-        mut self,
-        bus: Bus,
-    ) -> Self {
-        self.payment_bus = bus;
-        self
     }
 
     pub(crate) fn server_time(&self) -> String {
@@ -798,11 +799,11 @@ impl GatewayService {
             return Err(denied(kind));
         }
 
-        if let Err(error) = self.limiter.check(terminal.id, Instant::now()) {
+        if let Err(wait) = self.limiter.check(terminal.id, Instant::now()) {
             self.metrics.admission_refused("rate_limited");
             self.deny(&terminal, &request_id, "RATE_LIMITED").await;
 
-            return Err(error.for_request(&request_id));
+            return Err(denied(ApiErrorKind::RateLimited).retry_after(wait));
         }
 
         Ok((terminal, meta))

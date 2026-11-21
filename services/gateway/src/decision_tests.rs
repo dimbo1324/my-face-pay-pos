@@ -9,6 +9,11 @@ const IDENTIFICATION: Uuid = Uuid::from_u128(5);
 const PAYMENT: Uuid = Uuid::from_u128(6);
 const OTHER_PAYMENT: Uuid = Uuid::from_u128(7);
 const ISSUED_AT: i64 = 1_000;
+const PAYMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The resume window of a ledger built with `PAYMENT_TIMEOUT`: the decision window, the
+/// payment timeout and the second it is rounded up by.
+const RESUME_WINDOW: i64 = DECISION_VALIDITY_SECONDS + 30 + 1;
 
 fn terminal(id: Uuid) -> TerminalRecord {
     TerminalRecord {
@@ -40,7 +45,7 @@ fn attempt(
 
 /// A ledger holding one decision issued to `TERMINAL` at `ISSUED_AT`.
 async fn ledger() -> DecisionLedger {
-    let ledger = DecisionLedger::new(Arc::new(InMemoryDecisionStore::new()));
+    let ledger = DecisionLedger::new(Arc::new(InMemoryDecisionStore::new()), PAYMENT_TIMEOUT);
 
     assert!(
         ledger
@@ -246,7 +251,7 @@ async fn the_same_payment_resumes_within_the_window_and_not_after() {
         .unwrap()
         .unwrap();
 
-    let window = DECISION_VALIDITY_SECONDS + DEFAULT_RESUME_GRACE_SECONDS;
+    let window = RESUME_WINDOW;
     let inside = ledger
         .inspect(
             &terminal(TERMINAL),
@@ -308,7 +313,7 @@ async fn a_retry_with_other_terms_is_never_a_resume() {
 #[tokio::test]
 async fn a_receipt_that_cannot_be_read_is_somebody_elses() {
     let store = Arc::new(InMemoryDecisionStore::new());
-    let ledger = DecisionLedger::new(store.clone());
+    let ledger = DecisionLedger::new(store.clone(), PAYMENT_TIMEOUT);
     let key = format!("{TENANT}.{TERMINAL}.{IDENTIFICATION}");
 
     store.consume(&key, b"not json".to_vec()).await.unwrap();
@@ -327,8 +332,10 @@ async fn a_receipt_that_cannot_be_read_is_somebody_elses() {
 
 #[tokio::test]
 async fn a_longer_payment_timeout_widens_the_resume_window() {
-    let ledger = DecisionLedger::new(Arc::new(InMemoryDecisionStore::new()))
-        .with_payment_timeout(std::time::Duration::from_secs(100));
+    let ledger = DecisionLedger::new(
+        Arc::new(InMemoryDecisionStore::new()),
+        std::time::Duration::from_secs(100),
+    );
 
     ledger
         .issue(&terminal(TERMINAL), IDENTIFICATION, USER, ISSUED_AT)
@@ -349,11 +356,7 @@ async fn a_longer_payment_timeout_widens_the_resume_window() {
         .inspect(
             &terminal(TERMINAL),
             IDENTIFICATION,
-            attempt(
-                PAYMENT,
-                1_500,
-                ISSUED_AT + DECISION_VALIDITY_SECONDS + DEFAULT_RESUME_GRACE_SECONDS + 1,
-            ),
+            attempt(PAYMENT, 1_500, ISSUED_AT + RESUME_WINDOW + 1),
         )
         .await
         .unwrap();

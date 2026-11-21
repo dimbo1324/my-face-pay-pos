@@ -195,7 +195,9 @@ impl GatewayService {
     ///
     /// Once the decision is spent the rest runs in a task of its own that a client disconnect
     /// cannot cancel: the result is audited and the adapter's answer is read whatever the
-    /// terminal does. A task that panics is answered as `unknown`, never as approved.
+    /// terminal does. A task that does not finish (cancelled when the runtime shuts down; a
+    /// panic aborts a release build, so only a debug build sees one here) is answered as
+    /// `unknown`, never as approved.
     #[tracing::instrument(skip_all)]
     pub(crate) async fn pay(
         self: &Arc<Self>,

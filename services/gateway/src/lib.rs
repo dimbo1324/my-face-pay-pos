@@ -66,6 +66,8 @@ pub use operator_id::OperatorId;
 pub use problem::ApiError;
 pub use problem::ApiErrorKind;
 pub use problem::Problem;
+pub use problem::ProblemError;
+pub use problem::ProblemKind;
 pub use router::FACE_BODY_BYTES;
 pub use router::MAX_BODY_BYTES;
 pub use router::router;
@@ -73,6 +75,7 @@ pub use router::router;
 pub use router::with_fingerprint;
 pub use service::ClientCertFingerprint;
 pub use service::Clock;
+pub use service::GatewayBuses;
 pub use service::GatewayService;
 pub use service::GatewayStores;
 pub use terminal::TerminalAccessError;
@@ -348,6 +351,7 @@ async fn open_service(
         )
         .with_metrics(metrics.outbox()),
     );
+    let payment_timeout = Duration::from_millis(config.payment_timeout_ms);
     let service = GatewayService::new(
         GatewayStores {
             directory: directory.clone(),
@@ -356,21 +360,23 @@ async fn open_service(
             decisions: Arc::new(decisions),
             audit_outbox,
         },
-        facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
-            client.clone(),
-        ))),
+        GatewayBuses {
+            general: facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+                client.clone(),
+            ))),
+            payments: facepay_messaging::Bus::new(Arc::new(
+                facepay_messaging::NatsTransport::new(client.clone())
+                    .with_request_timeout(payment_timeout),
+            )),
+            payment_timeout,
+        },
         ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
         RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
         clock.clone(),
     )
     .with_metrics(metrics)
-    .with_payment_timeout(Duration::from_millis(config.payment_timeout_ms))
     .with_request_timeout(Duration::from_secs(config.request_timeout_seconds))
-    .with_enrollment_consent_required(config.require_enrollment_consent)
-    .with_payment_bus(facepay_messaging::Bus::new(Arc::new(
-        facepay_messaging::NatsTransport::new(client.clone())
-            .with_request_timeout(Duration::from_millis(config.payment_timeout_ms)),
-    )));
+    .with_enrollment_consent_required(config.require_enrollment_consent);
 
     Ok((service, directory))
 }

@@ -43,6 +43,7 @@ use facepay_store::VectorIndex;
 use gateway::AuditOutbox;
 use gateway::AuditOutboxPolicy;
 use gateway::DigestKey;
+use gateway::GatewayBuses;
 use gateway::GatewayMetrics;
 use gateway::GatewayService;
 use gateway::GatewayStores;
@@ -181,7 +182,11 @@ impl Stack {
                 decisions: Arc::new(InMemoryDecisionStore::new()),
                 audit_outbox: Arc::clone(&audit_outbox),
             },
-            Bus::new(parts.transport),
+            GatewayBuses {
+                general: Bus::new(Arc::clone(&parts.transport)),
+                payments: Bus::new(parts.transport),
+                payment_timeout: Duration::from_secs(30),
+            },
             ReplayGuard::new(parts.nonces, 60),
             RateLimiter::new(parts.rate_limit, Duration::from_secs(60)),
             Arc::new(move || clock_for_service.load(Ordering::SeqCst)),
