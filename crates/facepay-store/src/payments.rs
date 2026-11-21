@@ -67,7 +67,8 @@ impl PaymentStatus {
         .find(|status| status.as_str() == text)
     }
 
-    /// The states a payment may be in just before it becomes `self`.
+    /// The states a payment may be in just before it becomes `self`. The `payments_guard`
+    /// trigger enforces the same table; a change here needs a migration there.
     pub const fn sources(self) -> &'static [Self] {
         match self {
             Self::Pending => &[],
@@ -75,7 +76,7 @@ impl PaymentStatus {
             Self::Declined => &[Self::Pending, Self::Unknown],
             Self::Unknown => &[Self::Pending],
             Self::VoidUnknown => &[Self::Approved],
-            Self::Voided => &[Self::Approved, Self::VoidUnknown],
+            Self::Voided => &[Self::VoidUnknown],
         }
     }
 
@@ -330,4 +331,47 @@ pub trait PaymentStore: Send + Sync + 'static {
         &self,
         unchanged_since_unix: i64,
     ) -> Result<StuckPayments, StoreError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PaymentStatus;
+
+    const ALL: [PaymentStatus; 6] = [
+        PaymentStatus::Pending,
+        PaymentStatus::Approved,
+        PaymentStatus::Declined,
+        PaymentStatus::Unknown,
+        PaymentStatus::VoidUnknown,
+        PaymentStatus::Voided,
+    ];
+
+    #[test]
+    fn a_sale_is_voided_only_through_a_recorded_void() {
+        assert!(PaymentStatus::Approved.can_become(PaymentStatus::VoidUnknown));
+        assert!(PaymentStatus::VoidUnknown.can_become(PaymentStatus::Voided));
+        assert!(PaymentStatus::VoidUnknown.can_become(PaymentStatus::Approved));
+        assert!(!PaymentStatus::Approved.can_become(PaymentStatus::Voided));
+    }
+
+    #[test]
+    fn declined_and_voided_are_final_and_nothing_returns_to_pending() {
+        for next in ALL {
+            assert!(
+                !PaymentStatus::Declined.can_become(next),
+                "declined -> {next:?}"
+            );
+            assert!(
+                !PaymentStatus::Voided.can_become(next),
+                "voided -> {next:?}"
+            );
+        }
+
+        for from in ALL {
+            assert!(
+                !from.can_become(PaymentStatus::Pending),
+                "{from:?} -> pending"
+            );
+        }
+    }
 }

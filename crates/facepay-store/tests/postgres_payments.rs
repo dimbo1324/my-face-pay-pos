@@ -41,6 +41,11 @@ const MACHINE_DOWN: &str =
     include_str!("../../../db/migrations/20261109130000_payments_state_machine.down.sql");
 const MACHINE_UP: &str =
     include_str!("../../../db/migrations/20261109130000_payments_state_machine.up.sql");
+const VOID_PATH_DOWN: &str = include_str!(
+    "../../../db/migrations/20261121100000_payments_void_through_void_unknown.down.sql"
+);
+const VOID_PATH_UP: &str =
+    include_str!("../../../db/migrations/20261121100000_payments_void_through_void_unknown.up.sql");
 
 struct Database {
     _container: ContainerAsync<GenericImage>,
@@ -629,7 +634,7 @@ async fn the_database_enforces_the_status_machine() {
     let allowed: [(&str, &[&str]); 4] = [
         ("pending", &["approved", "declined", "unknown"]),
         ("unknown", &["approved", "declined"]),
-        ("approved", &["void_unknown", "voided"]),
+        ("approved", &["void_unknown"]),
         ("void_unknown", &["voided", "approved"]),
     ];
     let all = [
@@ -697,7 +702,7 @@ fn database_path(status: &str) -> &'static [&'static str] {
         "approved" => &["approved"],
         "void_unknown" => &["approved", "void_unknown"],
         "declined" => &["declined"],
-        "voided" => &["approved", "voided"],
+        "voided" => &["approved", "void_unknown", "voided"],
         other => panic!("no path to {other}"),
     }
 }
@@ -742,6 +747,55 @@ async fn the_state_machine_migration_reverts_and_applies_again_with_data() {
         .set_status(id, "approved")
         .await
         .expect("pending to approved");
+}
+
+#[tokio::test]
+async fn a_void_reaches_voided_only_through_void_unknown_and_the_migration_reverts() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let first = database.insert_raw("first", "pending").await.unwrap();
+    let second = database.insert_raw("second", "pending").await.unwrap();
+
+    database.set_status(first, "approved").await.unwrap();
+    database.set_status(second, "approved").await.unwrap();
+
+    assert!(
+        database.set_status(first, "voided").await.is_err(),
+        "an approved sale is not voided without a recorded void"
+    );
+    assert!(
+        database
+            .store
+            .transition(database.tenant, first, &PaymentUpdate::voided())
+            .await
+            .unwrap()
+            .is_none(),
+        "the store refuses the jump as well"
+    );
+
+    sqlx::raw_sql(VOID_PATH_DOWN)
+        .execute(&database.pool)
+        .await
+        .expect("down applies");
+    database
+        .set_status(first, "voided")
+        .await
+        .expect("the previous trigger allowed the jump");
+    sqlx::raw_sql(VOID_PATH_UP)
+        .execute(&database.pool)
+        .await
+        .expect("up applies again over existing rows");
+
+    assert!(database.set_status(second, "voided").await.is_err());
+    database
+        .set_status(second, "void_unknown")
+        .await
+        .expect("approved to void_unknown");
+    database
+        .set_status(second, "voided")
+        .await
+        .expect("void_unknown to voided");
 }
 
 #[tokio::test]
