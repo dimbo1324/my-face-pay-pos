@@ -3,8 +3,6 @@ use crate::shell::Shell;
 use crate::workspace::Workspace;
 use anyhow::bail;
 
-const DEVELOPMENT_URL: &str = "postgres://facepay:change-me-local-only@localhost:5432/facepay";
-
 /// `cargo xtask db-migrate [--revert]`: applies (or reverts the last) migration of
 /// `db/migrations` through `sqlx`. The target is `DATABASE_URL`; without it, the local
 /// compose database from `.env.example` is used.
@@ -15,6 +13,9 @@ pub(crate) struct Database<'a> {
 }
 
 impl<'a> Database<'a> {
+    pub(crate) const DEVELOPMENT_URL: &'static str =
+        "postgres://facepay:change-me-local-only@localhost:5432/facepay";
+
     pub(crate) fn new(workspace: &'a Workspace) -> Self {
         Self {
             workspace,
@@ -30,7 +31,8 @@ impl<'a> Database<'a> {
             bail!("`sqlx` is not installed: cargo binstall sqlx-cli");
         }
 
-        let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| DEVELOPMENT_URL.to_owned());
+        let url =
+            std::env::var("DATABASE_URL").unwrap_or_else(|_| Self::DEVELOPMENT_URL.to_owned());
         let verb = if revert { "revert" } else { "run" };
 
         self.workspace.log(&format!(

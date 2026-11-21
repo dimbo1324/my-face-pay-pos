@@ -1,8 +1,7 @@
+use crate::database::Database;
 use crate::shell::Invocation;
 use crate::shell::Shell;
 use crate::workspace::Workspace;
-
-const DEVELOPMENT_URL: &str = "postgres://facepay:change-me-local-only@localhost:5432/facepay";
 
 /// `cargo xtask audit-verify` and `audit-export`: run the `audit-chain` tool of audit-service
 /// against the owner connection (`DATABASE_URL`, else the local compose database), never the
@@ -28,7 +27,7 @@ impl<'a> AuditChain<'a> {
     ) -> anyhow::Result<()> {
         let url = std::env::var("FACEPAY_AUDIT_CHAIN__DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| DEVELOPMENT_URL.to_owned());
+            .unwrap_or_else(|_| Database::DEVELOPMENT_URL.to_owned());
 
         self.workspace
             .log(&format!("audit-chain {command} (credentials not logged)"));
