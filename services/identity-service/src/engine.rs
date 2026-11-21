@@ -26,6 +26,7 @@ use facepay_store::VectorHit;
 use facepay_store::VectorIndex;
 use facepay_store::collection_name;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::Mutex;
@@ -534,11 +535,17 @@ impl IdentityEngine {
         revoked: Result<Vec<TemplateRecord>, StoreError>,
     ) -> Result<usize, StoreError> {
         let revoked = revoked?;
+        let mut by_collection: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
 
         for template in &revoked {
-            self.index
-                .remove(&template.collection, &[template.id])
-                .await?;
+            by_collection
+                .entry(template.collection.as_str())
+                .or_default()
+                .push(template.id);
+        }
+
+        for (collection, ids) in &by_collection {
+            self.index.remove(collection, ids).await?;
         }
 
         let ids: Vec<Uuid> = revoked.iter().map(|template| template.id).collect();
