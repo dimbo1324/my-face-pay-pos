@@ -3,6 +3,7 @@ use crate::metrics::IdentityMetrics;
 use crate::metrics::Operation;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Envelope;
+use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::ModelRef;
 use facepay_proto::facepay::common::v1::Outcome;
@@ -196,16 +197,12 @@ impl IdentityEngine {
             return answer(Outcome::Rejected, Decision::Unspecified);
         };
 
-        if !self
-            .config
-            .accepts(request.model.as_ref(), request.embedding.len())
-            || request.embedding.iter().any(|v| !v.is_finite())
-        {
-            return answer(Outcome::Rejected, Decision::ModelIncompatible);
-        }
-
-        if request.liveness.as_ref().map(|l| l.verdict) != Some(LivenessVerdict::Live as i32) {
-            return answer(Outcome::Rejected, Decision::LivenessFailed);
+        if let Some(refusal) = self.refusal(
+            request.model.as_ref(),
+            &request.embedding,
+            request.liveness.as_ref(),
+        ) {
+            return answer(Outcome::Rejected, refusal);
         }
 
         let hits = match self
@@ -239,6 +236,26 @@ impl IdentityEngine {
         }
 
         response
+    }
+
+    /// Why a vector may not be searched or stored: it comes from another model or holds a value
+    /// that is not a number, or the worker did not confirm the face as live.
+    fn refusal(
+        &self,
+        model: Option<&ModelRef>,
+        embedding: &[f32],
+        liveness: Option<&LivenessResult>,
+    ) -> Option<Decision> {
+        if !self.config.accepts(model, embedding.len()) || embedding.iter().any(|v| !v.is_finite())
+        {
+            return Some(Decision::ModelIncompatible);
+        }
+
+        if liveness.map(|result| result.verdict) != Some(LivenessVerdict::Live as i32) {
+            return Some(Decision::LivenessFailed);
+        }
+
+        None
     }
 
     /// Whether `score` reaches `threshold`. Callers ask `!reaches(..)` to refuse, so a score
@@ -328,16 +345,12 @@ impl IdentityEngine {
             return answer(Outcome::Rejected, Decision::Unspecified);
         };
 
-        if !self
-            .config
-            .accepts(request.model.as_ref(), request.embedding.len())
-            || request.embedding.iter().any(|v| !v.is_finite())
-        {
-            return answer(Outcome::Rejected, Decision::ModelIncompatible);
-        }
-
-        if request.liveness.as_ref().map(|l| l.verdict) != Some(LivenessVerdict::Live as i32) {
-            return answer(Outcome::Rejected, Decision::LivenessFailed);
+        if let Some(refusal) = self.refusal(
+            request.model.as_ref(),
+            &request.embedding,
+            request.liveness.as_ref(),
+        ) {
+            return answer(Outcome::Rejected, refusal);
         }
 
         match self.enroll_checked(tenant_id, &request).await {
