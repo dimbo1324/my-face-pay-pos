@@ -12,19 +12,24 @@ import timber.log.Timber
 
 /**
  * Writes every log event as one JSON line to `files/logs/pos-<UTC date>.jsonl` on the
- * device, keeping the newest [retainedFiles] files. Writes happen on a single background
- * thread so the camera and UI threads never block on disk I/O.
+ * device, keeping the newest [retainedFiles] files; older files are pruned when the first line of
+ * a day is written. Writes happen on a single background thread so the camera and UI threads
+ * never block on disk I/O.
  *
  * Pull the files with `cargo xtask android-logs`; they land in `out/logs/android/`.
  */
 class JsonFileLogTree(
     private val directory: File,
     private val retainedFiles: Int = 7,
+    private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
 ) : Timber.Tree() {
     private val writer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "pos-log-writer").apply { isDaemon = true }
         }
+
+    /** The day of the file written last; touched only on the writer thread. */
+    private var currentDay: LocalDate? = null
 
     override fun log(
         priority: Int,
@@ -56,9 +61,15 @@ class JsonFileLogTree(
 
     private fun append(line: String) {
         runCatching {
+            val day = today()
+
             directory.mkdirs()
-            File(directory, "pos-${LocalDate.now(ZoneOffset.UTC)}.jsonl").appendText(line + "\n")
-            pruneOldFiles()
+            File(directory, "pos-$day.jsonl").appendText(line + "\n")
+
+            if (day != currentDay) {
+                currentDay = day
+                pruneOldFiles()
+            }
         }.onFailure { error -> Log.e(TAG, "cannot write log file", error) }
     }
 
