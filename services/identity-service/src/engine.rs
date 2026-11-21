@@ -28,6 +28,7 @@ use facepay_store::collection_name;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 /// The model this deployment accepts, and the decision thresholds. Thresholds come from a
@@ -110,6 +111,10 @@ pub struct IdentityEngine {
     index: Arc<dyn VectorIndex>,
     config: IdentityConfig,
     metrics: IdentityMetrics,
+    /// Held from the duplicate search of an enrollment until its vector is stored, so two
+    /// enrollments of one face (a retry racing its original, two terminals) cannot both find
+    /// no duplicate. It covers one process; a second instance would need a shared lock.
+    enrollments: Mutex<()>,
 }
 
 impl std::fmt::Debug for IdentityEngine {
@@ -143,6 +148,7 @@ impl IdentityEngine {
             index,
             config,
             metrics: IdentityMetrics::detached(),
+            enrollments: Mutex::new(()),
         }
     }
 
@@ -378,6 +384,7 @@ impl IdentityEngine {
         request: &EnrollRequest,
     ) -> Result<Result<(Uuid, Uuid), Option<Match>>, StoreError> {
         let collection = self.config.collection();
+        let _serialised = self.enrollments.lock().await;
 
         self.index
             .ensure_collection(&collection, self.config.dimension)

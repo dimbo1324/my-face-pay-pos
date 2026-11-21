@@ -305,6 +305,77 @@ async fn malformed_ids_are_rejected_not_guessed() {
     );
 }
 
+/// An index whose search gives way to other tasks before it answers, as a network call does.
+struct YieldingIndex(Arc<InMemoryIndex>);
+
+#[async_trait::async_trait]
+impl facepay_store::VectorIndex for YieldingIndex {
+    async fn ensure_collection(
+        &self,
+        collection: &str,
+        dimension: u32,
+    ) -> Result<(), facepay_store::StoreError> {
+        self.0.ensure_collection(collection, dimension).await
+    }
+
+    async fn upsert(
+        &self,
+        collection: &str,
+        point: &facepay_store::IndexedPoint,
+    ) -> Result<(), facepay_store::StoreError> {
+        self.0.upsert(collection, point).await
+    }
+
+    async fn search(
+        &self,
+        collection: &str,
+        tenant_id: Uuid,
+        vector: &[f32],
+        limit: u64,
+    ) -> Result<Vec<facepay_store::VectorHit>, facepay_store::StoreError> {
+        let hits = self.0.search(collection, tenant_id, vector, limit).await;
+
+        tokio::task::yield_now().await;
+
+        hits
+    }
+
+    async fn remove(
+        &self,
+        collection: &str,
+        template_ids: &[Uuid],
+    ) -> Result<(), facepay_store::StoreError> {
+        self.0.remove(collection, template_ids).await
+    }
+}
+
+#[tokio::test]
+async fn two_enrollments_of_one_face_at_the_same_time_make_one_person() {
+    facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let directory = Arc::new(InMemoryDirectory::new());
+    let tenant = directory.add_tenant(true);
+    let engine = IdentityEngine::new(
+        directory.clone(),
+        Arc::new(YieldingIndex(Arc::new(InMemoryIndex::new()))),
+        config(),
+    );
+    let (first, second) = tokio::join!(
+        engine.enroll(enroll(tenant, vec![1.0, 0.0, 0.0, 0.0], "A")),
+        engine.enroll(enroll(tenant, vec![1.0, 0.01, 0.0, 0.0], "A again")),
+    );
+    let mut outcomes = [first.outcome, second.outcome];
+
+    outcomes.sort_unstable();
+
+    assert_eq!(
+        outcomes,
+        [Outcome::Ok as i32, Outcome::Rejected as i32],
+        "one is enrolled, the other is its duplicate"
+    );
+    assert_eq!(directory.active_templates(), 1);
+}
+
 #[tokio::test]
 async fn enrolling_into_an_unknown_user_fails_without_creating_anything() {
     let f = fixture(true);
