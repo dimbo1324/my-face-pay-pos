@@ -75,11 +75,6 @@ fn record(row: &PgRow) -> Result<PaymentRecord, StoreError> {
     })
 }
 
-fn instant(unix: i64) -> Result<OffsetDateTime, StoreError> {
-    OffsetDateTime::from_unix_timestamp(unix)
-        .map_err(|_| StoreError::Database(format!("{unix} is not a valid Unix time")))
-}
-
 fn attempts_limit(max_attempts: u32) -> i32 {
     i32::try_from(max_attempts).unwrap_or(i32::MAX)
 }
@@ -127,7 +122,7 @@ impl PaymentStore for PostgresDirectory {
         .bind(
             payment
                 .trace
-                .map(|trace| instant(trace.transmitted_at_unix))
+                .map(|trace| Self::instant(trace.transmitted_at_unix))
                 .transpose()?,
         )
         .fetch_optional(self.pool())
@@ -252,14 +247,16 @@ impl PaymentStore for PostgresDirectory {
             columns!(),
             ", reconcile_attempts"
         ))
-        .bind(instant(window.now_unix)?)
+        .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
-        .bind(instant(window.now_unix.saturating_sub(window.grace_secs))?)
-        .bind(instant(
+        .bind(Self::instant(
+            window.now_unix.saturating_sub(window.grace_secs),
+        )?)
+        .bind(Self::instant(
             window.now_unix.saturating_sub(window.max_age_secs),
         )?)
         .bind(i64::from(window.limit))
-        .bind(instant(
+        .bind(Self::instant(
             window.now_unix.saturating_add(window.retry_after_secs),
         )?)
         .fetch_all(self.pool())
@@ -282,9 +279,9 @@ impl PaymentStore for PostgresDirectory {
             columns!(),
             ", reconcile_attempts"
         ))
-        .bind(instant(window.now_unix)?)
+        .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
-        .bind(instant(
+        .bind(Self::instant(
             window.now_unix.saturating_sub(window.max_age_secs),
         )?)
         .fetch_all(self.pool())
@@ -303,7 +300,7 @@ impl PaymentStore for PostgresDirectory {
              WHERE status IN ('pending', 'unknown', 'void_unknown') AND updated_at <= $1 \
              GROUP BY status",
         )
-        .bind(instant(unchanged_since_unix)?)
+        .bind(Self::instant(unchanged_since_unix)?)
         .fetch_all(self.pool())
         .await?;
         let mut stuck = StuckPayments::default();

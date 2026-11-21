@@ -10,6 +10,7 @@ use crate::TerminalRecord;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// [`Directory`] on PostgreSQL. The schema comes from `db/migrations`.
@@ -40,6 +41,12 @@ impl PostgresDirectory {
 
     pub fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Unix seconds as a `timestamptz` value; a value outside its range is a store error.
+    pub(crate) fn instant(unix: i64) -> Result<OffsetDateTime, StoreError> {
+        OffsetDateTime::from_unix_timestamp(unix)
+            .map_err(|_| StoreError::Database(format!("{unix} is not a valid Unix time")))
     }
 }
 
@@ -340,8 +347,7 @@ impl Directory for PostgresDirectory {
     ) -> Result<AuditWrite, StoreError> {
         record.check()?;
 
-        let occurred_at = time::OffsetDateTime::from_unix_timestamp(record.occurred_at_unix)
-            .map_err(|error| StoreError::Database(error.to_string()))?;
+        let occurred_at = Self::instant(record.occurred_at_unix)?;
 
         // The chain trigger skips a repeated event id under the chain lock; the conflict clause
         // is the second line. Either way no row is written and the result is `Duplicate`.
