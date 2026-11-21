@@ -29,6 +29,7 @@ use facepay_store::PaymentRecord;
 use facepay_store::PaymentStatus;
 use facepay_store::PaymentStore;
 use facepay_store::PaymentUpdate;
+use facepay_store::StoreError;
 use facepay_store::TraceAllocator;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -380,14 +381,10 @@ impl PaymentEngine {
         &self,
         target: &PaymentRef,
     ) -> Result<Option<PaymentRecord>, ()> {
-        match self.store.payment(target.tenant, target.payment).await {
-            Ok(record) => Ok(record.filter(|record| record.terminal_id == target.terminal)),
-            Err(error) => {
-                tracing::error!(%error, "payment could not be read");
-
-                Err(())
-            }
-        }
+        Self::of_terminal(
+            self.store.payment(target.tenant, target.payment).await,
+            target.terminal,
+        )
     }
 
     /// The sale of this terminal recorded under an idempotency key, without creating one.
@@ -398,7 +395,17 @@ impl PaymentEngine {
         terminal: Uuid,
         idempotency_key: &str,
     ) -> Result<Option<PaymentRecord>, ()> {
-        match self.store.payment_by_key(tenant, idempotency_key).await {
+        Self::of_terminal(
+            self.store.payment_by_key(tenant, idempotency_key).await,
+            terminal,
+        )
+    }
+
+    fn of_terminal(
+        found: Result<Option<PaymentRecord>, StoreError>,
+        terminal: Uuid,
+    ) -> Result<Option<PaymentRecord>, ()> {
+        match found {
             Ok(record) => Ok(record.filter(|record| record.terminal_id == terminal)),
             Err(error) => {
                 tracing::error!(%error, "payment could not be read");
