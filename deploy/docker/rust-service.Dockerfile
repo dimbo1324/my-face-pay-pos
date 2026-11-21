@@ -27,7 +27,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     test -n "${SERVICE}" \
     && cargo build --release --locked --package "${SERVICE}" \
-    && install -D "target/release/${SERVICE}" /out/service     && mkdir -p /out/logs
+    && install -D "target/release/${SERVICE}" /out/service \
+    && mkdir -p /out/logs
 
 FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
 
