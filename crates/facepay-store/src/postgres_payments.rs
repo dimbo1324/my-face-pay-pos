@@ -249,16 +249,10 @@ impl PaymentStore for PostgresDirectory {
         ))
         .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
-        .bind(Self::instant(
-            window.now_unix.saturating_sub(window.grace_secs),
-        )?)
-        .bind(Self::instant(
-            window.now_unix.saturating_sub(window.max_age_secs),
-        )?)
+        .bind(Self::instant(window.grace_ends_unix())?)
+        .bind(Self::instant(window.too_old_unix())?)
         .bind(i64::from(window.limit))
-        .bind(Self::instant(
-            window.now_unix.saturating_add(window.retry_after_secs),
-        )?)
+        .bind(Self::instant(window.lease_ends_unix())?)
         .fetch_all(self.pool())
         .await?;
 
@@ -281,9 +275,7 @@ impl PaymentStore for PostgresDirectory {
         ))
         .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
-        .bind(Self::instant(
-            window.now_unix.saturating_sub(window.max_age_secs),
-        )?)
+        .bind(Self::instant(window.too_old_unix())?)
         .fetch_all(self.pool())
         .await?;
 

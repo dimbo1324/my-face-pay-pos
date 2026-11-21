@@ -245,6 +245,23 @@ pub struct ReconcileWindow {
     pub limit: u32,
 }
 
+impl ReconcileWindow {
+    /// A payment whose status last changed at or before this moment is past the grace period.
+    pub const fn grace_ends_unix(&self) -> i64 {
+        self.now_unix.saturating_sub(self.grace_secs)
+    }
+
+    /// A payment whose status last changed at or before this moment is too old to be retried.
+    pub const fn too_old_unix(&self) -> i64 {
+        self.now_unix.saturating_sub(self.max_age_secs)
+    }
+
+    /// The moment a payment claimed now may be offered again.
+    pub const fn lease_ends_unix(&self) -> i64 {
+        self.now_unix.saturating_add(self.retry_after_secs)
+    }
+}
+
 /// How many payments sit in each uncertain status past a moment, given up or not: the
 /// payments an operator has to watch.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

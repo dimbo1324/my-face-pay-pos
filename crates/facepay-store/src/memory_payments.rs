@@ -196,9 +196,8 @@ impl PaymentStore for InMemoryPaymentStore {
                 entry.open()
                     && !entry.leased(window.now_unix)
                     && entry.attempts < window.max_attempts
-                    && entry.record.updated_at_unix <= window.now_unix - window.grace_secs
-                    && (entry.attempts == 0
-                        || entry.record.updated_at_unix > window.now_unix - window.max_age_secs)
+                    && entry.record.updated_at_unix <= window.grace_ends_unix()
+                    && (entry.attempts == 0 || entry.record.updated_at_unix > window.too_old_unix())
             })
             .collect();
 
@@ -209,7 +208,7 @@ impl PaymentStore for InMemoryPaymentStore {
             .into_iter()
             .map(|entry| {
                 entry.attempts += 1;
-                entry.next_attempt_unix = Some(window.now_unix + window.retry_after_secs);
+                entry.next_attempt_unix = Some(window.lease_ends_unix());
 
                 entry.item()
             })
@@ -228,8 +227,7 @@ impl PaymentStore for InMemoryPaymentStore {
                     && !entry.leased(window.now_unix)
                     && (entry.attempts >= window.max_attempts
                         || (entry.attempts >= 1
-                            && entry.record.updated_at_unix
-                                <= window.now_unix - window.max_age_secs))
+                            && entry.record.updated_at_unix <= window.too_old_unix()))
             })
             .collect();
 
