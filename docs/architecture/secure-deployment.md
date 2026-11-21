@@ -95,10 +95,11 @@ Requirements the certificates must meet:
   `clientAuth`; terminal certificates carry `clientAuth` only. Certificates issued by an older
   version of the tool lack `clientAuth` and must be re-issued with `--force`.
 - Keys are bind-mounted into containers that run as non-root (`distroless:nonroot`, uid
-  65532; Qdrant and NATS images have their own users). On Linux the dev keys must therefore
-  be world-readable (mode 0644) or owned by that uid. This is acceptable for the development
-  CA only; production keys come from a secret store. PostgreSQL copies its key to a private
-  location at start, so its mode does not matter.
+  65532). On Linux such a key must be owned by that uid: `cargo xtask stand pki --key-owner
+  65532`, run as root, gives the five services' keys to it with mode 0400 (the demo stand
+  script does this in a container, see [demo-stand](demo-stand.md)). Never make a key
+  world-readable. NATS, Qdrant and PostgreSQL run as root in their images; PostgreSQL copies its
+  key to a private location at start. Production keys come from a secret store.
 
 ### The terminal CA
 
@@ -167,7 +168,10 @@ Operator procedures:
 
 ## Variables
 
-Add to `.env` (never commit it). Shell-style single quotes keep `$` in bcrypt hashes intact.
+Add to `.env` (never commit it). A bcrypt hash goes in double quotes inside single quotes,
+`NATS_PASSWORD_HASH_GATEWAY='"$2a$11$..."'`: the single quotes keep `$` intact for compose,
+and the double quotes make NATS read the value as a string instead of a variable reference
+(without them the server stops at start).
 `deploy/secure.env.example` lists the ones below with placeholders.
 
 | Variable                                                                                                                          | Meaning                                                                                               |

@@ -4,6 +4,9 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `11-commands.md` lists `cargo xtask stand`; `16-command-reference.md` gains the demo stand
+  commands. Why: MVP step M6 added the stand script and the command. Decided by: executor,
+  factual correction.
 - `10-project-map.md`: `docs/__arch__/reference/` also holds the customer's SM3000 ISO 8583
   protocol materials. Why: the owner added them to the repository. Decided by: executor, factual
   correction.

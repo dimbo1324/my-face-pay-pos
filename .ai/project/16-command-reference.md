@@ -48,6 +48,18 @@ identity 8081, worker 8082, audit 8083, payment adapter 8084, Prometheus 9090, G
 The base compose publishes them on `127.0.0.1` only, except Prometheus and Grafana. Copy
 `.env.example` to `.env` before the first run.
 
+## Demo stand (Linux server, Docker only)
+
+```text
+deploy/stand/facepay-stand up --host <address>   # secrets, certificates, models, migrations, start
+deploy/stand/facepay-stand terminal pos-1        # terminal .p12 and its registration
+deploy/stand/facepay-stand status | logs | down
+```
+
+Everything runs in containers (`cargo xtask stand` inside `deploy/docker/stand-tools.Dockerfile`);
+the stand's secrets are in `out/stand/stand.env`, never in `.env`. Details:
+`docs/architecture/demo-stand.md`.
+
 ## Environment
 
 | Variable                                        | Meaning                                                |

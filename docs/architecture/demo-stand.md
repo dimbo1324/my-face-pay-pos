@@ -1,0 +1,142 @@
+# Demo Stand
+
+The owner's demonstration stand of the MVP (ROADMAP step M6, audit item Г-06): the whole server
+side on one Linux machine, brought up by one script, with the bank simulator instead of a bank.
+It is built on the secure profile ([secure-deployment](secure-deployment.md)): TLS on every
+link, a NATS user and a PostgreSQL role per service, mutual TLS for terminals.
+
+It is a demonstration, not a production deployment: a development CA, the payment adapter as a
+debug build with the simulator, uncalibrated thresholds, one host, no HSM.
+
+## What the host needs
+
+- Linux x86-64 or ARM64 with Docker Engine and Docker Compose 2.24 or newer; 4 CPU cores and
+  8 GB of memory are comfortable; about 15 GB of disk for images and build caches.
+- Network access for the first run: images, Rust crates and the model files are downloaded.
+- Time synchronisation: the gateway refuses requests whose timestamp is more than 60 seconds
+  away from its clock. `timedatectl set-ntp true` on the host; automatic time on the terminal.
+- No Rust, Python or Java on the host: they run in containers.
+
+## Bring-up
+
+```text
+git clone <repository> facepay && cd facepay
+deploy/stand/facepay-stand up --host <address the terminals dial>
+```
+
+`--host` is the DNS name or IP address of the server as the terminals see it; it goes into the
+gateway's certificate, so the terminal's TLS check passes. Repeat it for several names. The
+script is idempotent: what exists is kept, what is missing is created.
+
+1. **Secrets.** `out/stand/stand.env` is rendered from `.env.example` and
+   `deploy/secure.env.example`: every placeholder becomes a random secret, the NATS passwords
+   get their bcrypt hashes (`cargo xtask stand env`, run in the tool container). Mode 0600; it
+   holds every secret of the stand, never copy it anywhere. The developer's own `.env` is not
+   used.
+2. **Certificates.** `cargo xtask stand pki` issues the service, terminal and admin CAs and a
+   certificate for each server into `out/pki/`. The keys of the five services are given to uid
+   65532 (the `nonroot` user of their images) with mode 0400, and so is `out/logs/docker/`: they
+   are readable by that service only, never world-readable. NATS, Qdrant and PostgreSQL run as
+   root in their images and read their keys as they are. Files of `out/pki/` and `out/stand/`
+   belong to root on the host: read them with `sudo`.
+3. **Models.** If `models-storage/cache/` lacks a model, the registered files are fetched and
+   MiniFASNet is converted to ONNX in a Python container (PyTorch for CPU, about 200 MB, once).
+   The biometric worker checks every model's SHA-256 on start and refuses a different file. If
+   the conversion on the server exports other bytes than the registered ones, copy the four
+   `.onnx` files from the developer's `models-storage/cache/` instead.
+4. **Images and start.** The five services and `db-migrator` are built (the first build takes
+   tens of minutes). `db-migrator` applies `db/migrations` as `facepay_migrator` over TLS and
+   exits; the services start only after it succeeded.
+
+The stand is the compose project `facepay-stand`, so it never shares containers or volumes with
+a development stack on the same machine. `facepay-stand status` lists the containers,
+`facepay-stand logs [service]` follows the logs, `facepay-stand down` stops the stand and keeps
+the data volumes.
+
+## Ports and firewall
+
+| Port   | Listener                             | Published on    |
+| ------ | ------------------------------------ | --------------- |
+| 8443   | gateway, terminals (mTLS)            | every interface |
+| 4222   | NATS (TLS, per-service users)        | 127.0.0.1       |
+| 5432   | PostgreSQL (TLS)                     | 127.0.0.1       |
+| 6333/4 | Qdrant (TLS, API key)                | 127.0.0.1       |
+| 8080-4 | health and metrics of services       | 127.0.0.1       |
+| 9090   | Prometheus (profile `observability`) | 127.0.0.1       |
+| 3000   | Grafana (profile `observability`)    | 127.0.0.1       |
+
+Only 8443 must be reachable by the terminals. Docker publishes ports past the host's `ufw` or
+`firewalld` rules, so restrict 8443 in the `DOCKER-USER` chain, for example to the office
+network:
+
+```text
+iptables -I DOCKER-USER -p tcp --dport 8443 ! -s 192.168.1.0/24 -j DROP
+```
+
+Reach Grafana and Prometheus over an SSH tunnel (`ssh -L 3000:127.0.0.1:3000 <server>`); start
+them with `docker compose --project-name facepay-stand --env-file out/stand/stand.env -f
+docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml --profile
+observability up -d`.
+
+## Terminal
+
+Every terminal needs its own certificate and a registration in the demo tenant:
+
+```text
+deploy/stand/facepay-stand terminal pos-1
+deploy/stand/facepay-stand terminal pos-1-enroll --enroll
+```
+
+The first identity pays; the second, with `can_enroll`, registers people in operator mode
+(debug builds only, settings sheet → "Operator: enrollment"). Install the enrollment identity
+only for an enrollment session. Each command prints the gateway's pin.
+
+The app is built on the developer's machine (Android SDK), with the stand's address, the pin and
+the stand's CA:
+
+```text
+gradlew assembleDebug -PbackendUrl=https://<host>:8443/ -PcertificatePins=sha256/<pin> -PgatewayCaFile=<copy of the stand's out/pki/ca.crt>
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Then copy `out/pki/terminal-<id>.p12` and `out/pki/terminal-<id>.p12.password` from the server
+onto the device as described in [terminal-dev-certificate](terminal-dev-certificate.md); the
+app imports them into the Android keystore and deletes the files. To block or revoke a
+terminal, use the admin API ([secure-deployment](secure-deployment.md), "The admin listener")
+or the `terminals` table.
+
+## Thresholds without a rebuild
+
+The server's thresholds are variables of `out/stand/stand.env`; edit the file and run
+`facepay-stand up` again: the affected containers are recreated, nothing is rebuilt.
+
+| Variable                                                                        | Meaning                                                    |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `FACEPAY_MATCH_THRESHOLD`                                                       | cosine similarity that counts as a match                   |
+| `FACEPAY_AMBIGUITY_MARGIN`                                                      | a second candidate this close makes the answer "ambiguous" |
+| `FACEPAY_DUPLICATE_THRESHOLD`                                                   | similarity at which an enrollment is a duplicate person    |
+| `FACEPAY_LIVENESS_THRESHOLD`                                                    | MiniFASNet score below which a face is refused as a spoof  |
+| `FACEPAY_MIN_FACE_CONFIDENCE`, `FACEPAY_MIN_SHARPNESS`, `FACEPAY_MIN_FACE_SIDE` | photo quality gates                                        |
+
+The smile check runs on the terminal: its sensitivity (low, medium, high) and, in a debug
+build, its switch are in the app's settings sheet; they are kept on the device.
+
+Every value is an uncalibrated placeholder until calibration (ROADMAP S8); M7 picks working
+values with people at the terminal.
+
+## Money
+
+The payment adapter runs the bank simulator (decision D-30): a demo account per payer and
+currency with an opening balance in minor units (`FACEPAY_SIMULATOR_OPENING_BALANCE_UYU_MINOR`
+and `FACEPAY_SIMULATOR_OPENING_BALANCE_USD_MINOR` in `out/stand/stand.env`, defaults 5000000 and
+100000: 50 000 pesos and 1 000 dollars), refusals for insufficient funds, voids and a journal in
+its log. Balances live in the adapter's memory: a restart resets them.
+
+## What the demo does not prove
+
+- Accuracy: thresholds are not calibrated; there is no FAR/FRR measurement.
+- Liveness against every attack: MiniFASNet is a general model checked on a few samples.
+- A real bank: the simulator answers at once; a real processor answered in about 4 seconds in
+  the customer's test trace (`docs/__arch__/reference/2026-11-21-sm3000-iso8583/`).
+- Production security: a development CA, keys in files instead of an HSM, one host, no backups
+  unless the `backup` profile is configured ([backup-restore](backup-restore.md)).

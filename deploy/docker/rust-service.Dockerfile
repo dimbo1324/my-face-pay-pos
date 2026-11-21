@@ -29,8 +29,10 @@ WORKDIR /src
 
 COPY . .
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+# `sharing=locked`: compose builds the services in parallel, and two cargo runs unpacking into
+# one shared registry cache fail with "File exists".
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
     test -n "${SERVICE}" \
     && case "${PROFILE}" in \
          release) profile_flag=--release; target_dir=release ;; \

@@ -24,6 +24,8 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   `protoc`). Contains `facepay.common.v1.Envelope` and `Outcome`.
 - `services/gateway`, `identity-service`, `biometric-worker`, `audit-service`,
   `payment-adapter` — see the sections below; each boots through `ServiceRuntime`.
+- `services/db-migrator` — a one-shot job of the demo stand: applies `db/migrations`, which
+  `facepay_store::SchemaMigrator` compiles into the binary, and exits.
 
 ## Contracts (stage S1)
 
@@ -175,7 +177,8 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 
 - `xtask`: gate, fmt (rustfmt nightly + item spacing, ktlint, buf, dprint), lint, test
   (nextest + Gradle), deny, sync-agents, install-hooks, commit-msg, doctor, android-logs,
-  device-report, db-migrate, pki (development certificates in `out/pki/`), backup and
+  device-report, db-migrate, pki (development certificates in `out/pki/`), stand (the demo
+  stand's secrets file, every certificate at once, terminal registration SQL), backup and
   restore (age-encrypted PostgreSQL dump and Qdrant snapshots with a checksum manifest;
   verified restore that re-applies later erasures before the database goes online; compose
   profile `backup` for a daily schedule; see `backup-restore.md`).
@@ -194,7 +197,11 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   Qdrant reads its API key from a config file, the bootstrap PostgreSQL password comes through
   `POSTGRES_PASSWORD_FILE`, and the enrollment digest key is a file as well. The only secrets
   left in a container environment are the bcrypt hashes `NATS_PASSWORD_HASH_*` of the `nats`
-  container. `docker-compose.secure.bank.yml` adds the bank channel over TLS (8090). The variables are listed in `deploy/secure.env.example`
+  container. `docker-compose.secure.bank.yml` adds the bank channel over TLS (8090).
+  `docker-compose.stand.yml` is the owner's demo stand on top of the secure overlay
+  (`deploy/stand/facepay-stand`, `demo-stand.md`): `db-migrator` before the services, the
+  payment adapter as a debug build with the simulator, `info` logs with Docker rotation,
+  Prometheus and Grafana on the loopback interface; secrets in `out/stand/stand.env`. The variables are listed in `deploy/secure.env.example`
   and described in `secure-deployment.md`; CI validates both overlays.
 - GitHub Actions: CI (full gate, image builds with health smoke test, compose
   validation), CodeQL (Rust, Kotlin, Actions), release (GHCR images with provenance,

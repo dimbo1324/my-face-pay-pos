@@ -61,8 +61,8 @@ fn the_nats_hash_verifies_the_password_of_the_same_service() {
     let password = value(&rendered, "NATS_PASSWORD_GATEWAY");
     let quoted = value(&rendered, "NATS_PASSWORD_HASH_GATEWAY");
     let hash = quoted
-        .strip_prefix('\'')
-        .and_then(|rest| rest.strip_suffix('\''))
+        .strip_prefix(r#"'""#)
+        .and_then(|rest| rest.strip_suffix(r#""'"#))
         .unwrap();
 
     assert!(bcrypt::verify(password, hash).unwrap());

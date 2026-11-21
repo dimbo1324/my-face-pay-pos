@@ -56,10 +56,18 @@ cargo xtask gate
 docker compose --env-file .env.example --profile app up -d --build
 ```
 
-Copy `.env.example` to `.env` and adjust it before running the stand for real. Health
-endpoints: `http://localhost:8080/health/live` (gateway), ports 8081–8084 for the other
-services (8084 is the payment adapter). The gateway of the release image needs a `tls`
-block (mTLS) and does not start in the base stand without it.
+This is the local development stack, not a stand: its infrastructure accepts anonymous
+plain-text connections and is published on the loopback interface only. Copy `.env.example` to
+`.env` and adjust it. Health endpoints: `http://localhost:8080/health/live` (gateway), ports
+8081–8084 for the other services (8084 is the payment adapter). The gateway of the release image
+needs a `tls` block (mTLS) and does not start in the development stack without it.
+
+The owner's demo stand on a Linux server is one command on top of the secure overlay below
+(Docker only on the host; see `docs/architecture/demo-stand.md`):
+
+```bash
+deploy/stand/facepay-stand up --host <address the terminals dial>
+```
 
 Development certificates (`out/pki/`, never for production) and the secured overlay, which
 encrypts and authenticates the links of NATS, PostgreSQL and Qdrant, gives every service its

@@ -23,6 +23,7 @@ cargo xtask android-logs    copy the app's on-device logs into out/logs/android/
 cargo xtask device-report   collect a terminal's passport through adb (stage S2)
 cargo xtask db-migrate      apply db/migrations (--revert undoes the last one)
 cargo xtask pki             dev PKI: CAs, server and terminal certificates, pins
+cargo xtask stand           demo stand: secrets file, all certificates, terminal SQL
 cargo xtask backup          encrypted PostgreSQL and Qdrant backup
 cargo xtask restore         restore a backup and re-apply later erasures
 cargo xtask audit-verify    verify the hash chain of the audit rows

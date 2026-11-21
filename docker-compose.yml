@@ -1,4 +1,5 @@
-# Local development and demo stand.
+# Local development stack. The owner's demo stand is docker-compose.stand.yml on top of the
+# secure overlay, started by deploy/stand/facepay-stand (docs/architecture/demo-stand.md).
 #
 #   docker compose up -d                          infrastructure: NATS, Qdrant, PostgreSQL
 #   docker compose --profile app up -d --build    + the five FacePay services
@@ -97,7 +98,7 @@ services:
     #   FACEPAY_GATEWAY__BANK__API_KEY: <256 random bits: 43 base64url or 64 hex characters>
     #   FACEPAY_GATEWAY__BANK__RATE_LIMIT_PER_MINUTE: 60
     #   FACEPAY_GATEWAY__BANK__MAX_PHOTO_BYTES: 4194304
-    #   FACEPAY_GATEWAY__BANK__WORKER_MAX_PHOTO_BYTES: 5242880
+    #   FACEPAY_GATEWAY__BANK__WORKER_MAX_PHOTO_BYTES: 4194304
     #   FACEPAY_GATEWAY__BANK__MAX_CONCURRENT_REQUESTS: 8
     #   FACEPAY_GATEWAY__BANK__ALLOW_PLAINTEXT_HTTP: "false"
     ports:
@@ -147,7 +148,7 @@ services:
       FACEPAY_BIOMETRIC_WORKER__DETECTOR_SCORE_THRESHOLD: ${FACEPAY_DETECTOR_SCORE_THRESHOLD:?set an uncalibrated placeholder until stage S8}
       FACEPAY_BIOMETRIC_WORKER__DETECTOR_NMS_THRESHOLD: ${FACEPAY_DETECTOR_NMS_THRESHOLD:?set an uncalibrated placeholder until stage S8}
       FACEPAY_BIOMETRIC_WORKER__MIN_FACE_SIDE: ${FACEPAY_MIN_FACE_SIDE:?set an uncalibrated placeholder until stage S8}
-      FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_BYTES: 5242880
+      FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_BYTES: 4194304
       FACEPAY_BIOMETRIC_WORKER__MAX_PHOTO_PIXELS: 16000000
       FACEPAY_BIOMETRIC_WORKER__PHOTO_CONCURRENCY: 2
       # Server liveness on MiniFASNet: run models-storage/convert_to_onnx.py first. The

@@ -178,6 +178,7 @@ jobs:
             'FACEPAY_BANK_API_KEY=0000000000000000000000000000000000000000000000000000000000000000' \
             >> "${RUNNER_TEMP}/secure.env"
           docker compose --env-file "${RUNNER_TEMP}/secure.env" -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.secure.bank.yml --profile app config --quiet
+          docker compose --env-file "${RUNNER_TEMP}/secure.env" -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml --profile app --profile observability config --quiet
 
       # The backup image runs its scripts as a non-root user and refuses to back up without a
       # recipient public key: proves the image without a database (docs/architecture/backup-restore.md).

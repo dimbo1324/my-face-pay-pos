@@ -172,7 +172,9 @@ impl StandEnvironment {
 
     /// Renders the templates in order. Passwords are hex (they go into URLs and TOML without
     /// escaping); the digest key is base64 of 32 bytes; a NATS hash is the bcrypt of the
-    /// password of the same service, single-quoted so compose keeps its `$` characters.
+    /// password of the same service. NATS parses an environment value as configuration, and a
+    /// bare `$2b$...` is a variable reference there, so the hash is double-quoted inside the
+    /// value, and the whole value single-quoted so compose keeps the `$` characters.
     fn render(
         sources: &[(&str, String)],
         stamp: &str,
@@ -244,7 +246,7 @@ impl StandEnvironment {
         let hash = bcrypt::hash(password, BCRYPT_COST)
             .with_context(|| format!("cannot hash {password_key}"))?;
 
-        Ok(format!("'{hash}'"))
+        Ok(format!("'\"{hash}\"'"))
     }
 }
 

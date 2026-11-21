@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# The owner's demo stand in one command (MVP step M6). Needs Docker with Compose 2.24 or newer
+# and nothing else: secrets, certificates, migrations and model conversion run in containers.
+# Full instruction: docs/architecture/demo-stand.md.
+set -euo pipefail
+
+readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly ENV_FILE="out/stand/stand.env"
+readonly TOOLS_IMAGE="facepay/stand-tools:local"
+readonly PYTHON_IMAGE="python:3.14.7-slim-trixie"
+readonly SERVICE_UID=65532
+readonly MODELS=(
+  face_recognition_sface_2021dec.onnx
+  face_detection_yunet_2023mar.onnx
+  liveness_minifasnet_v2_2.7_80x80.onnx
+  liveness_minifasnet_v1se_4.0_80x80.onnx
+)
+
+cd "$ROOT"
+
+# Git Bash on Windows (used to try the stand on a workstation) rewrites container paths.
+export MSYS_NO_PATHCONV=1
+MOUNT_ROOT="$(pwd -W 2>/dev/null || pwd)"
+readonly MOUNT_ROOT
+
+usage() {
+  cat <<'USAGE'
+Usage: deploy/stand/facepay-stand <command>
+
+  up --host HOST [--host HOST]...   generate what is missing (secrets, certificates, models),
+                                    apply migrations and start the stand; HOST is the name or
+                                    IP address the terminals dial (it goes into the gateway's
+                                    certificate)
+  terminal <id> [--enroll]          issue a terminal certificate (.p12) and register it in the
+                                    demo tenant; --enroll registers it for enrollment
+  models                            fetch and convert the models into models-storage/cache
+  status                            the containers of the stand
+  logs [service]                    follow the logs
+  down                              stop the stand; data volumes are kept
+USAGE
+}
+
+say() {
+  printf '\n==> %s\n' "$*"
+}
+
+die() {
+  printf 'facepay-stand: %s\n' "$*" >&2
+  exit 1
+}
+
+# A project name of its own: the stand never shares containers or volumes with a development
+# stack on the same machine.
+compose() {
+  docker compose --project-name facepay-stand --env-file "$ENV_FILE" \
+    -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml "$@"
+}
+
+env_value() {
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1
+}
+
+TOOLS_BUILT=0
+
+# Rebuilt once per run, so the tools always match the checked-out code; Docker's layer and
+# cargo caches make an unchanged rebuild take seconds.
+tools() {
+  if ((TOOLS_BUILT == 0)); then
+    say "building the tool image"
+    docker build -q -f deploy/docker/stand-tools.Dockerfile -t "$TOOLS_IMAGE" . >/dev/null
+    TOOLS_BUILT=1
+  fi
+
+  docker run --rm -v "$MOUNT_ROOT:/src" "$TOOLS_IMAGE" "$@"
+}
+
+check_docker() {
+  command -v docker >/dev/null || die "Docker is not installed"
+  docker info >/dev/null 2>&1 || die "the Docker daemon is not reachable"
+
+  local version major minor
+  version="$(docker compose version --short 2>/dev/null)" || die "Docker Compose v2 is missing"
+  version="${version#v}"
+  major="${version%%.*}"
+  minor="${version#*.}"
+  minor="${minor%%.*}"
+
+  if ((major < 2 || (major == 2 && minor < 24))); then
+    die "Docker Compose $version is too old; 2.24 or newer is needed"
+  fi
+}
+
+cmd_models() {
+  local missing=()
+
+  for model in "${MODELS[@]}"; do
+    [[ -f "models-storage/cache/$model" ]] || missing+=("$model")
+  done
+
+  if ((${#missing[@]} == 0)); then
+    say "models present (the worker checks their SHA-256 when it starts)"
+    return
+  fi
+
+  say "fetching the registered model files"
+  docker run --rm -v "$MOUNT_ROOT:/src" "$PYTHON_IMAGE" \
+    python -I /src/models-storage/fetch_models.py
+
+  # The conversion checks its result against the worker's reference logits in
+  # services/biometric-worker/tests/fixtures, so the whole repository is mounted.
+  say "converting MiniFASNet to ONNX (downloads PyTorch for CPU, about 200 MB)"
+  docker run --rm -v "$MOUNT_ROOT:/src" "$PYTHON_IMAGE" sh -c '
+    pip install --quiet --no-cache-dir --root-user-action=ignore \
+      --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu &&
+    pip install --quiet --no-cache-dir --root-user-action=ignore \
+      -r /src/models-storage/requirements-convert.txt &&
+    python -I /src/models-storage/convert_to_onnx.py'
+
+  for model in "${MODELS[@]}"; do
+    [[ -f "models-storage/cache/$model" ]] || die "models-storage/cache/$model is still missing"
+  done
+}
+
+cmd_up() {
+  local hosts=()
+
+  while (($#)); do
+    case "$1" in
+      --host)
+        [[ $# -ge 2 ]] || die "--host needs a value"
+        hosts+=(--host "$2")
+        shift 2
+        ;;
+      *) die "unknown option $1 (see: facepay-stand help)" ;;
+    esac
+  done
+
+  ((${#hosts[@]})) || die "name the address terminals dial: up --host <name or IP>"
+  check_docker
+
+  if [[ -f "$ENV_FILE" ]]; then
+    say "$ENV_FILE exists, kept"
+  else
+    say "generating $ENV_FILE with fresh secrets"
+    tools stand env
+  fi
+
+  # The tool container runs as root, so the files it writes belong to root. The five services run
+  # as uid 65532 (distroless nonroot): their keys and the shared log directory are handed to it.
+  say "certificates in out/pki/"
+  tools stand pki "${hosts[@]}" --key-owner "$SERVICE_UID"
+
+  mkdir -p out/logs/docker
+  docker run --rm --entrypoint chown -v "$MOUNT_ROOT/out/logs/docker:/logs" "$TOOLS_IMAGE" \
+    -R "$SERVICE_UID:$SERVICE_UID" /logs
+
+  cmd_models
+
+  say "building the images and starting the stand (the first build takes a while)"
+  compose --profile app up -d --build
+
+  say "the stand is up"
+  compose --profile app ps
+  cat <<NEXT
+
+Next: register a terminal and install the app, see docs/architecture/demo-stand.md:
+  deploy/stand/facepay-stand terminal pos-1
+  deploy/stand/facepay-stand terminal pos-1-enroll --enroll
+NEXT
+}
+
+cmd_terminal() {
+  local id="${1:-}"
+  shift || true
+  local enroll=()
+
+  [[ -n "$id" ]] || die "terminal needs an id, for example: terminal pos-1"
+  [[ "${1:-}" == "--enroll" ]] && enroll=(--enroll)
+  [[ -f "$ENV_FILE" ]] || die "run up first"
+
+  if [[ -f "out/pki/terminal-$id.crt" ]]; then
+    say "out/pki/terminal-$id.crt exists, kept"
+  else
+    tools pki terminal "$id"
+  fi
+
+  tools stand register "$id" "${enroll[@]}"
+  compose exec -T postgres psql -q -U "$(env_value POSTGRES_USER)" \
+    -d "$(env_value POSTGRES_DB)" <"out/stand/register-$id.sql"
+
+  say "terminal $id registered"
+  tools pki pin out/pki/server-gateway.crt
+  cat <<DONE
+
+Give the device out/pki/terminal-$id.p12 with the password in out/pki/terminal-$id.p12.password
+and the pin above, as described in docs/architecture/terminal-dev-certificate.md.
+DONE
+}
+
+main() {
+  local command="${1:-help}"
+  shift || true
+
+  case "$command" in
+    up) cmd_up "$@" ;;
+    terminal) cmd_terminal "$@" ;;
+    models) cmd_models ;;
+    status) compose --profile app ps ;;
+    logs) compose --profile app logs --follow --tail 200 "$@" ;;
+    down) compose --profile app down ;;
+    help | -h | --help) usage ;;
+    *)
+      usage
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

@@ -1,0 +1,122 @@
+# The owner's demo stand (MVP step M6): a third overlay on top of the secure profile.
+#
+#   deploy/stand/facepay-stand up --host <address terminals dial>
+#
+# The script generates out/stand/stand.env (every secret), the certificates in out/pki/ and
+# checks the models, then runs, with that environment file:
+#
+#   docker compose --env-file out/stand/stand.env -f docker-compose.yml \
+#     -f docker-compose.secure.yml -f docker-compose.stand.yml --profile app up -d --build
+#
+# What it adds to the secure profile:
+# - db-migrator, a one-shot job that applies db/migrations as facepay_migrator over TLS; the
+#   services start only after it exits successfully;
+# - the payment adapter as a DEBUG build with the bank simulator (decisions D-29, D-30): this
+#   is the owner's stand, never a customer's, and no money moves;
+# - `info` logs and Docker log rotation; Prometheus and Grafana on the loopback interface.
+#
+# Thresholds are variables of out/stand/stand.env (FACEPAY_MATCH_THRESHOLD,
+# FACEPAY_LIVENESS_THRESHOLD, ...): edit the file and run `facepay-stand up` again, nothing is
+# rebuilt. See docs/architecture/demo-stand.md.
+
+x-stand-logging: &stand-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-stand-service: &stand-service
+  logging: *stand-logging
+  depends_on:
+    db-migrator:
+      condition: service_completed_successfully
+
+services:
+  nats:
+    logging: *stand-logging
+
+  qdrant:
+    logging: *stand-logging
+
+  postgres:
+    logging: *stand-logging
+
+  db-migrator:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        SERVICE: db-migrator
+    image: facepay/db-migrator:stand
+    restart: "no"
+    environment:
+      FACEPAY_CONFIG_FILE: /etc/facepay/credentials.toml
+      FACEPAY_LOG__FILTER: info
+      FACEPAY_DB_MIGRATOR__REQUIRE_TLS: "true"
+      FACEPAY_DB_MIGRATOR__DATABASE_TLS__CA_FILE: /etc/facepay/pki/ca.crt
+    configs:
+      - source: migrator_credentials
+        target: /etc/facepay/credentials.toml
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+      - ./out/logs/docker:/var/log/facepay
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *stand-logging
+
+  gateway:
+    <<: *stand-service
+    environment:
+      FACEPAY_LOG__FILTER: info
+
+  identity-service:
+    <<: *stand-service
+    environment:
+      FACEPAY_LOG__FILTER: info
+
+  biometric-worker:
+    <<: *stand-service
+    environment:
+      FACEPAY_LOG__FILTER: info
+
+  audit-service:
+    <<: *stand-service
+    environment:
+      FACEPAY_LOG__FILTER: info
+
+  payment-adapter:
+    <<: *stand-service
+    build:
+      context: .
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        SERVICE: payment-adapter
+        PROFILE: debug
+        FEATURES: simulator
+    image: facepay/payment-adapter:stand
+    environment:
+      FACEPAY_LOG__FILTER: info
+      FACEPAY_PAYMENT_ADAPTER__PROCESSOR_MODE: simulator
+      FACEPAY_PAYMENT_ADAPTER__SIMULATOR__OPENING_BALANCE_UYU_MINOR: ${FACEPAY_SIMULATOR_OPENING_BALANCE_UYU_MINOR:-5000000}
+      FACEPAY_PAYMENT_ADAPTER__SIMULATOR__OPENING_BALANCE_USD_MINOR: ${FACEPAY_SIMULATOR_OPENING_BALANCE_USD_MINOR:-100000}
+
+  prometheus:
+    logging: *stand-logging
+    ports: !override
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    logging: *stand-logging
+    ports: !override
+      - "127.0.0.1:3000:3000"
+
+configs:
+  migrator_credentials:
+    content: |
+      [db-migrator]
+      database_url = "postgres://facepay_migrator:${POSTGRES_PASSWORD_MIGRATOR:?run deploy/stand/facepay-stand up}@postgres:5432/${POSTGRES_DB}"
