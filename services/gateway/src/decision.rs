@@ -17,11 +17,6 @@ use uuid::Uuid;
 /// How long after the identification a payment may still use it.
 pub(crate) const DECISION_VALIDITY_SECONDS: i64 = 120;
 
-/// How long after the spend the processor may still be answering the payment that spent the
-/// decision, when nothing else is configured: the gateway's default `payment_timeout_ms`.
-/// A retry of that payment is accepted for the decision window plus this time.
-pub(crate) const DEFAULT_RESUME_GRACE_SECONDS: i64 = 30;
-
 /// How long the memory of a spent decision is kept. It must outlive the decision, and it is
 /// what lets a retried payment find its own earlier use of the decision.
 pub(crate) const RECEIPT_TTL_SECONDS: u64 = 24 * 60 * 60;
@@ -144,25 +139,19 @@ pub(crate) struct DecisionLedger {
 }
 
 impl DecisionLedger {
-    pub(crate) fn new(store: Arc<dyn DecisionStore>) -> Self {
-        Self {
-            store,
-            resume_window_seconds: DECISION_VALIDITY_SECONDS + DEFAULT_RESUME_GRACE_SECONDS,
-        }
-    }
-
     /// A retry of the payment that spent a decision is accepted for the decision window plus
     /// `payment_timeout` after the spend: the time the first attempt may still have been in
     /// flight at the processor.
-    #[must_use]
-    pub(crate) fn with_payment_timeout(
-        mut self,
+    pub(crate) fn new(
+        store: Arc<dyn DecisionStore>,
         payment_timeout: std::time::Duration,
     ) -> Self {
         let grace = i64::try_from(payment_timeout.as_secs().saturating_add(1)).unwrap_or(i64::MAX);
 
-        self.resume_window_seconds = DECISION_VALIDITY_SECONDS.saturating_add(grace);
-        self
+        Self {
+            store,
+            resume_window_seconds: DECISION_VALIDITY_SECONDS.saturating_add(grace),
+        }
     }
 
     /// The terminal and the identification form the key, so one terminal can neither read nor

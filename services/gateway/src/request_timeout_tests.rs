@@ -7,6 +7,7 @@ use crate::BankSettings;
 use crate::BankStores;
 use crate::DigestKey;
 use crate::FailureThrottle;
+use crate::GatewayBuses;
 use crate::GatewayService;
 use crate::RateLimiter;
 use crate::ReplayGuard;
@@ -55,7 +56,11 @@ fn terminal_app() -> Router {
                 AuditOutboxPolicy::default(),
             )),
         },
-        Bus::new(transport),
+        GatewayBuses {
+            general: Bus::new(transport.clone()),
+            payments: Bus::new(transport),
+            payment_timeout: Duration::from_secs(30),
+        },
         ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 300),
         RateLimiter::new(100, Duration::from_secs(60)),
         Arc::new(|| NOW),

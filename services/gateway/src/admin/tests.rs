@@ -1,6 +1,7 @@
 use crate::AuditOutbox;
 use crate::AuditOutboxPolicy;
 use crate::ClientCertFingerprint;
+use crate::GatewayBuses;
 use crate::GatewayService;
 use crate::RateLimiter;
 use crate::ReplayGuard;
@@ -576,7 +577,11 @@ async fn a_blocked_terminal_is_refused_on_its_very_next_request() {
                 AuditOutboxPolicy::default(),
             )),
         },
-        Bus::new(rig.transport.clone()),
+        GatewayBuses {
+            general: Bus::new(rig.transport.clone()),
+            payments: Bus::new(rig.transport.clone()),
+            payment_timeout: Duration::from_secs(30),
+        },
         ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 300),
         RateLimiter::new(100, Duration::from_secs(60)),
         Arc::new(|| NOW),
@@ -648,7 +653,11 @@ async fn the_admin_router_serves_no_terminal_or_bank_route_and_the_others_no_adm
                     AuditOutboxPolicy::default(),
                 )),
             },
-            Bus::new(rig.transport.clone()),
+            GatewayBuses {
+                general: Bus::new(rig.transport.clone()),
+                payments: Bus::new(rig.transport.clone()),
+                payment_timeout: Duration::from_secs(30),
+            },
             ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 300),
             RateLimiter::new(100, Duration::from_secs(60)),
             Arc::new(|| NOW),
