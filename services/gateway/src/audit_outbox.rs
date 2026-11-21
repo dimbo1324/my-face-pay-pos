@@ -10,8 +10,8 @@
 //! keeps running or restarts cleanly. It does not cover: a NATS outage that also fails the
 //! stash (the bucket lives in the same NATS), where the event is lost and reported loudly; a
 //! gateway crash between the irrevocable action and the stash, where the event is lost
-//! silently; or the stream's duplicate window (one hour), after which a redelivered event may
-//! be stored twice. Delivery is at-least-once.
+//! silently. Delivery is at-least-once; audit-service stores an event id once, so a redelivered
+//! event never becomes a second row, even after the stream's duplicate window.
 //!
 //! A pass handles at most `batch_size` entries in key order. Listing the keys is O(n) in the
 //! number of entries, which the bucket's size limit bounds. An entry that does not decode can
@@ -38,8 +38,8 @@ use tokio::task::JoinHandle;
 /// likely unreachable, and trying every remaining event would only add load.
 const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 
-/// The audit stream drops a repeated message id for this long (one hour). An event older than
-/// this that is published again after a lost acknowledgement may be stored a second time.
+/// The audit stream drops a repeated message id for this long (one hour). An event that has
+/// waited longer means the stream has been failing for that long, which is reported as an error.
 const DUPLICATE_WINDOW_SECONDS: i64 = 3600;
 
 /// How the drain task paces itself.
@@ -403,7 +403,7 @@ impl AuditOutbox {
                 pending = report.pending,
                 oldest_age_seconds = age,
                 failed = report.failed,
-                "audit outbox holds events older than the stream's duplicate window; a retry after a lost acknowledgement may store one twice"
+                "audit outbox holds events older than an hour; the audit stream has been failing for that long"
             );
         } else {
             tracing::warn!(
