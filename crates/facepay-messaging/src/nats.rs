@@ -50,10 +50,10 @@ pub async fn connect(url: &str) -> Result<async_nats::Client, MessagingError> {
 pub async fn connect_with(options: ConnectOptions) -> Result<async_nats::Client, MessagingError> {
     options.validate()?;
 
-    // Both aws-lc-rs and ring are compiled into rustls (sqlx and tonic bring ring), so it
-    // cannot choose a provider on its own and would panic on the first TLS handshake. An
-    // error here only means a provider is already installed.
-    let _ = async_nats::rustls::crypto::aws_lc_rs::default_provider().install_default();
+    // Every link of the project uses ring. When another dependency also compiles aws-lc-rs into
+    // rustls, rustls cannot choose a provider on its own and would panic on the first TLS
+    // handshake. An error here only means a provider is already installed.
+    let _ = async_nats::rustls::crypto::ring::default_provider().install_default();
 
     // The client would cut every request short at its own 10 s default, and the transport's
     // timeout can only shorten that, never lengthen it. `NatsTransport` is the single owner
@@ -122,7 +122,6 @@ pub async fn connect_with(options: ConnectOptions) -> Result<async_nats::Client,
 pub struct NatsTransport {
     client: async_nats::Client,
     jetstream: jetstream::Context,
-    ack_timeout: Duration,
     request_timeout: Duration,
     max_concurrent_handlers: usize,
     dispatcher_metrics: DispatcherMetrics,
@@ -140,9 +139,10 @@ impl std::fmt::Debug for NatsTransport {
 impl NatsTransport {
     pub fn new(client: async_nats::Client) -> Self {
         Self {
-            jetstream: Self::jetstream_context(&client, ACK_TIMEOUT),
+            jetstream: jetstream::ContextBuilder::new()
+                .timeout(ACK_TIMEOUT)
+                .build(client.clone()),
             client,
-            ack_timeout: ACK_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_concurrent_handlers: DEFAULT_MAX_CONCURRENT_HANDLERS,
             dispatcher_metrics: DispatcherMetrics::detached(),
@@ -185,30 +185,6 @@ impl NatsTransport {
         self
     }
 
-    /// Changes how long [`Transport::publish_acked`] waits for the acknowledgement.
-    #[must_use]
-    pub fn with_ack_timeout(
-        mut self,
-        timeout: Duration,
-    ) -> Self {
-        self.jetstream = Self::jetstream_context(&self.client, timeout);
-        self.ack_timeout = timeout;
-        self
-    }
-
-    fn jetstream_context(
-        client: &async_nats::Client,
-        timeout: Duration,
-    ) -> jetstream::Context {
-        jetstream::ContextBuilder::new()
-            .timeout(timeout)
-            .build(client.clone())
-    }
-
-    pub fn client(&self) -> &async_nats::Client {
-        &self.client
-    }
-
     /// Makes sure the audit stream exists, so events published before the audit service
     /// starts are kept. The stream is single-replica; see
     /// [`Self::ensure_audit_stream_with_replicas`] for a NATS cluster.
@@ -249,7 +225,7 @@ impl NatsTransport {
             })
             .await
             .map(|_| ())
-            .map_err(|error| MessagingError::JetStream(error.to_string()))
+            .map_err(MessagingError::jetstream)
     }
 
     /// Serves `subject` until the subscription ends: every request is answered by
@@ -264,7 +240,7 @@ impl NatsTransport {
             .client
             .subscribe(subject.to_owned())
             .await
-            .map_err(|error| MessagingError::JetStream(error.to_string()))?;
+            .map_err(MessagingError::jetstream)?;
         let client = self.client.clone();
         let subject = subject.to_owned();
         let dispatcher = BoundedDispatcher::new(
@@ -323,20 +299,6 @@ impl Transport for NatsTransport {
         }
     }
 
-    async fn publish(
-        &self,
-        subject: &str,
-        payload: Bytes,
-    ) -> Result<(), MessagingError> {
-        self.client
-            .publish(subject.to_owned(), payload)
-            .await
-            .map_err(|error| MessagingError::Publish {
-                subject: subject.to_owned(),
-                reason: error.to_string(),
-            })
-    }
-
     async fn publish_acked(
         &self,
         subject: &str,
@@ -357,7 +319,7 @@ impl Transport for NatsTransport {
             subject: subject.to_owned(),
         };
 
-        match tokio::time::timeout(self.ack_timeout, publish).await {
+        match tokio::time::timeout(ACK_TIMEOUT, publish).await {
             Err(_) => Err(timed_out()),
             Ok(Ok(ack)) => {
                 if ack.duplicate {

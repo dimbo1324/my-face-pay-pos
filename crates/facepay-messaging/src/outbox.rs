@@ -91,10 +91,6 @@ pub trait OutboxStore: Send + Sync + 'static {
     ) -> Result<(), MessagingError>;
 }
 
-fn jetstream_error(error: impl std::fmt::Display) -> MessagingError {
-    MessagingError::JetStream(error.to_string())
-}
-
 /// Maps an event id to a valid key-value key and back. The ids the gateway mints are
 /// `<uuid>:<kind>[:<stage>]`; a key cannot hold `:`, so it becomes `.`, which an id never
 /// contains, and the mapping is exact in both directions.
@@ -110,7 +106,9 @@ impl OutboxKey {
             });
 
         if !valid || id.starts_with("dead:") {
-            return Err(jetstream_error("the event id cannot be an outbox key"));
+            return Err(MessagingError::jetstream(
+                "the event id cannot be an outbox key",
+            ));
         }
 
         Ok(id.replace(':', "."))
@@ -172,7 +170,7 @@ impl KvOutboxStore {
                     ..kv::Config::default()
                 })
                 .await
-                .map_err(jetstream_error)?,
+                .map_err(MessagingError::jetstream)?,
         };
 
         let expiring_markers = bucket.stream.cached_info().config.allow_message_ttl;
@@ -264,7 +262,7 @@ impl OutboxStore for KvOutboxStore {
             .put(OutboxKey::encode(id)?, payload.into())
             .await
             .map(|_| ())
-            .map_err(jetstream_error)
+            .map_err(MessagingError::jetstream)
     }
 
     async fn pending(
@@ -275,10 +273,10 @@ impl OutboxStore for KvOutboxStore {
             .bucket
             .keys()
             .await
-            .map_err(jetstream_error)?
+            .map_err(MessagingError::jetstream)?
             .try_collect()
             .await
-            .map_err(jetstream_error)?;
+            .map_err(MessagingError::jetstream)?;
         let dead = keys
             .iter()
             .filter(|key| key.starts_with(DEAD_PREFIX))
@@ -294,7 +292,12 @@ impl OutboxStore for KvOutboxStore {
         let mut items = Vec::with_capacity(keys.len());
 
         for key in keys {
-            if let Some(payload) = self.bucket.get(&key).await.map_err(jetstream_error)? {
+            if let Some(payload) = self
+                .bucket
+                .get(&key)
+                .await
+                .map_err(MessagingError::jetstream)?
+            {
                 items.push(OutboxItem {
                     id: OutboxKey::decode(&key),
                     payload: payload.to_vec(),
@@ -318,7 +321,7 @@ impl OutboxStore for KvOutboxStore {
             self.bucket.purge(key).await
         };
 
-        purged.map_err(jetstream_error)
+        purged.map_err(MessagingError::jetstream)
     }
 
     async fn quarantine(
@@ -327,11 +330,16 @@ impl OutboxStore for KvOutboxStore {
     ) -> Result<(), MessagingError> {
         let key = OutboxKey::encode(id)?;
 
-        if let Some(payload) = self.bucket.get(&key).await.map_err(jetstream_error)? {
+        if let Some(payload) = self
+            .bucket
+            .get(&key)
+            .await
+            .map_err(MessagingError::jetstream)?
+        {
             self.bucket
                 .put(format!("{DEAD_PREFIX}{key}"), payload)
                 .await
-                .map_err(jetstream_error)?;
+                .map_err(MessagingError::jetstream)?;
         }
 
         self.remove(id).await
@@ -399,7 +407,7 @@ impl InMemoryOutboxStore {
     ) -> Result<std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>>, MessagingError> {
         self.entries
             .lock()
-            .map_err(|_| jetstream_error("lock poisoned"))
+            .map_err(|_| MessagingError::jetstream("lock poisoned"))
     }
 
     fn should_fail(
@@ -409,7 +417,7 @@ impl InMemoryOutboxStore {
         let mut failing = self
             .failing
             .lock()
-            .map_err(|_| jetstream_error("lock poisoned"))?;
+            .map_err(|_| MessagingError::jetstream("lock poisoned"))?;
         let counter = if remove {
             &mut failing.removes
         } else {
@@ -436,7 +444,7 @@ impl OutboxStore for InMemoryOutboxStore {
         OutboxKey::encode(id)?;
 
         if self.should_fail(false)? {
-            return Err(jetstream_error("simulated outbox failure"));
+            return Err(MessagingError::jetstream("simulated outbox failure"));
         }
 
         self.locked()?.insert(id.to_owned(), payload);
@@ -453,7 +461,7 @@ impl OutboxStore for InMemoryOutboxStore {
         let dead = self
             .dead
             .lock()
-            .map_err(|_| jetstream_error("lock poisoned"))?
+            .map_err(|_| MessagingError::jetstream("lock poisoned"))?
             .len();
 
         Ok(OutboxPage {
@@ -475,7 +483,7 @@ impl OutboxStore for InMemoryOutboxStore {
         id: &str,
     ) -> Result<(), MessagingError> {
         if self.should_fail(true)? {
-            return Err(jetstream_error("simulated outbox failure"));
+            return Err(MessagingError::jetstream("simulated outbox failure"));
         }
 
         self.locked()?.remove(id);
@@ -492,7 +500,7 @@ impl OutboxStore for InMemoryOutboxStore {
         if let Some(payload) = moved {
             self.dead
                 .lock()
-                .map_err(|_| jetstream_error("lock poisoned"))?
+                .map_err(|_| MessagingError::jetstream("lock poisoned"))?
                 .insert(id.to_owned(), payload);
         }
 

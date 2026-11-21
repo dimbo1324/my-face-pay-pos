@@ -4,6 +4,7 @@ use crate::LivenessChecker;
 use crate::LivenessInput;
 use crate::NormalizeError;
 use crate::SERVICE;
+use crate::context::ContextError;
 use crate::context::ContextImage;
 use crate::metrics::Inference;
 use crate::metrics::QualityRefusal;
@@ -20,6 +21,7 @@ use facepay_proto::facepay::biometrics::v1::ExtractResponse;
 use facepay_proto::facepay::biometrics::v1::FaceSelection;
 use facepay_proto::facepay::biometrics::v1::PhotoFormat;
 use facepay_proto::facepay::common::v1::Decision;
+use facepay_proto::facepay::common::v1::EncodedImage;
 use facepay_proto::facepay::common::v1::Envelope;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessResult;
@@ -56,6 +58,14 @@ impl QualityLimits {
 
         Ok(())
     }
+}
+
+/// Why the liveness step gave no verdict.
+enum LivenessFailure {
+    /// The wide view the terminal sent cannot be used: a refusal of the request.
+    Context(ContextError),
+    /// The model failed or stopped: an internal error, never a verdict.
+    Model(String),
 }
 
 /// Turns photos into crops; absent on a worker that was not given a face detector.
@@ -252,11 +262,12 @@ impl WorkerEngine {
                 ..ExtractRequest::default()
             })
             .await;
+        let outcome = Outcome::try_from(extraction.outcome).unwrap_or(Outcome::InternalError);
 
         ExtractPhotoResponse {
             faces_found: face.faces_found,
-            extraction: Some(extraction.clone()),
-            ..answer(Outcome::try_from(extraction.outcome).unwrap_or(Outcome::InternalError))
+            extraction: Some(extraction),
+            ..answer(outcome)
         }
     }
 
@@ -265,12 +276,15 @@ impl WorkerEngine {
         &self,
         request: ExtractRequest,
     ) -> ExtractResponse {
-        let request_id = request
-            .envelope
-            .as_ref()
-            .map_or("", |e| e.request_id.as_str())
-            .to_owned();
-        let envelope = Envelope::new(&request_id, SERVICE);
+        let ExtractRequest {
+            envelope,
+            crop,
+            terminal_quality,
+            context,
+            ..
+        } = request;
+        let request_id = envelope.as_ref().map_or("", |e| e.request_id.as_str());
+        let envelope = Envelope::new(request_id, SERVICE);
         let refuse = |decision: Decision, reason: &str| {
             tracing::info!(decision = ?decision, reason, "extraction refused");
 
@@ -282,13 +296,13 @@ impl WorkerEngine {
             }
         };
 
-        let Some(crop) = request.crop.as_ref().filter(|crop| Self::is_valid(crop)) else {
+        let Some(crop) = crop.filter(Self::is_valid) else {
             self.metrics.quality_refused(QualityRefusal::InvalidCrop);
 
             return refuse(Decision::QualityRejected, "crop is not 112x112 RGB");
         };
 
-        let Some(quality) = request.terminal_quality else {
+        let Some(quality) = terminal_quality else {
             self.metrics
                 .quality_refused(QualityRefusal::NoQualityReport);
 
@@ -304,23 +318,15 @@ impl WorkerEngine {
             return refuse(Decision::QualityRejected, "quality below the limits");
         }
 
-        let context = match request
-            .context
-            .as_ref()
-            .map(ContextImage::decode)
-            .transpose()
-        {
-            Ok(context) => context,
-            Err(error) => {
+        let crop = Arc::new(crop);
+        let liveness = match self.check_liveness(Arc::clone(&crop), context).await {
+            Ok(result) => result,
+            Err(LivenessFailure::Context(error)) => {
                 self.metrics.quality_refused(QualityRefusal::InvalidContext);
 
                 return refuse(Decision::QualityRejected, &error.to_string());
             }
-        };
-
-        let liveness = match self.check_liveness(crop, context).await {
-            Ok(result) => result,
-            Err(reason) => return Self::failed(envelope, &reason),
+            Err(LivenessFailure::Model(reason)) => return Self::failed(envelope, &reason),
         };
 
         if liveness.verdict != LivenessVerdict::Live as i32 {
@@ -333,7 +339,6 @@ impl WorkerEngine {
         }
 
         let embedder = Arc::clone(&self.embedder);
-        let crop = crop.clone();
         let started = Instant::now();
         let embedding = tokio::task::spawn_blocking(move || embedder.embed(&crop)).await;
 
@@ -368,33 +373,35 @@ impl WorkerEngine {
             && crop.data.len() == CROP_BYTES
     }
 
-    /// Runs the liveness check on the blocking pool. A real model takes tens of milliseconds and
-    /// more; on an async thread it would stall every request the worker is serving, its health
-    /// endpoint included.
+    /// Decodes the wide view and runs the liveness check on the blocking pool. Decoding a JPEG
+    /// takes milliseconds and a real model tens of milliseconds and more; on an async thread
+    /// either would stall every request the worker is serving, its health endpoint included.
     async fn check_liveness(
         &self,
-        crop: &FaceCrop,
-        context: Option<image::RgbImage>,
-    ) -> Result<LivenessResult, String> {
+        crop: Arc<FaceCrop>,
+        context: Option<EncodedImage>,
+    ) -> Result<LivenessResult, LivenessFailure> {
         let model = Arc::clone(&self.liveness);
-        let owned = crop.clone();
         let started = Instant::now();
         let joined = tokio::task::spawn_blocking(move || {
-            model.check(&LivenessInput {
-                aligned: &owned,
-                context: context.as_ref(),
-            })
+            let context = context
+                .map(ContextImage::decode)
+                .transpose()
+                .map_err(LivenessFailure::Context)?;
+
+            model
+                .check(&LivenessInput {
+                    aligned: &crop,
+                    context: context.as_ref(),
+                })
+                .map_err(|error| LivenessFailure::Model(error.to_string()))
         })
         .await;
 
         self.metrics
             .inferred(Inference::Liveness, started.elapsed());
 
-        match joined {
-            Ok(Ok(result)) => Ok(result),
-            Ok(Err(error)) => Err(error.to_string()),
-            Err(error) => Err(error.to_string()),
-        }
+        joined.unwrap_or_else(|error| Err(LivenessFailure::Model(error.to_string())))
     }
 
     fn failed(
@@ -639,8 +646,8 @@ mod tests {
         width: u32,
         height: u32,
         bytes: usize,
-    ) -> facepay_proto::facepay::common::v1::EncodedImage {
-        facepay_proto::facepay::common::v1::EncodedImage {
+    ) -> EncodedImage {
+        EncodedImage {
             encoding: facepay_proto::facepay::common::v1::encoded_image::Encoding::Rgb24 as i32,
             width,
             height,

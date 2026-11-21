@@ -43,25 +43,6 @@ pub enum TlsConfigError {
 }
 
 impl TlsClientConfig {
-    pub fn new(ca_file: impl Into<PathBuf>) -> Self {
-        Self {
-            ca_file: ca_file.into(),
-            client_cert_file: None,
-            client_key_file: None,
-        }
-    }
-
-    #[must_use]
-    pub fn with_client_identity(
-        mut self,
-        cert_file: impl Into<PathBuf>,
-        key_file: impl Into<PathBuf>,
-    ) -> Self {
-        self.client_cert_file = Some(cert_file.into());
-        self.client_key_file = Some(key_file.into());
-        self
-    }
-
     /// The client certificate and key paths, when mutual TLS is configured.
     pub fn client_identity(&self) -> Option<(&Path, &Path)> {
         Some((

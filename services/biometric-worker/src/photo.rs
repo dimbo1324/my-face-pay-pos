@@ -156,8 +156,9 @@ impl PhotoNormalizer {
         }
     }
 
-    /// Variance of the 3×3 Laplacian of the grey crop; larger is sharper. Same measure as the
-    /// terminal's `ImageUtils.calculateSharpnessScore`, taken on the 112×112 crop.
+    /// Variance of the 3×3 Laplacian of the grey 112×112 crop; larger is sharper. The terminal's
+    /// `ImageUtils.calculateSharpnessScore` first scales its crop to 128 pixels wide without
+    /// filtering, so its values are close to these but not equal.
     #[allow(clippy::cast_precision_loss)]
     fn sharpness(crop: &RgbImage) -> f32 {
         let (width, height) = (crop.width() as usize, crop.height() as usize);

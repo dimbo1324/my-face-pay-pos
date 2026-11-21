@@ -30,7 +30,7 @@ pub(crate) struct ContextImage;
 impl ContextImage {
     /// Decodes `image` under the size limits. A JPEG must decode to exactly the declared size;
     /// its EXIF orientation, if any, is applied, so the face stands upright.
-    pub(crate) fn decode(image: &EncodedImage) -> Result<RgbImage, ContextError> {
+    pub(crate) fn decode(image: EncodedImage) -> Result<RgbImage, ContextError> {
         let (width, height) = (image.width, image.height);
 
         if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
@@ -45,7 +45,7 @@ impl ContextImage {
                     return Err(ContextError::Length);
                 }
 
-                RgbImage::from_raw(width, height, image.data.clone()).ok_or(ContextError::Length)
+                RgbImage::from_raw(width, height, image.data).ok_or(ContextError::Length)
             }
             Ok(Encoding::Jpeg) => Self::jpeg(&image.data, width, height),
             Ok(Encoding::Unspecified) | Err(_) => Err(ContextError::Encoding),
@@ -126,8 +126,8 @@ mod tests {
 
     #[test]
     fn rgb24_and_jpeg_decode_to_their_declared_size() {
-        let raw = ContextImage::decode(&rgb(4, 3)).unwrap();
-        let compressed = ContextImage::decode(&jpeg(32, 24)).unwrap();
+        let raw = ContextImage::decode(rgb(4, 3)).unwrap();
+        let compressed = ContextImage::decode(jpeg(32, 24)).unwrap();
 
         assert_eq!(raw.dimensions(), (4, 3));
         assert_eq!(raw.get_pixel(3, 2).0, [7, 7, 7]);
@@ -143,7 +143,7 @@ mod tests {
                 ..rgb(1, 1)
             };
 
-            assert_eq!(ContextImage::decode(&image), Err(ContextError::Size));
+            assert_eq!(ContextImage::decode(image), Err(ContextError::Size));
         }
     }
 
@@ -161,12 +161,9 @@ mod tests {
 
         misdeclared.width = 31;
 
-        assert_eq!(ContextImage::decode(&short), Err(ContextError::Length));
-        assert_eq!(ContextImage::decode(&long), Err(ContextError::Length));
-        assert_eq!(
-            ContextImage::decode(&misdeclared),
-            Err(ContextError::Length)
-        );
+        assert_eq!(ContextImage::decode(short), Err(ContextError::Length));
+        assert_eq!(ContextImage::decode(long), Err(ContextError::Length));
+        assert_eq!(ContextImage::decode(misdeclared), Err(ContextError::Length));
     }
 
     #[test]
@@ -180,10 +177,7 @@ mod tests {
             ..jpeg(8, 8)
         };
 
-        assert_eq!(ContextImage::decode(&unknown), Err(ContextError::Encoding));
-        assert_eq!(
-            ContextImage::decode(&broken),
-            Err(ContextError::Undecodable)
-        );
+        assert_eq!(ContextImage::decode(unknown), Err(ContextError::Encoding));
+        assert_eq!(ContextImage::decode(broken), Err(ContextError::Undecodable));
     }
 }

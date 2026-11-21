@@ -47,22 +47,9 @@ impl Bus {
         })
     }
 
-    /// Publishes an event.
-    #[tracing::instrument(skip_all, fields(subject = subject.name()))]
-    pub async fn emit<Event: Message>(
-        &self,
-        subject: &Subject,
-        event: &Event,
-    ) -> Result<(), MessagingError> {
-        self.transport
-            .publish(subject.name(), Bytes::from(event.encode_to_vec()))
-            .await
-    }
-
     /// Publishes an event into JetStream and waits for the acknowledgement, so the event is
     /// known to be stored. `event_id` is the deduplication key (`Nats-Msg-Id`): retrying
-    /// with the same id never stores the event twice. Use it for audit; `emit` is for
-    /// events that may be lost.
+    /// with the same id never stores the event twice.
     #[tracing::instrument(skip_all, fields(subject = subject.name(), event_id = event_id))]
     pub async fn emit_acked<Event: Message>(
         &self,
@@ -134,20 +121,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emitting_publishes_the_encoded_event() {
+    async fn an_acknowledged_event_is_stored_once_per_id() {
         let transport = Arc::new(InMemoryTransport::new());
+        let bus = Bus::new(transport.clone());
+        let event = Envelope {
+            request_id: "e".to_owned(),
+            ..Envelope::default()
+        };
 
-        Bus::new(transport.clone())
-            .emit(
-                &Subject::AUDIT_EVENT,
-                &Envelope {
-                    request_id: "e".to_owned(),
-                    ..Envelope::default()
-                },
-            )
+        bus.emit_acked(&Subject::AUDIT_EVENT, "e:1", &event)
+            .await
+            .unwrap();
+        bus.emit_acked(&Subject::AUDIT_EVENT, "e:1", &event)
             .await
             .unwrap();
 
-        assert_eq!(transport.published()[0].0, Subject::AUDIT_EVENT.name());
+        let published = transport.published();
+
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].0, Subject::AUDIT_EVENT.name());
     }
 }

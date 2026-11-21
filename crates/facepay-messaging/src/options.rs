@@ -201,8 +201,9 @@ impl ConnectOptions {
             .all(|character| character.is_ascii_alphanumeric() || character == '-')
         {
             return Err(MessagingError::Options {
-                reason: "NATS user name for the reply prefix may contain only letters, digits                          and '-'"
-                    .to_owned(),
+                reason:
+                    "NATS user name for the reply prefix may contain only letters, digits and '-'"
+                        .to_owned(),
             });
         }
 

@@ -1,4 +1,5 @@
 use crate::MessagingError;
+use crate::kv::ExpiringBucket;
 use async_nats::jetstream;
 use async_nats::jetstream::kv;
 use async_trait::async_trait;
@@ -60,21 +61,11 @@ impl KvIdempotencyStore {
         ttl: Duration,
     ) -> Result<Self, MessagingError> {
         let context = jetstream::new(client);
-        let name = JetStreamStream::IDEMPOTENCY_BUCKET.to_owned();
-        let bucket = match context.get_key_value(&name).await {
-            Ok(existing) => existing,
-            Err(_) => context
-                .create_key_value(kv::Config {
-                    bucket: name,
-                    max_age: ttl,
-                    history: 1,
-                    ..kv::Config::default()
-                })
-                .await
-                .map_err(|error| MessagingError::JetStream(error.to_string()))?,
-        };
 
-        Ok(Self { bucket })
+        Ok(Self {
+            bucket: ExpiringBucket::open(&context, JetStreamStream::IDEMPOTENCY_BUCKET, ttl)
+                .await?,
+        })
     }
 }
 
@@ -88,7 +79,7 @@ impl IdempotencyStore for KvIdempotencyStore {
             .get(key)
             .await
             .map(|value| value.map(|bytes| bytes.to_vec()))
-            .map_err(|error| MessagingError::JetStream(error.to_string()))
+            .map_err(MessagingError::jetstream)
     }
 
     async fn remember(
@@ -99,7 +90,7 @@ impl IdempotencyStore for KvIdempotencyStore {
         match self.bucket.create(key, value.into()).await {
             Ok(_) => Ok(true),
             Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(MessagingError::JetStream(error.to_string())),
+            Err(error) => Err(MessagingError::jetstream(error)),
         }
     }
 
@@ -112,7 +103,7 @@ impl IdempotencyStore for KvIdempotencyStore {
             .put(key, value.into())
             .await
             .map(|_| ())
-            .map_err(|error| MessagingError::JetStream(error.to_string()))
+            .map_err(MessagingError::jetstream)
     }
 
     async fn forget(
@@ -122,7 +113,7 @@ impl IdempotencyStore for KvIdempotencyStore {
         self.bucket
             .delete(key)
             .await
-            .map_err(|error| MessagingError::JetStream(error.to_string()))
+            .map_err(MessagingError::jetstream)
     }
 }
 

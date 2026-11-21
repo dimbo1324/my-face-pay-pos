@@ -1,4 +1,5 @@
 use crate::MessagingError;
+use crate::kv::ExpiringBucket;
 use async_nats::jetstream;
 use async_nats::jetstream::kv;
 use async_trait::async_trait;
@@ -52,10 +53,6 @@ pub trait DecisionStore: Send + Sync + 'static {
     ) -> Result<Option<Vec<u8>>, MessagingError>;
 }
 
-fn jetstream_error(error: impl std::fmt::Display) -> MessagingError {
-    MessagingError::JetStream(error.to_string())
-}
-
 /// [`DecisionStore`] on two JetStream key-value buckets whose entries expire on their own:
 /// decisions after a short validity, receipts after a long one.
 pub struct KvDecisionStore {
@@ -83,34 +80,19 @@ impl KvDecisionStore {
         let context = jetstream::new(client);
 
         Ok(Self {
-            decisions: Self::bucket(&context, JetStreamStream::DECISION_BUCKET, decision_ttl)
-                .await?,
-            receipts: Self::bucket(
+            decisions: ExpiringBucket::open(
+                &context,
+                JetStreamStream::DECISION_BUCKET,
+                decision_ttl,
+            )
+            .await?,
+            receipts: ExpiringBucket::open(
                 &context,
                 JetStreamStream::DECISION_RECEIPT_BUCKET,
                 receipt_ttl,
             )
             .await?,
         })
-    }
-
-    async fn bucket(
-        context: &jetstream::Context,
-        name: &str,
-        ttl: Duration,
-    ) -> Result<kv::Store, MessagingError> {
-        match context.get_key_value(name).await {
-            Ok(existing) => Ok(existing),
-            Err(_) => context
-                .create_key_value(kv::Config {
-                    bucket: name.to_owned(),
-                    max_age: ttl,
-                    history: 1,
-                    ..kv::Config::default()
-                })
-                .await
-                .map_err(jetstream_error),
-        }
     }
 }
 
@@ -124,7 +106,7 @@ impl DecisionStore for KvDecisionStore {
         match self.decisions.create(key, record.into()).await {
             Ok(_) => Ok(true),
             Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(jetstream_error(error)),
+            Err(error) => Err(MessagingError::jetstream(error)),
         }
     }
 
@@ -136,7 +118,7 @@ impl DecisionStore for KvDecisionStore {
             .get(key)
             .await
             .map(|value| value.map(|bytes| bytes.to_vec()))
-            .map_err(jetstream_error)
+            .map_err(MessagingError::jetstream)
     }
 
     async fn consume(
@@ -149,7 +131,7 @@ impl DecisionStore for KvDecisionStore {
             Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => Ok(
                 Consumption::AlreadyTaken(self.receipt(key).await?.unwrap_or_default()),
             ),
-            Err(error) => Err(jetstream_error(error)),
+            Err(error) => Err(MessagingError::jetstream(error)),
         }
     }
 
@@ -161,7 +143,7 @@ impl DecisionStore for KvDecisionStore {
             .get(key)
             .await
             .map(|value| value.map(|bytes| bytes.to_vec()))
-            .map_err(jetstream_error)
+            .map_err(MessagingError::jetstream)
     }
 }
 

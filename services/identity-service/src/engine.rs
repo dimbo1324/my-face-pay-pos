@@ -3,6 +3,7 @@ use crate::metrics::IdentityMetrics;
 use crate::metrics::Operation;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Envelope;
+use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use facepay_proto::facepay::common::v1::ModelRef;
 use facepay_proto::facepay::common::v1::Outcome;
@@ -25,8 +26,10 @@ use facepay_store::VectorHit;
 use facepay_store::VectorIndex;
 use facepay_store::collection_name;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 /// The model this deployment accepts, and the decision thresholds. Thresholds come from a
@@ -109,6 +112,10 @@ pub struct IdentityEngine {
     index: Arc<dyn VectorIndex>,
     config: IdentityConfig,
     metrics: IdentityMetrics,
+    /// Held from the duplicate search of an enrollment until its vector is stored, so two
+    /// enrollments of one face (a retry racing its original, two terminals) cannot both find
+    /// no duplicate. It covers one process; a second instance would need a shared lock.
+    enrollments: Mutex<()>,
 }
 
 impl std::fmt::Debug for IdentityEngine {
@@ -142,6 +149,7 @@ impl IdentityEngine {
             index,
             config,
             metrics: IdentityMetrics::detached(),
+            enrollments: Mutex::new(()),
         }
     }
 
@@ -196,16 +204,12 @@ impl IdentityEngine {
             return answer(Outcome::Rejected, Decision::Unspecified);
         };
 
-        if !self
-            .config
-            .accepts(request.model.as_ref(), request.embedding.len())
-            || request.embedding.iter().any(|v| !v.is_finite())
-        {
-            return answer(Outcome::Rejected, Decision::ModelIncompatible);
-        }
-
-        if request.liveness.as_ref().map(|l| l.verdict) != Some(LivenessVerdict::Live as i32) {
-            return answer(Outcome::Rejected, Decision::LivenessFailed);
+        if let Some(refusal) = self.refusal(
+            request.model.as_ref(),
+            &request.embedding,
+            request.liveness.as_ref(),
+        ) {
+            return answer(Outcome::Rejected, refusal);
         }
 
         let hits = match self
@@ -239,6 +243,26 @@ impl IdentityEngine {
         }
 
         response
+    }
+
+    /// Why a vector may not be searched or stored: it comes from another model or holds a value
+    /// that is not a number, or the worker did not confirm the face as live.
+    fn refusal(
+        &self,
+        model: Option<&ModelRef>,
+        embedding: &[f32],
+        liveness: Option<&LivenessResult>,
+    ) -> Option<Decision> {
+        if !self.config.accepts(model, embedding.len()) || embedding.iter().any(|v| !v.is_finite())
+        {
+            return Some(Decision::ModelIncompatible);
+        }
+
+        if liveness.map(|result| result.verdict) != Some(LivenessVerdict::Live as i32) {
+            return Some(Decision::LivenessFailed);
+        }
+
+        None
     }
 
     /// Whether `score` reaches `threshold`. Callers ask `!reaches(..)` to refuse, so a score
@@ -328,16 +352,12 @@ impl IdentityEngine {
             return answer(Outcome::Rejected, Decision::Unspecified);
         };
 
-        if !self
-            .config
-            .accepts(request.model.as_ref(), request.embedding.len())
-            || request.embedding.iter().any(|v| !v.is_finite())
-        {
-            return answer(Outcome::Rejected, Decision::ModelIncompatible);
-        }
-
-        if request.liveness.as_ref().map(|l| l.verdict) != Some(LivenessVerdict::Live as i32) {
-            return answer(Outcome::Rejected, Decision::LivenessFailed);
+        if let Some(refusal) = self.refusal(
+            request.model.as_ref(),
+            &request.embedding,
+            request.liveness.as_ref(),
+        ) {
+            return answer(Outcome::Rejected, refusal);
         }
 
         match self.enroll_checked(tenant_id, &request).await {
@@ -365,6 +385,7 @@ impl IdentityEngine {
         request: &EnrollRequest,
     ) -> Result<Result<(Uuid, Uuid), Option<Match>>, StoreError> {
         let collection = self.config.collection();
+        let _serialised = self.enrollments.lock().await;
 
         self.index
             .ensure_collection(&collection, self.config.dimension)
@@ -514,11 +535,17 @@ impl IdentityEngine {
         revoked: Result<Vec<TemplateRecord>, StoreError>,
     ) -> Result<usize, StoreError> {
         let revoked = revoked?;
+        let mut by_collection: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
 
         for template in &revoked {
-            self.index
-                .remove(&template.collection, &[template.id])
-                .await?;
+            by_collection
+                .entry(template.collection.as_str())
+                .or_default()
+                .push(template.id);
+        }
+
+        for (collection, ids) in &by_collection {
+            self.index.remove(collection, ids).await?;
         }
 
         let ids: Vec<Uuid> = revoked.iter().map(|template| template.id).collect();

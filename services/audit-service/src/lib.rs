@@ -122,14 +122,10 @@ pub fn event_id_of(event: &AuditEvent) -> String {
         );
     }
 
-    let digest = Sha256::digest(event.encode_to_vec());
-    let hex: String = digest
-        .iter()
-        .flat_map(|byte| [byte >> 4, byte & 0x0f])
-        .map(|nibble| char::from_digit(u32::from(nibble), 16).unwrap_or('0'))
-        .collect();
-
-    format!("sha256:{hex}")
+    format!(
+        "sha256:{}",
+        chain::hex(&Sha256::digest(event.encode_to_vec()))
+    )
 }
 
 /// Converts an event to a table row. `None` when the event is unusable (no valid request id
@@ -236,63 +232,102 @@ pub async fn run_metered(
         tokio::select! {
             () = &mut stop => return Ok(()),
             next = messages.next() => {
-                let Some(Ok(message)) = next else { return Ok(()) };
-
-                let record = AuditEvent::decode(message.payload.clone()).ok().as_ref().and_then(to_record);
-
-                if let Some(record) = record {
-                    let identity = (record.request_id, record.event_id.clone(), record.kind.clone());
-                    let (request_id, event_id, kind) = (&identity.0, &identity.1, &identity.2);
-
-                    let store = |row: AuditRecord| {
-                        let directory = Arc::clone(&directory);
-
-                        async move { directory.record_audit(&row).await }
-                    };
-
-                    match persist(record, store).await {
-                        Persisted::Stored => {
-                            metrics.stored(kind);
-                            tracing::info!(%request_id, event_id, kind, "audit event stored");
-
-                            let _ = message.ack().await;
-                        }
-                        Persisted::Duplicate => {
-                            metrics.duplicate();
-                            tracing::info!(%request_id, event_id, kind, "audit event already stored; acknowledged without a second row");
-
-                            let _ = message.ack().await;
-                        }
-                        Persisted::StoredUnreferenced => {
-                            metrics.unreferenced();
-                            tracing::error!(%request_id, event_id, kind, "audit event named ids the database does not know; stored without them, with the ids in its reason");
-
-                            let _ = message.ack().await;
-                        }
-                        Persisted::Refused(error) => {
-                            metrics.refused();
-                            tracing::error!(%request_id, event_id, kind, error, "audit event refused for good; terminated, not redelivered");
-
-                            let _ = message.ack_with(AckKind::Term).await;
-                        }
-                        Persisted::Retry(error) => {
-                            metrics.store_failed();
-
-                            let delay = retry_delay(message.info().map_or(1, |info| info.delivered));
-
-                            tracing::error!(%request_id, event_id, kind, error, ?delay, "audit event not stored; it will be redelivered");
-
-                            let _ = message.ack_with(AckKind::Nak(Some(delay))).await;
-                        }
+                let message = match next {
+                    Some(Ok(message)) => message,
+                    Some(Err(error)) => {
+                        return Err(MessagingError::JetStream(format!(
+                            "the audit stream consumer failed: {error}"
+                        )));
                     }
-                } else {
-                    metrics.dropped();
-                    tracing::warn!("unusable audit event dropped");
+                    None => {
+                        return Err(MessagingError::JetStream(
+                            "the audit stream consumer ended".to_owned(),
+                        ));
+                    }
+                };
 
-                    let _ = message.ack().await;
-                }
+                let answered = settle(&message, &directory, &metrics).await;
+
+                answer(&message, answered).await;
             }
         }
+    }
+}
+
+/// Stores the event of one message and says how the stream is to be answered: acknowledged
+/// once its row exists or it can never be used, terminated when the table refuses it for good,
+/// offered again later when the table cannot take it now.
+async fn settle(
+    message: &jetstream::Message,
+    directory: &Arc<dyn Directory>,
+    metrics: &AuditMetrics,
+) -> AckKind {
+    let Some(record) = AuditEvent::decode(message.payload.clone())
+        .ok()
+        .as_ref()
+        .and_then(to_record)
+    else {
+        metrics.dropped();
+        tracing::warn!("unusable audit event dropped");
+
+        return AckKind::Ack;
+    };
+    let (request_id, event_id, kind) = (
+        record.request_id,
+        record.event_id.clone(),
+        record.kind.clone(),
+    );
+    let store = |row: AuditRecord| {
+        let directory = Arc::clone(directory);
+
+        async move { directory.record_audit(&row).await }
+    };
+
+    match persist(record, store).await {
+        Persisted::Stored => {
+            metrics.stored(&kind);
+            tracing::info!(%request_id, event_id, kind, "audit event stored");
+
+            AckKind::Ack
+        }
+        Persisted::Duplicate => {
+            metrics.duplicate();
+            tracing::info!(%request_id, event_id, kind, "audit event already stored; acknowledged without a second row");
+
+            AckKind::Ack
+        }
+        Persisted::StoredUnreferenced => {
+            metrics.unreferenced();
+            tracing::error!(%request_id, event_id, kind, "audit event named ids the database does not know; stored without them, with the ids in its reason");
+
+            AckKind::Ack
+        }
+        Persisted::Refused(error) => {
+            metrics.refused();
+            tracing::error!(%request_id, event_id, kind, error, "audit event refused for good; terminated, not redelivered");
+
+            AckKind::Term
+        }
+        Persisted::Retry(error) => {
+            metrics.store_failed();
+
+            let delay = retry_delay(message.info().map_or(1, |info| info.delivered));
+
+            tracing::error!(%request_id, event_id, kind, error, ?delay, "audit event not stored; it will be redelivered");
+
+            AckKind::Nak(Some(delay))
+        }
+    }
+}
+
+/// Answers the stream for one message. A lost answer only means the message may come again, and
+/// its event id makes a second delivery harmless, so the failure is logged, not fatal.
+async fn answer(
+    message: &jetstream::Message,
+    kind: AckKind,
+) {
+    if let Err(error) = message.ack_with(kind).await {
+        tracing::warn!(%error, "the audit stream did not get the answer for a message; it may come again");
     }
 }
 
