@@ -15,8 +15,6 @@ use crate::bank::json::valid_customer_ref;
 use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::operator_id::OperatorId;
-use crate::problem::ApiError;
-use crate::problem::ApiErrorKind;
 use crate::problem::ProblemKind;
 use crate::service::Clock;
 use axum::http::HeaderMap;
@@ -270,7 +268,7 @@ impl BankService {
             return Err(BankError::new(BankErrorKind::ApiKeyInvalid).for_request(&id));
         }
 
-        if let Err(error) = self
+        if let Err(wait) = self
             .access
             .limiter
             .check(self.settings.tenant_id, Instant::now())
@@ -278,7 +276,9 @@ impl BankService {
             tracing::warn!("bank rate limit reached");
             self.deny(&id, "BANK_RATE_LIMITED").await;
 
-            return Err(Self::limited(&error, &id));
+            return Err(BankError::new(BankErrorKind::RateLimited)
+                .for_request(&id)
+                .retry_after(wait));
         }
 
         Ok(())
@@ -409,22 +409,6 @@ impl BankService {
             .await;
 
         Ok(())
-    }
-
-    fn limited(
-        error: &ApiError,
-        request_id: &str,
-    ) -> BankError {
-        if error.kind() != ApiErrorKind::RateLimited {
-            return BankError::new(BankErrorKind::TemporarilyUnavailable).for_request(request_id);
-        }
-
-        let limited = BankError::new(BankErrorKind::RateLimited).for_request(request_id);
-
-        match error.problem().retry_after_seconds {
-            Some(seconds) => limited.retry_after(seconds),
-            None => limited,
-        }
     }
 
     /// Links the customer reference to the new user; a template that cannot be linked is erased

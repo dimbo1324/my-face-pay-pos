@@ -20,7 +20,6 @@ use facepay_store::StoreError;
 use facepay_store::TerminalAdmin;
 use facepay_store::TerminalAdminError;
 use facepay_store::TerminalEntry;
-use sha2::Digest;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
@@ -111,7 +110,7 @@ pub(crate) struct AdminParts {
     pub terminals: Arc<dyn TerminalAdmin>,
     pub audit: AuditPublisher,
     pub operators: OperatorRegistry,
-    pub limiter: RateLimiter,
+    pub limiter: RateLimiter<OperatorId>,
     pub clock: Clock,
     pub request_timeout: Duration,
 }
@@ -122,8 +121,8 @@ pub struct AdminService {
     terminals: Arc<dyn TerminalAdmin>,
     audit: AuditPublisher,
     operators: OperatorRegistry,
-    limiter: RateLimiter,
-    unknown_limiter: RateLimiter,
+    limiter: RateLimiter<OperatorId>,
+    unknown_limiter: RateLimiter<String>,
     clock: Clock,
     request_timeout: Duration,
 }
@@ -175,9 +174,11 @@ impl AdminService {
         let fingerprint = fingerprint
             .ok_or_else(|| AdminError::new(AdminErrorKind::Unauthenticated).for_request(&text))?;
         let Some(operator) = self.operators.operator(fingerprint) else {
-            let key = Self::fingerprint_key(&fingerprint.0);
-
-            if self.unknown_limiter.check(key, Instant::now()).is_ok() {
+            if self
+                .unknown_limiter
+                .check(fingerprint.0.clone(), Instant::now())
+                .is_ok()
+            {
                 self.deny(
                     request_id,
                     &format!("ADMIN_OPERATOR_UNKNOWN fp={}", Self::prefix(&fingerprint.0)),
@@ -193,11 +194,9 @@ impl AdminService {
             return Err(AdminError::new(AdminErrorKind::OperatorUnknown).for_request(&text));
         };
 
-        if let Err(error) = self.limiter.check(operator.limiter_key(), Instant::now()) {
+        if let Err(wait) = self.limiter.check(operator.clone(), Instant::now()) {
             self.deny(request_id, &format!("ADMIN_RATE_LIMITED op={operator}"))
                 .await;
-
-            let wait = error.problem().retry_after_seconds.unwrap_or(1);
 
             return Err(AdminError::new(AdminErrorKind::RateLimited)
                 .for_request(&text)
@@ -476,15 +475,6 @@ impl AdminService {
         }
 
         reason
-    }
-
-    fn fingerprint_key(fingerprint: &str) -> Uuid {
-        let digest = sha2::Sha256::digest(fingerprint.as_bytes());
-        let mut bytes = [0_u8; 16];
-
-        bytes.copy_from_slice(&digest[..16]);
-
-        Uuid::from_bytes(bytes)
     }
 
     fn prefix(fingerprint: &str) -> String {

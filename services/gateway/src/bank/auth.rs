@@ -1,9 +1,9 @@
+use crate::guard::Poisoned;
+use crate::guard::WindowCounts;
 use facepay_platform::Secret;
 use sha2::Digest;
 use sha2::Sha256;
-use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -16,9 +16,6 @@ const MIN_HEX_CHARS: usize = 64;
 
 /// A key with fewer distinct characters than this is repetitive, not random.
 const MIN_DISTINCT_CHARS: usize = 12;
-
-/// Entries of the failure table beyond which expired ones are dropped.
-const PRUNE_ABOVE: usize = 4096;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ApiKeyError {
@@ -101,8 +98,7 @@ pub(crate) enum Failure {
 #[derive(Debug)]
 pub struct FailureThrottle {
     budget: u32,
-    window: Duration,
-    state: Mutex<HashMap<Option<IpAddr>, (Instant, u32)>>,
+    failures: WindowCounts<Option<IpAddr>>,
     refused_while_locked: AtomicU64,
 }
 
@@ -113,26 +109,23 @@ impl FailureThrottle {
     ) -> Self {
         Self {
             budget,
-            window,
-            state: Mutex::new(HashMap::new()),
+            failures: WindowCounts::new(window),
             refused_while_locked: AtomicU64::new(0),
         }
     }
 
-    /// Seconds until the lockout of `peer` ends, if it is locked out.
+    /// Seconds until the lockout of `peer` ends, if it is locked out. A throttle whose state
+    /// cannot be read counts every peer as locked out.
     pub(crate) fn locked_for(
         &self,
         peer: Option<IpAddr>,
         now: Instant,
     ) -> Option<u64> {
-        let Ok(state) = self.state.lock() else {
-            return Some(self.window.as_secs().max(1));
-        };
-        let (since, failures) = state.get(&peer)?;
-        let elapsed = now.duration_since(*since);
-
-        (*failures >= self.budget && elapsed < self.window)
-            .then(|| self.window.saturating_sub(elapsed).as_secs().max(1))
+        match self.failures.current(&peer, now) {
+            Ok(Some(tally)) if tally.count >= self.budget => Some(tally.retry_after_seconds()),
+            Ok(_) => None,
+            Err(Poisoned) => Some(self.failures.window().as_secs().max(1)),
+        }
     }
 
     pub(crate) fn record_failure(
@@ -140,28 +133,9 @@ impl FailureThrottle {
         peer: Option<IpAddr>,
         now: Instant,
     ) -> Failure {
-        let Ok(mut state) = self.state.lock() else {
-            return Failure::Counted;
-        };
-
-        if state.len() > PRUNE_ABOVE {
-            let window = self.window;
-
-            state.retain(|_, (since, _)| now.duration_since(*since) < window);
-        }
-
-        let entry = state.entry(peer).or_insert((now, 0));
-
-        if now.duration_since(entry.0) >= self.window {
-            *entry = (now, 0);
-        }
-
-        entry.1 = entry.1.saturating_add(1);
-
-        if entry.1 == self.budget {
-            Failure::LockoutStarted
-        } else {
-            Failure::Counted
+        match self.failures.add(peer, now) {
+            Ok(tally) if tally.count == self.budget => Failure::LockoutStarted,
+            Ok(_) | Err(Poisoned) => Failure::Counted,
         }
     }
 

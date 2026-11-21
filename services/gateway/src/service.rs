@@ -799,11 +799,11 @@ impl GatewayService {
             return Err(denied(kind));
         }
 
-        if let Err(error) = self.limiter.check(terminal.id, Instant::now()) {
+        if let Err(wait) = self.limiter.check(terminal.id, Instant::now()) {
             self.metrics.admission_refused("rate_limited");
             self.deny(&terminal, &request_id, "RATE_LIMITED").await;
 
-            return Err(error.for_request(&request_id));
+            return Err(denied(ApiErrorKind::RateLimited).retry_after(wait));
         }
 
         Ok((terminal, meta))
