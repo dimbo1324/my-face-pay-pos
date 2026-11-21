@@ -51,6 +51,16 @@ class AppContainerTest {
     }
 
     @Test
+    fun `every voice prompter is a new speech engine of its own`() {
+        val container = AppContainer(context, config())
+        val first = container.newVoicePrompter()
+
+        assertTrue(first is com.company.pos.ui.feedback.TextToSpeechVoicePrompter)
+        assertTrue(first !== container.newVoicePrompter())
+        first.release()
+    }
+
+    @Test
     fun `settings come from shared preferences`() {
         assertEquals(TerminalSettings(), AppContainer(context, config()).settingsStore.settings.value)
     }

@@ -60,6 +60,8 @@ data class TerminalSettings(
     val language: AppLanguage = AppLanguage.DEFAULT,
     val currency: Currency = Currency.DEFAULT,
     val soundEnabled: Boolean = true,
+    /** Says "smile to pay" aloud, for a customer who faces the back camera and not the screen. */
+    val voicePrompt: Boolean = true,
     val cameraLens: CameraLens = CameraLens.DEFAULT,
     val showFaceFrame: Boolean = false,
     val smileRequired: Boolean = true,

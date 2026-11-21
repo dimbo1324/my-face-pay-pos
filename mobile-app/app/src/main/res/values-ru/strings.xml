@@ -32,6 +32,7 @@
     <string name="settings_language">Язык</string>
     <string name="settings_currency">Валюта</string>
     <string name="currency_conventional_unit">у.е.</string>
+    <string name="settings_voice">Голосовые подсказки</string>
     <string name="settings_sound">Звуки и вибрация</string>
     <string name="settings_camera">Камера покупателя</string>
     <string name="camera_front">Фронтальная</string>

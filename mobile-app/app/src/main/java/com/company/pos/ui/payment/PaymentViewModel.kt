@@ -14,17 +14,23 @@ import com.company.pos.data.network.WallClock
 import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
+import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CustomerReference
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
+import com.company.pos.domain.MonotonicClock
 import com.company.pos.domain.PaymentId
 import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.RefusalReason
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.SmileCheck
+import com.company.pos.domain.SystemMonotonicClock
 import com.company.pos.domain.VoidOutcome
+import com.company.pos.ui.feedback.SilentVoicePrompter
+import com.company.pos.ui.feedback.VoicePrompt
+import com.company.pos.ui.feedback.VoicePrompter
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -70,6 +76,9 @@ private class SmileWait(
  * first: a sale whose outcome is not final stays there, and [resume] asks the gateway about it
  * under the same request id instead of charging again. The screen is closed through [events];
  * the terminal decides what comes next.
+ *
+ * The view model owns [voice] and releases it when it is cleared. [monotonic] times every
+ * attempt for the `PaymentTiming` log line (see [PaymentAttemptTimer]).
  */
 class PaymentViewModel(
     private val processor: FaceFrameProcessor,
@@ -80,6 +89,8 @@ class PaymentViewModel(
     private val timing: PaymentTiming = PaymentTiming(),
     /** Production passes the gateway monitor; the default measures nothing and blocks nothing. */
     private val clockMonitor: ClockMonitor = StaticClockMonitor(),
+    private val voice: VoicePrompter = SilentVoicePrompter,
+    monotonic: MonotonicClock = SystemMonotonicClock(),
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PaymentUiState())
@@ -96,6 +107,10 @@ class PaymentViewModel(
     private var smile: SmileCheck = SmileCheck.RELEASE
     private var smileWait: SmileWait? = null
     private var smileDeadline: Job? = null
+    private val attemptTimer = PaymentAttemptTimer(monotonic)
+    private var voiceEnabled = false
+    private var voiceLanguage = AppLanguage.DEFAULT
+    private var prompting = false
 
     /** False while the clock is known to be wrong and not yet re-measured: no face is sent. */
     @Volatile
@@ -130,6 +145,18 @@ class PaymentViewModel(
     }
 
     /**
+     * Whether the identified customer also hears the smile prompt, and in which language. Read
+     * when the prompt is due, so a language chosen during the checkout is the one spoken.
+     */
+    fun setVoicePrompt(
+        enabled: Boolean,
+        language: AppLanguage,
+    ) {
+        voiceEnabled = enabled
+        voiceLanguage = language
+    }
+
+    /**
      * Continues an unresolved sale from a previous run: the same request is sent again and the
      * gateway answers from the stored result. Nothing new is identified or charged.
      */
@@ -149,6 +176,7 @@ class PaymentViewModel(
         saleRequestId = pending.request.requestId
         mutableState.value = PaymentUiState(amount = pending.amount, phase = Phase.Resuming)
         active = true
+        attemptTimer.start(transactionId)
         Timber.w(
             "resuming an unresolved payment: request=%s age_seconds=%d",
             pending.request.requestId,
@@ -318,6 +346,7 @@ class PaymentViewModel(
         faceGuide.reset()
         mutableState.update { it.copy(phase = Phase.Processing, face = null) }
         Timber.i("best shot accepted, identifying: request=%s", identificationId)
+        attemptTimer.bestShotSent()
 
         val lookup = viewModelScope.async { identifications.identify(capture, identificationId) }
 
@@ -330,6 +359,8 @@ class PaymentViewModel(
 
             return
         }
+
+        attemptTimer.identified()
 
         if (outcome is IdentificationOutcome.Matched && smile.required) {
             awaitSmile(outcome.customer, amount, identificationId, mine)
@@ -355,6 +386,7 @@ class PaymentViewModel(
         smileWait = SmileWait(customer, amount, identificationId, SmileDetector(smile.sensitivity.widening))
         mutableState.update { it.copy(phase = Phase.ConfirmSmile, face = null) }
         Timber.i("identified, waiting for the smile: request=%s sensitivity=%s", identificationId, smile.sensitivity)
+        promptSmile(identificationId)
         smileDeadline?.cancel()
         smileDeadline =
             viewModelScope.launch {
@@ -362,6 +394,7 @@ class PaymentViewModel(
 
                 if (mine == attempt && smileWait != null) {
                     smileWait = null
+                    stopPrompt()
                     Timber.i("no smile in time, nothing charged: request=%s", identificationId)
                     showResult(Phase.Failure(FailureReason.SMILE_MISSING))
                 }
@@ -382,19 +415,44 @@ class PaymentViewModel(
                 if (wait.detector.offer(result.boundingBox.landmarks) == SmileProgress.CONFIRMED) {
                     smileWait = null
                     smileDeadline?.cancel()
+                    stopPrompt()
                     Timber.i("smile confirmed: request=%s", wait.identificationId)
+                    attemptTimer.smileConfirmed()
                     charge(wait.customer, wait.amount, wait.identificationId)
                 }
             }
 
             PipelineResult.NoFaceDetected, PipelineResult.SeveralPeople -> {
                 wait.detector.reset()
+                stopPrompt()
                 mutableState.update { it.copy(face = null) }
             }
 
             is PipelineResult.Completed -> {
                 Unit
             }
+        }
+    }
+
+    /** Says "smile to pay" once per identification, when the voice prompt is on. */
+    private fun promptSmile(identificationId: String) {
+        if (!voiceEnabled) {
+            Timber.d("voice prompt off: request=%s", identificationId)
+
+            return
+        }
+
+        prompting = voice.speak(VoicePrompt.SMILE_TO_PAY, voiceLanguage)
+
+        if (!prompting) {
+            Timber.w("voice prompt not heard, the cue sound stands alone: request=%s", identificationId)
+        }
+    }
+
+    private fun stopPrompt() {
+        if (prompting) {
+            prompting = false
+            voice.stop()
         }
     }
 
@@ -491,6 +549,8 @@ class PaymentViewModel(
         request: SaleRequest,
         displayName: String?,
     ) {
+        attemptTimer.paymentSent()
+
         val outcome =
             try {
                 payments.pay(request)
@@ -500,6 +560,8 @@ class PaymentViewModel(
                 Timber.e(error, "payment failed unexpectedly: request=%s", request.requestId)
                 SaleOutcome.NotConfirmed
             }
+
+        attemptTimer.paymentAnswered()
 
         if (outcome is SaleOutcome.Approved) {
             approvedPayment = outcome.paymentId
@@ -549,6 +611,7 @@ class PaymentViewModel(
 
         mutableState.update { it.copy(phase = phase, face = null) }
         Timber.i("checkout result: request=%s phase=%s", transactionId, phase.javaClass.simpleName)
+        PaymentAttemptTimer.outcomeOf(phase)?.let(attemptTimer::finish)
 
         val paid = phase is Phase.Success
         val hold =
@@ -578,6 +641,7 @@ class PaymentViewModel(
         smileDeadline?.cancel()
         smileDeadline = null
         smileWait = null
+        stopPrompt()
     }
 
     private fun resetForAttempt(identificationRequestId: String) {
@@ -596,6 +660,7 @@ class PaymentViewModel(
         mutableState.value = PaymentUiState(amount = amount)
         active = true
         Timber.i("checkout started: request=%s currency=%s", transactionId, amount.currency.code)
+        attemptTimer.start(transactionId)
         checkClock()
     }
 
@@ -609,9 +674,22 @@ class PaymentViewModel(
         }
 
         active = false
+        attemptTimer.finish(
+            if (event is PaymentEvent.ClassicPaymentRequested) {
+                PaymentAttemptTimer.PAY_ANOTHER_WAY
+            } else {
+                PaymentAttemptTimer.CANCELLED
+            },
+        )
         abandonAttempt()
         timeoutJob?.cancel()
         faceGuide.reset()
         mutableEvents.tryEmit(event)
+    }
+
+    override fun onCleared() {
+        attemptTimer.finish(PaymentAttemptTimer.ABANDONED)
+        voice.release()
+        super.onCleared()
     }
 }

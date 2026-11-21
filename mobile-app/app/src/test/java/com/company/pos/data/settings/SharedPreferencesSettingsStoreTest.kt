@@ -32,6 +32,7 @@ class SharedPreferencesSettingsStoreTest {
                 AppLanguage.ENGLISH,
                 Currency.USD,
                 soundEnabled = false,
+                voicePrompt = false,
                 cameraLens = CameraLens.BACK,
                 showFaceFrame = true,
                 smileRequired = false,
