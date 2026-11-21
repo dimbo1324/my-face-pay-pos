@@ -119,7 +119,17 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   certificate pins come from Gradle properties; a release build refuses to start without
   https and pins. Terminal identity is the mTLS certificate in the Android Keystore; only a
   debug build can import one (see "Payments" below and `terminal-dev-certificate.md`).
-- Payment: after a `matched` answer the app charges the entered amount with
+- Smile confirmation (MVP step M4, decision D-31): after a `matched` answer the checkout
+  enters `ConfirmSmile` ("Smile to pay", a cue) and reads frames without collecting a best
+  shot (`FaceFrameProcessor.trackFace`). `SmileDetector` measures mouth width over eye distance
+  from the five YuNet landmarks; the baseline is the median of three frames and then the lowest
+  seen, and a smile counts when the measure reaches (1 + sensitivity) times it on two frames in
+  a row. A lost face or a second person restarts it; no smile within
+  `PaymentTiming.smileTimeoutMs` (15 s) ends with `SMILE_MISSING` and no charge. Required by
+  default (`SmileCheck.RELEASE`); `TerminalSettings.smileCheck(debugBuild)` lets only a debug
+  build turn it off; the sensitivity (low 20 %, medium 14 %, high 9 %, uncalibrated) is a
+  setting. The smile is checked on the terminal only.
+- Payment: after a `matched` answer (and the smile, when required) the app charges the entered amount with
   `POST /api/v1/payments` (`GatewayPaymentRepository`); only an explicit `approved` for the
   same request id with a valid payment id shows the approved receipt, anything else is "not
   confirmed" and keeps the screen for the cashier. An approved sale can be cancelled once
