@@ -10,9 +10,7 @@ use crate::TerminalRecord;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
-use sqlx::postgres::PgConnectOptions;
-use sqlx::postgres::PgPoolOptions;
-use std::str::FromStr;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// [`Directory`] on PostgreSQL. The schema comes from `db/migrations`.
@@ -22,15 +20,6 @@ pub struct PostgresDirectory {
 }
 
 impl PostgresDirectory {
-    pub async fn connect(url: &str) -> Result<Self, StoreError> {
-        let pool = PgPoolOptions::new()
-            .max_connections(10)
-            .connect(url)
-            .await?;
-
-        Ok(Self { pool })
-    }
-
     /// Connects with TLS settings: see [`PostgresSecurity`]. The settings are checked, and
     /// the certificate files read, before any network traffic. The URL is never logged or
     /// put into an error, because it carries the password.
@@ -39,14 +28,7 @@ impl PostgresDirectory {
         url: &str,
         security: &PostgresSecurity,
     ) -> Result<Self, StoreError> {
-        let options = PgConnectOptions::from_str(url).map_err(|_| {
-            StoreError::Configuration("the database url cannot be parsed".to_owned())
-        })?;
-        let options = security.apply(options)?;
-        let pool = PgPoolOptions::new()
-            .max_connections(10)
-            .connect_with(options)
-            .await?;
+        let pool = security.connect(url, 10).await?;
 
         tracing::info!("connected to PostgreSQL");
 
@@ -59,6 +41,12 @@ impl PostgresDirectory {
 
     pub fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Unix seconds as a `timestamptz` value; a value outside its range is a store error.
+    pub(crate) fn instant(unix: i64) -> Result<OffsetDateTime, StoreError> {
+        OffsetDateTime::from_unix_timestamp(unix)
+            .map_err(|_| StoreError::Database(format!("{unix} is not a valid Unix time")))
     }
 }
 
@@ -106,6 +94,7 @@ impl PostgresDirectory {
 
 #[async_trait]
 impl Directory for PostgresDirectory {
+    #[tracing::instrument(skip_all)]
     async fn terminal_by_fingerprint(
         &self,
         fingerprint: &str,
@@ -128,6 +117,7 @@ impl Directory for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %id))]
     async fn tenant(
         &self,
         id: Uuid,
@@ -146,6 +136,7 @@ impl Directory for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn display_name(
         &self,
         tenant_id: Uuid,
@@ -165,6 +156,7 @@ impl Directory for PostgresDirectory {
             .flatten())
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn user_exists(
         &self,
         tenant_id: Uuid,
@@ -181,6 +173,7 @@ impl Directory for PostgresDirectory {
         Ok(row.is_some())
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %tenant_id))]
     async fn create_user(
         &self,
         tenant_id: Uuid,
@@ -196,6 +189,7 @@ impl Directory for PostgresDirectory {
         Ok(row.try_get("id")?)
     }
 
+    #[tracing::instrument(skip_all, fields(terminal_id = %terminal_id))]
     async fn create_user_for_terminal(
         &self,
         tenant_id: Uuid,
@@ -203,7 +197,8 @@ impl Directory for PostgresDirectory {
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
         let row = sqlx::query(
-            "INSERT INTO users (tenant_id, display_name, created_by_terminal)              VALUES ($1, $2, $3) RETURNING id",
+            "INSERT INTO users (tenant_id, display_name, created_by_terminal) \
+             VALUES ($1, $2, $3) RETURNING id",
         )
         .bind(tenant_id)
         .bind(display_name)
@@ -214,6 +209,7 @@ impl Directory for PostgresDirectory {
         Ok(row.try_get("id")?)
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id, terminal_id = %terminal_id))]
     async fn user_created_by_terminal(
         &self,
         tenant_id: Uuid,
@@ -221,7 +217,8 @@ impl Directory for PostgresDirectory {
         terminal_id: Uuid,
     ) -> Result<bool, StoreError> {
         let row = sqlx::query(
-            "SELECT 1 AS present FROM users              WHERE id = $1 AND tenant_id = $2 AND created_by_terminal = $3",
+            "SELECT 1 AS present FROM users \
+             WHERE id = $1 AND tenant_id = $2 AND created_by_terminal = $3",
         )
         .bind(user_id)
         .bind(tenant_id)
@@ -232,6 +229,7 @@ impl Directory for PostgresDirectory {
         Ok(row.is_some())
     }
 
+    #[tracing::instrument(skip_all, fields(template_id = %template.id))]
     async fn create_template(
         &self,
         template: &NewTemplate,
@@ -255,6 +253,7 @@ impl Directory for PostgresDirectory {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, fields(template_id = %template_id))]
     async fn revoke_template(
         &self,
         tenant_id: Uuid,
@@ -285,6 +284,7 @@ impl Directory for PostgresDirectory {
         Ok(template_records(rows)?.into_iter().next())
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn revoke_user_templates(
         &self,
         tenant_id: Uuid,
@@ -298,6 +298,7 @@ impl Directory for PostgresDirectory {
         Ok(pending)
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn erase_user(
         &self,
         tenant_id: Uuid,
@@ -319,13 +320,16 @@ impl Directory for PostgresDirectory {
         Ok(pending)
     }
 
+    #[tracing::instrument(skip_all, fields(candidates = template_ids.len()))]
     async fn active_templates(
         &self,
         tenant_id: Uuid,
         template_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, StoreError> {
         let rows = sqlx::query(
-            "SELECT t.id FROM templates t JOIN users u ON u.id = t.user_id              WHERE t.tenant_id = $1 AND t.id = ANY($2) AND t.status = 'active'                AND u.status = 'active'",
+            "SELECT t.id FROM templates t JOIN users u ON u.id = t.user_id \
+             WHERE t.tenant_id = $1 AND t.id = ANY($2) AND t.status = 'active' \
+               AND u.status = 'active'",
         )
         .bind(tenant_id)
         .bind(template_ids)
@@ -335,6 +339,7 @@ impl Directory for PostgresDirectory {
         rows.into_iter().map(|row| Ok(row.try_get("id")?)).collect()
     }
 
+    #[tracing::instrument(skip_all, fields(templates = template_ids.len()))]
     async fn mark_vectors_removed(
         &self,
         tenant_id: Uuid,
@@ -359,8 +364,7 @@ impl Directory for PostgresDirectory {
     ) -> Result<AuditWrite, StoreError> {
         record.check()?;
 
-        let occurred_at = time::OffsetDateTime::from_unix_timestamp(record.occurred_at_unix)
-            .map_err(|error| StoreError::Database(error.to_string()))?;
+        let occurred_at = Self::instant(record.occurred_at_unix)?;
 
         // The chain trigger skips a repeated event id under the chain lock; the conflict clause
         // is the second line. Either way no row is written and the result is `Duplicate`.

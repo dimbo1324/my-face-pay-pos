@@ -41,6 +41,15 @@ const MACHINE_DOWN: &str =
     include_str!("../../../db/migrations/20261109130000_payments_state_machine.down.sql");
 const MACHINE_UP: &str =
     include_str!("../../../db/migrations/20261109130000_payments_state_machine.up.sql");
+const VOID_PATH_DOWN: &str = include_str!(
+    "../../../db/migrations/20261121100000_payments_void_through_void_unknown.down.sql"
+);
+const VOID_PATH_UP: &str =
+    include_str!("../../../db/migrations/20261121100000_payments_void_through_void_unknown.up.sql");
+const STUCK_INDEX_DOWN: &str =
+    include_str!("../../../db/migrations/20261121100100_payments_stuck_index.down.sql");
+const STUCK_INDEX_UP: &str =
+    include_str!("../../../db/migrations/20261121100100_payments_stuck_index.up.sql");
 
 struct Database {
     _container: ContainerAsync<GenericImage>,
@@ -152,7 +161,9 @@ impl Database {
         let id = Uuid::new_v4();
 
         sqlx::query(
-            "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key,              request_hash, amount_minor, currency, status)              VALUES ($1, $2, $3, $4, $5, $6, 1000, 'UYU', $7)",
+            "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key, \
+             request_hash, amount_minor, currency, status) \
+             VALUES ($1, $2, $3, $4, $5, $6, 1000, 'UYU', $7)",
         )
         .bind(id)
         .bind(self.tenant)
@@ -173,7 +184,8 @@ impl Database {
         status: &str,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE payments SET status = $2,              reason = CASE WHEN $2 = 'declined' THEN 'not_permitted' END WHERE id = $1",
+            "UPDATE payments SET status = $2, \
+             reason = CASE WHEN $2 = 'declined' THEN 'not_permitted' END WHERE id = $1",
         )
         .bind(id)
         .bind(status)
@@ -629,7 +641,7 @@ async fn the_database_enforces_the_status_machine() {
     let allowed: [(&str, &[&str]); 4] = [
         ("pending", &["approved", "declined", "unknown"]),
         ("unknown", &["approved", "declined"]),
-        ("approved", &["void_unknown", "voided"]),
+        ("approved", &["void_unknown"]),
         ("void_unknown", &["voided", "approved"]),
     ];
     let all = [
@@ -697,7 +709,7 @@ fn database_path(status: &str) -> &'static [&'static str] {
         "approved" => &["approved"],
         "void_unknown" => &["approved", "void_unknown"],
         "declined" => &["declined"],
-        "voided" => &["approved", "voided"],
+        "voided" => &["approved", "void_unknown", "voided"],
         other => panic!("no path to {other}"),
     }
 }
@@ -742,6 +754,117 @@ async fn the_state_machine_migration_reverts_and_applies_again_with_data() {
         .set_status(id, "approved")
         .await
         .expect("pending to approved");
+}
+
+#[tokio::test]
+async fn a_void_reaches_voided_only_through_void_unknown_and_the_migration_reverts() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let first = database.insert_raw("first", "pending").await.unwrap();
+    let second = database.insert_raw("second", "pending").await.unwrap();
+
+    database.set_status(first, "approved").await.unwrap();
+    database.set_status(second, "approved").await.unwrap();
+
+    assert!(
+        database.set_status(first, "voided").await.is_err(),
+        "an approved sale is not voided without a recorded void"
+    );
+    assert!(
+        database
+            .store
+            .transition(database.tenant, first, &PaymentUpdate::voided())
+            .await
+            .unwrap()
+            .is_none(),
+        "the store refuses the jump as well"
+    );
+
+    sqlx::raw_sql(VOID_PATH_DOWN)
+        .execute(&database.pool)
+        .await
+        .expect("down applies");
+    database
+        .set_status(first, "voided")
+        .await
+        .expect("the previous trigger allowed the jump");
+    sqlx::raw_sql(VOID_PATH_UP)
+        .execute(&database.pool)
+        .await
+        .expect("up applies again over existing rows");
+
+    assert!(database.set_status(second, "voided").await.is_err());
+    database
+        .set_status(second, "void_unknown")
+        .await
+        .expect("approved to void_unknown");
+    database
+        .set_status(second, "voided")
+        .await
+        .expect("void_unknown to voided");
+}
+
+async fn indexes(database: &Database) -> HashSet<String> {
+    sqlx::query("SELECT indexname::text AS name FROM pg_indexes WHERE tablename = 'payments'")
+        .fetch_all(&database.pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get("name"))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_stuck_count_reads_an_index_by_updated_at_and_the_migration_reverts() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+    let present = indexes(&database).await;
+
+    assert!(present.contains("payments_stuck_idx"));
+    assert!(!present.contains("payments_unresolved_idx"));
+
+    let mut connection = database.pool.acquire().await.unwrap();
+
+    sqlx::query("SET enable_seqscan = off")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+
+    let plan: Vec<String> = sqlx::query(
+        "EXPLAIN SELECT status, COUNT(*) AS stuck FROM payments \
+         WHERE status IN ('pending', 'unknown', 'void_unknown') AND updated_at <= now() \
+         GROUP BY status",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get(0))
+    .collect();
+
+    drop(connection);
+
+    assert!(
+        plan.iter().any(|line| line.contains("payments_stuck_idx")),
+        "{plan:#?}"
+    );
+
+    sqlx::raw_sql(STUCK_INDEX_DOWN)
+        .execute(&database.pool)
+        .await
+        .expect("down applies");
+
+    let reverted = indexes(&database).await;
+
+    assert!(reverted.contains("payments_unresolved_idx"));
+    assert!(!reverted.contains("payments_stuck_idx"));
+
+    sqlx::raw_sql(STUCK_INDEX_UP)
+        .execute(&database.pool)
+        .await
+        .expect("up applies again");
 }
 
 #[tokio::test]

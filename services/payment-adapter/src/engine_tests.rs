@@ -407,6 +407,68 @@ async fn a_void_with_no_answer_is_unknown_and_never_a_success() {
     );
 }
 
+#[tokio::test]
+async fn an_approved_status_does_not_undo_a_void_of_unknown_outcome() {
+    let processor = ScriptedProcessor::selling(approved());
+    let engine = engine(&processor);
+    let sold = engine.sale(sale("k1")).await;
+
+    processor.then_void(VoidVerdict::Unknown);
+    engine.void(void_of(&sold.payment_id, TERMINAL)).await;
+    processor.then_status(StatusVerdict::Approved {
+        processor_reference: "REF-1".to_owned(),
+    });
+
+    let answer = engine.status(status_of(&sold.payment_id)).await;
+
+    assert_eq!(
+        WireStatus::try_from(answer.status).unwrap(),
+        WireStatus::VoidUnknown
+    );
+}
+
+#[tokio::test]
+async fn a_void_of_unknown_outcome_is_sent_again_and_settles_on_its_answer() {
+    let processor = ScriptedProcessor::selling(approved());
+    let engine = engine(&processor);
+    let sold = engine.sale(sale("k1")).await;
+
+    processor.then_void(VoidVerdict::Unknown);
+    engine.void(void_of(&sold.payment_id, TERMINAL)).await;
+    processor.then_status(StatusVerdict::Approved {
+        processor_reference: "REF-1".to_owned(),
+    });
+    processor.then_void(VoidVerdict::Voided);
+
+    let again = engine.void(void_of(&sold.payment_id, TERMINAL)).await;
+
+    assert_eq!(processor.voids_made(), 2);
+    assert_eq!(again.result, VoidResult::Voided as i32);
+    assert_eq!(
+        WireStatus::try_from(again.status).unwrap(),
+        WireStatus::Voided
+    );
+}
+
+#[tokio::test]
+async fn a_void_of_unknown_outcome_that_is_refused_on_retry_leaves_the_sale_standing() {
+    let processor = ScriptedProcessor::selling(approved());
+    let engine = engine(&processor);
+    let sold = engine.sale(sale("k1")).await;
+
+    processor.then_void(VoidVerdict::Unknown);
+    engine.void(void_of(&sold.payment_id, TERMINAL)).await;
+    processor.then_void(VoidVerdict::Refused);
+
+    let again = engine.void(void_of(&sold.payment_id, TERMINAL)).await;
+
+    assert_eq!(again.result, VoidResult::VoidFailed as i32);
+    assert_eq!(
+        WireStatus::try_from(again.status).unwrap(),
+        WireStatus::Approved
+    );
+}
+
 /// A processor that settles unknowns by reversal and keeps the order of the last sale.
 #[derive(Debug, Default)]
 struct ReversingProcessor {

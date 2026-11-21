@@ -8,13 +8,9 @@ use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-fn instant(unix: i64) -> Result<OffsetDateTime, StoreError> {
-    OffsetDateTime::from_unix_timestamp(unix)
-        .map_err(|error| StoreError::Database(error.to_string()))
-}
-
 #[async_trait]
 impl CustomerRegistry for PostgresDirectory {
+    #[tracing::instrument(skip_all)]
     async fn customer(
         &self,
         tenant_id: Uuid,
@@ -53,6 +49,7 @@ impl CustomerRegistry for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(user_id = %user_id))]
     async fn bind(
         &self,
         tenant_id: Uuid,
@@ -60,7 +57,7 @@ impl CustomerRegistry for PostgresDirectory {
         user_id: Uuid,
         consent: &Consent,
     ) -> Result<bool, StoreError> {
-        let granted_at = instant(consent.granted_at_unix)?;
+        let granted_at = Self::instant(consent.granted_at_unix)?;
         let mut transaction = self.pool().begin().await?;
 
         sqlx::query(
@@ -100,6 +97,7 @@ impl CustomerRegistry for PostgresDirectory {
         Ok(true)
     }
 
+    #[tracing::instrument(skip_all)]
     async fn unbind(
         &self,
         tenant_id: Uuid,

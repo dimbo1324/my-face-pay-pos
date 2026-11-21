@@ -21,7 +21,9 @@ use uuid::Uuid;
 
 macro_rules! columns {
     () => {
-        "id, tenant_id, terminal_id, user_id, idempotency_key, request_hash, amount_minor,          currency, merchant_reference, status, reason, processor_reference, created_at,          updated_at,          stan, transmitted_at"
+        "id, tenant_id, terminal_id, user_id, idempotency_key, request_hash, amount_minor, \
+         currency, merchant_reference, status, reason, processor_reference, created_at, \
+         updated_at, stan, transmitted_at"
     };
 }
 
@@ -75,11 +77,6 @@ fn record(row: &PgRow) -> Result<PaymentRecord, StoreError> {
     })
 }
 
-fn instant(unix: i64) -> Result<OffsetDateTime, StoreError> {
-    OffsetDateTime::from_unix_timestamp(unix)
-        .map_err(|_| StoreError::Database(format!("{unix} is not a valid Unix time")))
-}
-
 fn attempts_limit(max_attempts: u32) -> i32 {
     i32::try_from(max_attempts).unwrap_or(i32::MAX)
 }
@@ -95,6 +92,7 @@ fn item(row: &PgRow) -> Result<ReconcileItem, StoreError> {
 
 #[async_trait]
 impl PaymentStore for PostgresDirectory {
+    #[tracing::instrument(skip_all, fields(payment_id = %payment.id))]
     async fn admit(
         &self,
         payment: &NewPayment,
@@ -127,7 +125,7 @@ impl PaymentStore for PostgresDirectory {
         .bind(
             payment
                 .trace
-                .map(|trace| instant(trace.transmitted_at_unix))
+                .map(|trace| Self::instant(trace.transmitted_at_unix))
                 .transpose()?,
         )
         .fetch_optional(self.pool())
@@ -155,6 +153,7 @@ impl PaymentStore for PostgresDirectory {
         })
     }
 
+    #[tracing::instrument(skip_all, fields(payment_id = %payment_id))]
     async fn payment(
         &self,
         tenant_id: Uuid,
@@ -174,6 +173,7 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all)]
     async fn payment_by_key(
         &self,
         tenant_id: Uuid,
@@ -193,6 +193,7 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(payment_id = %payment_id, to = update.status().as_str()))]
     async fn transition(
         &self,
         tenant_id: Uuid,
@@ -229,6 +230,7 @@ impl PaymentStore for PostgresDirectory {
         .transpose()
     }
 
+    #[tracing::instrument(skip_all, fields(limit = window.limit))]
     async fn claim_unresolved(
         &self,
         window: &ReconcileWindow,
@@ -252,22 +254,19 @@ impl PaymentStore for PostgresDirectory {
             columns!(),
             ", reconcile_attempts"
         ))
-        .bind(instant(window.now_unix)?)
+        .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
-        .bind(instant(window.now_unix.saturating_sub(window.grace_secs))?)
-        .bind(instant(
-            window.now_unix.saturating_sub(window.max_age_secs),
-        )?)
+        .bind(Self::instant(window.grace_ends_unix())?)
+        .bind(Self::instant(window.too_old_unix())?)
         .bind(i64::from(window.limit))
-        .bind(instant(
-            window.now_unix.saturating_add(window.retry_after_secs),
-        )?)
+        .bind(Self::instant(window.lease_ends_unix())?)
         .fetch_all(self.pool())
         .await?;
 
         rows.iter().map(item).collect()
     }
 
+    #[tracing::instrument(skip_all)]
     async fn give_up_unresolved(
         &self,
         window: &ReconcileWindow,
@@ -277,16 +276,15 @@ impl PaymentStore for PostgresDirectory {
              WHERE status IN ('pending', 'unknown', 'void_unknown') \
                AND reconcile_given_up_at IS NULL \
                AND (reconcile_next_at IS NULL OR reconcile_next_at <= $1) \
-               AND (reconcile_attempts >= $2 \n                    OR (reconcile_attempts >= 1 AND updated_at <= $3)) \
+               AND (reconcile_attempts >= $2 \
+                    OR (reconcile_attempts >= 1 AND updated_at <= $3)) \
              RETURNING ",
             columns!(),
             ", reconcile_attempts"
         ))
-        .bind(instant(window.now_unix)?)
+        .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
-        .bind(instant(
-            window.now_unix.saturating_sub(window.max_age_secs),
-        )?)
+        .bind(Self::instant(window.too_old_unix())?)
         .fetch_all(self.pool())
         .await?;
 
@@ -303,7 +301,7 @@ impl PaymentStore for PostgresDirectory {
              WHERE status IN ('pending', 'unknown', 'void_unknown') AND updated_at <= $1 \
              GROUP BY status",
         )
-        .bind(instant(unchanged_since_unix)?)
+        .bind(Self::instant(unchanged_since_unix)?)
         .fetch_all(self.pool())
         .await?;
         let mut stuck = StuckPayments::default();

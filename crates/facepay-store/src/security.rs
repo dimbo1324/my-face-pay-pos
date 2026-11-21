@@ -1,8 +1,11 @@
 use crate::StoreError;
 use facepay_platform::Secret;
 use facepay_platform::TlsClientConfig;
+use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
+use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgSslMode;
+use std::str::FromStr;
 
 fn invalid(reason: impl Into<String>) -> StoreError {
     StoreError::Configuration(reason.into())
@@ -45,6 +48,23 @@ impl PostgresSecurity {
 
     pub(crate) fn tls_enforced(&self) -> bool {
         self.tls.is_some() || self.require_tls
+    }
+
+    /// A pool on `url` with these settings applied. The settings are checked, and the
+    /// certificate files read, before any network traffic. The URL is never logged or put into
+    /// an error, because it carries the password.
+    pub(crate) async fn connect(
+        &self,
+        url: &str,
+        max_connections: u32,
+    ) -> Result<PgPool, StoreError> {
+        let options = PgConnectOptions::from_str(url)
+            .map_err(|_| invalid("the database url cannot be parsed"))?;
+
+        Ok(PgPoolOptions::new()
+            .max_connections(max_connections)
+            .connect_with(self.apply(options)?)
+            .await?)
     }
 
     pub(crate) fn apply(

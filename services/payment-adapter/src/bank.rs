@@ -3,7 +3,7 @@
 //! INTERFACE NOT AGREED. The JSON below is a placeholder written so the adapter can be
 //! built and demonstrated; the customer has not confirmed any subject, field or value (see
 //! `docs/architecture/payments.md`, "Questions for the customer"). Replace [`WireSale`],
-//! [`WireVoid`], [`WireStatus`] and [`WireReply`] once the real interface exists; nothing
+//! [`WireLookup`] and [`WireReply`] once the real interface exists; nothing
 //! outside this module knows the format.
 //!
 //! The customer decided on ISO 8583 host to host (D-22): that is a separate implementation
@@ -51,18 +51,10 @@ struct WireSale<'a> {
     merchant_reference: Option<&'a str>,
 }
 
+/// A void or a status query: both name a payment and nothing else.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireVoid<'a> {
-    version: u32,
-    operation: &'static str,
-    payment_id: String,
-    processor_reference: Option<&'a str>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WireStatus<'a> {
+struct WireLookup<'a> {
     version: u32,
     operation: &'static str,
     payment_id: String,
@@ -258,7 +250,7 @@ impl PaymentProcessor for NatsBankProcessor {
         &self,
         order: &VoidOrder,
     ) -> VoidVerdict {
-        let request = WireVoid {
+        let request = WireLookup {
             version: WIRE_VERSION,
             operation: "void",
             payment_id: order.payment_id.to_string(),
@@ -288,7 +280,7 @@ impl PaymentProcessor for NatsBankProcessor {
         &self,
         query: &StatusQuery,
     ) -> StatusVerdict {
-        let request = WireStatus {
+        let request = WireLookup {
             version: WIRE_VERSION,
             operation: "status",
             payment_id: query.payment_id.to_string(),

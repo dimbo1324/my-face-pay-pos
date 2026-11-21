@@ -7,8 +7,6 @@ use facepay_store::PaymentStore;
 use facepay_store::ReconcileItem;
 use facepay_store::ReconcileWindow;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 /// What one pass of the reconciler did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -27,19 +25,13 @@ pub struct ReconcileReport {
     pub store_failed: bool,
 }
 
-/// Totals since the service started, for the periodic summary line and for tests.
+/// Totals since the service started, for the periodic summary line and for tests. Read from
+/// the reconciler's metrics, so they and the exported series cannot disagree.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ReconcilerTotals {
     pub resolved: u64,
     pub unresolved: u64,
     pub given_up: u64,
-}
-
-#[derive(Debug, Default)]
-struct Counters {
-    resolved: AtomicU64,
-    unresolved: AtomicU64,
-    given_up: AtomicU64,
 }
 
 /// Finds payments left `pending`, `unknown` or `void_unknown` and settles them, but only
@@ -62,7 +54,6 @@ pub struct PaymentReconciler {
     store: Arc<dyn PaymentStore>,
     clock: Arc<dyn Clock>,
     config: ReconcilerConfig,
-    counters: Counters,
     metrics: PaymentMetrics,
 }
 
@@ -90,7 +81,6 @@ impl PaymentReconciler {
             store,
             clock,
             config,
-            counters: Counters::default(),
             metrics: PaymentMetrics::detached(),
         }
     }
@@ -107,9 +97,9 @@ impl PaymentReconciler {
 
     pub fn totals(&self) -> ReconcilerTotals {
         ReconcilerTotals {
-            resolved: self.counters.resolved.load(Ordering::Relaxed),
-            unresolved: self.counters.unresolved.load(Ordering::Relaxed),
-            given_up: self.counters.given_up.load(Ordering::Relaxed),
+            resolved: self.metrics.reconciler_results("resolved"),
+            unresolved: self.metrics.reconciler_results("unresolved"),
+            given_up: self.metrics.reconciler_results("given_up"),
         }
     }
 
@@ -256,13 +246,6 @@ impl PaymentReconciler {
         &self,
         report: &ReconcileReport,
     ) {
-        let add = |counter: &AtomicU64, value: usize| {
-            counter.fetch_add(u64::try_from(value).unwrap_or(u64::MAX), Ordering::Relaxed);
-        };
-
-        add(&self.counters.resolved, report.resolved);
-        add(&self.counters.unresolved, report.unresolved);
-        add(&self.counters.given_up, report.given_up);
         self.metrics
             .reconciled(report.resolved, report.unresolved, report.given_up);
 

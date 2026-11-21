@@ -302,3 +302,50 @@ async fn a_status_reading_covers_every_answer_the_stand_can_give() {
     assert_eq!(not_found, StatusVerdict::NotFound);
     assert_eq!(surprise, StatusVerdict::Unknown);
 }
+
+/// A stand that remembers the last request it was sent and answers `reply`.
+fn recording(reply: serde_json::Value) -> (Reply, Arc<std::sync::Mutex<serde_json::Value>>) {
+    let seen = Arc::new(std::sync::Mutex::new(serde_json::Value::Null));
+    let answer = says(reply);
+    let kept = Arc::clone(&seen);
+
+    (
+        Arc::new(move |request| {
+            *kept.lock().unwrap() = request.clone();
+
+            answer(request)
+        }),
+        seen,
+    )
+}
+
+#[tokio::test]
+async fn the_void_and_status_requests_name_the_payment_and_nothing_else() {
+    let (reply, seen) = recording(json!({"result": "voided"}));
+
+    processor(VOID, reply).void(&void_order()).await;
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        json!({
+            "version": 1,
+            "operation": "void",
+            "paymentId": Uuid::from_u128(10).to_string(),
+            "processorReference": "REF-1",
+        })
+    );
+
+    let (reply, seen) = recording(json!({"result": "voided"}));
+
+    processor(STATUS, reply).status(&query()).await;
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        json!({
+            "version": 1,
+            "operation": "status",
+            "paymentId": Uuid::from_u128(10).to_string(),
+            "processorReference": null,
+        })
+    );
+}
