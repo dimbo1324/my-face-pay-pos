@@ -114,6 +114,7 @@ first); then `./gradlew assembleDebug`, then install
 | `cargo xtask device-report` | collect a connected terminal's passport through adb                |
 | `cargo xtask android-logs`  | pull the app's logs from a connected terminal into `out/`          |
 | `cargo xtask demo-timing`   | M7 timing report from the pulled logs (`--since`, `--device`)      |
+| `cargo xtask ci-logs`       | latest GitHub Actions runs into `out/` through the `gh` CLI        |
 | `cargo xtask backup`        | encrypted backup of PostgreSQL and Qdrant (`--list` lists them)    |
 | `cargo xtask restore`       | verified restore that re-applies later erasures                    |
 

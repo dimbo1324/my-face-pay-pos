@@ -4,4 +4,5 @@
 # CI and before merging to main.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-exec cargo xtask gate --quick
+cargo xtask gate --quick
+echo "pre-push: after the push, \`cargo xtask ci-logs\` fetches the CI results into out/logs/ci/"
