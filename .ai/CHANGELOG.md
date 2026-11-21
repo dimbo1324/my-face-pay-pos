@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-21
+
+- `16-command-reference.md`: the ports line names the payment adapter (8084) and says the base
+  compose publishes on `127.0.0.1` only, except Prometheus and Grafana. Why: the sanitizing pass
+  of 2026-11-21 moved those ports to loopback. Decided by: executor, factual correction.
+
 ## 2026-11-20
 
 - New project module `17-mvp-scope.md`: the MVP goal, work only on the MVP steps of the

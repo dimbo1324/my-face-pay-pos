@@ -47,4 +47,4 @@ tests:
               severity: critical
             exp_annotations:
               summary: "Audit outbox holds events older than 30 minutes"
-              description: "The oldest undelivered audit event is 44m 0s old; past the stream's duplicate window a retry may store it twice."
+              description: "The oldest undelivered audit event is 44m 0s old; the audit stream has been unavailable for a long time."

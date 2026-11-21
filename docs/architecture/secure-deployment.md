@@ -432,10 +432,9 @@ such a bucket instead. The gateway logs usage at 50 percent (`warn`) and 80 perc
 once at `error` without its payload and never retried; ids beginning with `dead:` are refused.
 The outbox is a retry buffer, not a transactional outbox. On a three-node cluster set
 `FACEPAY_GATEWAY__AUDIT_OUTBOX_REPLICAS=3` before its first creation. The gateway logs `error`
-when the oldest waiting event is older than the stream's one-hour duplicate window: from then
-on a re-publish after a lost acknowledgement can be stored twice, because the audit-service
-inserts once per event id (`ON CONFLICT`), so a late re-publish is harmless; the message
-still signals a long outage. Alert on it.
+when the oldest waiting event is older than the stream's one-hour duplicate window. A late
+re-publish is harmless, because the audit-service inserts once per event id (`ON CONFLICT`);
+the message signals a long outage of the audit stream. Alert on it.
 
 ### Audit chain verification and export
 
