@@ -218,10 +218,10 @@ async fn the_screen_serves_the_page_and_the_ledger_and_nothing_else() {
     let (trigger, shutdown) = ShutdownSignal::manual();
     let task = tokio::spawn(screen.serve(shutdown));
 
-    let page = request(address, "GET", "/").await;
-    let ledger = request(address, "GET", "/api/ledger").await;
-    let posted = request(address, "POST", "/api/ledger").await;
-    let unknown = request(address, "GET", "/api/accounts").await;
+    let page = request(address, "127.0.0.1:8085", "GET", "/").await;
+    let ledger = request(address, "localhost:8085", "GET", "/api/ledger").await;
+    let posted = request(address, "127.0.0.1", "POST", "/api/ledger").await;
+    let unknown = request(address, "127.0.0.1", "GET", "/api/accounts").await;
 
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     assert!(page.contains("text/html; charset=utf-8"));
@@ -238,14 +238,72 @@ async fn the_screen_serves_the_page_and_the_ledger_and_nothing_else() {
     task.await.unwrap();
 }
 
+#[test]
+fn only_loopback_names_are_accepted_as_the_host() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    for host in [
+        "127.0.0.1",
+        "127.0.0.1:8085",
+        "localhost",
+        "LocalHost:8085",
+        "[::1]",
+        "[::1]:8085",
+    ] {
+        assert!(BankScreen::is_loopback_host(host), "{host}");
+    }
+
+    for host in [
+        "",
+        "screen.example",
+        "attacker.example:8085",
+        "127.0.0.1.attacker.example",
+        "localhost.attacker.example",
+        "localhostx",
+        "127.0.0.2:8085",
+        "10.0.0.5:8085",
+        "localhost:",
+        "localhost:80a",
+        "::1",
+        "[::2]:8085",
+        "0.0.0.0:8085",
+    ] {
+        assert!(!BankScreen::is_loopback_host(host), "{host}");
+    }
+}
+
+#[tokio::test]
+async fn a_request_for_a_foreign_host_is_refused_and_a_loopback_one_is_served() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let screen = BankScreen::bind("127.0.0.1:0".parse().unwrap(), bank()).unwrap();
+    let address = screen.local_address().unwrap();
+    let (trigger, shutdown) = ShutdownSignal::manual();
+    let task = tokio::spawn(screen.serve(shutdown));
+
+    let allowed = request(address, "[::1]:8085", "GET", "/api/ledger").await;
+    let rebound = request(address, "attacker.example:8085", "GET", "/api/ledger").await;
+    let page = request(address, "attacker.example", "GET", "/").await;
+
+    assert!(allowed.starts_with("HTTP/1.1 200"), "{allowed}");
+    assert!(rebound.starts_with("HTTP/1.1 421"), "{rebound}");
+    assert!(!rebound.contains("operations"), "{rebound}");
+    assert!(page.starts_with("HTTP/1.1 421"), "{page}");
+    assert!(!page.contains("<html"), "{page}");
+
+    trigger.fire();
+    task.await.unwrap();
+}
+
 async fn request(
     address: SocketAddr,
+    host: &str,
     method: &str,
     path: &str,
 ) -> String {
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
     let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: screen\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
 
     tokio::io::AsyncWriteExt::write_all(&mut stream, request.as_bytes())

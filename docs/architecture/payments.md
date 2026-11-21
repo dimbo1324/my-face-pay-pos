@@ -352,7 +352,8 @@ Since MVP step M5 it behaves like a bank with test accounts.
   1.5 s. The JSON holds the last 50 operations newest first (time, payment and payer as an
   eight-digit prefix, operation, reason, currency, amount and balances before and after as
   decimals in the currency's minor digits) and the balances of up to 10 recent payers. Other
-  methods get 405. It is served only when the simulator is the processor (an address set for
+  methods get 405; a `Host` other than `127.0.0.1`, `localhost` or `[::1]` (any port) gets 421
+  and a warning with the route, against DNS rebinding. It is served only when the simulator is the processor (an address set for
   `bank` is logged and ignored) and never to a terminal; a bind failure stops the start, an
   unusable ledger answers 503. The listener logs its start and stop with the address, every
   request at `debug` with the route and the response size, never the body. The demo stand

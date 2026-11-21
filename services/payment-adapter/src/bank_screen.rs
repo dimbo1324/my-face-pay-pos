@@ -7,6 +7,10 @@
 //! polls `GET /api/ledger`. The JSON carries the latest operations and the balances of their
 //! payers. Payers and payments appear only as a short prefix of their pseudonymous ids; there
 //! are no names and nothing biometric in the ledger to begin with. Other methods are refused.
+//!
+//! The screen answers only requests addressed to a loopback name (`127.0.0.1`, `localhost`,
+//! `[::1]`, any port): a web page the presenter visits cannot rebind its own name to the
+//! screen's address and read the ledger (DNS rebinding). Any other `Host` gets 421.
 
 use crate::simulator::AccountSnapshot;
 use crate::simulator::JournalEntry;
@@ -14,10 +18,12 @@ use crate::simulator::LedgerSnapshot;
 use crate::simulator::LedgerView;
 use crate::utc::UtcInstant;
 use axum::Router;
+use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
+use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -46,6 +52,9 @@ const PAGE: &str = include_str!("bank_screen/page.html");
 const PAGE_ROUTE: &str = "/";
 
 const LEDGER_ROUTE: &str = "/api/ledger";
+
+/// The names the screen answers to, compared without the port and the letter case.
+const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 /// The page needs its own inline style and script and its own origin for the poll; nothing
 /// else is allowed, so the page cannot reach any other host.
@@ -111,6 +120,7 @@ impl BankScreen {
         let router = Router::new()
             .route(PAGE_ROUTE, get(Self::page))
             .route(LEDGER_ROUTE, get(Self::ledger))
+            .layer(axum::middleware::from_fn(Self::guard))
             .with_state(ledger);
 
         Ok(Self { listener, router })
@@ -140,6 +150,53 @@ impl BankScreen {
             Ok(()) => tracing::info!(address = ?address, "bank screen stopped"),
             Err(error) => tracing::error!(address = ?address, %error, "bank screen failed"),
         }
+    }
+
+    /// Refuses a request not addressed to a loopback name before any route sees it.
+    async fn guard(
+        request: Request,
+        next: Next,
+    ) -> Response {
+        let host = request
+            .headers()
+            .get(header::HOST)
+            .and_then(|value| value.to_str().ok())
+            .or_else(|| {
+                request
+                    .uri()
+                    .authority()
+                    .map(axum::http::uri::Authority::as_str)
+            });
+
+        if host.is_some_and(Self::is_loopback_host) {
+            return next.run(request).await;
+        }
+
+        tracing::warn!(
+            route = request.uri().path(),
+            "bank screen refused a request not addressed to a loopback name"
+        );
+
+        StatusCode::MISDIRECTED_REQUEST.into_response()
+    }
+
+    /// `127.0.0.1`, `localhost` or `[::1]`, optionally followed by `:<port>`.
+    fn is_loopback_host(host: &str) -> bool {
+        let name = match host.rsplit_once(':') {
+            Some((name, port))
+                if !name.is_empty()
+                    && (!name.contains(':') || name.ends_with(']'))
+                    && !port.is_empty()
+                    && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                name
+            }
+            _ => host,
+        };
+
+        LOOPBACK_HOSTS
+            .iter()
+            .any(|loopback| name.eq_ignore_ascii_case(loopback))
     }
 
     #[tracing::instrument(skip_all, fields(route = PAGE_ROUTE))]
