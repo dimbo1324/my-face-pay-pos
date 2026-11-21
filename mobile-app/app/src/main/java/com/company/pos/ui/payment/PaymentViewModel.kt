@@ -29,6 +29,7 @@ import com.company.pos.ui.payment.PaymentUiState.Phase
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -243,7 +244,9 @@ class PaymentViewModel(
 
         val mine = attempt
 
-        viewModelScope.launch {
+        // Started atomically: a coroutine cancelled before it runs would skip its finally and keep
+        // the frame, and CameraX delivers no further frame until it is closed.
+        viewModelScope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 // The camera buffer goes back as soon as the frame is read, not after the network
                 // calls a completed capture leads to: those take hundreds of milliseconds.

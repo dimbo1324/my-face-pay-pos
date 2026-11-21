@@ -18,6 +18,7 @@ import com.company.pos.ui.payment.FaceHint
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,7 +111,9 @@ class EnrollmentViewModel(
 
         val mine = generation
 
-        viewModelScope.launch {
+        // Started atomically: a coroutine cancelled before it runs would skip its finally and keep
+        // the frame, and CameraX delivers no further frame until it is closed.
+        viewModelScope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 handle(processor.processFrame(image), mine)
             } catch (error: CancellationException) {
