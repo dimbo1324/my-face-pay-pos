@@ -24,3 +24,9 @@ pub enum MessagingError {
     #[error("JetStream setup failed: {0}")]
     JetStream(String),
 }
+
+impl MessagingError {
+    pub(crate) fn jetstream(error: impl std::fmt::Display) -> Self {
+        Self::JetStream(error.to_string())
+    }
+}

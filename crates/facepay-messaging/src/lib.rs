@@ -12,6 +12,7 @@ mod decision;
 mod error;
 mod handler;
 mod idempotency;
+mod kv;
 mod memory;
 mod metrics;
 mod nats;

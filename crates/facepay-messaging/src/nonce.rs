@@ -1,4 +1,5 @@
 use crate::MessagingError;
+use crate::kv::ExpiringBucket;
 use async_nats::jetstream;
 use async_nats::jetstream::kv;
 use async_trait::async_trait;
@@ -36,21 +37,10 @@ impl KvNonceStore {
         ttl: Duration,
     ) -> Result<Self, MessagingError> {
         let context = jetstream::new(client);
-        let name = JetStreamStream::NONCE_BUCKET.to_owned();
-        let bucket = match context.get_key_value(&name).await {
-            Ok(existing) => existing,
-            Err(_) => context
-                .create_key_value(kv::Config {
-                    bucket: name,
-                    max_age: ttl,
-                    history: 1,
-                    ..kv::Config::default()
-                })
-                .await
-                .map_err(|error| MessagingError::JetStream(error.to_string()))?,
-        };
 
-        Ok(Self { bucket })
+        Ok(Self {
+            bucket: ExpiringBucket::open(&context, JetStreamStream::NONCE_BUCKET, ttl).await?,
+        })
     }
 }
 
@@ -63,7 +53,7 @@ impl NonceStore for KvNonceStore {
         match self.bucket.create(key, "1".into()).await {
             Ok(_) => Ok(true),
             Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(MessagingError::JetStream(error.to_string())),
+            Err(error) => Err(MessagingError::jetstream(error)),
         }
     }
 }

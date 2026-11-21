@@ -225,7 +225,7 @@ impl NatsTransport {
             })
             .await
             .map(|_| ())
-            .map_err(|error| MessagingError::JetStream(error.to_string()))
+            .map_err(MessagingError::jetstream)
     }
 
     /// Serves `subject` until the subscription ends: every request is answered by
@@ -240,7 +240,7 @@ impl NatsTransport {
             .client
             .subscribe(subject.to_owned())
             .await
-            .map_err(|error| MessagingError::JetStream(error.to_string()))?;
+            .map_err(MessagingError::jetstream)?;
         let client = self.client.clone();
         let subject = subject.to_owned();
         let dispatcher = BoundedDispatcher::new(
