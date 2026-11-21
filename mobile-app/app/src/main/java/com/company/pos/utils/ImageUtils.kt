@@ -2,7 +2,6 @@ package com.company.pos.utils
 
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
-import android.graphics.Matrix
 import androidx.camera.core.ImageProxy
 import com.company.pos.domain.ContextView
 import java.io.ByteArrayOutputStream
@@ -60,21 +59,6 @@ object ImageUtils {
             planes[1].rowStride,
             planes[1].pixelStride,
         )
-    }
-
-    /**
-     * Rotates a Bitmap by degrees.
-     */
-    fun rotateBitmap(
-        bitmap: Bitmap,
-        degrees: Float,
-    ): Bitmap {
-        val matrix = Matrix().apply { postRotate(degrees) }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated != bitmap) {
-            bitmap.recycle()
-        }
-        return rotated
     }
 
     /**

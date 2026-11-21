@@ -69,8 +69,6 @@ interface FaceFrameProcessor {
 
     /** What the processor knows about its own state; nothing for a stand-in. */
     fun diagnostics(): ProcessorDiagnostics = ProcessorDiagnostics.NONE
-
-    fun release()
 }
 
 /**
@@ -228,12 +226,6 @@ class BiometricPipeline(
             frameLayout = lastLayout,
             timings = timings.snapshot(),
         )
-
-    override fun release() {
-        detector.release()
-        bestShotSelector.reset()
-        livenessDetector.release()
-    }
 }
 
 private fun FaceBoundingBox.region() = FaceRegion(rect.left, rect.top, rect.right, rect.bottom)

@@ -29,11 +29,11 @@ class SaleResultMappingTest {
     fun `an approved sale shows the customer name and the short payment reference`() {
         assertEquals(
             Phase.Success("Martina", "9a8b7c6d"),
-            PaymentOutcome.toPhase(SaleOutcome.Approved(paymentId), named),
+            PaymentOutcome.toPhase(SaleOutcome.Approved(paymentId), named.displayName),
         )
         assertEquals(
             Phase.Success(null, "9a8b7c6d"),
-            PaymentOutcome.toPhase(SaleOutcome.Approved(paymentId), anonymous),
+            PaymentOutcome.toPhase(SaleOutcome.Approved(paymentId), anonymous.displayName),
         )
     }
 
@@ -47,7 +47,10 @@ class SaleResultMappingTest {
             DeclineReason.DECISION_INVALID to FailureReason.PAYMENT_DECLINED,
             DeclineReason.UNSPECIFIED to FailureReason.PAYMENT_DECLINED,
         ).forEach { (decline, failure) ->
-            assertEquals(Phase.Failure(failure), PaymentOutcome.toPhase(SaleOutcome.Declined(decline), named))
+            assertEquals(
+                Phase.Failure(failure),
+                PaymentOutcome.toPhase(SaleOutcome.Declined(decline), named.displayName),
+            )
         }
     }
 
@@ -55,7 +58,7 @@ class SaleResultMappingTest {
     fun `an unconfirmed sale is a failure that needs verification`() {
         assertEquals(
             Phase.Failure(FailureReason.PAYMENT_NOT_CONFIRMED),
-            PaymentOutcome.toPhase(SaleOutcome.NotConfirmed, named),
+            PaymentOutcome.toPhase(SaleOutcome.NotConfirmed, named.displayName),
         )
     }
 

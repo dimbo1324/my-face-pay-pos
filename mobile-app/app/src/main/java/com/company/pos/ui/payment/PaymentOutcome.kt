@@ -1,6 +1,5 @@
 package com.company.pos.ui.payment
 
-import com.company.pos.domain.CustomerReference
 import com.company.pos.domain.DeclineReason
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.PaymentId
@@ -20,11 +19,6 @@ object PaymentOutcome {
             IdentificationOutcome.Ambiguous -> PaymentUiState.Phase.Failure(FailureReason.AMBIGUOUS)
             is IdentificationOutcome.Refused -> PaymentUiState.Phase.Failure(failureReason(outcome.reason))
         }
-
-    fun toPhase(
-        outcome: SaleOutcome,
-        customer: CustomerReference,
-    ): PaymentUiState.Phase = toPhase(outcome, customer.displayName)
 
     fun toPhase(
         outcome: SaleOutcome,

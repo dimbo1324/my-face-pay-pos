@@ -140,12 +140,6 @@ class LivenessDetector(
             null
         }
 
-    fun release() {
-        ortSession?.close()
-        ortEnv?.close()
-        isInitialized = false
-    }
-
     private companion object {
         const val MODEL_ASSET = "models/liveness_minifasnet_int8.onnx"
         const val MODEL_ID = "minifasnet_int8"
