@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
+import timber.log.Timber
 
 /** Routes `Dispatchers.Main` (and so `viewModelScope`) to a controllable test dispatcher. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -236,4 +237,21 @@ class RecordingVoicePrompter(
     override fun release() {
         released = true
     }
+}
+
+/** Keeps every Timber line as `(tag, message)`, for assertions on what was logged. */
+class RecordingTree : Timber.Tree() {
+    private val lines = mutableListOf<Pair<String?, String>>()
+
+    override fun log(
+        priority: Int,
+        tag: String?,
+        message: String,
+        t: Throwable?,
+    ) {
+        synchronized(lines) { lines += tag to message }
+    }
+
+    fun messages(tag: String? = null): List<String> =
+        synchronized(lines) { lines.filter { tag == null || it.first == tag }.map { it.second } }
 }
