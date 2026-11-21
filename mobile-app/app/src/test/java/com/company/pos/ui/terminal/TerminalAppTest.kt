@@ -241,12 +241,39 @@ class TerminalAppTest {
         compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
         compose.onNodeWithTag("open-diagnostics").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("diagnostics-screen"))
-        compose.waitUntilExactlyOneExists(hasText("reachable, 7 ms"))
+        compose.waitUntilExactlyOneExists(hasText("alcanzable, 7 ms"))
 
         assertEquals(1, probe.checks)
 
         compose.onNodeWithTag("diagnostics-close").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasTestTag("diagnostics-screen"))
+    }
+
+    @Test
+    fun `the settings sheet and the diagnostics dialog speak the language chosen in the app`() {
+        val diagnostics =
+            DiagnosticsViewModel(
+                BuildFacts("9.9.9", "gateway.test", gatewayCaConfigured = false, pinCount = 0, debug = true),
+                { true },
+                { ProcessorDiagnostics.NONE },
+                object : ConnectionProbe {
+                    override suspend fun check(): ConnectionCheck = ConnectionCheck.Reachable(200, 7)
+                },
+                StaticClockMonitor(),
+                pendingStore,
+                FixedWallClock(),
+            )
+
+        store.update { it.copy(language = AppLanguage.RUSSIAN) }
+        show(diagnostics = diagnostics)
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithText("Настройки терминала").assertExists()
+        compose.onNodeWithTag("open-diagnostics").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("diagnostics-screen"))
+        compose.onNodeWithText("Диагностика терминала").assertExists()
+        compose.waitUntilExactlyOneExists(hasText("доступен, 7 мс"))
     }
 
     @Test
@@ -304,7 +331,7 @@ class TerminalAppTest {
         compose.onNodeWithTag("open-settings").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
         compose.onNodeWithTag("toggle-smile").performScrollTo().performClick()
-        compose.onNodeWithText("High").performScrollTo().performClick()
+        compose.onNodeWithText("Alta").performScrollTo().performClick()
         compose.waitForIdle()
 
         assertEquals(false, store.settings.value.smileRequired)
@@ -330,6 +357,7 @@ class TerminalAppTest {
 
         compose.onNodeWithTag("open-settings").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithText("Ajustes del terminal").assertExists()
         compose.onNodeWithText("Español").assertExists()
         compose.onNodeWithText("English").performClick()
         compose.waitUntilExactlyOneExists(hasText("Terminal settings"))
