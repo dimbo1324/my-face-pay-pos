@@ -20,6 +20,7 @@ async-nats = "0.51.0"
 async-trait = "0.1"
 axum = "0.8.9"
 base64 = "0.23.1"
+bcrypt = "0.19.3"
 bytes = "1.12.1"
 facepay-messaging = { path = "crates/facepay-messaging" }
 facepay-platform = { path = "crates/facepay-platform" }

@@ -1,0 +1,466 @@
+//! The owner's demo stand: `cargo xtask stand env | pki | register`.
+//!
+//! `deploy/stand/facepay-stand` runs these inside a container, so the stand's host needs
+//! Docker and nothing else. Everything is written under the git-ignored `out/`. The stand is a
+//! demonstration with a development CA and a bank simulator, never a production deployment.
+
+use crate::pki::Label;
+use crate::pki::Pki;
+use crate::pki::PkiStore;
+use crate::pki::SubjectName;
+use crate::workspace::Workspace;
+use anyhow::Context;
+use anyhow::bail;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use sha2::Digest;
+use sha2::Sha256;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::Path;
+use x509_parser::pem::parse_x509_pem;
+
+const ENV_FILE: &str = "out/stand/stand.env";
+const ENV_SOURCES: [&str; 2] = [".env.example", "deploy/secure.env.example"];
+const INFRASTRUCTURE: [&str; 3] = ["nats", "postgres", "qdrant"];
+const DISTROLESS_SERVICES: [&str; 5] = [
+    "gateway",
+    "identity-service",
+    "biometric-worker",
+    "audit-service",
+    "payment-adapter",
+];
+const AUTHORITY_FILES: [&str; 6] = [
+    "ca.crt",
+    "ca.key",
+    "terminal-ca.crt",
+    "terminal-ca.key",
+    "admin-ca.crt",
+    "admin-ca.key",
+];
+const LOOPBACK_NAMES: [&str; 2] = ["localhost", "127.0.0.1"];
+const DEMO_TENANT: &str = "FacePay demo";
+const BCRYPT_COST: u32 = 11;
+const SECRET_BYTES: usize = 32;
+const DIGEST_KEY: &str = "FACEPAY_ENROLLMENT_DIGEST_KEY";
+const HASH_PREFIX: &str = "NATS_PASSWORD_HASH_";
+
+const USAGE: &str = "\
+Usage: cargo xtask stand <command>
+
+  env [--force]                         out/stand/stand.env: .env.example and
+                                        deploy/secure.env.example with every placeholder
+                                        replaced by a random secret (NATS bcrypt hashes included)
+  pki --host HOST_OR_IP... [--key-owner UID]
+                                        every CA and server certificate the stand needs; the
+                                        gateway's certificate names each --host; --key-owner
+                                        gives the keys of the distroless services to UID with
+                                        mode 0400 (Linux, run as root)
+  register <terminal-id> [--enroll]     out/stand/register-<id>.sql: the demo tenant and the
+                                        terminal with the fingerprint of out/pki/terminal-<id>.crt
+
+deploy/stand/facepay-stand runs these in a container; see docs/architecture/demo-stand.md.";
+
+#[derive(Debug, PartialEq, Eq)]
+enum StandCommand {
+    Env {
+        force: bool,
+    },
+    Pki {
+        hosts: Vec<String>,
+        key_owner: Option<u32>,
+    },
+    Register {
+        terminal: Label,
+        enroll: bool,
+    },
+}
+
+impl StandCommand {
+    fn parse(options: &[String]) -> anyhow::Result<Self> {
+        let Some((verb, rest)) = options.split_first() else {
+            bail!("missing stand command\n\n{USAGE}");
+        };
+        let mut force = false;
+        let mut enroll = false;
+        let mut hosts = Vec::new();
+        let mut key_owner = None;
+        let mut positional = Vec::new();
+        let mut arguments = rest.iter();
+
+        while let Some(argument) = arguments.next() {
+            match argument.as_str() {
+                "--force" if verb == "env" => force = true,
+                "--enroll" if verb == "register" => enroll = true,
+                "--host" if verb == "pki" => {
+                    let host = arguments
+                        .next()
+                        .context("--host needs a DNS name or an IP")?;
+
+                    SubjectName::validate(host)?;
+                    hosts.push(host.clone());
+                }
+                "--key-owner" if verb == "pki" => {
+                    let uid = arguments
+                        .next()
+                        .context("--key-owner needs a numeric uid")?;
+
+                    key_owner = Some(uid.parse().context("--key-owner needs a numeric uid")?);
+                }
+                flag if flag.starts_with("--") => {
+                    bail!("unknown option `{flag}` for `stand {verb}`\n\n{USAGE}")
+                }
+                _ => positional.push(argument.clone()),
+            }
+        }
+
+        match (verb.as_str(), positional.as_slice()) {
+            ("env", []) => Ok(Self::Env { force }),
+            ("pki", []) if hosts.is_empty() => {
+                bail!("`stand pki` needs at least one --host: the name terminals dial")
+            }
+            ("pki", []) => Ok(Self::Pki { hosts, key_owner }),
+            ("register", [terminal]) => Ok(Self::Register {
+                terminal: Label::parse("terminal id", terminal)?,
+                enroll,
+            }),
+            ("env" | "pki" | "register", _) => bail!("wrong arguments\n\n{USAGE}"),
+            (unknown, _) => bail!("unknown stand command `{unknown}`\n\n{USAGE}"),
+        }
+    }
+}
+
+/// The stand's environment file built from the tracked templates: every placeholder value
+/// (`replace-with-…`, `change-me-local-only`) becomes a fresh random secret.
+#[derive(Debug)]
+struct StandEnvironment;
+
+impl StandEnvironment {
+    fn is_placeholder(value: &str) -> bool {
+        let value = value.trim_matches(['\'', '"']);
+
+        value.starts_with("replace-with") || value == "change-me-local-only"
+    }
+
+    fn assignment(line: &str) -> Option<(&str, &str)> {
+        let trimmed = line.trim_start();
+
+        if trimmed.starts_with('#') {
+            return None;
+        }
+
+        trimmed
+            .split_once('=')
+            .filter(|(key, _)| !key.is_empty() && !key.contains(' '))
+    }
+
+    fn random_bytes() -> anyhow::Result<[u8; SECRET_BYTES]> {
+        let mut bytes = [0_u8; SECRET_BYTES];
+
+        getrandom::fill(&mut bytes).map_err(|error| anyhow::anyhow!("no randomness: {error}"))?;
+
+        Ok(bytes)
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().fold(String::new(), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+    }
+
+    /// Renders the templates in order. Passwords are hex (they go into URLs and TOML without
+    /// escaping); the digest key is base64 of 32 bytes; a NATS hash is the bcrypt of the
+    /// password of the same service, single-quoted so compose keeps its `$` characters.
+    fn render(
+        sources: &[(&str, String)],
+        stamp: &str,
+    ) -> anyhow::Result<String> {
+        let mut seen = BTreeMap::new();
+        let mut passwords = BTreeMap::new();
+
+        for (name, text) in sources {
+            for line in text.lines() {
+                let Some((key, value)) = Self::assignment(line) else {
+                    continue;
+                };
+
+                if let Some(first) = seen.insert(key.to_owned(), *name) {
+                    bail!("{key} is defined in both {first} and {name}");
+                }
+
+                if Self::is_placeholder(value) && !key.starts_with(HASH_PREFIX) {
+                    let bytes = Self::random_bytes()?;
+                    let secret = if key == DIGEST_KEY {
+                        STANDARD.encode(bytes)
+                    } else {
+                        Self::hex(&bytes)
+                    };
+
+                    passwords.insert(key.to_owned(), secret);
+                }
+            }
+        }
+
+        let mut output = format!(
+            "# Demo stand environment, generated by `cargo xtask stand env` at {stamp}.\n\
+             # It holds every secret of the stand: never commit it, never send it around.\n\n"
+        );
+
+        for (name, text) in sources {
+            let _ = writeln!(output, "# ---- from {name} ----");
+
+            for line in text.lines() {
+                let rendered = match Self::assignment(line) {
+                    Some((key, value)) if Self::is_placeholder(value) => {
+                        format!("{key}={}", Self::secret_for(key, &passwords)?)
+                    }
+                    _ => line.to_owned(),
+                };
+
+                output.push_str(&rendered);
+                output.push('\n');
+            }
+        }
+
+        Ok(output)
+    }
+
+    fn secret_for(
+        key: &str,
+        passwords: &BTreeMap<String, String>,
+    ) -> anyhow::Result<String> {
+        let Some(service) = key.strip_prefix(HASH_PREFIX) else {
+            return passwords
+                .get(key)
+                .cloned()
+                .with_context(|| format!("no secret was generated for {key}"));
+        };
+        let password_key = format!("NATS_PASSWORD_{service}");
+        let password = passwords
+            .get(&password_key)
+            .with_context(|| format!("{key} has no {password_key} to hash"))?;
+        let hash = bcrypt::hash(password, BCRYPT_COST)
+            .with_context(|| format!("cannot hash {password_key}"))?;
+
+        Ok(format!("'{hash}'"))
+    }
+}
+
+/// A terminal registration for the demo tenant, applied by the stand script with `psql` as
+/// the database's bootstrap account inside the PostgreSQL container.
+#[derive(Debug)]
+struct TerminalRegistration {
+    terminal: Label,
+    fingerprint: String,
+    enroll: bool,
+}
+
+impl TerminalRegistration {
+    fn fingerprint(pem: &str) -> anyhow::Result<String> {
+        let (_, block) = parse_x509_pem(pem.as_bytes())
+            .map_err(|error| anyhow::anyhow!("not a PEM certificate: {error}"))?;
+
+        Ok(StandEnvironment::hex(&Sha256::digest(&block.contents)))
+    }
+
+    fn sql(&self) -> String {
+        format!(
+            "\\set ON_ERROR_STOP on\n\
+             BEGIN;\n\
+             INSERT INTO tenants (name)\n\
+             SELECT '{DEMO_TENANT}'\n\
+             WHERE NOT EXISTS (SELECT 1 FROM tenants WHERE name = '{DEMO_TENANT}');\n\
+             INSERT INTO terminals (tenant_id, name, certificate_fingerprint, can_enroll)\n\
+             SELECT id, '{name}', '{fingerprint}', {enroll}\n\
+             FROM tenants WHERE name = '{DEMO_TENANT}' ORDER BY created_at LIMIT 1\n\
+             ON CONFLICT (certificate_fingerprint) DO NOTHING;\n\
+             COMMIT;\n\
+             SELECT name, status, can_enroll FROM terminals WHERE certificate_fingerprint = \
+             '{fingerprint}';\n",
+            name = self.terminal.as_str(),
+            fingerprint = self.fingerprint,
+            enroll = self.enroll,
+        )
+    }
+}
+
+pub(crate) struct Stand<'a> {
+    workspace: &'a Workspace,
+}
+
+impl<'a> Stand<'a> {
+    pub(crate) fn new(workspace: &'a Workspace) -> Self {
+        Self { workspace }
+    }
+
+    pub(crate) fn run(
+        &self,
+        options: &[String],
+    ) -> anyhow::Result<()> {
+        match StandCommand::parse(options)? {
+            StandCommand::Env { force } => self.env(force),
+            StandCommand::Pki { hosts, key_owner } => self.pki(&hosts, key_owner),
+            StandCommand::Register { terminal, enroll } => self.register(terminal, enroll),
+        }
+    }
+
+    fn env(
+        &self,
+        force: bool,
+    ) -> anyhow::Result<()> {
+        let target = self.workspace.path(ENV_FILE);
+
+        if target.exists() && !force {
+            bail!("{ENV_FILE} already exists; pass --force to replace every secret in it");
+        }
+
+        let sources = ENV_SOURCES
+            .iter()
+            .map(|name| {
+                std::fs::read_to_string(self.workspace.path(name))
+                    .with_context(|| format!("cannot read {name}"))
+                    .map(|text| (*name, text))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let rendered = StandEnvironment::render(&sources, &Workspace::now())?;
+
+        Self::write_private(&target, rendered.as_bytes())?;
+        self.workspace.log(&format!(
+            "{ENV_FILE} written with fresh secrets (mode 0600 on Linux)"
+        ));
+
+        Ok(())
+    }
+
+    fn pki(
+        &self,
+        hosts: &[String],
+        key_owner: Option<u32>,
+    ) -> anyhow::Result<()> {
+        let pki = Pki::new(self.workspace);
+        let directory = self.workspace.path("out/pki");
+
+        if AUTHORITY_FILES
+            .iter()
+            .any(|name| !directory.join(name).exists())
+        {
+            pki.run(&["init".to_owned()])?;
+        }
+
+        for name in INFRASTRUCTURE.iter().chain(DISTROLESS_SERVICES.iter()) {
+            if directory.join(format!("server-{name}.crt")).exists() {
+                self.workspace.log(&format!(
+                    "server-{name}.crt kept; delete server-{name}.crt and .key to reissue it"
+                ));
+
+                continue;
+            }
+
+            let mut options = vec!["server".to_owned(), (*name).to_owned()];
+            let extra = if *name == "gateway" { hosts } else { &[] };
+
+            for san in std::iter::once(*name)
+                .chain(LOOPBACK_NAMES)
+                .chain(extra.iter().map(String::as_str))
+            {
+                options.push("--san".to_owned());
+                options.push(san.to_owned());
+            }
+
+            pki.run(&options)?;
+        }
+
+        if let Some(uid) = key_owner {
+            for name in DISTROLESS_SERVICES {
+                let key = directory.join(format!("server-{name}.key"));
+
+                Self::hand_over(&key, uid)
+                    .with_context(|| format!("cannot give server-{name}.key to uid {uid}"))?;
+            }
+
+            self.workspace.log(&format!(
+                "keys of {} owned by uid {uid}, mode 0400",
+                DISTROLESS_SERVICES.join(", ")
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn register(
+        &self,
+        terminal: Label,
+        enroll: bool,
+    ) -> anyhow::Result<()> {
+        let certificate = self
+            .workspace
+            .path(&format!("out/pki/terminal-{}.crt", terminal.as_str()));
+        let pem = std::fs::read_to_string(&certificate).with_context(|| {
+            format!(
+                "cannot read out/pki/terminal-{0}.crt; run `cargo xtask pki terminal {0}` first",
+                terminal.as_str()
+            )
+        })?;
+        let registration = TerminalRegistration {
+            fingerprint: TerminalRegistration::fingerprint(&pem)?,
+            terminal,
+            enroll,
+        };
+        let target = self.workspace.path(&format!(
+            "out/stand/register-{}.sql",
+            registration.terminal.as_str()
+        ));
+
+        std::fs::create_dir_all(target.parent().unwrap_or(Path::new(".")))?;
+        std::fs::write(&target, registration.sql())
+            .with_context(|| format!("cannot write {}", target.display()))?;
+        self.workspace.log(&format!(
+            "terminal {} (fingerprint {}, can_enroll {enroll}): {}",
+            registration.terminal.as_str(),
+            registration.fingerprint,
+            target.display()
+        ));
+
+        Ok(())
+    }
+
+    fn write_private(
+        path: &Path,
+        contents: &[u8],
+    ) -> anyhow::Result<()> {
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+
+        let mut file = PkiStore::create_private(path)
+            .with_context(|| format!("cannot create {}", path.display()))?;
+
+        file.write_all(contents)
+            .with_context(|| format!("cannot write {}", path.display()))
+    }
+
+    #[cfg(unix)]
+    fn hand_over(
+        path: &Path,
+        uid: u32,
+    ) -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        std::os::unix::fs::chown(path, Some(uid), Some(uid))?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o400))?;
+
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    fn hand_over(
+        _path: &Path,
+        _uid: u32,
+    ) -> anyhow::Result<()> {
+        bail!("--key-owner works on Linux only")
+    }
+}
+
+#[cfg(test)]
+#[path = "stand/tests.rs"]
+mod tests;

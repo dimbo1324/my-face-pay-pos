@@ -73,10 +73,10 @@ Usage: cargo xtask pki <command>
 /// A file-name-safe identifier (`server-<name>`, `terminal-<id>`); it can never contain a
 /// path separator, so it cannot escape `out/pki/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Label(String);
+pub(crate) struct Label(String);
 
 impl Label {
-    fn parse(
+    pub(crate) fn parse(
         kind: &str,
         value: &str,
     ) -> anyhow::Result<Self> {
@@ -94,17 +94,17 @@ impl Label {
         Ok(Self(value.to_owned()))
     }
 
-    fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 /// A `--san` value: an IP address or a plain host name (optionally `*.` wildcard).
 #[derive(Debug)]
-struct SubjectName;
+pub(crate) struct SubjectName;
 
 impl SubjectName {
-    fn validate(value: &str) -> anyhow::Result<()> {
+    pub(crate) fn validate(value: &str) -> anyhow::Result<()> {
         let host = value.strip_prefix("*.").unwrap_or(value);
         let host_ok = !host.is_empty()
             && host.len() <= 253
@@ -218,7 +218,7 @@ impl PkiCommand {
 
 /// Where the PKI files live and how they are written.
 #[derive(Debug)]
-struct PkiStore {
+pub(crate) struct PkiStore {
     root: PathBuf,
     directory: PathBuf,
 }
@@ -323,7 +323,7 @@ impl PkiStore {
     }
 
     #[cfg(unix)]
-    fn create_private(path: &Path) -> std::io::Result<File> {
+    pub(crate) fn create_private(path: &Path) -> std::io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt as _;
         use std::os::unix::fs::PermissionsExt as _;
 
@@ -342,7 +342,7 @@ impl PkiStore {
     /// Best effort on Windows: drop inherited ACLs and grant the current user only.
     /// If `icacls` is unavailable the file keeps the permissions of `out/pki/`.
     #[cfg(not(unix))]
-    fn create_private(path: &Path) -> std::io::Result<File> {
+    pub(crate) fn create_private(path: &Path) -> std::io::Result<File> {
         let file = OpenOptions::new()
             .write(true)
             .create(true)

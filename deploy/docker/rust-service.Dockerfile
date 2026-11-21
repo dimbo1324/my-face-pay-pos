@@ -3,6 +3,10 @@
 # One image definition for every Rust service; the service is chosen with
 # `--build-arg SERVICE=<crate name>`. Build from the repository root:
 #   docker build -f deploy/docker/rust-service.Dockerfile --build-arg SERVICE=gateway .
+#
+# PROFILE=debug and FEATURES=<list> exist for the owner's demo stand only
+# (docker-compose.stand.yml): the payment adapter's `simulator` feature compiles in debug
+# builds only. Release images keep the defaults.
 
 ARG RUST_VERSION=1.99.1
 
@@ -10,6 +14,8 @@ FROM rust:${RUST_VERSION}-slim-trixie AS builder
 
 ARG SERVICE
 ARG RUST_VERSION
+ARG PROFILE=release
+ARG FEATURES=
 
 # The image already ships the pinned toolchain; this stops rustup from downloading the
 # developer components listed in rust-toolchain.toml.
@@ -26,8 +32,14 @@ COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     test -n "${SERVICE}" \
-    && cargo build --release --locked --package "${SERVICE}" \
-    && install -D "target/release/${SERVICE}" /out/service \
+    && case "${PROFILE}" in \
+         release) profile_flag=--release; target_dir=release ;; \
+         debug) profile_flag=; target_dir=debug ;; \
+         *) echo "PROFILE must be release or debug" >&2; exit 1 ;; \
+       esac \
+    && cargo build ${profile_flag} --locked --package "${SERVICE}" \
+         ${FEATURES:+--features "${FEATURES}"} \
+    && install -D "target/${target_dir}/${SERVICE}" /out/service \
     && mkdir -p /out/logs
 
 # Distroless publishes no version tags; the digest pins the multi-arch index of `nonroot`.

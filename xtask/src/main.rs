@@ -17,6 +17,7 @@ mod hooks;
 mod pki;
 mod shell;
 mod spacing;
+mod stand;
 mod toolchain;
 mod workspace;
 
@@ -45,6 +46,7 @@ Commands:
   audit-export            Write new audit chain segments to FACEPAY_AUDIT_CHAIN__EXPORT_DIRECTORY
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
+  stand <env|pki|register>  Demo stand secrets, certificates, terminals (docs/architecture/demo-stand.md)
   backup [--list]         Encrypted backup of PostgreSQL and Qdrant into out/backups/ (or list them)
   restore --identity <key> (--erasures <file> | --no-later-erasures) [--backup <stamp>] [--replace]
                           Verified restore with erasures re-applied (docs/architecture/backup-restore.md)
@@ -87,6 +89,7 @@ fn main() -> ExitCode {
         "audit-export" => audit_chain::AuditChain::new(&workspace).run("export"),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
         "pki" => pki::Pki::new(&workspace).run(options),
+        "stand" => stand::Stand::new(&workspace).run(options),
         "backup" => backup::Backups::new(&workspace).backup(options),
         "restore" => backup::Backups::new(&workspace).restore(options),
         "help" | "--help" | "-h" => {
