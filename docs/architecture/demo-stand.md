@@ -126,11 +126,17 @@ values with people at the terminal.
 
 ## Money
 
-The payment adapter runs the bank simulator (decision D-30): a demo account per payer and
-currency with an opening balance in minor units (`FACEPAY_SIMULATOR_OPENING_BALANCE_UYU_MINOR`
-and `FACEPAY_SIMULATOR_OPENING_BALANCE_USD_MINOR` in `out/stand/stand.env`, defaults 5000000 and
-100000: 50 000 pesos and 1 000 dollars), refusals for insufficient funds, voids and a journal in
-its log. Balances live in the adapter's memory: a restart resets them.
+The payment adapter runs the bank simulator (decision D-30): a demo account per payer with a
+balance in every currency of the registry (`crates/facepay-store/src/currency.rs`: 50 000
+pesos, 1 000 dollars, 100 000 roubles, 1 000 conventional units), refusals for insufficient
+funds, voids and a journal in its log. Balances live in the adapter's memory: a restart resets
+them. To change an opening balance, add
+`FACEPAY_PAYMENT_ADAPTER__SIMULATOR__OPENING_BALANCES_MINOR__<CODE>: <minor units>` to the
+payment adapter's `environment` in `docker-compose.stand.yml`.
+
+The terminal offers the currencies of its own list (`mobile-app/.../domain/Currency.kt`) in the
+settings sheet; the conventional unit (`XXX`) is shown as "у.е." and covers any market the
+named currencies do not.
 
 ## What the demo does not prove
 

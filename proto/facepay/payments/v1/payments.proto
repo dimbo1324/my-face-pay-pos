@@ -54,7 +54,7 @@ message SaleRequest {
   string idempotency_key = 5;
   // Amount in minor units (cents); must be positive.
   int64 amount_minor = 6;
-  // ISO 4217 code: "UYU" or "USD".
+  // ISO 4217 alphabetic code from the currency registry (`facepay_store::Currency`).
   string currency = 7;
   // Merchant's own reference, at most 64 characters; optional.
   string merchant_reference = 8;

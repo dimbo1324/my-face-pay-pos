@@ -24,6 +24,7 @@ use crate::VoidVerdict;
 use async_trait::async_trait;
 use facepay_store::Currency;
 use facepay_store::PaymentReason;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -51,10 +52,10 @@ struct Payment {
     unanswered: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+/// One balance per registered currency.
+#[derive(Debug, Clone)]
 struct Account {
-    uyu_minor: i64,
-    usd_minor: i64,
+    balances: BTreeMap<Currency, i64>,
 }
 
 impl Account {
@@ -62,10 +63,7 @@ impl Account {
         &mut self,
         currency: Currency,
     ) -> &mut i64 {
-        match currency {
-            Currency::Uyu => &mut self.uyu_minor,
-            Currency::Usd => &mut self.usd_minor,
-        }
+        self.balances.entry(currency).or_insert(0)
     }
 }
 
@@ -134,7 +132,7 @@ impl SimulatedProcessor {
         let mut account = bank
             .accounts
             .get(&payer)
-            .copied()
+            .cloned()
             .unwrap_or_else(|| self.opened());
 
         Some(*account.balance(currency))
@@ -142,8 +140,10 @@ impl SimulatedProcessor {
 
     fn opened(&self) -> Account {
         Account {
-            uyu_minor: self.opening.opening_balance_uyu_minor,
-            usd_minor: self.opening.opening_balance_usd_minor,
+            balances: Currency::ALL
+                .iter()
+                .map(|currency| (*currency, self.opening.opening_balance_minor(*currency)))
+                .collect(),
         }
     }
 
@@ -188,8 +188,10 @@ impl SimulatedProcessor {
         bank: &mut Bank,
         order: &SaleOrder,
     ) -> Payment {
-        let opened = self.opened();
-        let account = bank.accounts.entry(order.user_id).or_insert(opened);
+        let account = bank
+            .accounts
+            .entry(order.user_id)
+            .or_insert_with(|| self.opened());
         let balance = account.balance(order.currency);
         let mut payment = Payment {
             payer: order.user_id,
@@ -282,8 +284,10 @@ impl PaymentProcessor for SimulatedProcessor {
             State::Voided => VoidVerdict::Voided,
             State::Declined(_) => VoidVerdict::Refused,
             State::Approved => {
-                let opened = self.opened();
-                let account = bank.accounts.entry(payment.payer).or_insert(opened);
+                let account = bank
+                    .accounts
+                    .entry(payment.payer)
+                    .or_insert_with(|| self.opened());
                 let balance = account.balance(payment.currency);
 
                 *balance += payment.amount_minor;
@@ -342,8 +346,10 @@ mod tests {
 
     fn bank() -> SimulatedProcessor {
         SimulatedProcessor::new(SimulatorConfig {
-            opening_balance_uyu_minor: 10_000,
-            opening_balance_usd_minor: 500,
+            opening_balances_minor: BTreeMap::from([
+                ("uyu".to_owned(), 10_000),
+                ("USD".to_owned(), 500),
+            ]),
         })
     }
 
@@ -530,16 +536,70 @@ mod tests {
         );
     }
 
+    fn overriding(
+        code: &str,
+        balance: i64,
+    ) -> SimulatorConfig {
+        SimulatorConfig {
+            opening_balances_minor: BTreeMap::from([(code.to_owned(), balance)]),
+        }
+    }
+
     #[test]
-    fn a_negative_opening_balance_is_refused() {
+    fn a_negative_or_unknown_opening_balance_is_refused() {
         assert_eq!(SimulatorConfig::default().validate(), Ok(()));
+        assert_eq!(overriding("rub", 0).validate(), Ok(()));
         assert_eq!(
-            SimulatorConfig {
-                opening_balance_uyu_minor: -1,
-                ..SimulatorConfig::default()
-            }
-            .validate(),
+            overriding("UYU", -1).validate(),
             Err(crate::ConfigError::BadSimulator)
+        );
+        assert_eq!(
+            overriding("EUR", 100).validate(),
+            Err(crate::ConfigError::BadSimulator)
+        );
+    }
+
+    #[test]
+    fn every_registered_currency_opens_with_its_registry_balance_unless_overridden() {
+        let config = overriding("rub", 777);
+
+        for currency in Currency::ALL {
+            let expected = if *currency == Currency::Rub {
+                777
+            } else {
+                currency.demo_opening_balance_minor()
+            };
+
+            assert_eq!(config.opening_balance_minor(*currency), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn roubles_and_conventional_units_are_charged_from_their_own_balances() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = SimulatedProcessor::new(SimulatorConfig::default());
+
+        assert!(matches!(
+            bank.sale(&sale(10, 150_000, Currency::Rub)).await,
+            SaleVerdict::Approved { .. }
+        ));
+        assert!(matches!(
+            bank.sale(&sale(11, 2_500, Currency::ConventionalUnit))
+                .await,
+            SaleVerdict::Approved { .. }
+        ));
+        assert_eq!(
+            bank.balance(PAYER, Currency::Rub),
+            Some(Currency::Rub.demo_opening_balance_minor() - 150_000)
+        );
+        assert_eq!(
+            bank.balance(PAYER, Currency::ConventionalUnit),
+            Some(Currency::ConventionalUnit.demo_opening_balance_minor() - 2_500)
+        );
+        assert_eq!(
+            bank.balance(PAYER, Currency::Usd),
+            Some(Currency::Usd.demo_opening_balance_minor())
         );
     }
 }

@@ -1,4 +1,6 @@
+use facepay_store::Currency;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// Everything the service needs from its environment (`FACEPAY_PAYMENT_ADAPTER__*`). The
@@ -35,33 +37,40 @@ pub struct ServiceConfig {
 }
 
 /// The balance every payer's demo account opens with, per currency, in minor units. Demo
-/// money only: the simulator exists in debug builds and moves nothing.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+/// money only: the simulator exists in debug builds and moves nothing. A currency not named
+/// here opens with its registry default ([`Currency::demo_opening_balance_minor`]).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SimulatorConfig {
-    pub opening_balance_uyu_minor: i64,
-    pub opening_balance_usd_minor: i64,
-}
-
-impl Default for SimulatorConfig {
-    /// 50 000,00 pesos and 1 000,00 dollars: enough for a demo, small enough that a large sale
-    /// shows a decline for insufficient funds.
-    fn default() -> Self {
-        Self {
-            opening_balance_uyu_minor: 5_000_000,
-            opening_balance_usd_minor: 100_000,
-        }
-    }
+    /// Overrides by ISO code, in any letter case:
+    /// `FACEPAY_PAYMENT_ADAPTER__SIMULATOR__OPENING_BALANCES_MINOR__RUB=500000`.
+    pub opening_balances_minor: BTreeMap<String, i64>,
 }
 
 impl SimulatorConfig {
-    /// A negative opening balance would make every sale a decline.
+    /// An unknown currency would be a typo that silently changes nothing; a negative opening
+    /// balance would make every sale a decline.
     pub fn validate(&self) -> Result<(), ConfigError> {
-        if self.opening_balance_uyu_minor < 0 || self.opening_balance_usd_minor < 0 {
-            return Err(ConfigError::BadSimulator);
+        for (code, balance) in &self.opening_balances_minor {
+            if Currency::parse(&code.to_ascii_uppercase()).is_none() || *balance < 0 {
+                return Err(ConfigError::BadSimulator);
+            }
         }
 
         Ok(())
+    }
+
+    /// The opening balance of `currency`: the override, or the registry default.
+    pub fn opening_balance_minor(
+        &self,
+        currency: Currency,
+    ) -> i64 {
+        self.opening_balances_minor
+            .iter()
+            .find(|(code, _)| code.eq_ignore_ascii_case(currency.code()))
+            .map_or(currency.demo_opening_balance_minor(), |(_, balance)| {
+                *balance
+            })
     }
 }
 
@@ -219,7 +228,7 @@ pub enum ConfigError {
     #[error("reconciler setting `{0}` is out of range")]
     BadReconciler(&'static str),
 
-    #[error("a simulator opening balance must not be negative")]
+    #[error("a simulator opening balance names an unknown currency or is negative")]
     BadSimulator,
 
     #[error(

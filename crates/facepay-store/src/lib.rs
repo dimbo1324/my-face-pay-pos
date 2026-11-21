@@ -5,6 +5,7 @@
 //! unit tests of the services that use them.
 
 mod audit_chain;
+mod currency;
 mod customers;
 mod directory;
 mod error;
@@ -31,6 +32,7 @@ pub use audit_chain::ChainHead;
 pub use audit_chain::ChainedAuditRow;
 pub use audit_chain::GENESIS_SEED;
 pub use audit_chain::InMemoryAuditChain;
+pub use currency::Currency;
 pub use customers::Consent;
 pub use customers::CustomerRecord;
 pub use customers::CustomerRegistry;
@@ -53,7 +55,6 @@ pub use memory::InMemoryIndex;
 pub use memory_payments::InMemoryPaymentStore;
 pub use migrations::SchemaMigrator;
 pub use payments::Admission;
-pub use payments::Currency;
 pub use payments::NewPayment;
 pub use payments::PaymentReason;
 pub use payments::PaymentRecord;

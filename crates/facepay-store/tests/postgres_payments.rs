@@ -582,6 +582,59 @@ async fn a_status_change_resets_the_bookkeeping_and_settled_payments_are_not_cla
 }
 
 #[tokio::test]
+async fn every_registered_currency_is_stored_and_a_malformed_code_is_not() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let database = Database::start().await;
+
+    for (index, currency) in Currency::ALL.iter().enumerate() {
+        let payment = NewPayment {
+            id: Uuid::new_v4(),
+            tenant_id: database.tenant,
+            terminal_id: database.terminal,
+            user_id: database.user,
+            idempotency_key: format!("currency-{index}"),
+            request_hash: "0".repeat(64),
+            amount_minor: 1_000,
+            currency: *currency,
+            merchant_reference: None,
+            trace: None,
+        };
+
+        assert!(matches!(
+            database.store.admit(&payment).await.expect("admit"),
+            Admission::Created(_)
+        ));
+
+        let stored = database
+            .store
+            .payment(database.tenant, payment.id)
+            .await
+            .expect("read")
+            .expect("the payment exists");
+
+        assert_eq!(stored.currency, *currency);
+    }
+
+    for malformed in ["rub", "RU", "RUBL", "1UB"] {
+        let result = sqlx::query(
+            "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key,              request_hash, amount_minor, currency) VALUES ($1, $2, $3, $4, $5, $6, 1000, $7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(database.tenant)
+        .bind(database.terminal)
+        .bind(database.user)
+        .bind(format!("malformed-{malformed}"))
+        .bind("0".repeat(64))
+        .bind(malformed)
+        .execute(&database.pool)
+        .await;
+
+        assert!(result.is_err(), "`{malformed}` must be rejected");
+    }
+}
+
+#[tokio::test]
 async fn the_guard_still_protects_identity_and_money_and_forbids_deletes() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 

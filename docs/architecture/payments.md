@@ -49,7 +49,11 @@ rules (matched, same terminal, 120 s, once).
 }
 ```
 
-`minor` is an `int64` greater than zero; `currency` is `UYU` or `USD`.
+`minor` is an `int64` greater than zero; `currency` is a code of the currency registry
+(`crates/facepay-store/src/currency.rs`): `UYU`, `USD`, `RUB`, or `XXX` for the conventional
+unit. Adding or deleting a currency is one line there; the database keeps only the shape of a
+code (migration `20261121120000_payments_currency_by_registry`), and the terminal has its own
+one-line list (`mobile-app/.../domain/Currency.kt`).
 
 `200`:
 
@@ -153,7 +157,7 @@ is clean). The lookup by key (`PaymentStore::payment_by_key`) never creates a ro
 key is `REJECTED`.
 
 `SaleRequest` carries `tenant_id`, `terminal_id`, `user_id`, `idempotency_key` (the
-terminal's request id), `amount_minor` (> 0), `currency` (`UYU`/`USD`) and an optional
+terminal's request id), `amount_minor` (> 0), `currency` (a registry code) and an optional
 `merchant_reference`. An unset or unrecognised status or outcome is never an approval.
 
 ## State machine
@@ -316,12 +320,14 @@ The simulator is the processor of the MVP (D-30) until the ISO 8583 implementati
 Since MVP step M5 it behaves like a bank with test accounts.
 
 - The `simulator` cargo feature is off by default, does not compile in release
-  (`compile_error!` under `not(debug_assertions)`) and is never enabled in a Docker image;
-  `processor_mode=simulator` without it refuses to start.
-- Accounts: one per payer (`userId`) and currency, opened on the first sale with
-  `SIMULATOR__OPENING_BALANCE_UYU_MINOR` (default 5000000, that is 50 000,00 pesos) or
-  `SIMULATOR__OPENING_BALANCE_USD_MINOR` (default 100000, 1 000,00 dollars); a negative value
-  stops the start.
+  (`compile_error!` under `not(debug_assertions)`) and is never enabled in a release image;
+  only the owner's demo stand builds a debug image with it (`docker-compose.stand.yml`, step
+  M6). `processor_mode=simulator` without it refuses to start.
+- Accounts: one per payer (`userId`) with a balance in every registry currency, opened on the
+  first sale with the registry's demo balance (50 000,00 pesos, 1 000,00 dollars, 100 000,00
+  roubles, 1 000,00 conventional units) or an override
+  `SIMULATOR__OPENING_BALANCES_MINOR__<CODE>` in minor units; an unknown code or a negative
+  value stops the start.
 - A sale within the balance is approved and debited; above it, declined
   `insufficient_funds` with nothing debited. The payment id is the idempotency key: a repeated
   sale gets the recorded answer and never debits twice.
@@ -373,22 +379,22 @@ The reference is stored as `payments.processor_reference`.
 
 Service `payment-adapter`, prefix `FACEPAY_PAYMENT_ADAPTER__`, no defaults:
 
-| Variable                                                                       | Meaning                                                                                                                                                            |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NATS_URL`                                                                     | NATS server                                                                                                                                                        |
-| `DATABASE_URL`                                                                 | PostgreSQL (a `Secret`, never logged)                                                                                                                              |
-| `PROCESSOR_MODE`                                                               | `bank` or `simulator` (simulator needs the cargo feature)                                                                                                          |
-| `SIMULATOR__OPENING_BALANCE_UYU_MINOR`, `SIMULATOR__OPENING_BALANCE_USD_MINOR` | opening balance of each demo account (simulator only; 5000000 and 100000 by default, not negative)                                                                 |
-| `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`             | the stand's subjects (required for `bank`)                                                                                                                         |
-| `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS`    | 1 to 120000 each                                                                                                                                                   |
-| `RECONCILER__ENABLED`                                                          | `false` by default; turns the reconciler on                                                                                                                        |
-| `RECONCILER__INTERVAL_SECS`                                                    | pause between passes, default 30                                                                                                                                   |
-| `RECONCILER__GRACE_SECS`                                                       | a payment is left alone until its status is this old, 120; in bank mode `GRACE_SECS * 1000` must exceed `GATEWAY_PAYMENT_TIMEOUT_MS` plus the slowest bank timeout |
-| `RECONCILER__GATEWAY_PAYMENT_TIMEOUT_MS`                                       | the gateway's payment timeout as the adapter must assume it, default 30000                                                                                         |
-| `RECONCILER__RETRY_AFTER_SECS`                                                 | pause before the same payment is asked again, 300                                                                                                                  |
-| `RECONCILER__BATCH_SIZE`                                                       | payments per pass, default 20 (1 to 1000)                                                                                                                          |
-| `RECONCILER__MAX_ATTEMPTS`                                                     | status queries per payment, default 48 (1 to 10000)                                                                                                                |
-| `RECONCILER__MAX_AGE_SECS`                                                     | age (from entering the current status) after which an already queried payment is given up, 86400; above grace                                                      |
+| Variable                                                                    | Meaning                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NATS_URL`                                                                  | NATS server                                                                                                                                                        |
+| `DATABASE_URL`                                                              | PostgreSQL (a `Secret`, never logged)                                                                                                                              |
+| `PROCESSOR_MODE`                                                            | `bank` or `simulator` (simulator needs the cargo feature)                                                                                                          |
+| `SIMULATOR__OPENING_BALANCES_MINOR__<CODE>`                                 | opening balance of the demo accounts in that registry currency (simulator only; registry default when unset, not negative)                                         |
+| `BANK__SALE_SUBJECT`, `BANK__VOID_SUBJECT`, `BANK__STATUS_SUBJECT`          | the stand's subjects (required for `bank`)                                                                                                                         |
+| `BANK__SALE_TIMEOUT_MS`, `BANK__VOID_TIMEOUT_MS`, `BANK__STATUS_TIMEOUT_MS` | 1 to 120000 each                                                                                                                                                   |
+| `RECONCILER__ENABLED`                                                       | `false` by default; turns the reconciler on                                                                                                                        |
+| `RECONCILER__INTERVAL_SECS`                                                 | pause between passes, default 30                                                                                                                                   |
+| `RECONCILER__GRACE_SECS`                                                    | a payment is left alone until its status is this old, 120; in bank mode `GRACE_SECS * 1000` must exceed `GATEWAY_PAYMENT_TIMEOUT_MS` plus the slowest bank timeout |
+| `RECONCILER__GATEWAY_PAYMENT_TIMEOUT_MS`                                    | the gateway's payment timeout as the adapter must assume it, default 30000                                                                                         |
+| `RECONCILER__RETRY_AFTER_SECS`                                              | pause before the same payment is asked again, 300                                                                                                                  |
+| `RECONCILER__BATCH_SIZE`                                                    | payments per pass, default 20 (1 to 1000)                                                                                                                          |
+| `RECONCILER__MAX_ATTEMPTS`                                                  | status queries per payment, default 48 (1 to 10000)                                                                                                                |
+| `RECONCILER__MAX_AGE_SECS`                                                  | age (from entering the current status) after which an already queried payment is given up, 86400; above grace                                                      |
 
 Optional, as in the other services: `REQUIRE_TLS`, `TLS__CA_FILE` (+ `TLS__CLIENT_CERT_FILE`,
 `TLS__CLIENT_KEY_FILE`) for NATS, `NATS_AUTH__USER`/`NATS_AUTH__PASSWORD` or
@@ -444,7 +450,7 @@ tenant, terminal and that id (see [contracts](contracts.md)).
 4. Payer: what identifies the customer to the bank. We send a pseudonymous `userId`; if the
    bank needs its own customer reference, account or card token, we must map it (the
    bank customer link exists in `bank_customers`, the reverse lookup does not).
-5. Amounts: minor units and currencies (`UYU`, `USD`) as we assume? Limits per transaction,
+5. Amounts: minor units and currencies (`UYU`, `USD`, `RUB`) as we assume? Limits per transaction,
    per day, per merchant? Is a PIN or a second factor required above some amount?
 6. Results: the complete list of results and decline codes; which are final; whether there
    is a "pending/in process" result; what a late result looks like.

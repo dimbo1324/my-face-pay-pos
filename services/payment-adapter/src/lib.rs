@@ -94,7 +94,7 @@ impl ServiceConfig {
                 self.simulator.validate()?;
                 tracing::warn!("SIMULATED payments: no money moves and no bank is asked");
 
-                Ok(Arc::new(SimulatedProcessor::new(self.simulator)))
+                Ok(Arc::new(SimulatedProcessor::new(self.simulator.clone())))
             }
             #[cfg(not(feature = "simulator"))]
             ProcessorMode::Simulator => Err(ConfigError::SimulatorNotCompiled),

@@ -41,8 +41,6 @@ use uuid::Uuid;
 
 const MAX_REFERENCE_CHARS: usize = 64;
 
-const CURRENCIES: [&str; 2] = ["UYU", "USD"];
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PaymentRequestJson {
@@ -70,9 +68,7 @@ struct Order {
 impl PaymentRequestJson {
     fn validate(&self) -> Option<Order> {
         let reference = self.reference.as_deref().unwrap_or_default();
-        let currency = CURRENCIES
-            .iter()
-            .find(|code| **code == self.amount.currency)?;
+        let currency = facepay_store::Currency::parse(&self.amount.currency)?.code();
 
         if self.amount.minor <= 0
             || reference.chars().count() > MAX_REFERENCE_CHARS

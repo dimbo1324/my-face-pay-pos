@@ -243,3 +243,27 @@ fn a_decline_reason_name_never_leaks_an_internal_variant() {
     );
     assert_eq!(decline_name(12_345), "not_permitted");
 }
+
+fn request(currency: &str) -> PaymentRequestJson {
+    serde_json::from_value(serde_json::json!({
+        "identificationRequestId": PAYMENT,
+        "amount": { "minor": 1_000, "currency": currency },
+    }))
+    .unwrap_or_else(|error| panic!("the request parses: {error}"))
+}
+
+#[test]
+fn every_registered_currency_is_accepted_and_nothing_else() {
+    for currency in facepay_store::Currency::ALL {
+        let order = request(currency.code()).validate();
+
+        assert_eq!(order.map(|order| order.currency), Some(currency.code()));
+    }
+
+    for refused in ["EUR", "rub", "", "RUBX"] {
+        assert!(
+            request(refused).validate().is_none(),
+            "`{refused}` must be refused"
+        );
+    }
+}

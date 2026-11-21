@@ -1,31 +1,8 @@
+use crate::Currency;
 use crate::StoreError;
 use crate::Trace;
 use async_trait::async_trait;
 use uuid::Uuid;
-
-/// Currencies a payment may be made in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Currency {
-    Uyu,
-    Usd,
-}
-
-impl Currency {
-    pub fn parse(code: &str) -> Option<Self> {
-        match code {
-            "UYU" => Some(Self::Uyu),
-            "USD" => Some(Self::Usd),
-            _ => None,
-        }
-    }
-
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Uyu => "UYU",
-            Self::Usd => "USD",
-        }
-    }
-}
 
 /// Where a payment stands. Only [`PaymentStatus::Approved`] means money was taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -521,7 +521,11 @@ components:
           description: Amount in minor units (cents).
         currency:
           type: string
-          enum: [UYU, USD]
+          pattern: "^[A-Z]{3}$"
+          description: >-
+            ISO 4217 alphabetic code of a currency in the server's registry
+            (`facepay_store::Currency`): UYU, USD, RUB, or XXX for the conventional unit. A code
+            outside the registry is refused with 400 `invalid_request`.
     PaymentRequest:
       type: object
       required: [identificationRequestId, amount]
