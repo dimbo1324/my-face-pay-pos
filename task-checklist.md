@@ -18,6 +18,6 @@ is added or deleted in one place, without reworking the project. `+` done, `-` n
 [-] Not checked on a terminal or through the running stand: the rouble sale end to end through the real gateway (M7)
 
 [+] Tests: registry (4), gateway accepts every registry code and nothing else, simulator charges RUB and XXX from their own balances, PostgreSQL stores every registry code and rejects malformed ones, migration applies and reverts; Android list, label and currency switch
-[ ] `cargo xtask gate` green
+[+] `cargo xtask gate` green (2026-11-21T17:00:07Z, all eight stages)
 [+] Docs (payments, demo stand, decision log) updated
-[ ] Fast-forward merge into `main`; branch deleted
+[+] Fast-forward merge into `main`; branch deleted
