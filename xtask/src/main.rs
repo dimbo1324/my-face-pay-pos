@@ -9,6 +9,7 @@ mod audit_chain;
 mod backup;
 mod commit_message;
 mod database;
+mod demo_timing;
 mod device_report;
 mod doctor;
 mod formatter;
@@ -45,6 +46,8 @@ Commands:
   audit-verify            Walk the audit hash chain; non-zero exit on the first broken link
   audit-export            Write new audit chain segments to FACEPAY_AUDIT_CHAIN__EXPORT_DIRECTORY
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
+  demo-timing [--since <RFC3339>] [--device <name>]
+                          M7 timing report from the copied logs into out/reports/demo-timing-*
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
   stand <env|pki|register>  Demo stand secrets, certificates, terminals (docs/architecture/demo-stand.md)
   backup [--list]         Encrypted backup of PostgreSQL and Qdrant into out/backups/ (or list them)
@@ -88,6 +91,7 @@ fn main() -> ExitCode {
         "audit-verify" => audit_chain::AuditChain::new(&workspace).run("verify"),
         "audit-export" => audit_chain::AuditChain::new(&workspace).run("export"),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
+        "demo-timing" => demo_timing::DemoTiming::new(&workspace).run(options),
         "pki" => pki::Pki::new(&workspace).run(options),
         "stand" => stand::Stand::new(&workspace).run(options),
         "backup" => backup::Backups::new(&workspace).backup(options),
