@@ -7,17 +7,17 @@ report whether the materials change current development. `+` done, `-` not done.
 
 ## Study
 
-[ ] Specification, traces and walkthrough read; the walkthrough reproduced independently
-[ ] Impact on the MVP and on the ISO 8583 seam of `payment-adapter` assessed
+[+] Specification, traces and walkthrough read; the walkthrough reproduced independently
+[+] Impact on the MVP and on the ISO 8583 seam of `payment-adapter` assessed
 
 ## Implementation
 
-[ ] Screenshot deleted from the source folder
-[ ] Materials moved to `docs/__arch__/reference/` with descriptive names and a README
-[ ] Card data (PAN, track 2) redacted in the purchase trace before it reaches git
-[ ] New questions for the customer recorded in `docs/__arch__/open-questions.md`
+[+] Screenshot deleted from the source folder
+[+] Materials moved to `docs/__arch__/reference/` with descriptive names and a README
+[+] Card data (PAN, track 2) redacted in the purchase trace before it reaches git
+[+] New questions for the customer recorded in `docs/__arch__/open-questions.md`
 
 ## Verification and completion
 
-[ ] `cargo xtask gate` green
-[ ] Fast-forward merge into `main`, push, branch deleted
+[+] `cargo xtask gate` green
+[+] Fast-forward merge into `main`, push, branch deleted

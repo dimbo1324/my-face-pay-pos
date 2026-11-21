@@ -366,8 +366,9 @@ Do not mix languages inside one file.
 ## Documentation policy
 
 `docs/__arch__/BLUEPRINT.md` (the specification) changes only by owner agreement.
-`docs/__arch__/reference/` holds the original customer chat and the first specification
-draft: read-only history, superseded wherever later decisions differ. The full map of
+`docs/__arch__/reference/` holds what the customer sent: the original chat, the first
+specification draft and the SM3000 ISO 8583 protocol materials (each folder has a README):
+read-only, superseded wherever later decisions differ. The full map of
 state documents is in the progress-tracking module.
 
 ---

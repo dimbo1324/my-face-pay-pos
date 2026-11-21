@@ -4,6 +4,9 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `10-project-map.md`: `docs/__arch__/reference/` also holds the customer's SM3000 ISO 8583
+  protocol materials. Why: the owner added them to the repository. Decided by: executor, factual
+  correction.
 - `16-command-reference.md`: the ports line names the payment adapter (8084) and says the base
   compose publishes on `127.0.0.1` only, except Prometheus and Grafana. Why: the sanitizing pass
   of 2026-11-21 moved those ports to loopback. Decided by: executor, factual correction.
