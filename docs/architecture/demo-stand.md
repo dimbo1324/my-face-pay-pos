@@ -50,8 +50,15 @@ script is idempotent: what exists is kept, what is missing is created.
 
 The stand is the compose project `facepay-stand`, so it never shares containers or volumes with
 a development stack on the same machine. `facepay-stand status` lists the containers,
-`facepay-stand logs [service]` follows the logs, `facepay-stand down` stops the stand and keeps
-the data volumes.
+`facepay-stand logs [service]` follows the logs, `facepay-stand logs --save [service]` writes
+them so far, with Docker's timestamps, into `out/logs/stand/compose-<UTC stamp>.log`, and
+`facepay-stand down` stops the stand and keeps the data volumes.
+
+Every run of `facepay-stand` leaves a transcript in
+`out/logs/stand/<command>-<UTC stamp>.log`: the command and its arguments, the UTC start time,
+the host, the commit, the Docker and Compose versions, everything the run printed, and the exit
+status with the UTC end time. If `out/logs/` belongs to root after a run with `sudo`, keep using
+`sudo` or take the directory back with `chown`.
 
 ## Ports and firewall
 
@@ -92,19 +99,36 @@ The first identity pays; the second, with `can_enroll`, registers people in oper
 (debug builds only, settings sheet → "Operator: enrollment"). Install the enrollment identity
 only for an enrollment session. Each command prints the gateway's pin.
 
-The app is built on the developer's machine (Android SDK), with the stand's address, the pin and
-the stand's CA:
+The app is built on the developer's machine, never on the server: it needs the Android SDK
+(`ANDROID_HOME` or `sdk.dir` in `mobile-app/local.properties`), a JDK 25 (`JAVA_HOME` or `java`
+on the path), Docker for the tool container, and the terminal's model in
+`models-storage/cache/` (`python -I models-storage/fetch_models.py`). Copy the stand's two
+public files `out/pki/ca.crt` and `out/pki/server-gateway.crt` into the same place of the
+developer's checkout (or name them with `--ca` and `--gateway-cert`), then:
 
 ```text
-gradlew assembleDebug -PbackendUrl=https://<host>:8443/ -PcertificatePins=sha256/<pin> -PgatewayCaFile=<copy of the stand's out/pki/ca.crt>
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+deploy/stand/facepay-stand apk --host <address the terminals dial>
+adb install -r out/stand/facepay-pos-<host>-<UTC stamp>.apk
 ```
+
+`apk` refuses to build when the gateway's certificate does not name the host, when it was not
+issued by the CA, or when a `--pin` given by hand does not include the certificate's pin: such an
+app could never reach the gateway. Otherwise it computes the pin (`cargo xtask pki pin` in the tool
+container), runs `gradlew assembleDebug` with `-PbackendUrl=https://<host>:8443/`,
+`-PcertificatePins` and `-PgatewayCaFile`, copies the APK into `out/stand/` with its SHA-256 in
+the transcript, and prints the `adb` commands that follow. The certificates it was built with
+stay in `out/stand/apk/`. To give the gateway a new name, delete `out/pki/server-gateway.crt` and
+`.key` on the server, run `facepay-stand down` and `facepay-stand up` with every `--host`, and
+build the APK again: the pin changes with the key.
 
 Then copy `out/pki/terminal-<id>.p12` and `out/pki/terminal-<id>.p12.password` from the server
 onto the device as described in [terminal-dev-certificate](terminal-dev-certificate.md); the
 app imports them into the Android keystore and deletes the files. To block or revoke a
 terminal, use the admin API ([secure-deployment](secure-deployment.md), "The admin listener")
 or the `terminals` table.
+
+The investor show itself is scripted step by step, in Russian, in
+[demo-scenario](../__arch__/demo-scenario.md).
 
 ## Thresholds without a rebuild
 

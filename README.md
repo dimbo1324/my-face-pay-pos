@@ -69,6 +69,16 @@ The owner's demo stand on a Linux server is one command on top of the secure ove
 deploy/stand/facepay-stand up --host <address the terminals dial>
 ```
 
+The terminal app for the stand is built on a developer machine (Android SDK, JDK 25, Docker) from
+copies of the stand's `out/pki/ca.crt` and `out/pki/server-gateway.crt`; the APK lands in
+`out/stand/`. Every stand run leaves a transcript in `out/logs/stand/`, and
+`facepay-stand logs --save` writes the stand's logs there. The investor show is scripted in
+`docs/__arch__/demo-scenario.md` (Russian).
+
+```bash
+deploy/stand/facepay-stand apk --host <address the terminals dial>
+```
+
 Development certificates (`out/pki/`, never for production) and the secured overlay, which
 encrypts and authenticates the links of NATS, PostgreSQL and Qdrant, gives every service its
 own NATS user and PostgreSQL role, and runs the gateway (mutual TLS on 8443) and the payment
