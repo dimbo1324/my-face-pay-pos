@@ -122,14 +122,10 @@ pub fn event_id_of(event: &AuditEvent) -> String {
         );
     }
 
-    let digest = Sha256::digest(event.encode_to_vec());
-    let hex: String = digest
-        .iter()
-        .flat_map(|byte| [byte >> 4, byte & 0x0f])
-        .map(|nibble| char::from_digit(u32::from(nibble), 16).unwrap_or('0'))
-        .collect();
-
-    format!("sha256:{hex}")
+    format!(
+        "sha256:{}",
+        chain::hex(&Sha256::digest(event.encode_to_vec()))
+    )
 }
 
 /// Converts an event to a table row. `None` when the event is unusable (no valid request id
