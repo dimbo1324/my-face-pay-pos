@@ -50,10 +50,10 @@ pub async fn connect(url: &str) -> Result<async_nats::Client, MessagingError> {
 pub async fn connect_with(options: ConnectOptions) -> Result<async_nats::Client, MessagingError> {
     options.validate()?;
 
-    // Both aws-lc-rs and ring are compiled into rustls (sqlx and tonic bring ring), so it
-    // cannot choose a provider on its own and would panic on the first TLS handshake. An
-    // error here only means a provider is already installed.
-    let _ = async_nats::rustls::crypto::aws_lc_rs::default_provider().install_default();
+    // Every link of the project uses ring. When another dependency also compiles aws-lc-rs into
+    // rustls, rustls cannot choose a provider on its own and would panic on the first TLS
+    // handshake. An error here only means a provider is already installed.
+    let _ = async_nats::rustls::crypto::ring::default_provider().install_default();
 
     // The client would cut every request short at its own 10 s default, and the transport's
     // timeout can only shorten that, never lengthen it. `NatsTransport` is the single owner
