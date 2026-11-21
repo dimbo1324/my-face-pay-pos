@@ -1,16 +1,23 @@
-# Task: record the owner's confirmation of the `void_unknown` rule (D-40)
+# Task: add the customer's SM3000 ISO 8583 materials to the repository
 
-Owner instruction 2026-11-21: keep the stricter `void_unknown` rule from the sanitizing pass
-(commit `2d73830`). Nothing in the code changes; the decision log is made true. `+` done, `-` not
-done.
+Owner instruction 2026-11-21: study the protocol materials Vlad sent (a specification, three
+traces, a Secure8583 walkthrough and a screenshot explaining them), delete the screenshot, move
+the folder into the project with clear names and a README, commit, merge into `main`, push, and
+report whether the materials change current development. `+` done, `-` not done.
+
+## Study
+
+[ ] Specification, traces and walkthrough read; the walkthrough reproduced independently
+[ ] Impact on the MVP and on the ISO 8583 seam of `payment-adapter` assessed
 
 ## Implementation
 
-[+] Decision D-40 added to `docs/__arch__/open-questions.md`
-[+] Item 5 of "Записано по ходу работы" marked as confirmed
-[+] Customer question 20 no longer says an `approved` status returns `void_unknown` to `approved`
+[ ] Screenshot deleted from the source folder
+[ ] Materials moved to `docs/__arch__/reference/` with descriptive names and a README
+[ ] Card data (PAN, track 2) redacted in the purchase trace before it reaches git
+[ ] New questions for the customer recorded in `docs/__arch__/open-questions.md`
 
 ## Verification and completion
 
-[+] `cargo xtask gate` green
-[+] Fast-forward merge into `main`; branch deleted
+[ ] `cargo xtask gate` green
+[ ] Fast-forward merge into `main`, push, branch deleted
