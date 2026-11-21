@@ -59,27 +59,10 @@ impl ServiceRuntime {
         })
     }
 
-    pub fn descriptor(&self) -> ServiceDescriptor {
-        self.descriptor
-    }
-
-    pub fn config(&self) -> &PlatformConfig {
-        &self.config
-    }
-
     /// The registry served at `/metrics` on the health listener; a service builds its typed
     /// metrics from it before its work starts.
     pub fn metrics(&self) -> MetricsRegistry {
         self.metrics.clone()
-    }
-
-    pub async fn run_until_shutdown(self) -> Result<(), PlatformError> {
-        self.run_with(|shutdown| async move {
-            shutdown.wait().await;
-
-            Ok(())
-        })
-        .await
     }
 
     /// Runs the service's own work next to the health endpoint until it returns or the
