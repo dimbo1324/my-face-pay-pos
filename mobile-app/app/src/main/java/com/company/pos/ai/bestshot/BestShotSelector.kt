@@ -3,6 +3,7 @@ package com.company.pos.ai.bestshot
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.RectF
+import android.os.SystemClock
 import com.company.pos.ai.align.FaceAligner
 import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.ai.model.FrameQuality
@@ -36,7 +37,7 @@ class BestShotSelector(
     /** Drops what an earlier session collected, recycling its bitmaps, and starts the window now. */
     fun startNewSession() {
         reset()
-        windowStartTime = System.currentTimeMillis()
+        windowStartTime = SystemClock.elapsedRealtime()
     }
 
     /**
@@ -48,7 +49,7 @@ class BestShotSelector(
         frameWidth: Int,
         frameHeight: Int,
     ): BestShotCandidate? {
-        val currentTime = System.currentTimeMillis()
+        val currentTime = SystemClock.elapsedRealtime()
         if (windowStartTime == 0L) {
             windowStartTime = currentTime
         }
