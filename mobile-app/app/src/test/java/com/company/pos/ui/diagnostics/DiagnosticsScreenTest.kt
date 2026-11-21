@@ -146,25 +146,33 @@ class DiagnosticsScreenTest {
 
     @Test
     fun `the models, the camera frame and the timings of the pipeline are listed`() {
-        show(
-            state(
-                processor =
-                    ProcessorDiagnostics(
-                        detectorLoaded = true,
-                        livenessModelLoaded = false,
-                        frameLayout = "640x480 format=35 rotation=90",
-                        timings =
-                            mapOf(
-                                Stage.CONVERT to StageStats(30, 8f, 12f, 8f),
-                                Stage.DETECT to StageStats(30, 95f, 140f, 90f),
-                            ),
-                    ),
-            ),
-        )
+        show(timedState())
 
         compose.onNodeWithText("640x480 format=35 rotation=90").assertExists()
-        compose.onNodeWithText("convert: 8 ms (max 12)\ndetect: 95 ms (max 140)").assertExists()
+        compose.onNodeWithText("convert: 8 ms (máx. 12)\ndetect: 95 ms (máx. 140)").assertExists()
     }
+
+    @Test
+    fun `the timings are written in the chosen language`() {
+        show(timedState(), AppLanguage.RUSSIAN)
+
+        compose.onNodeWithText("convert: 8 мс (макс. 12)\ndetect: 95 мс (макс. 140)").assertExists()
+    }
+
+    private fun timedState() =
+        state(
+            processor =
+                ProcessorDiagnostics(
+                    detectorLoaded = true,
+                    livenessModelLoaded = false,
+                    frameLayout = "640x480 format=35 rotation=90",
+                    timings =
+                        mapOf(
+                            Stage.CONVERT to StageStats(30, 8f, 12f, 8f),
+                            Stage.DETECT to StageStats(30, 95f, 140f, 90f),
+                        ),
+                ),
+        )
 
     @Test
     fun `the buttons ask for a new check and close the screen`() {
