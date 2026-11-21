@@ -1,26 +1,31 @@
-# Task: MVP step M5 — a bank simulator that behaves like a bank
+# Task: MVP step M4 — the smile confirms the payment
 
-Owner decisions D-30 and D-38 (2026-11-20): the simulator is the processor of the MVP; it keeps
-test accounts with a balance, declines on insufficient funds, voids, answers status and keeps a
-journal; everything before it stays real. Branch feat/bank-simulator, started from
-feat/terminal-speed (M2 and M3 are not in main); no merge or push. `+` done, `-` not done.
+Owner instruction 2026-11-21 ("Давай, начинай M4"), decision D-31: after the customer is
+identified the terminal asks for a smile and charges only after a change from a neutral face to a
+smile. Mandatory by default; a debug-build setting turns it off for a side-by-side show; the
+sensitivity is a setting. No model: the five YuNet landmarks. Branch feat/smile-confirmation;
+merge and push only on the owner's word. `+` done, `-` not done.
+
+## Design (decided while planning; recorded for the owner)
+
+[ ] The smile is checked on the terminal only; the contract and the server do not change in the MVP (open question recorded)
+[ ] Smile = mouth width over eye distance at least (1 + sensitivity) times the neutral baseline, on consecutive frames; the baseline is the lowest ratio seen, so a customer who already smiles must relax first
+[ ] A lost face or a second person restarts the baseline; no smile within the time limit (well inside the 120 s decision window) ends the attempt without a charge
 
 ## Implementation
 
-[+] Simulator settings (`SIMULATOR__OPENING_BALANCE_UYU_MINOR`, `..._USD_MINOR`) with demo defaults, checked at start
-[+] Accounts per payer and currency opened with the opening balance on the first sale; a sale debits or is declined for insufficient funds
-[+] The payment id is the idempotency key: a repeated sale returns the recorded answer and never debits twice
-[+] A void credits the amount back once; a declined sale cannot be voided; status follows the ledger
-[+] A journal of operations (bounded, in memory) and one log line per operation; the demo switches 77 (limit) and 99 (no answer) stay
-[+] A lock that cannot be taken is `unknown`, never an approval
+[ ] SmileDetector (pure) with tests
+[ ] The processor tracks faces without choosing a best shot while the smile is awaited
+[ ] Phase.ConfirmSmile in the payment flow: frames accepted, a cue on entry, the charge only after a confirmed smile, a failure SMILE_MISSING otherwise; cancel and a new attempt drop the wait
+[ ] Settings: smile required (debug builds only can turn it off) and sensitivity (low, medium, high); persisted; strings in Spanish, English and Russian
+[ ] Screens: status panel, progress ring, failure texts
 
 ## Verification
 
-[+] Unit tests for every rule above (10 in simulator.rs; the payment-adapter suite, 61 tests, passes)
-[+] cargo xtask gate green at 2026-11-20T23:23:35Z: all eight stages, 444 Rust tests passed (1 skipped)
+[ ] Tests: detector, view model (smile then charge, no smile no charge, lost face, cancel, setting off), settings store and sheet
+[ ] cargo xtask gate green
 
 ## Completion
 
-[+] payments.md (simulator section, settings), overview, ROADMAP M5 status
-[+] Checklist filled with `+` / `-`
-[-] Not done: a run through the real gateway and adapter on the stand (MVP steps M6 and M7); the journal is not on a screen yet; balances are lost when the adapter restarts; the old demo switch 51 is gone (a balance decides now)
+[ ] ROADMAP M4 status, overview, open questions
+[ ] Checklist filled with `+` / `-`
