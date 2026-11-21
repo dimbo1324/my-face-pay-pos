@@ -6,11 +6,11 @@ done.
 
 ## Implementation
 
-[ ] Decision D-40 added to `docs/__arch__/open-questions.md`
-[ ] Item 5 of "Записано по ходу работы" marked as confirmed
-[ ] Customer question 20 no longer says an `approved` status returns `void_unknown` to `approved`
+[+] Decision D-40 added to `docs/__arch__/open-questions.md`
+[+] Item 5 of "Записано по ходу работы" marked as confirmed
+[+] Customer question 20 no longer says an `approved` status returns `void_unknown` to `approved`
 
 ## Verification and completion
 
-[ ] `cargo xtask gate` green
-[ ] Fast-forward merge into `main`; branch deleted
+[+] `cargo xtask gate` green
+[+] Fast-forward merge into `main`; branch deleted
