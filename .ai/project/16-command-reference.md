@@ -44,7 +44,8 @@ docker compose down                           # keeps volumes; add -v to wipe da
 ```
 
 Ports: NATS 4222 (monitoring 8222), Qdrant 6333/6334, PostgreSQL 5432, gateway 8080,
-identity 8081, worker 8082, audit 8083, Prometheus 9090, Grafana 3000. Copy
+identity 8081, worker 8082, audit 8083, payment adapter 8084, Prometheus 9090, Grafana 3000.
+The base compose publishes them on `127.0.0.1` only, except Prometheus and Grafana. Copy
 `.env.example` to `.env` before the first run.
 
 ## Environment
