@@ -6,10 +6,7 @@ use crate::StoreError;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
-use sqlx::postgres::PgConnectOptions;
-use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgRow;
-use std::str::FromStr;
 use uuid::Uuid;
 
 /// Every column of a chain row; times as microseconds since the Unix epoch, enums as labels.
@@ -35,15 +32,9 @@ impl PostgresAuditChain {
         url: &str,
         security: &PostgresSecurity,
     ) -> Result<Self, StoreError> {
-        let options = PgConnectOptions::from_str(url).map_err(|_| {
-            StoreError::Configuration("the database url cannot be parsed".to_owned())
-        })?;
-        let pool = PgPoolOptions::new()
-            .max_connections(2)
-            .connect_with(security.apply(options)?)
-            .await?;
-
-        Ok(Self { pool })
+        Ok(Self {
+            pool: security.connect(url, 2).await?,
+        })
     }
 
     pub fn from_pool(pool: PgPool) -> Self {

@@ -10,9 +10,6 @@ use crate::TerminalRecord;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
-use sqlx::postgres::PgConnectOptions;
-use sqlx::postgres::PgPoolOptions;
-use std::str::FromStr;
 use uuid::Uuid;
 
 /// [`Directory`] on PostgreSQL. The schema comes from `db/migrations`.
@@ -22,15 +19,6 @@ pub struct PostgresDirectory {
 }
 
 impl PostgresDirectory {
-    pub async fn connect(url: &str) -> Result<Self, StoreError> {
-        let pool = PgPoolOptions::new()
-            .max_connections(10)
-            .connect(url)
-            .await?;
-
-        Ok(Self { pool })
-    }
-
     /// Connects with TLS settings: see [`PostgresSecurity`]. The settings are checked, and
     /// the certificate files read, before any network traffic. The URL is never logged or
     /// put into an error, because it carries the password.
@@ -39,14 +27,7 @@ impl PostgresDirectory {
         url: &str,
         security: &PostgresSecurity,
     ) -> Result<Self, StoreError> {
-        let options = PgConnectOptions::from_str(url).map_err(|_| {
-            StoreError::Configuration("the database url cannot be parsed".to_owned())
-        })?;
-        let options = security.apply(options)?;
-        let pool = PgPoolOptions::new()
-            .max_connections(10)
-            .connect_with(options)
-            .await?;
+        let pool = security.connect(url, 10).await?;
 
         tracing::info!("connected to PostgreSQL");
 
