@@ -26,6 +26,7 @@ import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
 import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.TerminalSettings
+import com.company.pos.ui.components.currencyLabels
 import com.company.pos.ui.designsystem.PrimaryButton
 import com.company.pos.ui.designsystem.SecondaryButton
 import com.company.pos.ui.designsystem.SegmentedControl
@@ -108,9 +109,9 @@ private fun SettingsContent(
             SegmentedControl(
                 Currency.entries,
                 settings.currency,
-                Currency::code,
+                currencyLabels(),
                 actions.onCurrency,
-                Modifier.width(180.dp),
+                Modifier.width(320.dp),
             )
         }
         SettingRow(stringResource(R.string.settings_camera)) {

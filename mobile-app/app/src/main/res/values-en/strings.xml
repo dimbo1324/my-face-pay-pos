@@ -31,6 +31,7 @@
     <string name="settings_title">Terminal settings</string>
     <string name="settings_language">Language</string>
     <string name="settings_currency">Currency</string>
+    <string name="currency_conventional_unit">c.u.</string>
     <string name="settings_sound">Sounds and haptics</string>
     <string name="settings_camera">Customer camera</string>
     <string name="camera_front">Front</string>

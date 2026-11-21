@@ -110,12 +110,20 @@ class AmountEntryScreenTest {
     }
 
     @Test
-    fun `the currency chip toggles back from dollars`() {
-        show(100, currency = Currency.USD)
+    fun `the currency chip wraps from the last currency to the first`() {
+        show(100, currency = Currency.entries.last())
 
         compose.onNodeWithTag("currency-switcher").performClick()
 
-        assertEquals(listOf(Currency.UYU), currencies)
+        assertEquals(listOf(Currency.entries.first()), currencies)
+    }
+
+    @Test
+    fun `the conventional unit is shown by its local name, not by its code`() {
+        show(100, currency = Currency.XXX)
+
+        compose.onNodeWithText("u.c.").assertExists()
+        compose.onNodeWithText("XXX").assertDoesNotExist()
     }
 
     @Test
@@ -125,7 +133,7 @@ class AmountEntryScreenTest {
         compose.onNodeWithTag("currency-switcher").performClick()
         compose.onNodeWithTag("open-settings").performClick()
 
-        assertEquals(listOf(Currency.USD), currencies)
+        assertEquals(listOf(Currency.entries[1]), currencies)
         assertEquals(1, settingsOpened)
     }
 

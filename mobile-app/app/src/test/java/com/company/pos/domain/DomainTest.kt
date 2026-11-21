@@ -69,8 +69,25 @@ class CurrencyTest {
     @Test
     fun `unknown or missing codes fall back to the default`() {
         assertEquals(Currency.USD, Currency.fromCode("USD"))
-        assertEquals(Currency.UYU, Currency.fromCode("RUB"))
+        assertEquals(Currency.UYU, Currency.fromCode("EUR"))
         assertEquals(Currency.UYU, Currency.fromCode(null))
+    }
+
+    @Test
+    fun `the rouble and the conventional unit are in the list`() {
+        assertEquals(Currency.RUB, Currency.fromCode("RUB"))
+        assertEquals("₽", Currency.RUB.symbol)
+        assertEquals(Currency.XXX, Currency.fromCode("XXX"))
+        assertTrue(Currency.XXX.conventional)
+        assertEquals(listOf(Currency.XXX), Currency.entries.filter { it.conventional })
+    }
+
+    @Test
+    fun `every code is a distinct three-letter ISO code`() {
+        val codes = Currency.entries.map { it.code }
+
+        assertEquals(codes.size, codes.toSet().size)
+        assertTrue(codes.all { code -> code.length == 3 && code.all { it in 'A'..'Z' } })
     }
 }
 

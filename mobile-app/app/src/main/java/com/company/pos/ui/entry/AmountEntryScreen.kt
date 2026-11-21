@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.company.pos.R
 import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
+import com.company.pos.ui.components.currencyLabels
 import com.company.pos.ui.designsystem.AmountDisplay
 import com.company.pos.ui.designsystem.AuroraBackground
 import com.company.pos.ui.designsystem.GlassPanel
@@ -98,7 +99,7 @@ fun AmountEntryScreen(
     }
 }
 
-/** The active currency as a small pill; a tap switches to the other one. */
+/** The active currency as a small pill; a tap switches to the next one. */
 @Composable
 private fun CurrencyChip(
     currency: Currency,
@@ -118,7 +119,7 @@ private fun CurrencyChip(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = currency.code, style = PosTheme.type.label, color = colors.accent)
+        Text(text = currencyLabels()(currency), style = PosTheme.type.label, color = colors.accent)
         Spacer(Modifier.width(6.dp))
         Icon(
             Icons.Rounded.SwapHoriz,

@@ -33,6 +33,7 @@
     <string name="settings_title">Ajustes del terminal</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_currency">Moneda</string>
+    <string name="currency_conventional_unit">u.c.</string>
     <string name="settings_sound">Sonidos y vibración</string>
     <string name="settings_camera">Cámara del cliente</string>
     <string name="camera_front">Frontal</string>
