@@ -458,7 +458,7 @@ class PaymentViewModel(
 
         saleRequestId = request.requestId
         mutableState.update { it.copy(phase = Phase.Paying, face = null) }
-        Timber.i("charging the identified customer: request=%s identification=%s", request.requestId, transactionId)
+        Timber.i("charging the identified customer: request=%s identification=%s", request.requestId, identificationId)
 
         if (!persistBeforeSending(request)) {
             showResult(Phase.Failure(FailureReason.UNAVAILABLE))
