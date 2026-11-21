@@ -66,8 +66,6 @@ class ScriptedFrameProcessor(
     private var last: PipelineResult = PipelineResult.NoFaceDetected
     var transactions = 0
         private set
-    var released = false
-        private set
     var failure: RuntimeException? = null
 
     fun enqueue(vararg results: PipelineResult) {
@@ -93,10 +91,6 @@ class ScriptedFrameProcessor(
         tracked++
 
         return processFrame(imageProxy)
-    }
-
-    override fun release() {
-        released = true
     }
 }
 

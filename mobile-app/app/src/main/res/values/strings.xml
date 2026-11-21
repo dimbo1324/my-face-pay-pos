@@ -105,6 +105,7 @@
     <string name="diag_no">no</string>
     <string name="diag_unknown">sin medir</string>
     <string name="diag_none">sin datos</string>
+    <string name="diag_timing">%1$s: %2$d ms (máx. %3$d)</string>
     <string name="diag_row_version">Versión</string>
     <string name="diag_row_gateway">Servidor</string>
     <string name="diag_row_client_cert">Identidad del terminal (certificado)</string>

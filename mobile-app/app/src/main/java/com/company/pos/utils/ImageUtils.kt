@@ -2,7 +2,6 @@ package com.company.pos.utils
 
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
-import android.graphics.Matrix
 import androidx.camera.core.ImageProxy
 import com.company.pos.domain.ContextView
 import java.io.ByteArrayOutputStream
@@ -63,21 +62,6 @@ object ImageUtils {
     }
 
     /**
-     * Rotates a Bitmap by degrees.
-     */
-    fun rotateBitmap(
-        bitmap: Bitmap,
-        degrees: Float,
-    ): Bitmap {
-        val matrix = Matrix().apply { postRotate(degrees) }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated != bitmap) {
-            bitmap.recycle()
-        }
-        return rotated
-    }
-
-    /**
      * Encodes the wide view around the face as a JPEG for the server's liveness check, at a
      * quality high enough to keep the texture of a screen or a printout. Null when the bitmap
      * cannot be encoded; the server then refuses the liveness check, it never passes it.
@@ -128,7 +112,8 @@ object ImageUtils {
         val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, false)
         val pixels = IntArray(scaledWidth * scaledHeight)
         scaled.getPixels(pixels, 0, scaledWidth, 0, 0, scaledWidth, scaledHeight)
-        scaled.recycle()
+        // A bitmap that already has the size comes back as itself, and it belongs to the caller.
+        if (scaled !== bitmap) scaled.recycle()
 
         // Gray values
         val grays =

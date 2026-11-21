@@ -154,11 +154,6 @@ class FaceDetector(
         return planes
     }
 
-    fun release() {
-        session?.close()
-        canvas.recycle()
-    }
-
     companion object {
         const val MODEL_ASSET = "models/face_detection_yunet_2023mar.onnx"
         const val DEFAULT_SCORE_THRESHOLD = 0.6f

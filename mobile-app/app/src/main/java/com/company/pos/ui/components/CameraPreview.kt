@@ -40,8 +40,13 @@ fun CameraPreview(
 
     DisposableEffect(lifecycleOwner, lens) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
+        var disposed = false
 
         providerFuture.addListener({
+            // The provider can arrive after the preview has left the screen; binding then would
+            // run the camera with an analyser whose executor is already shut down.
+            if (disposed) return@addListener
+
             val provider = providerFuture.get()
             val resolution =
                 ResolutionSelector
@@ -77,7 +82,12 @@ fun CameraPreview(
         }, ContextCompat.getMainExecutor(context))
 
         onDispose {
-            runCatching { providerFuture.get().unbindAll() }.onFailure { Timber.w(it, "camera unbind failed") }
+            disposed = true
+
+            // Not ready yet means nothing was bound; waiting for it here would block the main thread.
+            if (providerFuture.isDone) {
+                runCatching { providerFuture.get().unbindAll() }.onFailure { Timber.w(it, "camera unbind failed") }
+            }
         }
     }
 

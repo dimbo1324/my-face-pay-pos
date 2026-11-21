@@ -161,18 +161,22 @@ fun TerminalApp(
                                 onDismissRequest = { diagnosticsOpen = false },
                                 properties = DialogProperties(usePlatformDefaultWidth = false),
                             ) {
-                                DiagnosticsScreen(
-                                    state = diagnosticsState,
-                                    actions =
-                                        DiagnosticsActions(
-                                            onRefresh = diagnostics::refresh,
-                                            onClose = { diagnosticsOpen = false },
-                                            onRequestReset = diagnostics::requestReset,
-                                            onConfirmReset = diagnostics::confirmReset,
-                                            onCancelReset = diagnostics::cancelReset,
-                                        ),
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                                // A dialog gets the platform context again, so the chosen language
+                                // is applied once more inside it.
+                                LocalizedContent(settings.language) {
+                                    DiagnosticsScreen(
+                                        state = diagnosticsState,
+                                        actions =
+                                            DiagnosticsActions(
+                                                onRefresh = diagnostics::refresh,
+                                                onClose = { diagnosticsOpen = false },
+                                                onRequestReset = diagnostics::requestReset,
+                                                onConfirmReset = diagnostics::confirmReset,
+                                                onCancelReset = diagnostics::cancelReset,
+                                            ),
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                         }
 

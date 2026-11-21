@@ -3,6 +3,7 @@ package com.company.pos.ai.bestshot
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.RectF
+import android.os.SystemClock
 import com.company.pos.ai.align.FaceAligner
 import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.ai.model.FrameQuality
@@ -16,7 +17,6 @@ data class BestShotCandidate(
     val boundingBox: FaceBoundingBox,
     val quality: FrameQuality,
     val totalScore: Float,
-    val timestamp: Long,
 )
 
 /**
@@ -33,9 +33,10 @@ class BestShotSelector(
     private val candidates = mutableListOf<BestShotCandidate>()
     private var windowStartTime = 0L
 
+    /** Drops what an earlier session collected, recycling its bitmaps, and starts the window now. */
     fun startNewSession() {
-        candidates.clear()
-        windowStartTime = System.currentTimeMillis()
+        reset()
+        windowStartTime = SystemClock.elapsedRealtime()
     }
 
     /**
@@ -47,7 +48,7 @@ class BestShotSelector(
         frameWidth: Int,
         frameHeight: Int,
     ): BestShotCandidate? {
-        val currentTime = System.currentTimeMillis()
+        val currentTime = SystemClock.elapsedRealtime()
         if (windowStartTime == 0L) {
             windowStartTime = currentTime
         }
@@ -87,7 +88,6 @@ class BestShotSelector(
         val quality =
             FrameQuality(
                 sharpnessScore = sharpness,
-                faceAreaRatio = areaRatio,
                 isCentered = centeringScore > 0.7f,
             )
 
@@ -98,7 +98,6 @@ class BestShotSelector(
                 boundingBox = face,
                 quality = quality,
                 totalScore = totalScore,
-                timestamp = currentTime,
             )
 
         candidates.add(candidate)
@@ -114,7 +113,7 @@ class BestShotSelector(
     /**
      * Selects candidate with highest total score and recycles unusable bitmaps to save RAM.
      */
-    fun selectAndClearBest(): BestShotCandidate? {
+    private fun selectAndClearBest(): BestShotCandidate? {
         if (candidates.isEmpty()) return null
 
         candidates.sortByDescending { it.totalScore }

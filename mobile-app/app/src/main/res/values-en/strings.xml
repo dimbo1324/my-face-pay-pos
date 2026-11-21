@@ -103,6 +103,7 @@
     <string name="diag_no">no</string>
     <string name="diag_unknown">not measured</string>
     <string name="diag_none">no data</string>
+    <string name="diag_timing">%1$s: %2$d ms (max %3$d)</string>
     <string name="diag_row_version">Version</string>
     <string name="diag_row_gateway">Server</string>
     <string name="diag_row_client_cert">Terminal identity (certificate)</string>

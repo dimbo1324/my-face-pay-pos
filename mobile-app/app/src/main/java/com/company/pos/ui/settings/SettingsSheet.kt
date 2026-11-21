@@ -29,6 +29,7 @@ import com.company.pos.domain.TerminalSettings
 import com.company.pos.ui.designsystem.PrimaryButton
 import com.company.pos.ui.designsystem.SecondaryButton
 import com.company.pos.ui.designsystem.SegmentedControl
+import com.company.pos.ui.localization.LocalizedContent
 import com.company.pos.ui.theme.PosTheme
 
 /** Callbacks of the settings sheet; one object keeps the composable signature readable. */
@@ -62,106 +63,123 @@ fun SettingsSheet(
         containerColor = colors.surfaceStrong,
         modifier = Modifier.testTag("settings-sheet"),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = PosTheme.type.headline,
-                color = colors.textPrimary,
-            )
-            SettingRow(stringResource(R.string.settings_language)) {
-                SegmentedControl(
-                    AppLanguage.entries,
-                    settings.language,
-                    AppLanguage::nativeName,
-                    actions.onLanguage,
-                    Modifier.width(300.dp),
-                )
-            }
-            SettingRow(stringResource(R.string.settings_currency)) {
-                SegmentedControl(
-                    Currency.entries,
-                    settings.currency,
-                    Currency::code,
-                    actions.onCurrency,
-                    Modifier.width(180.dp),
-                )
-            }
-            SettingRow(stringResource(R.string.settings_camera)) {
-                val front = stringResource(R.string.camera_front)
-                val back = stringResource(R.string.camera_back)
+        // The sheet is a window of its own and gets the platform context again, so the chosen
+        // language is applied once more inside it.
+        LocalizedContent(settings.language) {
+            SettingsContent(settings, versionName, diagnostics, actions, enrollment)
+        }
+    }
+}
 
-                SegmentedControl(
-                    options = CameraLens.entries,
-                    selected = settings.cameraLens,
-                    label = { lens -> if (lens == CameraLens.FRONT) front else back },
-                    onSelect = actions.onCameraLens,
-                    modifier = Modifier.width(220.dp),
-                )
-            }
-            ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
-            if (diagnostics) {
-                ToggleRow(
-                    stringResource(R.string.settings_face_frame),
-                    settings.showFaceFrame,
-                    actions.onFaceFrame,
-                    "toggle-face-frame",
-                )
-                ToggleRow(
-                    stringResource(R.string.settings_smile),
-                    settings.smileRequired,
-                    actions.onSmile,
-                    "toggle-smile",
-                )
-                SettingRow(stringResource(R.string.settings_smile_sensitivity)) {
-                    val labels =
-                        mapOf(
-                            SmileSensitivity.LOW to stringResource(R.string.smile_low),
-                            SmileSensitivity.MEDIUM to stringResource(R.string.smile_medium),
-                            SmileSensitivity.HIGH to stringResource(R.string.smile_high),
-                        )
+@Composable
+private fun SettingsContent(
+    settings: TerminalSettings,
+    versionName: String,
+    diagnostics: Boolean,
+    actions: SettingsActions,
+    enrollment: Boolean,
+) {
+    val colors = PosTheme.colors
 
-                    SegmentedControl(
-                        options = SmileSensitivity.entries,
-                        selected = settings.smileSensitivity,
-                        label = { labels.getValue(it) },
-                        onSelect = actions.onSmileSensitivity,
-                        modifier = Modifier.width(260.dp),
-                    )
-                }
-            }
-            if (diagnostics) {
-                SecondaryButton(
-                    text = stringResource(R.string.diag_title),
-                    onClick = actions.onDiagnostics,
-                    modifier = Modifier.fillMaxWidth().testTag("open-diagnostics"),
-                )
-            }
-            if (enrollment) {
-                SecondaryButton(
-                    text = stringResource(R.string.enr_title),
-                    onClick = actions.onEnrollment,
-                    modifier = Modifier.fillMaxWidth().testTag("open-enrollment"),
-                )
-            }
-            Text(
-                text = stringResource(R.string.settings_version, versionName),
-                style = PosTheme.type.label,
-                color = colors.textTertiary,
-            )
-            PrimaryButton(
-                text = stringResource(R.string.settings_done),
-                onClick = actions.onDismiss,
-                modifier = Modifier.fillMaxWidth().testTag("settings-done"),
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_title),
+            style = PosTheme.type.headline,
+            color = colors.textPrimary,
+        )
+        SettingRow(stringResource(R.string.settings_language)) {
+            SegmentedControl(
+                AppLanguage.entries,
+                settings.language,
+                AppLanguage::nativeName,
+                actions.onLanguage,
+                Modifier.width(300.dp),
             )
         }
+        SettingRow(stringResource(R.string.settings_currency)) {
+            SegmentedControl(
+                Currency.entries,
+                settings.currency,
+                Currency::code,
+                actions.onCurrency,
+                Modifier.width(180.dp),
+            )
+        }
+        SettingRow(stringResource(R.string.settings_camera)) {
+            val front = stringResource(R.string.camera_front)
+            val back = stringResource(R.string.camera_back)
+
+            SegmentedControl(
+                options = CameraLens.entries,
+                selected = settings.cameraLens,
+                label = { lens -> if (lens == CameraLens.FRONT) front else back },
+                onSelect = actions.onCameraLens,
+                modifier = Modifier.width(220.dp),
+            )
+        }
+        ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
+        if (diagnostics) {
+            ToggleRow(
+                stringResource(R.string.settings_face_frame),
+                settings.showFaceFrame,
+                actions.onFaceFrame,
+                "toggle-face-frame",
+            )
+            ToggleRow(
+                stringResource(R.string.settings_smile),
+                settings.smileRequired,
+                actions.onSmile,
+                "toggle-smile",
+            )
+            SettingRow(stringResource(R.string.settings_smile_sensitivity)) {
+                val labels =
+                    mapOf(
+                        SmileSensitivity.LOW to stringResource(R.string.smile_low),
+                        SmileSensitivity.MEDIUM to stringResource(R.string.smile_medium),
+                        SmileSensitivity.HIGH to stringResource(R.string.smile_high),
+                    )
+
+                SegmentedControl(
+                    options = SmileSensitivity.entries,
+                    selected = settings.smileSensitivity,
+                    label = { labels.getValue(it) },
+                    onSelect = actions.onSmileSensitivity,
+                    modifier = Modifier.width(260.dp),
+                )
+            }
+        }
+        if (diagnostics) {
+            SecondaryButton(
+                text = stringResource(R.string.diag_title),
+                onClick = actions.onDiagnostics,
+                modifier = Modifier.fillMaxWidth().testTag("open-diagnostics"),
+            )
+        }
+        if (enrollment) {
+            SecondaryButton(
+                text = stringResource(R.string.enr_title),
+                onClick = actions.onEnrollment,
+                modifier = Modifier.fillMaxWidth().testTag("open-enrollment"),
+            )
+        }
+        Text(
+            text = stringResource(R.string.settings_version, versionName),
+            style = PosTheme.type.label,
+            color = colors.textTertiary,
+        )
+        PrimaryButton(
+            text = stringResource(R.string.settings_done),
+            onClick = actions.onDismiss,
+            modifier = Modifier.fillMaxWidth().testTag("settings-done"),
+        )
     }
 }
 

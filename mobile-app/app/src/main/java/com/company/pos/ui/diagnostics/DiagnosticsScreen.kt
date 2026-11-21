@@ -24,6 +24,7 @@ import com.company.pos.ui.designsystem.AuroraBackground
 import com.company.pos.ui.designsystem.PrimaryButton
 import com.company.pos.ui.designsystem.SecondaryButton
 import com.company.pos.ui.theme.PosTheme
+import kotlin.math.roundToInt
 
 /** What the diagnostics screen can ask for; one object keeps its signature short. */
 data class DiagnosticsActions(
@@ -208,9 +209,14 @@ private fun timingsText(state: DiagnosticsState): String =
     } else {
         Stage.entries
             .mapNotNull { stage -> state.processor.timings[stage]?.let { stage to it } }
-            .joinToString("\n") { (stage, stats) ->
-                "%s: %.0f ms (max %.0f)".format(java.util.Locale.ROOT, stage.label, stats.averageMs, stats.maxMs)
-            }
+            .map { (stage, stats) ->
+                stringResource(
+                    R.string.diag_timing,
+                    stage.label,
+                    stats.averageMs.roundToInt(),
+                    stats.maxMs.roundToInt(),
+                )
+            }.joinToString("\n")
     }
 
 private const val UNRESOLVED_ID_CHARS = 8

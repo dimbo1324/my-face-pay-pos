@@ -1,5 +1,6 @@
 package com.company.pos.ui.payment
 
+import com.company.pos.ai.PipelineResult
 import kotlin.math.abs
 
 object FaceHintResolver {
@@ -47,5 +48,78 @@ class HintStabilizer(
         candidate = null
         count = 0
         current = null
+    }
+}
+
+/** What to tell the person in front of the camera after a frame that is not a best shot. */
+sealed interface FaceGuidance {
+    /** Where the face is in the frame, when exactly one is followed. */
+    val face: FaceTracking?
+
+    /** Nobody is in the frame. */
+    data object NoFace : FaceGuidance {
+        override val face: FaceTracking? = null
+    }
+
+    /** Someone is in the frame; [hint] says how to move, null when the face is placed well. */
+    data class Align(
+        val hint: FaceHint?,
+        override val face: FaceTracking?,
+    ) : FaceGuidance
+}
+
+/**
+ * Turns pipeline results into guidance, the same way for the checkout and the enrollment: the
+ * hint changes only after it holds for a few frames, a second person always asks for one person,
+ * and losing the face or taking a best shot starts the hint over.
+ */
+class FaceGuide(
+    private val stabilizer: HintStabilizer = HintStabilizer(),
+) {
+    /** The guidance for [result], or null for a best shot, which is not guided but sent. */
+    fun follow(
+        result: PipelineResult,
+        mirrored: Boolean,
+    ): FaceGuidance? =
+        when (result) {
+            PipelineResult.NoFaceDetected -> {
+                reset()
+                FaceGuidance.NoFace
+            }
+
+            PipelineResult.SeveralPeople -> {
+                reset()
+                FaceGuidance.Align(FaceHint.ONE_PERSON, face = null)
+            }
+
+            is PipelineResult.FaceDetected -> {
+                val face = track(result, mirrored)
+
+                FaceGuidance.Align(stabilizer.submit(FaceHintResolver.resolve(face.box, face.frame)), face)
+            }
+
+            is PipelineResult.Completed -> {
+                reset()
+                null
+            }
+        }
+
+    fun reset() {
+        stabilizer.reset()
+    }
+
+    companion object {
+        /** Where [detected] lies in its frame, as the screen draws it. */
+        fun track(
+            detected: PipelineResult.FaceDetected,
+            mirrored: Boolean,
+        ): FaceTracking {
+            val rect = detected.boundingBox.rect
+
+            return FaceTracking(
+                FaceBox(rect.left, rect.top, rect.right, rect.bottom),
+                FrameSpec(detected.frameWidth, detected.frameHeight, mirrored),
+            )
+        }
     }
 }

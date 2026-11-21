@@ -103,6 +103,7 @@
     <string name="diag_no">нет</string>
     <string name="diag_unknown">не измерено</string>
     <string name="diag_none">нет данных</string>
+    <string name="diag_timing">%1$s: %2$d мс (макс. %3$d)</string>
     <string name="diag_row_version">Версия</string>
     <string name="diag_row_gateway">Сервер</string>
     <string name="diag_row_client_cert">Идентичность терминала (сертификат)</string>

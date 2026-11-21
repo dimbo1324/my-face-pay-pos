@@ -2,6 +2,7 @@ package com.company.pos.ui.enrollment
 
 import android.graphics.RectF
 import androidx.camera.core.ImageProxy
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.company.pos.ai.PipelineResult
 import com.company.pos.ai.model.FaceBoundingBox
@@ -21,6 +22,7 @@ import io.mockk.verify
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -82,6 +84,20 @@ class EnrollmentViewModelTest {
             advanceUntilIdle()
         }
     }
+
+    @Test
+    fun `a frame that arrives after the screen is gone is still closed`() =
+        runTest(main.dispatcher) {
+            viewModel.confirmConsent()
+            viewModel.viewModelScope.cancel()
+
+            val image = frame()
+
+            viewModel.onFrame(image)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { image.close() }
+        }
 
     @Test
     fun `nothing is captured before the operator confirms the consent`() =

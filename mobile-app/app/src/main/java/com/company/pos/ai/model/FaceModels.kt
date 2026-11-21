@@ -16,9 +16,5 @@ data class FaceBoundingBox(
  */
 data class FrameQuality(
     val sharpnessScore: Float,
-    val faceAreaRatio: Float,
     val isCentered: Boolean,
-    val pitch: Float = 0f,
-    val yaw: Float = 0f,
-    val roll: Float = 0f,
 )
