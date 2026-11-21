@@ -167,13 +167,21 @@ pending ──▶ approved ──▶ void_unknown ──▶ voided   (final)
    └──▶ declined                   (final)
 ```
 
-| From           | To                                  | When                                                           |
-| -------------- | ----------------------------------- | -------------------------------------------------------------- |
-| (new)          | `pending`                           | before the processor is asked                                  |
-| `pending`      | `approved` / `declined` / `unknown` | the processor's explicit answer; otherwise `unknown`           |
-| `unknown`      | `approved` / `declined`             | a status query where the processor says so                     |
-| `approved`     | `void_unknown`                      | before a void is sent                                          |
-| `void_unknown` | `voided` / `approved`               | void confirmed / the processor refused or says the sale stands |
+| From           | To                                  | When                                                          |
+| -------------- | ----------------------------------- | ------------------------------------------------------------- |
+| (new)          | `pending`                           | before the processor is asked                                 |
+| `pending`      | `approved` / `declined` / `unknown` | the processor's explicit answer; otherwise `unknown`          |
+| `unknown`      | `approved` / `declined`             | a status query where the processor says so                    |
+| `approved`     | `void_unknown`                      | before a void is sent                                         |
+| `void_unknown` | `voided` / `approved`               | void confirmed (answer or `voided` status) / the void refused |
+
+Since 2026-11-21 `void_unknown` leaves only on an answer about the void itself: a `voided`
+status, or the processor's answer to the void (`voided` or `refused`). An `approved` status no
+longer returns it to `approved`, because that answer may describe the sale before a void still
+on its way. A void request for a payment in `void_unknown` sends the void again (the payment id
+is the processor's key, and a void can only give money back), so a lost void can still be
+finished. The database trigger allows `voided` only from `void_unknown` (migration
+`20261121100000_payments_void_through_void_unknown`).
 
 The status queries that settle `pending`, `unknown` and `void_unknown` come from three places:
 the `status` subject, a retry of the sale (same key), and the reconciler (below).
@@ -260,7 +268,7 @@ trace of the original message. So the trace exists before the message is sent.
   processor a status query and nothing else; it never sends a sale or a void, so it cannot
   charge or reverse a payment.
 - Only explicit answers. A payment leaves `pending` or `unknown` on `approved` or `declined`,
-  and leaves `void_unknown` on `voided` (to `voided`) or `approved` (back to `approved`), each
+  and leaves `void_unknown` only on `voided` (an `approved` status leaves it where it is), each
   by compare-and-set along the transitions above. `not_found`, a timeout, garbage or a
   mismatched payment id change nothing.
 - Claim and lease. A pass claims up to `BATCH_SIZE` payments that are older than `GRACE_SECS`,
@@ -281,7 +289,8 @@ trace of the original message. So the trace exists before the message is sent.
 - Schema: migration `20261109110000_payment_reconciliation` adds `reconcile_attempts`,
   `reconcile_next_at`, `reconcile_given_up_at` and the partial index `payments_reconcile_idx`;
   `20261109120000_reconciler_role_grants` lets the payment role update them; the transition
-  triggers are described under "State machine".
+  triggers are described under "State machine"; `20261121100100_payments_stuck_index` replaces
+  the unused `payments_unresolved_idx` with `payments_stuck_idx` on `updated_at`.
 - Startup validation. When `PROCESSOR_MODE` is `bank`, `GRACE_SECS * 1000` must be strictly
   greater than `RECONCILER__GATEWAY_PAYMENT_TIMEOUT_MS` plus the slowest of the bank sale, void
   and status timeouts, so that a status query never overtakes a sale still in flight; otherwise
@@ -292,9 +301,9 @@ trace of the original message. So the trace exists before the message is sent.
 - Before enabling it:
   - the processor's status channel must be authenticated (it is not agreed yet; an
     unauthenticated channel lets anyone on it settle payments);
-  - confirm with the customer that a voided sale is reported as `voided`: for `void_unknown`
-    an `approved` status answer returns the payment to `approved`, which assumes the processor
-    would have said `voided` had the void taken effect;
+  - confirm with the customer that a voided sale is reported as `voided` by a status query;
+    otherwise a payment in `void_unknown` stays there until the void is sent again or an
+    operator settles it;
   - keep `GRACE_SECS` above the gateway's payment timeout and the bank timeouts (enforced at
     start in bank mode).
 
@@ -445,8 +454,8 @@ tenant, terminal and that id (see [contracts](contracts.md)).
    prove that a sale never arrived?
 9. Void: the allowed window, reversal versus refund, partial refunds, who may void.
 10. Reconciliation: is there a daily file or report to settle unknown payments against? Does a
-    status query for a sale that was voided answer `voided`, so that the reconciler may treat an
-    `approved` answer for a payment in `void_unknown` as "the void did not happen"?
+    status query for a sale that was voided answer `voided`? (Since 2026-11-21 an `approved`
+    answer no longer settles `void_unknown`, so the adapter no longer depends on the answer.)
 11. Identifiers: merchant and terminal identifiers the bank requires with a sale.
 12. Environments: a test stand with known amounts that trigger each result; when a
     production-like stand is available.
