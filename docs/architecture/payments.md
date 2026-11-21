@@ -249,8 +249,7 @@ trace of the original message. So the trace exists before the message is sent.
   A retry of a stored sale burns one number: the draw happens before the key is looked up.
 - Not built yet: the states `reversal_pending` and `reversed`, the reversal queue, the response
   code table, the payer abstraction, the acceptor ids, the ISO 8583 codec and transport. They
-  wait for the specification, or are the next slices (`docs/__arch__/audit/output/general.md`,
-  item Г-05).
+  wait for the specification, or are the next slices (`docs/__arch__/audit.md`, item Г-05).
 
 ## Reconciler
 
