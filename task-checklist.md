@@ -22,5 +22,7 @@ not done.
 
 [+] Live check on a fresh local stand: seeded users revoked through the gateway (204, `erased`, vector removed, name gone, audit event), wrong terminal and repeat refused, mark and calibrate ran
 [-] Not checked live: a real face enrollment and the identification answering `not_found` afterwards (no face photo may be in the repository; needs a person at the terminal), the Qdrant point deletion (covered by the existing erase tests)
-[ ] Show scenario, stand manual, command catalog, ROADMAP, open questions, CHANGELOG updated; sync-agents
-[ ] `cargo xtask gate` green; merge into `main` locally (no push without the owner's word)
+[+] Show scenario, stand manual, command catalog, ROADMAP, open questions, CHANGELOG updated; sync-agents
+[+] Android: unit tests and lint green; debug app built, installed and started on the `POS-terminal` emulator (main screen rendered, no crash); guide `docs/architecture/android-studio.md`, `mobile-app/local.properties` prepared (git-ignored)
+[ ] Final `cargo xtask gate` green (the first run failed only on my hand-written `local.properties`, fixed)
+[ ] Merge into `main`, push (the owner asked for it with this task), delete every other local and remote branch
