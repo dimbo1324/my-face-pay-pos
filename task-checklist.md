@@ -6,16 +6,18 @@ is added or deleted in one place, without reworking the project. `+` done, `-` n
 
 ## Implementation
 
-[ ] Rust: one registry line per currency (code, ISO numeric code, minor-unit digits, simulator opening balance); parse, code and the list come from it
-[ ] Gateway validates the currency through the registry instead of its own list
-[ ] Simulator keeps one balance per registry currency; opening balances from the registry
-[ ] Database: a migration replaces the fixed list of codes with a format check, so the registry alone decides
-[ ] Contracts: OpenAPI and Protobuf describe the code by format and point at the registry
-[ ] Android: one enum line per currency; the conventional unit is labelled in three languages; settings fit four currencies
+[+] Rust: one registry line per currency (code, ISO numeric code, minor-unit digits, simulator opening balance); parse, code and the list come from it
+[+] Gateway validates the currency through the registry instead of its own list
+[+] Simulator keeps one balance per registry currency; opening balances from the registry
+[+] Database: a migration replaces the fixed list of codes with a format check, so the registry alone decides
+[+] Contracts: OpenAPI and Protobuf describe the code by format and point at the registry
+[+] Android: one enum line per currency; the conventional unit is labelled in three languages; settings fit four currencies
 
 ## Verification and completion
 
-[ ] Tests: registry round trip, a rouble and a conventional-unit sale through gateway, adapter and simulator
+[-] Not checked on a terminal or through the running stand: the rouble sale end to end through the real gateway (M7)
+
+[+] Tests: registry (4), gateway accepts every registry code and nothing else, simulator charges RUB and XXX from their own balances, PostgreSQL stores every registry code and rejects malformed ones, migration applies and reverts; Android list, label and currency switch
 [ ] `cargo xtask gate` green
-[ ] Docs (payments, demo stand, decision log) updated
+[+] Docs (payments, demo stand, decision log) updated
 [ ] Fast-forward merge into `main`; branch deleted
