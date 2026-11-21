@@ -88,6 +88,11 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 
 ## Android app (`mobile-app/`)
 
+Since 2026-11-21 the terminal speaks "smile to pay" in its language through the platform
+`TextToSpeech` (`VoicePrompter`, settings toggle, the beep stays as the fallback) and logs one
+`PaymentTiming` line per payment attempt plus `payment step` lines, which `cargo xtask
+demo-timing` turns into the M7 report.
+
 - Toolchain: Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM
   2026.09.00, CameraX 1.6.2, ONNX Runtime 1.31.1, compileSdk/targetSdk 37, minSdk 29,
   Java 21; ABIs arm64-v8a and armeabi-v7a (x86_64 in debug for the emulator).
@@ -178,7 +183,9 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
 - `xtask`: gate, fmt (rustfmt nightly + item spacing, ktlint, buf, dprint), lint, test
   (nextest + Gradle), deny, sync-agents, install-hooks, commit-msg, doctor, android-logs,
   device-report, db-migrate, pki (development certificates in `out/pki/`), stand (the demo
-  stand's secrets file, every certificate at once, terminal registration SQL), backup and
+  stand's secrets file, every certificate at once, terminal registration SQL), demo-timing (the
+  M7 report: smile-to-answer median and p90 from the terminal's `PaymentTiming` lines), ci-logs
+  (GitHub Actions runs, jobs and failed logs into `out/logs/ci/` through `gh`), backup and
   restore (age-encrypted PostgreSQL dump and Qdrant snapshots with a checksum manifest;
   verified restore that re-applies later erasures before the database goes online; compose
   profile `backup` for a daily schedule; see `backup-restore.md`).
@@ -363,6 +370,11 @@ questions). The threat model with every finding and its status is
   (`threat-model.md`, 7.3 and 7.4).
 
 ## Payments (stage S10)
+
+With the `simulator` feature the payment adapter also serves the bank screen: a read-only page
+of the simulated ledger (balances and the last operations, pseudonymous payer prefixes) for the
+presenter's laptop, on its own listener (`SIMULATOR__SCREEN_BIND_ADDRESS`, `127.0.0.1:8085` on
+the stand), answering loopback `Host` names only. The terminal never receives balances.
 
 Identification decides who pays; amount and currency come from the terminal.
 `services/payment-adapter` (port 8084) is built, with the contract `payments.v1`

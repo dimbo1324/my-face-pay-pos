@@ -4,6 +4,10 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `11-commands.md` lists `demo-timing` and `ci-logs`; `16-command-reference.md` gains
+  `facepay-stand apk` and `logs --save`; `14-logging.md` names `out/logs/stand/`,
+  `out/logs/ci/` and the new reports. Why: the demo kit added them. Decided by: owner (demo kit
+  and CI results in `out/`), executor (wording).
 - `11-commands.md` lists `cargo xtask stand`; `16-command-reference.md` gains the demo stand
   commands. Why: MVP step M6 added the stand script and the command. Decided by: executor,
   factual correction.

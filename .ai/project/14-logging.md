@@ -16,10 +16,12 @@ out/logs/services/<service>/<service>.<date>.jsonl   backend services (JSON line
 out/logs/tests/<crate>.jsonl                         Rust tests (one line per event)
 out/logs/android/<device>/pos-<date>.jsonl           POS app, via `cargo xtask android-logs`
 out/logs/xtask/<command>-<UTC stamp>.log             every xtask run, including the gate
+out/logs/stand/<command>-<UTC stamp>.log             every demo stand script run; compose-<stamp>.log
+out/logs/ci/<run id>/                               GitHub Actions run, jobs, annotations, failed logs
 out/logs/docker/                                     service logs when run under compose
 out/test-results/nextest/<profile>/junit.xml         Rust test results
 out/test-results/android/<task>/                     Android unit-test results
-out/reports/                                         gate summary, lint and ktlint reports
+out/reports/                                         gate summary, lint, ktlint, demo-timing, ci-latest
 ```
 
 ## What to log

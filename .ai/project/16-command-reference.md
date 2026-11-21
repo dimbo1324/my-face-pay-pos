@@ -54,10 +54,13 @@ The base compose publishes them on `127.0.0.1` only, except Prometheus and Grafa
 deploy/stand/facepay-stand up --host <address>   # secrets, certificates, models, migrations, start
 deploy/stand/facepay-stand terminal pos-1        # terminal .p12 and its registration
 deploy/stand/facepay-stand status | logs | down
+deploy/stand/facepay-stand logs --save [service] # compose logs into out/logs/stand/
+deploy/stand/facepay-stand apk --host <address>  # debug APK for the stand (developer machine)
 ```
 
 Everything runs in containers (`cargo xtask stand` inside `deploy/docker/stand-tools.Dockerfile`);
-the stand's secrets are in `out/stand/stand.env`, never in `.env`. Details:
+the stand's secrets are in `out/stand/stand.env`, never in `.env`. Every run of the script
+leaves a transcript in `out/logs/stand/`. The show itself: `docs/__arch__/demo-scenario.md`. Details:
 `docs/architecture/demo-stand.md`.
 
 ## Environment
