@@ -45,6 +45,7 @@ data class SettingsActions(
     val onSmileSensitivity: (SmileSensitivity) -> Unit = {},
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
+    val onVoice: (Boolean) -> Unit = {},
 )
 
 /** Cashier settings, opened from the amount screen. Every change applies immediately. */
@@ -127,6 +128,7 @@ private fun SettingsContent(
             )
         }
         ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
+        ToggleRow(stringResource(R.string.settings_voice), settings.voicePrompt, actions.onVoice, "toggle-voice")
         if (diagnostics) {
             ToggleRow(
                 stringResource(R.string.settings_face_frame),

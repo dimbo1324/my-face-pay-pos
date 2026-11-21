@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                     container.pendingPaymentStore,
                     container.wallClock,
                     clockMonitor = container.clockMonitor,
+                    voice = container.newVoicePrompter(),
                 )
             }
         }

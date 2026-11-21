@@ -37,6 +37,7 @@ class SharedPreferencesSettingsStore(
             .putString(KEY_LANGUAGE, current.language.tag)
             .putString(KEY_CURRENCY, current.currency.code)
             .putBoolean(KEY_SOUND, current.soundEnabled)
+            .putBoolean(KEY_VOICE, current.voicePrompt)
             .putString(KEY_CAMERA, current.cameraLens.name)
             .putBoolean(KEY_FACE_FRAME, current.showFaceFrame)
             .putBoolean(KEY_SMILE, current.smileRequired)
@@ -44,10 +45,11 @@ class SharedPreferencesSettingsStore(
             .apply()
 
         Timber.i(
-            "settings saved: language=%s currency=%s sound=%s camera=%s faceFrame=%s smile=%s/%s",
+            "settings saved: language=%s currency=%s sound=%s voice=%s camera=%s faceFrame=%s smile=%s/%s",
             current.language.tag,
             current.currency.code,
             current.soundEnabled,
+            current.voicePrompt,
             current.cameraLens,
             current.showFaceFrame,
             current.smileRequired,
@@ -62,6 +64,7 @@ class SharedPreferencesSettingsStore(
             language = AppLanguage.fromTag(preferences.getString(KEY_LANGUAGE, null)),
             currency = Currency.fromCode(preferences.getString(KEY_CURRENCY, null)),
             soundEnabled = preferences.getBoolean(KEY_SOUND, defaults.soundEnabled),
+            voicePrompt = preferences.getBoolean(KEY_VOICE, defaults.voicePrompt),
             cameraLens = CameraLens.fromName(preferences.getString(KEY_CAMERA, null)),
             showFaceFrame = preferences.getBoolean(KEY_FACE_FRAME, defaults.showFaceFrame),
             smileRequired = preferences.getBoolean(KEY_SMILE, defaults.smileRequired),
@@ -74,6 +77,7 @@ class SharedPreferencesSettingsStore(
         private const val KEY_LANGUAGE = "language"
         private const val KEY_CURRENCY = "currency"
         private const val KEY_SOUND = "sound_enabled"
+        private const val KEY_VOICE = "voice_prompt"
         private const val KEY_CAMERA = "camera_lens"
         private const val KEY_FACE_FRAME = "show_face_frame"
         private const val KEY_SMILE = "smile_required"

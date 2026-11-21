@@ -8,6 +8,7 @@ import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.data.settings.SettingsStore
+import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CustomerReference
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
@@ -19,6 +20,8 @@ import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.domain.VoidOutcome
+import com.company.pos.ui.feedback.VoicePrompt
+import com.company.pos.ui.feedback.VoicePrompter
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -204,5 +207,33 @@ class InMemoryPendingPaymentStore(
         }
 
         return true
+    }
+}
+
+/** Records what the checkout asked to say; [available] false plays a terminal without a voice. */
+class RecordingVoicePrompter(
+    var available: Boolean = true,
+) : VoicePrompter {
+    val spoken = mutableListOf<Pair<VoicePrompt, AppLanguage>>()
+    var stops = 0
+        private set
+    var released = false
+        private set
+
+    override fun speak(
+        prompt: VoicePrompt,
+        language: AppLanguage,
+    ): Boolean {
+        spoken += prompt to language
+
+        return available
+    }
+
+    override fun stop() {
+        stops++
+    }
+
+    override fun release() {
+        released = true
     }
 }

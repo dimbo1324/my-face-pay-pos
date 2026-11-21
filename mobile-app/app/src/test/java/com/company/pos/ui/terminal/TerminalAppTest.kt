@@ -239,7 +239,7 @@ class TerminalAppTest {
 
         compose.onNodeWithTag("open-settings").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
-        compose.onNodeWithTag("open-diagnostics").performClick()
+        compose.onNodeWithTag("open-diagnostics").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("diagnostics-screen"))
         compose.waitUntilExactlyOneExists(hasText("alcanzable, 7 ms"))
 
@@ -364,6 +364,7 @@ class TerminalAppTest {
         compose.onNodeWithText("Rear").performClick()
         compose.onNodeWithText("USD").performClick()
         compose.onNodeWithTag("toggle-sound").performClick()
+        compose.onNodeWithTag("toggle-voice").performClick()
         compose.onNodeWithTag("toggle-face-frame").performClick()
         compose.onNodeWithText("Version 9.9.9").assertExists()
         compose.onNodeWithTag("settings-done").performScrollTo().performClick()
@@ -374,6 +375,7 @@ class TerminalAppTest {
                 AppLanguage.ENGLISH,
                 com.company.pos.domain.Currency.USD,
                 soundEnabled = false,
+                voicePrompt = false,
                 cameraLens = CameraLens.BACK,
                 showFaceFrame = true,
             ),

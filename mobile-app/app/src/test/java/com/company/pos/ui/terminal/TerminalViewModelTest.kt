@@ -83,6 +83,7 @@ class TerminalViewModelTest {
     fun `preferences are written to the settings store`() {
         viewModel.selectLanguage(AppLanguage.RUSSIAN)
         viewModel.setSoundEnabled(false)
+        viewModel.setVoicePrompt(false)
         viewModel.selectCameraLens(CameraLens.BACK)
         viewModel.setFaceFrameVisible(true)
 
@@ -90,6 +91,7 @@ class TerminalViewModelTest {
 
         assertEquals(AppLanguage.RUSSIAN, settings.language)
         assertFalse(settings.soundEnabled)
+        assertFalse(settings.voicePrompt)
         assertEquals(CameraLens.BACK, settings.cameraLens)
         assertTrue(settings.showFaceFrame)
     }

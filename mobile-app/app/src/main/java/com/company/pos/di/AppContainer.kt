@@ -31,6 +31,8 @@ import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.ui.diagnostics.BuildFacts
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.enrollment.EnrollmentViewModel
+import com.company.pos.ui.feedback.TextToSpeechVoicePrompter
+import com.company.pos.ui.feedback.VoicePrompter
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Build-time configuration of one terminal build. */
@@ -119,6 +121,9 @@ class AppContainer(
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 
     val faceProcessor: FaceFrameProcessor by lazy { BiometricPipeline(context) }
+
+    /** A new speech prompter on the application context; its owner releases it. */
+    fun newVoicePrompter(): VoicePrompter = TextToSpeechVoicePrompter(context)
 
     /** Builds the operator enrollment model; the screen exists in debug builds only. */
     fun newEnrollment(): EnrollmentViewModel =

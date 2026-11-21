@@ -75,6 +75,10 @@ fun TerminalApp(
     var enrollmentOpen by remember { mutableStateOf(false) }
     val settings = state.settings
 
+    LaunchedEffect(payment, settings.voicePrompt, settings.language) {
+        payment.setVoicePrompt(settings.voicePrompt, settings.language)
+    }
+
     LaunchedEffect(payment) {
         payment.events.collect { event ->
             when (event) {
@@ -236,6 +240,7 @@ fun TerminalApp(
                                             settingsOpen = false
                                             enrollmentOpen = true
                                         },
+                                        onVoice = terminal::setVoicePrompt,
                                     ),
                             )
                         }

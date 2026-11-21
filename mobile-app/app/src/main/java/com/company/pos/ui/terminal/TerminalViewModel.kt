@@ -89,6 +89,10 @@ class TerminalViewModel(
         settingsStore.update { it.copy(soundEnabled = enabled) }
     }
 
+    fun setVoicePrompt(enabled: Boolean) {
+        settingsStore.update { it.copy(voicePrompt = enabled) }
+    }
+
     fun selectCameraLens(lens: CameraLens) {
         settingsStore.update { it.copy(cameraLens = lens) }
     }
