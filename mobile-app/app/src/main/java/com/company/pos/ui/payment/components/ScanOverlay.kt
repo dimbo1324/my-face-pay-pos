@@ -76,6 +76,8 @@ object ScanGeometry {
 
             is Phase.Aligning -> if (phase.hint == null) 0.72f else 0.28f
 
+            Phase.ConfirmSmile -> 0.86f
+
             Phase.Processing,
             Phase.Paying,
             Phase.Resuming,
@@ -94,6 +96,7 @@ object ScanGeometry {
             Phase.WaitingForFace -> colors.accent
             is Phase.Aligning -> if (phase.hint != null) colors.caution else colors.accent
             Phase.Processing, Phase.Paying, Phase.Resuming, Phase.Voiding -> colors.accent
+            Phase.ConfirmSmile -> colors.caution
             is Phase.Success, is Phase.Voided -> colors.success
             is Phase.Failure -> colors.danger
         }

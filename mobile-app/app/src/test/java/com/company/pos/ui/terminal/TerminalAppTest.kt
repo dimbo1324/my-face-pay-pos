@@ -140,6 +140,7 @@ class TerminalAppTest {
 
     @Test
     fun `a paid checkout returns to a cleared amount`() {
+        store.update { it.copy(smileRequired = false) }
         show()
         startCheckout()
         processor.enqueue(PipelineResult.Completed(testCapture()))
@@ -297,6 +298,33 @@ class TerminalAppTest {
     }
 
     @Test
+    fun `a debug build can turn the smile off and choose its sensitivity`() {
+        show()
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithTag("toggle-smile").performScrollTo().performClick()
+        compose.onNodeWithText("High").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        assertEquals(false, store.settings.value.smileRequired)
+        assertEquals(com.company.pos.domain.SmileSensitivity.HIGH, store.settings.value.smileSensitivity)
+    }
+
+    @Test
+    fun `an identified customer is asked to smile before the charge`() {
+        show()
+        startCheckout()
+        processor.enqueue(PipelineResult.Completed(testCapture()))
+
+        payment.onFrame(mockk<ImageProxy>(relaxed = true))
+
+        compose.waitUntilExactlyOneExists(hasText("Sonreí para pagar"), timeoutMillis = 5_000)
+
+        assertEquals(emptyList<com.company.pos.domain.SaleRequest>(), payments.sales)
+    }
+
+    @Test
     fun `the settings sheet changes preferences and closes`() {
         show()
 
@@ -310,7 +338,7 @@ class TerminalAppTest {
         compose.onNodeWithTag("toggle-sound").performClick()
         compose.onNodeWithTag("toggle-face-frame").performClick()
         compose.onNodeWithText("Version 9.9.9").assertExists()
-        compose.onNodeWithTag("settings-done").performClick()
+        compose.onNodeWithTag("settings-done").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasTestTag("settings-sheet"))
 
         assertEquals(

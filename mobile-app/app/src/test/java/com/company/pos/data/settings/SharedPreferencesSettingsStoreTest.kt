@@ -34,6 +34,8 @@ class SharedPreferencesSettingsStoreTest {
                 soundEnabled = false,
                 cameraLens = CameraLens.BACK,
                 showFaceFrame = true,
+                smileRequired = false,
+                smileSensitivity = com.company.pos.domain.SmileSensitivity.LOW,
             )
 
         store.update { changed }

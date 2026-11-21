@@ -12,6 +12,8 @@
     <string name="phase_waiting_subtitle">Ubicá tu rostro dentro del óvalo</string>
     <string name="phase_aligned_title">¡Perfecto! Quedate quieto</string>
     <string name="phase_aligned_subtitle">Estamos capturando tu rostro</string>
+    <string name="phase_smile_title">Sonreí para pagar</string>
+    <string name="phase_smile_subtitle">El pago se confirma con tu sonrisa</string>
     <string name="hint_closer">Acercate un poco</string>
     <string name="hint_back">Alejate un poco</string>
     <string name="hint_center">Centrá tu rostro</string>
@@ -36,6 +38,11 @@
     <string name="camera_front">Frontal</string>
     <string name="camera_back">Trasera</string>
     <string name="settings_face_frame">Marco de diagnóstico del rostro</string>
+    <string name="settings_smile">Confirmar el pago con una sonrisa</string>
+    <string name="settings_smile_sensitivity">Sensibilidad a la sonrisa</string>
+    <string name="smile_low">Baja</string>
+    <string name="smile_medium">Media</string>
+    <string name="smile_high">Alta</string>
     <string name="settings_version">Versión %1$s</string>
     <string name="settings_done">Listo</string>
     <string name="demo_badge">Demo</string>
@@ -57,6 +64,8 @@
     <string name="fail_replayed_subtitle">Probá de nuevo o pagá de otra forma</string>
     <string name="fail_clock_title">El reloj del terminal es incorrecto</string>
     <string name="fail_clock_subtitle">Corregí la fecha y la hora del terminal y probá de nuevo</string>
+    <string name="fail_smile_title">No vimos la sonrisa</string>
+    <string name="fail_smile_subtitle">No se cobró nada. Probá de nuevo o pagá de otra forma</string>
     <string name="fail_unavailable_title">Servicio no disponible</string>
     <string name="fail_unavailable_subtitle">No pudimos contactar al servidor. Pagá de otra forma</string>
     <string name="action_pay_another_way">Pagar de otra forma</string>

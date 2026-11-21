@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CenterFocusWeak
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +69,10 @@ data class ScanStatus(
 
                 Phase.Processing -> {
                     ScanStatus(R.string.phase_processing_title, R.string.phase_processing_subtitle, Tone.ACTIVE)
+                }
+
+                Phase.ConfirmSmile -> {
+                    ScanStatus(R.string.phase_smile_title, R.string.phase_smile_subtitle, Tone.GUIDE)
                 }
 
                 Phase.Paying -> {
@@ -152,6 +157,10 @@ private fun Phase.icon(): ImageVector? =
 
         Phase.Processing, Phase.Paying, Phase.Resuming, Phase.Voiding -> {
             null
+        }
+
+        Phase.ConfirmSmile -> {
+            Icons.Rounded.SentimentSatisfied
         }
 
         else -> {

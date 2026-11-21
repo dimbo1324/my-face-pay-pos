@@ -57,6 +57,12 @@ interface FaceFrameProcessor {
 
     suspend fun processFrame(imageProxy: ImageProxy): PipelineResult
 
+    /**
+     * Finds the customer's face and its landmarks without collecting a best shot: what the
+     * smile confirmation needs. A stand-in may answer like [processFrame].
+     */
+    suspend fun trackFace(imageProxy: ImageProxy): PipelineResult = processFrame(imageProxy)
+
     /** What the processor knows about its own state; nothing for a stand-in. */
     fun diagnostics(): ProcessorDiagnostics = ProcessorDiagnostics.NONE
 
@@ -89,7 +95,15 @@ class BiometricPipeline(
     /**
      * Processes an incoming camera frame asynchronously off the main UI thread.
      */
-    override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult =
+    override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult = analyse(imageProxy, collect = true)
+
+    override suspend fun trackFace(imageProxy: ImageProxy): PipelineResult = analyse(imageProxy, collect = false)
+
+    /** Detects and chooses the customer's face; with [collect] it also feeds the best shot. */
+    private suspend fun analyse(
+        imageProxy: ImageProxy,
+        collect: Boolean,
+    ): PipelineResult =
         withContext(Dispatchers.Default) {
             val bitmap =
                 timings.measure(Stage.CONVERT) { ImageUtils.imageProxyToBitmap(imageProxy, buffers) }
@@ -125,6 +139,12 @@ class BiometricPipeline(
                 }
             val frameWidth = bitmap.width
             val frameHeight = bitmap.height
+
+            if (!collect) {
+                bitmap.recycle()
+
+                return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+            }
 
             val bestShot =
                 timings.measure(Stage.BEST_SHOT) {

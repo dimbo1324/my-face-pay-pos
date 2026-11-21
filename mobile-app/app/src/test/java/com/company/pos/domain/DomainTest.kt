@@ -32,6 +32,31 @@ class ContextViewTest {
     }
 }
 
+class SmileCheckTest {
+    @Test
+    fun `only a debug build may turn the smile off, the sensitivity applies everywhere`() {
+        val off = TerminalSettings(smileRequired = false, smileSensitivity = SmileSensitivity.HIGH)
+
+        assertEquals(
+            SmileCheck(required = false, sensitivity = SmileSensitivity.HIGH),
+            off.smileCheck(debugBuild = true),
+        )
+        assertEquals(
+            SmileCheck(required = true, sensitivity = SmileSensitivity.HIGH),
+            off.smileCheck(debugBuild = false),
+        )
+        assertEquals(SmileCheck(), SmileCheck.RELEASE)
+    }
+
+    @Test
+    fun `an unknown sensitivity name falls back to the default`() {
+        assertEquals(SmileSensitivity.MEDIUM, SmileSensitivity.fromName(null))
+        assertEquals(SmileSensitivity.MEDIUM, SmileSensitivity.fromName("LOUD"))
+        assertEquals(SmileSensitivity.LOW, SmileSensitivity.fromName("LOW"))
+        assertTrue(SmileSensitivity.LOW.widening > SmileSensitivity.HIGH.widening)
+    }
+}
+
 class CurrencyTest {
     @Test
     fun `peso is the default and uses the Uruguayan symbol`() {

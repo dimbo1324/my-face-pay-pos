@@ -85,6 +85,16 @@ class ScriptedFrameProcessor(
         return last
     }
 
+    /** Frames read for the smile confirmation, without a best shot. */
+    var tracked = 0
+        private set
+
+    override suspend fun trackFace(imageProxy: ImageProxy): PipelineResult {
+        tracked++
+
+        return processFrame(imageProxy)
+    }
+
     override fun release() {
         released = true
     }

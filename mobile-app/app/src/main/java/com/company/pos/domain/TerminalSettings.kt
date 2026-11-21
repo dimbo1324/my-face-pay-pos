@@ -19,6 +19,41 @@ enum class CameraLens {
     }
 }
 
+/**
+ * How broad a smile confirms a payment: the share by which the mouth must widen against the
+ * neutral face. Uncalibrated until measured on the terminal (stage S8).
+ */
+enum class SmileSensitivity(
+    val widening: Float,
+) {
+    /** Needs a broad smile. */
+    LOW(0.20f),
+    MEDIUM(0.14f),
+
+    /** A light smile is enough. */
+    HIGH(0.09f),
+    ;
+
+    companion object {
+        val DEFAULT: SmileSensitivity = MEDIUM
+
+        fun fromName(name: String?): SmileSensitivity = entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
+/**
+ * Whether a payment waits for the customer's smile, and how broad it must be (decision D-31).
+ * Only a debug build may turn it off; [RELEASE] is what every release build uses.
+ */
+data class SmileCheck(
+    val required: Boolean = true,
+    val sensitivity: SmileSensitivity = SmileSensitivity.DEFAULT,
+) {
+    companion object {
+        val RELEASE = SmileCheck()
+    }
+}
+
 /** Cashier-controlled terminal preferences, persisted across restarts. */
 @Immutable
 data class TerminalSettings(
@@ -27,4 +62,10 @@ data class TerminalSettings(
     val soundEnabled: Boolean = true,
     val cameraLens: CameraLens = CameraLens.DEFAULT,
     val showFaceFrame: Boolean = false,
-)
+    val smileRequired: Boolean = true,
+    val smileSensitivity: SmileSensitivity = SmileSensitivity.DEFAULT,
+) {
+    /** The smile rule this build applies: a release build ignores the debug-only switch. */
+    fun smileCheck(debugBuild: Boolean): SmileCheck =
+        if (debugBuild) SmileCheck(smileRequired, smileSensitivity) else SmileCheck(sensitivity = smileSensitivity)
+}

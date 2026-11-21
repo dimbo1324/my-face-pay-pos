@@ -51,6 +51,9 @@ enum class FailureReason {
 
     /** The terminal clock is off by more than the gateway accepts; every request would be refused. */
     CLOCK_WRONG,
+
+    /** The customer was identified but did not smile in time; nothing was charged. */
+    SMILE_MISSING,
     ;
 
     /**
@@ -81,7 +84,7 @@ data class PaymentUiState(
             get() = this is Paying || this is Resuming || this is Voiding || this is Success
 
         val acceptsFrames: Boolean
-            get() = this is WaitingForFace || this is Aligning
+            get() = this is WaitingForFace || this is Aligning || this is ConfirmSmile
 
         data object WaitingForFace : Phase
 
@@ -90,6 +93,9 @@ data class PaymentUiState(
         ) : Phase
 
         data object Processing : Phase
+
+        /** The customer is identified; the payment waits for the smile that confirms it. */
+        data object ConfirmSmile : Phase
 
         data object Paying : Phase
 

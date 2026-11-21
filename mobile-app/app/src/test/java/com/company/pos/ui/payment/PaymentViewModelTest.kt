@@ -20,6 +20,8 @@ import com.company.pos.domain.PaymentId
 import com.company.pos.domain.RefusalReason
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
+import com.company.pos.domain.SmileCheck
+import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.VoidOutcome
 import com.company.pos.testing.FixedWallClock
 import com.company.pos.testing.InMemoryPendingPaymentStore
@@ -66,6 +68,99 @@ class PaymentViewModelTest {
 
     private fun frame(): ImageProxy = mockk(relaxed = true)
 
+    private val withoutSmile = SmileCheck(required = false)
+
+    private val withSmile = SmileCheck(required = true, sensitivity = SmileSensitivity.MEDIUM)
+
+    /** A face whose eyes are 60 pixels apart and whose mouth is [mouth] pixels wide. */
+    private fun mouth(mouth: Float) =
+        PipelineResult.FaceDetected(
+            FaceBoundingBox(
+                RectF(200f, 100f, 440f, 400f),
+                0.9f,
+                floatArrayOf(300f, 200f, 360f, 200f, 330f, 240f, 330f - mouth / 2, 280f, 330f + mouth / 2, 280f),
+            ),
+            640,
+            480,
+        )
+
+    private fun kotlinx.coroutines.test.TestScope.feed(vararg results: PipelineResult) {
+        for (result in results) {
+            processor.enqueue(result)
+            viewModel.onFrame(frame())
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `an identified customer is charged only after a neutral face turns into a smile`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            feed(completed())
+
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+            assertEquals(emptyList<SaleRequest>(), payments.sales)
+
+            feed(mouth(50f), mouth(50f), mouth(50f), mouth(62f))
+
+            assertEquals(emptyList<SaleRequest>(), payments.sales)
+
+            feed(mouth(62f))
+
+            assertEquals(1, payments.sales.size)
+            assertTrue(viewModel.state.value.phase is Phase.Success)
+            assertEquals(5, processor.tracked)
+        }
+
+    @Test
+    fun `no smile in time ends the attempt without a charge`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            feed(completed(), mouth(50f), mouth(50f), mouth(50f))
+            advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
+
+            assertEquals(Phase.Failure(FailureReason.SMILE_MISSING), viewModel.state.value.phase)
+            assertEquals(emptyList<SaleRequest>(), payments.sales)
+        }
+
+    @Test
+    fun `a lost face or a second person starts the smile over`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            feed(completed(), mouth(50f), mouth(50f), mouth(50f), mouth(62f), PipelineResult.NoFaceDetected, mouth(62f))
+            feed(PipelineResult.SeveralPeople, mouth(62f), mouth(62f))
+
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+            assertEquals(emptyList<SaleRequest>(), payments.sales)
+        }
+
+    @Test
+    fun `a smile after the checkout was cancelled charges nothing`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            feed(completed(), mouth(50f), mouth(50f), mouth(50f))
+            viewModel.cancel()
+            feed(mouth(62f), mouth(62f))
+            advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
+
+            assertEquals(emptyList<SaleRequest>(), payments.sales)
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+        }
+
+    @Test
+    fun `a retry after a missing smile identifies again and asks for a new smile`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            feed(completed())
+            advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
+            viewModel.retry()
+            feed(completed())
+
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+            assertEquals(2, repository.requests.size)
+            assertEquals(emptyList<SaleRequest>(), payments.sales)
+        }
+
     private fun face(
         left: Float = 200f,
         right: Float = 440f,
@@ -91,7 +186,7 @@ class PaymentViewModelTest {
                 }
             val model = PaymentViewModel(processor, observing, payments, pendingStore, clock, timing) { "tx-${++ids}" }
 
-            model.begin(amount, mirrored = false)
+            model.begin(amount, mirrored = false, smile = withoutSmile)
             processor.enqueue(completed())
             model.onFrame(image)
             advanceUntilIdle()
@@ -114,7 +209,7 @@ class PaymentViewModelTest {
 
     @Test
     fun `begin resets the state and starts a pipeline transaction`() {
-        viewModel.begin(amount, mirrored = false)
+        viewModel.begin(amount, mirrored = false, smile = withoutSmile)
 
         assertEquals(amount, viewModel.state.value.amount)
         assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
@@ -124,7 +219,7 @@ class PaymentViewModelTest {
     @Test
     fun `a centred face is tracked without a hint once stable`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(face(), face(), face())
 
             repeat(3) {
@@ -141,7 +236,7 @@ class PaymentViewModelTest {
     @Test
     fun `a small face asks the customer to come closer after three frames`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(face(300f, 360f), face(300f, 360f), face(300f, 360f))
 
             repeat(3) {
@@ -155,7 +250,7 @@ class PaymentViewModelTest {
     @Test
     fun `losing the face returns to waiting`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(face(), PipelineResult.NoFaceDetected)
 
             repeat(2) {
@@ -175,7 +270,7 @@ class PaymentViewModelTest {
         runTest(main.dispatcher) {
             val checkout = checkoutWith(StaticClockMonitor().apply { next = ClockStatus.Skewed(300) })
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             advanceUntilIdle()
             checkout.onFrame(frame())
@@ -191,7 +286,7 @@ class PaymentViewModelTest {
             val monitor = StaticClockMonitor(ClockStatus.Skewed(300)).apply { next = ClockStatus.InSync(0) }
             val checkout = checkoutWith(monitor)
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             checkout.onFrame(frame())
 
@@ -209,7 +304,7 @@ class PaymentViewModelTest {
         runTest(main.dispatcher) {
             val checkout = checkoutWith(StaticClockMonitor(ClockStatus.Unknown))
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             checkout.onFrame(frame())
             advanceUntilIdle()
@@ -224,7 +319,7 @@ class PaymentViewModelTest {
             val checkout = checkoutWith(monitor)
 
             repository.outcome = IdentificationOutcome.Refused(RefusalReason.REPLAYED)
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             monitor.next = ClockStatus.Skewed(400)
             processor.enqueue(completed())
             checkout.onFrame(frame())
@@ -239,7 +334,7 @@ class PaymentViewModelTest {
             val checkout = checkoutWith(StaticClockMonitor().apply { next = ClockStatus.InSync(2) })
 
             repository.outcome = IdentificationOutcome.Refused(RefusalReason.REPLAYED)
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             checkout.onFrame(frame())
             advanceUntilIdle()
@@ -250,7 +345,7 @@ class PaymentViewModelTest {
     @Test
     fun `several people in the frame ask for one person and send nothing`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(PipelineResult.SeveralPeople)
 
             viewModel.onFrame(frame())
@@ -264,7 +359,7 @@ class PaymentViewModelTest {
     @Test
     fun `a face alone again after several people goes back to guiding the customer`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(PipelineResult.SeveralPeople, face())
 
             repeat(2) {
@@ -279,7 +374,7 @@ class PaymentViewModelTest {
     @Test
     fun `a completed best shot is identified under the transaction id`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             viewModel.onFrame(frame())
@@ -291,7 +386,7 @@ class PaymentViewModelTest {
     @Test
     fun `approval shows success then closes as paid`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             viewModel.events.test {
@@ -311,7 +406,7 @@ class PaymentViewModelTest {
     fun `a not found answer shows a failure that times out as unpaid`() =
         runTest(main.dispatcher) {
             repository.outcome = IdentificationOutcome.NotFound
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             viewModel.events.test {
@@ -330,7 +425,7 @@ class PaymentViewModelTest {
     fun `a server liveness refusal is reported as a liveness failure`() =
         runTest(main.dispatcher) {
             repository.outcome = IdentificationOutcome.Refused(RefusalReason.LIVENESS)
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             viewModel.onFrame(frame())
@@ -342,7 +437,7 @@ class PaymentViewModelTest {
     @Test
     fun `a crashing pipeline fails closed and still closes the frame`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.failure = IllegalStateException("model missing")
             val image = frame()
 
@@ -357,7 +452,7 @@ class PaymentViewModelTest {
     fun `frames are dropped while a decision is on screen`() =
         runTest(main.dispatcher) {
             repository.outcome = IdentificationOutcome.Ambiguous
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             viewModel.onFrame(frame())
             runCurrent()
@@ -375,7 +470,7 @@ class PaymentViewModelTest {
     fun `retry starts a fresh attempt for the same amount`() =
         runTest(main.dispatcher) {
             repository.outcome = IdentificationOutcome.Ambiguous
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             viewModel.onFrame(frame())
             runCurrent()
@@ -401,7 +496,7 @@ class PaymentViewModelTest {
     @Test
     fun `cancel closes the checkout as unpaid`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
 
             viewModel.events.test {
                 viewModel.cancel()
@@ -414,7 +509,7 @@ class PaymentViewModelTest {
     fun `transport failures map to unavailable`() =
         runTest(main.dispatcher) {
             repository.outcome = IdentificationOutcome.Refused(RefusalReason.UNAVAILABLE)
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             viewModel.onFrame(frame())
@@ -437,7 +532,7 @@ class PaymentViewModelTest {
     @Test
     fun `after closing, frames are dropped and late results are ignored`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             viewModel.cancel()
 
@@ -474,7 +569,7 @@ class PaymentViewModelTest {
             val checkout = PaymentViewModel(processor, gated, payments, pendingStore, clock, timing) { "tx-${++ids}" }
             val other = Money(9_900, Currency.UYU)
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             checkout.onFrame(frame())
             runCurrent()
@@ -482,7 +577,7 @@ class PaymentViewModelTest {
             assertEquals(Phase.Processing, checkout.state.value.phase)
 
             checkout.cancel()
-            checkout.begin(other, mirrored = true)
+            checkout.begin(other, mirrored = true, smile = withoutSmile)
 
             assertEquals(Phase.WaitingForFace, checkout.state.value.phase)
 
@@ -510,12 +605,12 @@ class PaymentViewModelTest {
             val gated = GatedIdentification(uninterruptible = true)
             val checkout = PaymentViewModel(processor, gated, payments, pendingStore, clock, timing) { "tx-${++ids}" }
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
             checkout.onFrame(frame())
             runCurrent()
             checkout.cancel()
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(face())
 
             gated.answer.complete(RecordingRepository.approved())
@@ -539,7 +634,7 @@ class PaymentViewModelTest {
                 }
             val checkout = PaymentViewModel(processor, slow, payments, pendingStore, clock, timing) { "tx" }
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             checkout.events.test {
@@ -563,7 +658,7 @@ class PaymentViewModelTest {
     @Test
     fun `the cashier can skip the success countdown`() =
         runTest(main.dispatcher) {
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             viewModel.events.test {
@@ -584,7 +679,7 @@ class PaymentViewModelTest {
     private val paymentId = requireNotNull(PaymentId.parseOrNull(RecordingPayments.PAYMENT_ID))
 
     private fun startCheckout(model: PaymentViewModel = viewModel) {
-        model.begin(amount, mirrored = true)
+        model.begin(amount, mirrored = true, smile = withoutSmile)
         processor.enqueue(completed())
         model.onFrame(frame())
     }
@@ -721,7 +816,7 @@ class PaymentViewModelTest {
                 val late = frame()
 
                 checkout.onFrame(late)
-                checkout.begin(amount, mirrored = false)
+                checkout.begin(amount, mirrored = false, smile = withoutSmile)
                 checkout.retry()
                 checkout.cancel()
                 checkout.payAnotherWay()
@@ -754,7 +849,7 @@ class PaymentViewModelTest {
                 viewModel.cancel()
                 viewModel.payAnotherWay()
                 viewModel.retry()
-                viewModel.begin(amount, mirrored = false)
+                viewModel.begin(amount, mirrored = false, smile = withoutSmile)
 
                 assertEquals(approvedPhase, viewModel.state.value.phase)
                 assertEquals(1, processor.transactions)
@@ -824,7 +919,7 @@ class PaymentViewModelTest {
                 checkout.payAnotherWay()
                 checkout.retry()
                 checkout.completeSale()
-                checkout.begin(amount, mirrored = false)
+                checkout.begin(amount, mirrored = false, smile = withoutSmile)
                 advanceTimeBy(timing.successHoldMs * 10)
                 runCurrent()
 
@@ -923,7 +1018,7 @@ class PaymentViewModelTest {
             startCheckout()
             runCurrent()
             viewModel.completeSale()
-            viewModel.begin(amount, mirrored = true)
+            viewModel.begin(amount, mirrored = true, smile = withoutSmile)
             viewModel.voidPayment()
             runCurrent()
 
@@ -944,7 +1039,7 @@ class PaymentViewModelTest {
                 }
             val checkout = PaymentViewModel(processor, slow, payments, pendingStore, clock, timing) { "tx" }
 
-            checkout.begin(amount, mirrored = true)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
 
             checkout.events.test {

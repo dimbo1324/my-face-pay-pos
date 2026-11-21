@@ -24,6 +24,7 @@ import com.company.pos.R
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
+import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.ui.designsystem.PrimaryButton
 import com.company.pos.ui.designsystem.SecondaryButton
@@ -38,6 +39,8 @@ data class SettingsActions(
     val onCameraLens: (CameraLens) -> Unit,
     val onFaceFrame: (Boolean) -> Unit,
     val onDismiss: () -> Unit,
+    val onSmile: (Boolean) -> Unit = {},
+    val onSmileSensitivity: (SmileSensitivity) -> Unit = {},
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
 )
@@ -111,6 +114,28 @@ fun SettingsSheet(
                     actions.onFaceFrame,
                     "toggle-face-frame",
                 )
+                ToggleRow(
+                    stringResource(R.string.settings_smile),
+                    settings.smileRequired,
+                    actions.onSmile,
+                    "toggle-smile",
+                )
+                SettingRow(stringResource(R.string.settings_smile_sensitivity)) {
+                    val labels =
+                        mapOf(
+                            SmileSensitivity.LOW to stringResource(R.string.smile_low),
+                            SmileSensitivity.MEDIUM to stringResource(R.string.smile_medium),
+                            SmileSensitivity.HIGH to stringResource(R.string.smile_high),
+                        )
+
+                    SegmentedControl(
+                        options = SmileSensitivity.entries,
+                        selected = settings.smileSensitivity,
+                        label = { labels.getValue(it) },
+                        onSelect = actions.onSmileSensitivity,
+                        modifier = Modifier.width(260.dp),
+                    )
+                }
             }
             if (diagnostics) {
                 SecondaryButton(

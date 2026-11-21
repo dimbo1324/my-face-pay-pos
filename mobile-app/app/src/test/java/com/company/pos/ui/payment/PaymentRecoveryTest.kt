@@ -68,7 +68,13 @@ class PaymentRecoveryTest {
     private fun frame(): ImageProxy = mockk(relaxed = true)
 
     private fun PaymentViewModel.startSale() {
-        begin(amount, mirrored = true)
+        begin(
+            amount,
+            mirrored = true,
+            smile =
+                com.company.pos.domain
+                    .SmileCheck(required = false),
+        )
         processor.enqueue(PipelineResult.Completed(testCapture()))
         onFrame(frame())
     }

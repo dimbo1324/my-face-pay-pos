@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
+import com.company.pos.ai.smile.SmileDetector
+import com.company.pos.ai.smile.SmileProgress
 import com.company.pos.data.network.ClockMonitor
 import com.company.pos.data.network.ClockStatus
 import com.company.pos.data.network.StaticClockMonitor
@@ -21,6 +23,7 @@ import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.RefusalReason
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
+import com.company.pos.domain.SmileCheck
 import com.company.pos.domain.VoidOutcome
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import java.util.UUID
@@ -48,6 +51,16 @@ import timber.log.Timber
 data class PaymentTiming(
     val successHoldMs: Long = 15_000L,
     val failureTimeoutMs: Long = 20_000L,
+    /** How long an identified customer has to smile; well inside the gateway's 120 s decision window. */
+    val smileTimeoutMs: Long = 15_000L,
+)
+
+/** An identified customer whose payment waits for a smile, with what the charge will need. */
+private class SmileWait(
+    val customer: CustomerReference,
+    val amount: Money?,
+    val identificationId: String,
+    val detector: SmileDetector,
 )
 
 /**
@@ -79,6 +92,9 @@ class PaymentViewModel(
     private var approvedPayment: PaymentId? = null
     private var voidRequestId: String? = null
     private var identificationLookup: Deferred<IdentificationOutcome>? = null
+    private var smile: SmileCheck = SmileCheck.RELEASE
+    private var smileWait: SmileWait? = null
+    private var smileDeadline: Job? = null
 
     /** False while the clock is known to be wrong and not yet re-measured: no face is sent. */
     @Volatile
@@ -98,8 +114,10 @@ class PaymentViewModel(
     fun begin(
         amount: Money,
         mirrored: Boolean,
+        smile: SmileCheck = SmileCheck.RELEASE,
     ) {
         this.mirrored = mirrored
+        this.smile = smile
 
         if (active) {
             Timber.i("checkout already running, begin ignored: request=%s", transactionId)
@@ -229,9 +247,10 @@ class PaymentViewModel(
             try {
                 // The camera buffer goes back as soon as the frame is read, not after the network
                 // calls a completed capture leads to: those take hundreds of milliseconds.
+                val tracking = mutableState.value.phase == Phase.ConfirmSmile
                 val result =
                     try {
-                        processor.processFrame(image)
+                        if (tracking) processor.trackFace(image) else processor.processFrame(image)
                     } finally {
                         image.close()
                     }
@@ -256,6 +275,12 @@ class PaymentViewModel(
         mine: Int,
     ) {
         if (mine != attempt || !active || !mutableState.value.phase.acceptsFrames) {
+            return
+        }
+
+        if (mutableState.value.phase == Phase.ConfirmSmile) {
+            watchSmile(result)
+
             return
         }
 
@@ -310,12 +335,77 @@ class PaymentViewModel(
             return
         }
 
-        if (outcome is IdentificationOutcome.Matched) {
+        if (outcome is IdentificationOutcome.Matched && smile.required) {
+            awaitSmile(outcome.customer, amount, identificationId, mine)
+        } else if (outcome is IdentificationOutcome.Matched) {
             charge(outcome.customer, amount, identificationId)
         } else if (outcome is IdentificationOutcome.Refused && outcome.reason == RefusalReason.REPLAYED) {
             showResult(replayedPhase(outcome, mine))
         } else {
             showResult(PaymentOutcome.toPhase(outcome))
+        }
+    }
+
+    /**
+     * Asks the identified customer to smile. Nothing is charged until the smile is confirmed; no
+     * smile within [PaymentTiming.smileTimeoutMs] ends the attempt without a charge.
+     */
+    private fun awaitSmile(
+        customer: CustomerReference,
+        amount: Money?,
+        identificationId: String,
+        mine: Int,
+    ) {
+        smileWait = SmileWait(customer, amount, identificationId, SmileDetector(smile.sensitivity.widening))
+        mutableState.update { it.copy(phase = Phase.ConfirmSmile, face = null) }
+        Timber.i("identified, waiting for the smile: request=%s sensitivity=%s", identificationId, smile.sensitivity)
+        smileDeadline?.cancel()
+        smileDeadline =
+            viewModelScope.launch {
+                delay(timing.smileTimeoutMs)
+
+                if (mine == attempt && smileWait != null) {
+                    smileWait = null
+                    Timber.i("no smile in time, nothing charged: request=%s", identificationId)
+                    showResult(Phase.Failure(FailureReason.SMILE_MISSING))
+                }
+            }
+    }
+
+    /**
+     * Follows the face while the smile is awaited. A lost face or a second person starts the
+     * measurement over, so the smile that pays comes from the face that was just watched.
+     */
+    private suspend fun watchSmile(result: PipelineResult) {
+        val wait = smileWait ?: return
+
+        when (result) {
+            is PipelineResult.FaceDetected -> {
+                val rect = result.boundingBox.rect
+                val tracking =
+                    FaceTracking(
+                        FaceBox(rect.left, rect.top, rect.right, rect.bottom),
+                        FrameSpec(result.frameWidth, result.frameHeight, mirrored),
+                    )
+
+                mutableState.update { it.copy(face = tracking) }
+
+                if (wait.detector.offer(result.boundingBox.landmarks) == SmileProgress.CONFIRMED) {
+                    smileWait = null
+                    smileDeadline?.cancel()
+                    Timber.i("smile confirmed: request=%s", wait.identificationId)
+                    charge(wait.customer, wait.amount, wait.identificationId)
+                }
+            }
+
+            PipelineResult.NoFaceDetected, PipelineResult.SeveralPeople -> {
+                wait.detector.reset()
+                mutableState.update { it.copy(face = null) }
+            }
+
+            is PipelineResult.Completed -> {
+                Unit
+            }
         }
     }
 
@@ -496,6 +586,9 @@ class PaymentViewModel(
         attempt += 1
         identificationLookup?.cancel()
         identificationLookup = null
+        smileDeadline?.cancel()
+        smileDeadline = null
+        smileWait = null
     }
 
     private fun resetForAttempt(identificationRequestId: String) {

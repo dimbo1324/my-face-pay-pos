@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
+import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.TerminalSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,15 +39,19 @@ class SharedPreferencesSettingsStore(
             .putBoolean(KEY_SOUND, current.soundEnabled)
             .putString(KEY_CAMERA, current.cameraLens.name)
             .putBoolean(KEY_FACE_FRAME, current.showFaceFrame)
+            .putBoolean(KEY_SMILE, current.smileRequired)
+            .putString(KEY_SMILE_SENSITIVITY, current.smileSensitivity.name)
             .apply()
 
         Timber.i(
-            "settings saved: language=%s currency=%s sound=%s camera=%s faceFrame=%s",
+            "settings saved: language=%s currency=%s sound=%s camera=%s faceFrame=%s smile=%s/%s",
             current.language.tag,
             current.currency.code,
             current.soundEnabled,
             current.cameraLens,
             current.showFaceFrame,
+            current.smileRequired,
+            current.smileSensitivity,
         )
     }
 
@@ -59,6 +64,8 @@ class SharedPreferencesSettingsStore(
             soundEnabled = preferences.getBoolean(KEY_SOUND, defaults.soundEnabled),
             cameraLens = CameraLens.fromName(preferences.getString(KEY_CAMERA, null)),
             showFaceFrame = preferences.getBoolean(KEY_FACE_FRAME, defaults.showFaceFrame),
+            smileRequired = preferences.getBoolean(KEY_SMILE, defaults.smileRequired),
+            smileSensitivity = SmileSensitivity.fromName(preferences.getString(KEY_SMILE_SENSITIVITY, null)),
         )
     }
 
@@ -69,5 +76,7 @@ class SharedPreferencesSettingsStore(
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_CAMERA = "camera_lens"
         private const val KEY_FACE_FRAME = "show_face_frame"
+        private const val KEY_SMILE = "smile_required"
+        private const val KEY_SMILE_SENSITIVITY = "smile_sensitivity"
     }
 }

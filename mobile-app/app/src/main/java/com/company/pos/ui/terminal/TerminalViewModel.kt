@@ -13,6 +13,7 @@ import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
 import com.company.pos.domain.PendingPayment
+import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.domain.TerminalSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +95,14 @@ class TerminalViewModel(
 
     fun setFaceFrameVisible(visible: Boolean) {
         settingsStore.update { it.copy(showFaceFrame = visible) }
+    }
+
+    fun setSmileRequired(required: Boolean) {
+        settingsStore.update { it.copy(smileRequired = required) }
+    }
+
+    fun selectSmileSensitivity(sensitivity: SmileSensitivity) {
+        settingsStore.update { it.copy(smileSensitivity = sensitivity) }
     }
 
     /**

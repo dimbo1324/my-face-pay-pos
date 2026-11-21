@@ -115,7 +115,7 @@ fun TerminalApp(
                                         val mirrored = settings.cameraLens.mirrorsPreview
 
                                         if (unresolved == null) {
-                                            payment.begin(screen.amount, mirrored)
+                                            payment.begin(screen.amount, mirrored, settings.smileCheck(build.demo))
                                         } else {
                                             payment.resume(unresolved, mirrored)
                                         }
@@ -221,6 +221,8 @@ fun TerminalApp(
                                         onCameraLens = terminal::selectCameraLens,
                                         onFaceFrame = terminal::setFaceFrameVisible,
                                         onDismiss = { settingsOpen = false },
+                                        onSmile = terminal::setSmileRequired,
+                                        onSmileSensitivity = terminal::selectSmileSensitivity,
                                         onDiagnostics = {
                                             settingsOpen = false
                                             diagnosticsOpen = true
