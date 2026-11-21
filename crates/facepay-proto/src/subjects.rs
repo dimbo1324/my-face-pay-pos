@@ -2,19 +2,10 @@
 //! so a breaking change moves to a new version segment instead of changing a payload in
 //! place.
 
-/// A NATS subject and how it is used.
+/// A NATS subject of the contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Subject {
     name: &'static str,
-    kind: SubjectKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SubjectKind {
-    /// Request-reply: the caller waits for one answer.
-    RequestReply,
-    /// Fire and forget into a JetStream stream.
-    Event,
 }
 
 /// A JetStream stream with its retention in days.
@@ -26,25 +17,27 @@ pub struct JetStreamStream {
 }
 
 impl Subject {
-    pub const EXTRACT: Self = Self::request("facepay.biometrics.v1.extract");
+    pub const EXTRACT: Self = Self::named("facepay.biometrics.v1.extract");
 
-    pub const EXTRACT_PHOTO: Self = Self::request("facepay.biometrics.v1.extract_photo");
+    pub const EXTRACT_PHOTO: Self = Self::named("facepay.biometrics.v1.extract_photo");
 
-    pub const IDENTIFY: Self = Self::request("facepay.identity.v1.identify");
+    pub const IDENTIFY: Self = Self::named("facepay.identity.v1.identify");
 
-    pub const ENROLL: Self = Self::request("facepay.identity.v1.enroll");
+    pub const ENROLL: Self = Self::named("facepay.identity.v1.enroll");
 
-    pub const REVOKE: Self = Self::request("facepay.identity.v1.revoke");
+    pub const REVOKE: Self = Self::named("facepay.identity.v1.revoke");
 
-    pub const ERASE: Self = Self::request("facepay.identity.v1.erase");
+    pub const ERASE: Self = Self::named("facepay.identity.v1.erase");
 
-    pub const PAYMENT_SALE: Self = Self::request("facepay.payments.v1.sale");
+    pub const PAYMENT_SALE: Self = Self::named("facepay.payments.v1.sale");
 
-    pub const PAYMENT_VOID: Self = Self::request("facepay.payments.v1.void");
+    pub const PAYMENT_VOID: Self = Self::named("facepay.payments.v1.void");
 
-    pub const PAYMENT_STATUS: Self = Self::request("facepay.payments.v1.status");
+    pub const PAYMENT_STATUS: Self = Self::named("facepay.payments.v1.status");
 
-    pub const AUDIT_EVENT: Self = Self::event("facepay.audit.v1.event");
+    /// Published into the AUDIT stream with an acknowledgement; every other subject is
+    /// request-reply.
+    pub const AUDIT_EVENT: Self = Self::named("facepay.audit.v1.event");
 
     pub const ALL: [Self; 10] = [
         Self::EXTRACT,
@@ -59,26 +52,12 @@ impl Subject {
         Self::AUDIT_EVENT,
     ];
 
-    const fn request(name: &'static str) -> Self {
-        Self {
-            name,
-            kind: SubjectKind::RequestReply,
-        }
-    }
-
-    const fn event(name: &'static str) -> Self {
-        Self {
-            name,
-            kind: SubjectKind::Event,
-        }
+    const fn named(name: &'static str) -> Self {
+        Self { name }
     }
 
     pub const fn name(&self) -> &'static str {
         self.name
-    }
-
-    pub const fn is_request_reply(&self) -> bool {
-        matches!(self.kind, SubjectKind::RequestReply)
     }
 }
 
@@ -137,14 +116,6 @@ mod tests {
             assert_eq!(parts[0], "facepay");
             assert!(parts[2].starts_with('v') && parts[2][1..].parse::<u32>().is_ok());
         }
-    }
-
-    #[test]
-    fn biometric_calls_wait_for_an_answer_and_audit_does_not() {
-        assert!(Subject::EXTRACT.is_request_reply());
-        assert!(Subject::EXTRACT_PHOTO.is_request_reply());
-        assert!(Subject::IDENTIFY.is_request_reply());
-        assert!(!Subject::AUDIT_EVENT.is_request_reply());
     }
 
     #[test]
