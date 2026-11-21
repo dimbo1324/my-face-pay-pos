@@ -10,6 +10,8 @@ readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly SELF="$ROOT/deploy/stand/facepay-stand"
 readonly ENV_FILE="out/stand/stand.env"
 readonly LOG_DIR="out/logs/stand"
+# A second stand on one machine (or a fresh one beside old data volumes) takes another name.
+readonly PROJECT="${FACEPAY_STAND_PROJECT:-facepay-stand}"
 readonly TOOLS_IMAGE="facepay/stand-tools:local"
 readonly PYTHON_IMAGE="python:3.14.7-slim-trixie"
 readonly SERVICE_UID=65532
@@ -45,6 +47,14 @@ Usage: deploy/stand/facepay-stand <command>
                                     FILE defaults to the stand's out/pki/ca.crt and
                                     out/pki/server-gateway.crt, PIN to the gateway's pin
   models                            fetch and convert the models into models-storage/cache
+  revoke <terminal-id> --list       the people that terminal enrolled (number, state, time)
+  revoke <terminal-id> <number>     erase one person, as that terminal, through the gateway:
+                                    templates, database row and audit event; <number> is the end
+                                    of the id the terminal showed after enrollment
+  mark <label> [note]               announce a session for the threshold report: genuine,
+                                    impostor, photo, screen or print (optionally -suffix), or end
+  calibrate                         export the audited identifications and write the threshold
+                                    report into out/reports/calibration-*
   status                            the containers of the stand
   logs [service]                    follow the logs
   logs --save [service]             write the logs so far into out/logs/stand/compose-<stamp>.log
@@ -97,7 +107,7 @@ unix_path() {
 # A project name of its own: the stand never shares containers or volumes with a development
 # stack on the same machine.
 compose() {
-  docker compose --project-name facepay-stand --env-file "$ENV_FILE" \
+  docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" \
     -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml "$@"
 }
 
@@ -247,6 +257,149 @@ cmd_terminal() {
 Give the device out/pki/terminal-$id.p12 with the password in out/pki/terminal-$id.p12.password
 and the pin above, as described in docs/architecture/terminal-dev-certificate.md.
 DONE
+}
+
+psql_stand() {
+  compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U "$(env_value POSTGRES_USER)" \
+    -d "$(env_value POSTGRES_DB)" "$@"
+}
+
+# Terminal ids are labels: letters, digits, dashes; nothing else reaches SQL.
+check_terminal_id() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || die "'$1' is not a terminal id"
+}
+
+# The people a terminal enrolled, newest first: only the last 8 characters of the id (the
+# number the terminal shows after enrollment), the state and the time. Never a name.
+list_enrolled() {
+  local terminal="$1"
+
+  psql_stand -P pager=off -v terminal="$terminal" <<'SQL'
+SELECT right(u.id::text, 8) AS number,
+       u.status,
+       to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS enrolled_at
+  FROM users u
+  JOIN terminals t ON t.id = u.created_by_terminal
+ WHERE t.name = :'terminal'
+ ORDER BY u.created_at DESC
+ LIMIT 20;
+SQL
+}
+
+# The one user of this terminal whose id ends with the given characters; dies when there is
+# none or several.
+resolve_user() {
+  local terminal="$1" tail="$2" found count
+
+  found="$(psql_stand -tA -F ' ' -v terminal="$terminal" -v tail="$tail" <<'SQL'
+SELECT u.id, u.status
+  FROM users u
+  JOIN terminals t ON t.id = u.created_by_terminal
+ WHERE t.name = :'terminal' AND u.id::text LIKE '%' || :'tail';
+SQL
+  )"
+  count="$(printf '%s\n' "$found" | grep -c . || true)"
+
+  ((count == 1)) || die "$count people of terminal $terminal end with '$tail' (see: revoke $terminal --list)"
+  printf '%s\n' "$found"
+}
+
+cmd_revoke() {
+  local terminal="${1:-}" target="${2:-}" user status network resolved
+
+  [[ -n "$terminal" && -n "$target" ]] ||
+    die "usage: revoke <terminal-id> --list | revoke <terminal-id> <number shown at enrollment>"
+  check_terminal_id "$terminal"
+  [[ -f "$ENV_FILE" ]] || die "run up first"
+
+  if [[ "$target" == "--list" ]]; then
+    list_enrolled "$terminal"
+    return
+  fi
+
+  [[ "$target" =~ ^[0-9a-fA-F-]{4,36}$ ]] || die "'$target' is not the number shown at enrollment"
+  target="$(printf '%s' "$target" | tr 'A-F' 'a-f')"
+  [[ -f "out/pki/terminal-$terminal.crt" ]] || die "no certificate for terminal $terminal in out/pki"
+
+  resolved="$(resolve_user "$terminal" "$target")"
+  read -r user status <<<"$resolved"
+  [[ "$status" != "erased" ]] || die "that person is already erased"
+
+  network="$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}' \
+    "$(compose --profile app ps -q gateway)" | awk '{print $1}')"
+  [[ -n "$network" ]] || die "the gateway is not running: facepay-stand status"
+
+  say "erasing the person ...${user: -8} of terminal $terminal through the gateway"
+  docker run --rm --network "$network" \
+    -v "$MOUNT_ROOT/out/pki:/pki:ro" -v "$MOUNT_ROOT/deploy/stand:/stand:ro" \
+    "$PYTHON_IMAGE" python -I /stand/revoke.py \
+    --host gateway --port "$GATEWAY_PORT" --ca /pki/ca.crt \
+    --cert "/pki/terminal-$terminal.crt" --key "/pki/terminal-$terminal.key" "$user"
+
+  verify_erasure "$user"
+}
+
+# What the stand's own tables say after the call; the audit row arrives through NATS, so it is
+# waited for a few seconds.
+verify_erasure() {
+  local user="$1" state audited="" attempt
+
+  state="$(psql_stand -tA -v user="$user" <<'SQL'
+SELECT u.status
+       || ' / active templates: ' || (SELECT count(*) FROM templates WHERE user_id = u.id AND status = 'active')
+       || ' / vectors not removed: ' || (SELECT count(*) FROM templates WHERE user_id = u.id AND vector_removed_at IS NULL)
+       || ' / name kept: ' || (u.display_name IS NOT NULL)
+  FROM users u WHERE u.id = :'user';
+SQL
+  )"
+  say "database: $state"
+
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    audited="$(psql_stand -tA -v user="$user" <<'SQL'
+SELECT count(*) FROM audit_events WHERE user_id = :'user' AND kind = 'erasure';
+SQL
+    )"
+    [[ "$audited" != "0" ]] && break
+    sleep 1
+  done
+
+  say "audit: $audited erasure event(s) for this person"
+  [[ "$state" == "erased / active templates: 0 / vectors not removed: 0 / name kept: false" ]] ||
+    die "the person is not fully erased in the database"
+  [[ "$audited" != "0" ]] || die "no erasure audit event arrived within 10 seconds (see logs audit-service)"
+}
+
+# Announce a kind of session; `calibrate` groups the audited identifications by these marks.
+cmd_mark() {
+  local label="${1:-}"
+  shift || true
+
+  [[ "$label" =~ ^(end|(genuine|impostor|photo|screen|print)(-[a-z0-9]+)*)$ && ${#label} -le 32 ]] ||
+    die "mark needs: genuine, impostor, photo, screen or print (optionally with -suffix, e.g. impostor-anna), or end"
+  mkdir -p out/stand
+  printf '{"at":"%s","label":"%s","note":"%s"}\n' "$(utc_now)" "$label" \
+    "$(printf '%s' "$*" | tr -d '"\' | tr -c '[:print:]' ' ' | cut -c1-120)" >>out/stand/marks.jsonl
+  say "mark '$label' written to out/stand/marks.jsonl"
+}
+
+# Export the audited identifications and build the threshold report from them and the marks.
+cmd_calibrate() {
+  local stamp target
+
+  [[ -f "$ENV_FILE" ]] || die "run up first"
+  [[ -s out/stand/marks.jsonl ]] || die "no marks yet: facepay-stand mark genuine | impostor | photo | screen | print"
+
+  stamp="$(utc_stamp)"
+  target="out/stand/audit-identifications-$stamp.jsonl"
+  psql_stand -tA >"$target" <<'SQL'
+SELECT row_to_json(e) FROM (
+  SELECT to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
+         decision::text AS decision, reason, score, latency_ms
+    FROM audit_events WHERE kind = 'identification' ORDER BY occurred_at
+) e;
+SQL
+  say "$(wc -l <"$target" | tr -d ' ') identifications exported to $target (no person, no image, no vector)"
+  tools calibration --events "$target"
 }
 
 check_android_build() {
@@ -510,6 +663,9 @@ main() {
     terminal) cmd_terminal "$@" ;;
     apk) cmd_apk "$@" ;;
     models) cmd_models ;;
+    revoke) cmd_revoke "$@" ;;
+    mark) cmd_mark "$@" ;;
+    calibrate) cmd_calibrate ;;
     status) compose --profile app ps ;;
     logs) cmd_logs "$@" ;;
     down) compose --profile app down ;;

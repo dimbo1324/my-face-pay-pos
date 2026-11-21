@@ -10,16 +10,17 @@ not done.
 ## Preparation
 
 [+] Orientation: erase flow of the terminal API (`DELETE /api/v1/users/{userId}`, `enroll` permission, only users the same terminal created), what the audit stores (match score, liveness verdict, decision, reason, latency; no raw liveness score)
-[ ] Decisions recorded: revoke goes through the gateway as the enrollment terminal; marks label the sessions for the report
+[+] Decisions recorded (D-43): revoke goes through the gateway as the enrollment terminal; marks label the sessions for the report
 
 ## Implementation
 
-[ ] `facepay-stand revoke <terminal-id> <tail> | --list`: mTLS call from a container on the stand network, nonce and timestamp, result checked in PostgreSQL
-[ ] `facepay-stand mark <label>` and `facepay-stand calibrate`: labelled windows, audit export, `cargo xtask calibration` report in `out/reports/`
-[ ] Unit tests of the report (windows, percentiles, threshold ranges, bad input)
+[+] `facepay-stand revoke <terminal-id> <tail> | --list`: mTLS call from a container on the stand network, nonce and timestamp, result checked in PostgreSQL
+[+] `facepay-stand mark <label>` and `facepay-stand calibrate`: labelled windows, audit export, `cargo xtask calibration` report in `out/reports/`
+[+] Unit tests: the report (14 Rust tests) and the revoke client (8 Python tests, run in a container; not part of the gate)
 
 ## Verification and completion
 
-[ ] Live check on the local stand: enroll, revoke, status erased, audit row, identification gives not found
+[+] Live check on a fresh local stand: seeded users revoked through the gateway (204, `erased`, vector removed, name gone, audit event), wrong terminal and repeat refused, mark and calibrate ran
+[-] Not checked live: a real face enrollment and the identification answering `not_found` afterwards (no face photo may be in the repository; needs a person at the terminal), the Qdrant point deletion (covered by the existing erase tests)
 [ ] Show scenario, stand manual, command catalog, ROADMAP, open questions, CHANGELOG updated; sync-agents
 [ ] `cargo xtask gate` green; merge into `main` locally (no push without the owner's word)

@@ -4,6 +4,10 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `11-commands.md` lists `cargo xtask calibration`; `16-command-reference.md` gains the stand's
+  `revoke`, `mark` and `calibrate`; `14-logging.md` names the marks, the audit export and the
+  calibration report. Why: the owner asked for biometric revocation and a threshold report for
+  the show. Decided by: owner (task), executor (wording).
 - `11-commands.md` lists `demo-timing` and `ci-logs`; `16-command-reference.md` gains
   `facepay-stand apk` and `logs --save`; `14-logging.md` names `out/logs/stand/`,
   `out/logs/ci/` and the new reports. Why: the demo kit added them. Decided by: owner (demo kit

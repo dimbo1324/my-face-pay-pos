@@ -54,6 +54,12 @@ a development stack on the same machine. `facepay-stand status` lists the contai
 them so far, with Docker's timestamps, into `out/logs/stand/compose-<UTC stamp>.log`, and
 `facepay-stand down` stops the stand and keeps the data volumes.
 
+The data volumes outlive `down`. If `out/stand/stand.env` is lost while the volumes remain, the
+new secrets do not fit the old PostgreSQL roles and `db-migrator` fails with "password
+authentication failed": restore the file, or start under another name with
+`FACEPAY_STAND_PROJECT=<name>` (fresh volumes), or remove the old volumes deliberately once their
+data is not needed. `FACEPAY_STAND_PROJECT` also lets two stands share one machine.
+
 Every run of `facepay-stand` leaves a transcript in
 `out/logs/stand/<command>-<UTC stamp>.log`: the command and its arguments, the UTC start time,
 the host, the commit, the Docker and Compose versions, everything the run printed, and the exit
@@ -130,6 +136,27 @@ or the `terminals` table.
 The investor show itself is scripted step by step, in Russian, in
 [demo-scenario](../__arch__/demo-scenario.md).
 
+## Revoking a person
+
+```text
+deploy/stand/facepay-stand revoke pos-1-enroll --list
+deploy/stand/facepay-stand revoke pos-1-enroll <number>
+```
+
+`<number>` is the end of the id the terminal showed after enrollment (at least four characters).
+The command makes the call a terminal makes, `DELETE /api/v1/users/{userId}`, from a Python
+container on the stand's network, with the certificate of the named terminal (`out/pki/`), a
+request id, a nonce and a timestamp, so the gateway's own flow runs: the templates are erased in
+the vector store and in PostgreSQL, the user row stays as `erased` with the name removed, and
+the audit event is stored. The command then reads the database and fails unless the person is
+`erased`, no template is left and an `erasure` audit event arrived within ten seconds. After it,
+the person's face gets `not_found`.
+
+The gateway allows the call only to a terminal with the `enroll` permission and only for a person
+that same terminal created; any other terminal gets 403. Use the identity that enrolled the
+person (`pos-1-enroll` in the show). `--list` shows the last 20 people of a terminal as the last
+eight characters of their id, the state and the time: no names.
+
 ## Thresholds without a rebuild
 
 The server's thresholds are variables of `out/stand/stand.env`; edit the file and run
@@ -148,6 +175,27 @@ build, its switch are in the app's settings sheet; they are kept on the device.
 
 Every value is an uncalibrated placeholder until calibration (ROADMAP S8); M7 picks working
 values with people at the terminal.
+
+## Calibration report
+
+Thresholds are chosen from sessions the operator labels, not by guess:
+
+```text
+deploy/stand/facepay-stand mark genuine|impostor[-name]|photo|screen|print|end [note]
+deploy/stand/facepay-stand calibrate
+```
+
+`mark` appends the UTC time and the label to `out/stand/marks.jsonl`; a mark holds until the next
+one and `end` closes the session. `calibrate` exports the audited identifications (time,
+decision, reason, best match score, latency: no person, no image, no vector) to
+`out/stand/audit-identifications-<UTC stamp>.jsonl` and runs `cargo xtask calibration`, which
+writes `out/reports/calibration-<stamp>.md` and `.json` and `calibration-latest.md`: the result of
+every label, a table of false-reject and false-accept rates for thresholds from 0 to 1 (computed
+on the recorded best scores; the ambiguity margin is not simulated), the lowest threshold with no
+false accept in the sample, the attacks that passed liveness or were accepted (MVP criterion 3)
+and the impostors accepted (criterion 4). With fewer than 20 genuine or 20 other attempts it says
+so. The audit stores no raw liveness score by design, so liveness is judged by what it let
+through; changing that needs the owner's decision.
 
 ## Money
 

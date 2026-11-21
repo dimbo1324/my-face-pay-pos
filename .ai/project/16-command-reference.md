@@ -56,6 +56,8 @@ deploy/stand/facepay-stand terminal pos-1        # terminal .p12 and its registr
 deploy/stand/facepay-stand status | logs | down
 deploy/stand/facepay-stand logs --save [service] # compose logs into out/logs/stand/
 deploy/stand/facepay-stand apk --host <address>  # debug APK for the stand (developer machine)
+deploy/stand/facepay-stand revoke <terminal> --list | <number>  # erase a person through the gateway, with audit
+deploy/stand/facepay-stand mark <label> | calibrate  # label sessions, then the threshold report
 ```
 
 Everything runs in containers (`cargo xtask stand` inside `deploy/docker/stand-tools.Dockerfile`);

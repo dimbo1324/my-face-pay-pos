@@ -7,6 +7,7 @@ mod agents;
 mod android_logs;
 mod audit_chain;
 mod backup;
+mod calibration;
 mod ci_logs;
 mod commit_message;
 mod database;
@@ -47,6 +48,8 @@ Commands:
   audit-verify            Walk the audit hash chain; non-zero exit on the first broken link
   audit-export            Write new audit chain segments to FACEPAY_AUDIT_CHAIN__EXPORT_DIRECTORY
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
+  calibration [--events <file>] [--marks <file>]
+                          Threshold report from labelled stand sessions into out/reports/calibration-*
   demo-timing [--since <RFC3339>] [--device <name>]
                           M7 timing report from the copied logs into out/reports/demo-timing-*
   ci-logs [--run <id>] [--limit N]
@@ -94,6 +97,7 @@ fn main() -> ExitCode {
         "audit-verify" => audit_chain::AuditChain::new(&workspace).run("verify"),
         "audit-export" => audit_chain::AuditChain::new(&workspace).run("export"),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
+        "calibration" => calibration::Calibration::new(&workspace).run(options),
         "demo-timing" => demo_timing::DemoTiming::new(&workspace).run(options),
         "ci-logs" => ci_logs::CiLogs::new(&workspace).run(options),
         "pki" => pki::Pki::new(&workspace).run(options),

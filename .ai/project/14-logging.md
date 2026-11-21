@@ -18,10 +18,11 @@ out/logs/android/<device>/pos-<date>.jsonl           POS app, via `cargo xtask a
 out/logs/xtask/<command>-<UTC stamp>.log             every xtask run, including the gate
 out/logs/stand/<command>-<UTC stamp>.log             every demo stand script run; compose-<stamp>.log
 out/logs/ci/<run id>/                               GitHub Actions run, jobs, annotations, failed logs
+out/stand/marks.jsonl, audit-identifications-*.jsonl labelled sessions and the audit export behind the calibration report
 out/logs/docker/                                     service logs when run under compose
 out/test-results/nextest/<profile>/junit.xml         Rust test results
 out/test-results/android/<task>/                     Android unit-test results
-out/reports/                                         gate summary, lint, ktlint, demo-timing, ci-latest
+out/reports/                                         gate summary, lint, ktlint, demo-timing, calibration, ci-latest
 ```
 
 ## What to log

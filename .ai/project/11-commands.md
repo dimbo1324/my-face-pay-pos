@@ -25,6 +25,7 @@ cargo xtask db-migrate      apply db/migrations (--revert undoes the last one)
 cargo xtask pki             dev PKI: CAs, server and terminal certificates, pins
 cargo xtask stand           demo stand: secrets file, all certificates, terminal SQL
 cargo xtask demo-timing     M7 timing report from the terminal logs (smile to answer, p90)
+cargo xtask calibration     threshold report from labelled stand sessions (marks plus audit export)
 cargo xtask ci-logs         GitHub Actions runs, jobs and failed logs into out/ (needs gh)
 cargo xtask backup          encrypted PostgreSQL and Qdrant backup
 cargo xtask restore         restore a backup and re-apply later erasures
