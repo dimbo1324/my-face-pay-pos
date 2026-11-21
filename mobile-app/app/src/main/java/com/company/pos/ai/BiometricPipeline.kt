@@ -2,6 +2,7 @@ package com.company.pos.ai
 
 import android.content.Context
 import androidx.camera.core.ImageProxy
+import com.company.pos.ai.bestshot.BestShotCandidate
 import com.company.pos.ai.bestshot.BestShotSelector
 import com.company.pos.ai.detector.FaceDetector
 import com.company.pos.ai.liveness.LivenessDetector
@@ -10,7 +11,10 @@ import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.QualityScores
 import com.company.pos.utils.FrameBuffers
 import com.company.pos.utils.ImageUtils
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -72,7 +76,9 @@ interface FaceFrameProcessor {
 /**
  * On-device pipeline: face detection -> best shot -> aligned 112x112 crop -> liveness hint.
  * There is no embedding here: the server computes the only authoritative one. Heavy inference
- * runs on Dispatchers.Default, never on the main thread.
+ * runs on Dispatchers.Default, never on the main thread, and one frame at a time: the buffers and
+ * the collected candidates are not thread-safe, and the checkout and the enrollment share one
+ * pipeline.
  */
 class BiometricPipeline(
     context: Context,
@@ -82,19 +88,24 @@ class BiometricPipeline(
     private val livenessDetector = LivenessDetector(context)
     private val buffers = FrameBuffers()
     private val primaryFaces = PrimaryFacePolicy()
+    private val oneFrameAtATime = Mutex()
+    private val newSessionRequested = AtomicBoolean(false)
+
+    @Volatile
     private var lastLayout: String? = null
     private var framesSinceReport = 0
 
     /** How long each step of a frame takes on this device; read by the diagnostics screen. */
     val timings = StageTimings()
 
+    /**
+     * Called on the main thread while a frame may still be analysed; the next frame drops the
+     * candidates on the analysis side, so the two never touch them at once.
+     */
     override fun startNewTransaction() {
-        bestShotSelector.startNewSession()
+        newSessionRequested.set(true)
     }
 
-    /**
-     * Processes an incoming camera frame asynchronously off the main UI thread.
-     */
     override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult = analyse(imageProxy, collect = true)
 
     override suspend fun trackFace(imageProxy: ImageProxy): PipelineResult = analyse(imageProxy, collect = false)
@@ -104,86 +115,89 @@ class BiometricPipeline(
         imageProxy: ImageProxy,
         collect: Boolean,
     ): PipelineResult =
-        withContext(Dispatchers.Default) {
-            val bitmap =
-                timings.measure(Stage.CONVERT) { ImageUtils.imageProxyToBitmap(imageProxy, buffers) }
-                    ?: return@withContext PipelineResult.NoFaceDetected
-
-            logLayout(imageProxy)
-
-            val faces = timings.measure(Stage.DETECT) { detector.detectFaces(bitmap) }
-            if (faces.isEmpty()) {
-                bitmap.recycle() // Prevent OOM
-                return@withContext PipelineResult.NoFaceDetected
-            }
-
-            val primaryFace =
-                when (val choice = primaryFaces.choose(faces.map { it.region() })) {
-                    FaceSelection.NoFace -> {
-                        bitmap.recycle()
-                        return@withContext PipelineResult.NoFaceDetected
-                    }
-
-                    FaceSelection.SeveralPeople -> {
-                        bitmap.recycle()
-                        // Whatever was collected while one person stood there must not be sent now.
-                        bestShotSelector.reset()
-                        Timber.i("several people in the frame (%d faces): nothing is sent", faces.size)
-
-                        return@withContext PipelineResult.SeveralPeople
-                    }
-
-                    is FaceSelection.Single -> {
-                        faces[choice.index]
-                    }
-                }
-            val frameWidth = bitmap.width
-            val frameHeight = bitmap.height
-
-            if (!collect) {
-                bitmap.recycle()
-
-                return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
-            }
-
-            val bestShot =
-                timings.measure(Stage.BEST_SHOT) {
-                    bestShotSelector.offerFrame(
-                        frameBitmap = bitmap,
-                        face = primaryFace,
-                        frameWidth = frameWidth,
-                        frameHeight = frameHeight,
-                    )
+        oneFrameAtATime.withLock {
+            withContext(Dispatchers.Default) {
+                if (newSessionRequested.getAndSet(false)) {
+                    bestShotSelector.startNewSession()
                 }
 
-            bitmap.recycle() // Original bitmap no longer needed, BestShot selector copies crop if valid
+                val bitmap =
+                    timings.measure(Stage.CONVERT) { ImageUtils.imageProxyToBitmap(imageProxy, buffers) }
+                        ?: return@withContext PipelineResult.NoFaceDetected
 
-            if (bestShot == null) {
-                return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+                logLayout(imageProxy)
+
+                val frameWidth = bitmap.width
+                val frameHeight = bitmap.height
+                val bestShot =
+                    try {
+                        val faces = timings.measure(Stage.DETECT) { detector.detectFaces(bitmap) }
+                        val primaryFace =
+                            when (val choice = primaryFaces.choose(faces.map { it.region() })) {
+                                FaceSelection.NoFace -> {
+                                    return@withContext PipelineResult.NoFaceDetected
+                                }
+
+                                FaceSelection.SeveralPeople -> {
+                                    // Whatever was collected while one person stood there must not be sent now.
+                                    bestShotSelector.reset()
+                                    Timber.i("several people in the frame (%d faces): nothing is sent", faces.size)
+
+                                    return@withContext PipelineResult.SeveralPeople
+                                }
+
+                                is FaceSelection.Single -> {
+                                    faces[choice.index]
+                                }
+                            }
+
+                        if (!collect) {
+                            return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+                        }
+
+                        timings.measure(Stage.BEST_SHOT) {
+                            bestShotSelector.offerFrame(
+                                frameBitmap = bitmap,
+                                face = primaryFace,
+                                frameWidth = frameWidth,
+                                frameHeight = frameHeight,
+                            )
+                        } ?: return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+                    } finally {
+                        // The selector copies what it keeps, so the frame is recycled on every path.
+                        bitmap.recycle()
+                    }
+
+                complete(bestShot, frameWidth)
             }
+        }
 
-            try {
-                val liveness = timings.measure(Stage.LIVENESS) { livenessDetector.readHint(bestShot.faceBitmap) }
-                val quality =
-                    QualityScores(
-                        faceConfidence = bestShot.boundingBox.score.coerceIn(0f, 1f),
-                        sharpness = bestShot.quality.sharpnessScore.coerceAtLeast(0f),
-                        faceWidthRatio = (bestShot.boundingBox.rect.width() / frameWidth).coerceIn(0f, 1f),
-                    )
-
-                Timber.i("best shot ready: liveness_hint=%s", liveness.verdict)
-
-                val context = bestShot.contextBitmap?.let { ImageUtils.toContextView(it) }
-
-                if (context == null) Timber.w("best shot has no wide view: the server will refuse its liveness")
-
-                PipelineResult.Completed(
-                    FaceCapture(ImageUtils.toRgb24(bestShot.faceBitmap), quality, liveness, context),
+    /** Reads the liveness hint of [bestShot] and packs it for the server; its bitmaps are recycled here. */
+    private fun complete(
+        bestShot: BestShotCandidate,
+        frameWidth: Int,
+    ): PipelineResult =
+        try {
+            val liveness = timings.measure(Stage.LIVENESS) { livenessDetector.readHint(bestShot.faceBitmap) }
+            val quality =
+                QualityScores(
+                    faceConfidence = bestShot.boundingBox.score.coerceIn(0f, 1f),
+                    sharpness = bestShot.quality.sharpnessScore.coerceAtLeast(0f),
+                    faceWidthRatio = (bestShot.boundingBox.rect.width() / frameWidth).coerceIn(0f, 1f),
                 )
-            } finally {
-                bestShot.faceBitmap.recycle()
-                bestShot.contextBitmap?.recycle()
-            }
+
+            Timber.i("best shot ready: liveness_hint=%s", liveness.verdict)
+
+            val context = bestShot.contextBitmap?.let { ImageUtils.toContextView(it) }
+
+            if (context == null) Timber.w("best shot has no wide view: the server will refuse its liveness")
+
+            PipelineResult.Completed(
+                FaceCapture(ImageUtils.toRgb24(bestShot.faceBitmap), quality, liveness, context),
+            )
+        } finally {
+            bestShot.faceBitmap.recycle()
+            bestShot.contextBitmap?.recycle()
         }
 
     /**

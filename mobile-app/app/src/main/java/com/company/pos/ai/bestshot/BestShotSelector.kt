@@ -33,8 +33,9 @@ class BestShotSelector(
     private val candidates = mutableListOf<BestShotCandidate>()
     private var windowStartTime = 0L
 
+    /** Drops what an earlier session collected, recycling its bitmaps, and starts the window now. */
     fun startNewSession() {
-        candidates.clear()
+        reset()
         windowStartTime = System.currentTimeMillis()
     }
 

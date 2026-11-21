@@ -128,7 +128,8 @@ object ImageUtils {
         val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, false)
         val pixels = IntArray(scaledWidth * scaledHeight)
         scaled.getPixels(pixels, 0, scaledWidth, 0, 0, scaledWidth, scaledHeight)
-        scaled.recycle()
+        // A bitmap that already has the size comes back as itself, and it belongs to the caller.
+        if (scaled !== bitmap) scaled.recycle()
 
         // Gray values
         val grays =
