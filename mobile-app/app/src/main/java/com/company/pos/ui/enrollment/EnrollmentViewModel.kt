@@ -12,11 +12,9 @@ import com.company.pos.domain.EnrollmentConsent
 import com.company.pos.domain.EnrollmentOutcome
 import com.company.pos.domain.EnrollmentRefusal
 import com.company.pos.domain.FaceCapture
-import com.company.pos.ui.payment.FaceBox
+import com.company.pos.ui.payment.FaceGuidance
+import com.company.pos.ui.payment.FaceGuide
 import com.company.pos.ui.payment.FaceHint
-import com.company.pos.ui.payment.FaceHintResolver
-import com.company.pos.ui.payment.FrameSpec
-import com.company.pos.ui.payment.HintStabilizer
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -73,7 +71,7 @@ class EnrollmentViewModel(
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<EnrollmentPhase>(EnrollmentPhase.Consent)
-    private val hintStabilizer = HintStabilizer()
+    private val faceGuide = FaceGuide()
     private val inFlight = AtomicBoolean(false)
     private var attempt: EnrollmentAttempt? = null
     private var consent: EnrollmentConsent? = null
@@ -176,31 +174,20 @@ class EnrollmentViewModel(
             return
         }
 
-        when (result) {
-            PipelineResult.NoFaceDetected -> {
-                hintStabilizer.reset()
-                mutableState.value = EnrollmentPhase.WaitingForFace
-            }
+        if (result is PipelineResult.Completed) {
+            capture = result.capture
+            faceGuide.reset()
+            send(result.capture, mine)
 
-            PipelineResult.SeveralPeople -> {
-                hintStabilizer.reset()
-                mutableState.value = EnrollmentPhase.Aligning(FaceHint.ONE_PERSON)
-            }
+            return
+        }
 
-            is PipelineResult.FaceDetected -> {
-                val rect = result.boundingBox.rect
-                val box = FaceBox(rect.left, rect.top, rect.right, rect.bottom)
-                val frame = FrameSpec(result.frameWidth, result.frameHeight, mirrored = false)
-
-                mutableState.value =
-                    EnrollmentPhase.Aligning(hintStabilizer.submit(FaceHintResolver.resolve(box, frame)))
-            }
-
-            is PipelineResult.Completed -> {
-                capture = result.capture
-                hintStabilizer.reset()
-                send(result.capture, mine)
-            }
+        faceGuide.follow(result, mirrored = false)?.let { guidance ->
+            mutableState.value =
+                when (guidance) {
+                    FaceGuidance.NoFace -> EnrollmentPhase.WaitingForFace
+                    is FaceGuidance.Align -> EnrollmentPhase.Aligning(guidance.hint)
+                }
         }
     }
 
@@ -250,7 +237,7 @@ class EnrollmentViewModel(
         capture = null
         attempt = null
         consent = null
-        hintStabilizer.reset()
+        faceGuide.reset()
     }
 
     private companion object {

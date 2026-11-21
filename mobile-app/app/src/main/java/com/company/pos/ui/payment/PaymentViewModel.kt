@@ -83,7 +83,7 @@ class PaymentViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PaymentUiState())
     private val mutableEvents = MutableSharedFlow<PaymentEvent>(extraBufferCapacity = 1)
-    private val hintStabilizer = HintStabilizer()
+    private val faceGuide = FaceGuide()
     private val inFlight = AtomicBoolean(false)
     private var transactionId: String = newTransactionId()
     private var mirrored = true
@@ -284,30 +284,23 @@ class PaymentViewModel(
             return
         }
 
-        when (result) {
-            PipelineResult.NoFaceDetected -> {
-                hintStabilizer.reset()
-                mutableState.update { it.copy(phase = Phase.WaitingForFace, face = null) }
-            }
+        if (result is PipelineResult.Completed) {
+            identify(result.capture, mine)
 
-            PipelineResult.SeveralPeople -> {
-                hintStabilizer.reset()
-                mutableState.update { it.copy(phase = Phase.Aligning(FaceHint.ONE_PERSON), face = null) }
-            }
-
-            is PipelineResult.FaceDetected -> {
-                val frame = FrameSpec(result.frameWidth, result.frameHeight, mirrored)
-                val rect = result.boundingBox.rect
-                val box = FaceBox(rect.left, rect.top, rect.right, rect.bottom)
-                val hint = hintStabilizer.submit(FaceHintResolver.resolve(box, frame))
-
-                mutableState.update { it.copy(phase = Phase.Aligning(hint), face = FaceTracking(box, frame)) }
-            }
-
-            is PipelineResult.Completed -> {
-                identify(result.capture, mine)
-            }
+            return
         }
+
+        faceGuide.follow(result, mirrored)?.let(::showGuidance)
+    }
+
+    private fun showGuidance(guidance: FaceGuidance) {
+        val phase =
+            when (guidance) {
+                FaceGuidance.NoFace -> Phase.WaitingForFace
+                is FaceGuidance.Align -> Phase.Aligning(guidance.hint)
+            }
+
+        mutableState.update { it.copy(phase = phase, face = guidance.face) }
     }
 
     private suspend fun identify(
@@ -319,7 +312,7 @@ class PaymentViewModel(
         val identificationId = transactionId
         val amount = mutableState.value.amount
 
-        hintStabilizer.reset()
+        faceGuide.reset()
         mutableState.update { it.copy(phase = Phase.Processing, face = null) }
         Timber.i("best shot accepted, identifying: request=%s", identificationId)
 
@@ -381,14 +374,7 @@ class PaymentViewModel(
 
         when (result) {
             is PipelineResult.FaceDetected -> {
-                val rect = result.boundingBox.rect
-                val tracking =
-                    FaceTracking(
-                        FaceBox(rect.left, rect.top, rect.right, rect.bottom),
-                        FrameSpec(result.frameWidth, result.frameHeight, mirrored),
-                    )
-
-                mutableState.update { it.copy(face = tracking) }
+                mutableState.update { it.copy(face = FaceGuide.track(result, mirrored)) }
 
                 if (wait.detector.offer(result.boundingBox.landmarks) == SmileProgress.CONFIRMED) {
                     smileWait = null
@@ -594,7 +580,7 @@ class PaymentViewModel(
     private fun resetForAttempt(identificationRequestId: String) {
         abandonAttempt()
         timeoutJob?.cancel()
-        hintStabilizer.reset()
+        faceGuide.reset()
         processor.startNewTransaction()
         transactionId = identificationRequestId
         saleRequestId = null
@@ -622,7 +608,7 @@ class PaymentViewModel(
         active = false
         abandonAttempt()
         timeoutJob?.cancel()
-        hintStabilizer.reset()
+        faceGuide.reset()
         mutableEvents.tryEmit(event)
     }
 }
