@@ -1,37 +1,21 @@
-# Task: MVP step M6 — the demo stand with one command on the owner's Linux server
+# Task: currency registry with the rouble and a conventional unit (decision D-42)
 
-Owner instruction 2026-11-21: start the next MVP step. ROADMAP M6 and audit item Г-06: the stand
-comes up on a clean Linux server from one command and an instruction, with models, keys,
-migrations and a build with the bank simulator; match, liveness and smile thresholds change in
-configuration without a rebuild; installing the APK and connecting the terminal is described.
-`+` done, `-` not done.
-
-## Preparation
-
-[+] Orientation: ROADMAP, audit text for M6, secure overlay, PKI, migrations, model scripts
+Owner instruction 2026-11-21: add the Russian rouble and a conventional unit for every market the
+named currencies do not cover (UYU, USD, RUB and the unit); every currency must be one block that
+is added or deleted in one place, without reworking the project. `+` done, `-` not done.
 
 ## Implementation
 
-[+] `cargo xtask stand env`: the stand's environment file with random secrets and NATS bcrypt hashes, never overwriting an existing file
-[+] `cargo xtask stand pki`: both CAs and every server certificate in one command; service keys owned by uid 65532 with mode 0400 when asked
-[+] Migrations as a small binary (`db-migrator`, `SchemaMigrator`) and a one-shot compose service, no Rust on the host
-[+] Service image buildable as a debug build with features, so the payment adapter runs the simulator
-[+] Stand overlay: simulator, `info` logs with Docker rotation, observability on 127.0.0.1, migrations before services, own compose project
-[+] `deploy/stand/facepay-stand`: one command for up, down, status, logs, terminal registration and models; tools run in containers
-[+] `docs/architecture/demo-stand.md`: bring-up, terminal and APK, NTP, firewall, models, thresholds, what the demo does not prove
-[-] "One log sink" of the audit item: the file sink stays next to the rotated console; dropping it needs a platform option (frozen scope)
-
-## Found while bringing the stand up (fixed)
-
-[+] NATS read a bcrypt hash from the environment as a variable reference and stopped: the hash is double-quoted inside the value; manual instructions corrected
-[+] The worker refused its 5 MiB photo limit (more than half the NATS payload) in every compose profile: 4 MiB
-[+] Parallel image builds raced on the shared cargo cache: cache mounts locked
+[ ] Rust: one registry line per currency (code, ISO numeric code, minor-unit digits, simulator opening balance); parse, code and the list come from it
+[ ] Gateway validates the currency through the registry instead of its own list
+[ ] Simulator keeps one balance per registry currency; opening balances from the registry
+[ ] Database: a migration replaces the fixed list of codes with a format check, so the registry alone decides
+[ ] Contracts: OpenAPI and Protobuf describe the code by format and point at the registry
+[ ] Android: one enum line per currency; the conventional unit is labelled in three languages; settings fit four currencies
 
 ## Verification and completion
 
-[+] Tests: `stand` command (9 unit tests), migrator against PostgreSQL in Docker
-[+] The stand brought up from scratch through the script on Docker Desktop: eight containers, five services ready, migrations applied, models converted in a Linux container and matching the reference, terminal registered, gateway accepts the terminal certificate and refuses a connection without one
-[-] Not run on a real Linux server; the APK was not built for the stand's address; no payment from a terminal (step M7)
-[+] `cargo xtask gate` green (2026-11-21T16:27:48Z, all eight stages)
-[+] ROADMAP status of M6, overview, command reference, CHANGELOG and open questions updated
-[+] Fast-forward merge into `main`; branch deleted (done right after this commit)
+[ ] Tests: registry round trip, a rouble and a conventional-unit sale through gateway, adapter and simulator
+[ ] `cargo xtask gate` green
+[ ] Docs (payments, demo stand, decision log) updated
+[ ] Fast-forward merge into `main`; branch deleted
