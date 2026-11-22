@@ -13,7 +13,7 @@ checks, merge into `main`, push, delete every other branch. `+` done, `-` not do
 
 ## Improve
 
-[+] Model sessions in one place: threads from the number of cores (leaving one for the camera and the UI), full graph optimisation, the optimised model cached between starts, XNNPACK where the runtime has it, with a safe fallback
+[+] Model sessions in one place: threads from the number of cores (leaving one for the camera and the UI), full graph optimisation, XNNPACK where the runtime has it, with a safe fallback. Not done: caching the optimised model between starts (it would need its own integrity check)
 [+] YUV to ARGB: planes copied once per frame into reusable arrays, the rotation resolved per row instead of per pixel, chroma once per two pixels; byte-identical output
 [+] Start-up: `profileinstaller` was already in the app through Compose; added a baseline profile of our own code and the model runtime's Java side; the two models now load on a background thread instead of the main thread during start
 [+] Frame cadence: the floor between analysed frames is 100 ms instead of 150 ms; the pace is set by the pipeline (keep-only-latest); the frame bitmap is reused instead of a 1.2 MB allocation per frame
