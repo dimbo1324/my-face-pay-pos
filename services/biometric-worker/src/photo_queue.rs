@@ -11,7 +11,7 @@ use tokio::sync::TryAcquireError;
 pub(crate) const DEFAULT_MAX_WAITING_PHOTOS: usize = 8;
 
 /// Longest a photo waits for a free processing slot, unless configured otherwise.
-pub(crate) const DEFAULT_QUEUE_TIMEOUT: Duration = Duration::from_millis(5_000);
+pub(crate) const DEFAULT_QUEUE_TIMEOUT: Duration = Duration::from_millis(800);
 
 /// Why a photo was not admitted to processing. Every one of them is a refusal; none can be
 /// read as a pass.

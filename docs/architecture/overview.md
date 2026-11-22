@@ -72,17 +72,26 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   worker lets at most `INFERENCE_CONCURRENCY` model runs (liveness, embedding, photo
   detection) go at once (default: CPUs minus one; ceiling `INFERENCE_MAX_CONCURRENCY`,
   default the CPUs); `MAX_WAITING_INFERENCES` (default twice the limit) requests wait at
-  most `INFERENCE_QUEUE_TIMEOUT_MS` (default 1500) and the rest get `unavailable` at once,
+  most `INFERENCE_QUEUE_TIMEOUT_MS` (default 800) and the rest get `unavailable` at once,
   which the gateway turns into `503 temporarily_unavailable`: a quick honest refusal instead
   of a slow timeout. A run holds its slot only while it computes and is never interrupted.
-  The settings are checked at start: two waits and two runs at the target latency must fit
-  inside the 5 s the gateway waits for the worker. `ADAPTIVE__ENABLED` (off by default)
-  starts a regulator that lowers the limit to three quarters when the p90 of a model run
-  exceeds `ADAPTIVE__TARGET_P90_MS` or requests time out in line, and raises it by one
-  while requests wait and the p90 is under four fifths of the target. `photo_concurrency`
-  is optional now (half the CPUs). `cargo xtask load-test` finds the limit for a machine;
-  the gate sizes cargo jobs, test threads and Gradle workers and heap from CPUs and free
-  memory (`FACEPAY_BUILD_JOBS`, `FACEPAY_TEST_THREADS`, `FACEPAY_GRADLE_HEAP_MB`).
+  The settings are checked at start: every wait plus the runs after it must fit inside the
+  5 s the gateway waits for the worker, for a frame (`2Q + 2T`) and for a photo
+  (`P + 3Q + 3T`; `P` the photo wait, `Q` the model wait, `T` the latency target); the largest
+  target that fits bounds the measurement. Before it serves, the worker measures its models
+  on a synthetic frame (one run at a time, then on every slot, at most 4 s) and derives the
+  target: 2.5 runs alone or 1.25 runs under full load, whichever is larger, within 50 ms and
+  that bound; when even the bound cannot be met under full load, the starting limit is
+  lowered in proportion. `ADAPTIVE__TARGET_P90_MS` set wins over the measurement;
+  `ADAPTIVE__CALIBRATE=false` uses 400 ms. The regulator (`ADAPTIVE__ENABLED`, on by
+  default) lowers the limit to three quarters when requests time out in line (whatever the
+  number of runs) or the p90 of a model run exceeds the target, and raises it by one while
+  requests wait and the p90 is under four fifths of the target. So a new machine needs no
+  number set by hand; the measurement is logged as `models measured at start`.
+  `photo_concurrency` is optional (half the CPUs). `cargo xtask load-test` reports what a
+  machine serves; the gate sizes cargo jobs, test threads and Gradle workers from CPUs and
+  free memory, and the Gradle heap in fixed steps of the total memory so the daemon is reused
+  (`FACEPAY_BUILD_JOBS`, `FACEPAY_TEST_THREADS`, `FACEPAY_GRADLE_HEAP_MB`).
 - `services/identity-service` — identify (match, not found, ambiguous), enroll (with
   duplicate detection), revoke, erase; thresholds and model come from configuration only. A
   template whose user is `blocked` or erased is no candidate (`active_templates` joins
@@ -248,8 +257,8 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
   after `request_timeout_seconds` / `bank.request_timeout_seconds` (default 60, 5 to 600); the
   terminal value must exceed `payment_timeout_ms` plus 5 s. `NatsTransport::serve` runs at most
   256 handlers per subject (`with_max_concurrent_handlers`); `biometric-worker` lets
-  `max_waiting_photos` (default 8) photos wait at most `photo_queue_timeout_ms` (default 5000,
-  1 to 60000) for a slot and refuses the rest with `unavailable`
+  `max_waiting_photos` (default 8) photos wait at most `photo_queue_timeout_ms` (default 800,
+  1 to 60000, within the gateway's budget as above) for a slot and refuses the rest with `unavailable`
   (`FACEPAY_BIOMETRIC_WORKER__MAX_WAITING_PHOTOS`, `..__PHOTO_QUEUE_TIMEOUT_MS`).
 - The bank sends a photo. `biometric-worker` detects exactly one face (YuNet, `tract`),
   aligns it to 112x112 (`extract_photo` subject) and continues through the normal

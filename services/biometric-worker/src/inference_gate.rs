@@ -281,7 +281,8 @@ impl InferenceGate {
     ) -> GateRefusal {
         let reason = match refusal {
             GateRefusal::Full => "full",
-            GateRefusal::TimedOut | GateRefusal::Closed => "timeout",
+            GateRefusal::TimedOut => "timeout",
+            GateRefusal::Closed => "closed",
         };
 
         if refusal == GateRefusal::TimedOut {

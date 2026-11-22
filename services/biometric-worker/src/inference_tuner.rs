@@ -88,8 +88,10 @@ impl InferenceTuner {
 
     /// The next step for a limit of `current`. A pure rule: it reads no clock and no gate.
     ///
-    /// - too few runs to judge by: keep;
-    /// - slow models or timeouts: decrease to three quarters (never below the minimum);
+    /// - requests timed out in line: decrease to three quarters (never below the minimum), however
+    ///   few runs finished;
+    /// - too few runs to judge the latency by: keep;
+    /// - slow models: decrease to three quarters (never below the minimum);
     /// - demand and a latency under four fifths of the target, and no decrease in the last steps:
     ///   increase by one (never above the maximum);
     /// - otherwise keep.
@@ -109,24 +111,18 @@ impl InferenceTuner {
         signal: &TunerSignal,
         rules: &TunerRules,
     ) -> (TunerStep, Option<StepReason>) {
+        // A request that waited out its whole line is overload however few runs finished: on a
+        // slow machine a handful of runs per interval is all there is.
+        if signal.timeouts > 0 {
+            return Self::decrease(current, rules, StepReason::RefusedByTimeout);
+        }
+
         let Some(p90) = signal.p90.filter(|_| signal.samples >= rules.min_samples) else {
             return (TunerStep::Keep, None);
         };
-        let slow = p90 > rules.target;
 
-        if slow || signal.timeouts > 0 {
-            let lowered = (current * DECREASE_NUMERATOR / DECREASE_DENOMINATOR).max(rules.min);
-            let reason = if slow {
-                StepReason::SlowModels
-            } else {
-                StepReason::RefusedByTimeout
-            };
-
-            return if lowered < current {
-                (TunerStep::Decrease(lowered), Some(reason))
-            } else {
-                (TunerStep::Keep, None)
-            };
+        if p90 > rules.target {
+            return Self::decrease(current, rules, StepReason::SlowModels);
         }
 
         let has_headroom = p90 * HEADROOM_DENOMINATOR < rules.target * HEADROOM_NUMERATOR;
@@ -139,6 +135,21 @@ impl InferenceTuner {
         }
 
         (TunerStep::Keep, None)
+    }
+
+    /// Three quarters of `current`, never below the minimum; keep when that changes nothing.
+    fn decrease(
+        current: usize,
+        rules: &TunerRules,
+        reason: StepReason,
+    ) -> (TunerStep, Option<StepReason>) {
+        let lowered = (current * DECREASE_NUMERATOR / DECREASE_DENOMINATOR).max(rules.min);
+
+        if lowered < current {
+            (TunerStep::Decrease(lowered), Some(reason))
+        } else {
+            (TunerStep::Keep, None)
+        }
     }
 
     /// One interval: reads what the gate saw, decides and applies.
@@ -268,8 +279,22 @@ mod tests {
                 "too few samples",
                 4,
                 0,
-                signal(5, Some(900), 3, 2),
+                signal(5, Some(900), 3, 0),
                 TunerStep::Keep,
+            ),
+            (
+                "timeouts with too few samples",
+                4,
+                0,
+                signal(5, Some(900), 3, 2),
+                TunerStep::Decrease(3),
+            ),
+            (
+                "timeouts and no finished run at all",
+                4,
+                0,
+                signal(0, None, 3, 1),
+                TunerStep::Decrease(3),
             ),
             (
                 "no data at all",
@@ -387,7 +412,7 @@ mod tests {
         };
 
         assert_eq!(
-            InferenceTuner::next_step(4, 0, &signal(0, None, 3, 3), &rules),
+            InferenceTuner::next_step(4, 0, &signal(0, None, 3, 0), &rules),
             TunerStep::Keep
         );
     }

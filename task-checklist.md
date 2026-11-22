@@ -8,20 +8,20 @@ into `main`, push, every other branch deleted, `resource-aware-load-plan.md` del
 
 ## Fixes
 
-[ ] Regulator: timeouts in line lower the limit whatever the number of samples
-[ ] Gate: a closed gate is not counted as a timeout
-[ ] Gradle heap of the gate in fixed steps from the total memory, so the daemon is reused
-[ ] Photo queue: default wait below the gateway's request timeout, checked like the model queue
+[+] Regulator: timeouts in line lower the limit whatever the number of samples (before, fewer than 20 runs in an interval hid them, and a test held that in place); table cases added
+[+] Gate: a closed gate has its own refusal label instead of `timeout`
+[+] Gradle heap of the gate in fixed steps (1536, 2048, 3072, 4096 MiB) of the total memory, so one daemon serves every run; seen before the fix: a format piped into `tail` hung on a freshly started daemon holding the pipe
+[+] Photo and model waits default to 800 ms (photo was 5000 ms, the gateway's whole wait); both paths checked at start: a frame `2Q + 2T` and a photo `P + 3Q + 3T` below 5 s
 
 ## Self-calibration
 
-[ ] At start, before serving: models run on a synthetic frame, alone and on every slot
-[ ] Target latency and starting limit derived from the measurement, within the gateway budget
-[ ] An explicit target in the settings wins; a failed measurement falls back to the default
-[ ] Regulator on by default; results logged and exported as metrics
-[ ] Tests: the pure rule by a table, the measurement with stand-in models
+[+] At start, before serving: models run on a synthetic frame, alone and on every slot (at most the CPUs, at most 4 s)
+[+] Target latency (2.5 runs alone or 1.25 under full load, 50 ms to the budget) and a proportionally lower starting limit when the budget cannot be met
+[+] An explicit target in the settings wins; switched off or learning nothing, 400 ms within the budget
+[+] Regulator on by default; `models measured at start` in the log, `worker_calibration_*` and `worker_inference_target_milliseconds` metrics; `load-test --limit` turns the regulator off so the comparison holds
+[+] Tests: the rule by a table, the measurement with stand-in models (failed runs, deadline), every new validation; 90 worker unit tests green. Not measured on the real models: `models-storage/cache` lacks SFace and MiniFASNet here
 
 ## Verification and completion
 
-[ ] Documents: D-47, overview, observability, compose example
+[+] Documents: D-47, overview, observability, compose example
 [ ] `cargo xtask gate` green; merge into `main`, push, branches deleted, plan file deleted

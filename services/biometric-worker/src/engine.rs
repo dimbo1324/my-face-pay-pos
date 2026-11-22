@@ -153,6 +153,11 @@ impl WorkerEngine {
         self
     }
 
+    /// The embedding and liveness models, for measuring them before the worker serves.
+    pub(crate) fn models(&self) -> (Arc<dyn Embedder>, Arc<dyn LivenessChecker>) {
+        (Arc::clone(&self.embedder), Arc::clone(&self.liveness))
+    }
+
     /// Limits how many model runs (liveness, embedding, photo detection) go at the same time.
     /// Without it nothing is held back. The gate is shared so a regulator can move its limit.
     #[must_use]

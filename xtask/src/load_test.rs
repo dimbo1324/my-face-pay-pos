@@ -131,9 +131,11 @@ impl LoadTestOptions {
         lines.push("    environment:".to_owned());
 
         if let Some(limit) = self.limit {
+            // A comparison needs the limit to hold: the regulator would move it.
             lines.push(format!(
                 "      {WORKER_ENV}INFERENCE_CONCURRENCY: \"{limit}\""
             ));
+            lines.push(format!("      {WORKER_ENV}ADAPTIVE__ENABLED: \"false\""));
         }
 
         lines.push("      FACEPAY_LOG__FILTER: \"info,facepay=info\"".to_owned());
@@ -333,6 +335,7 @@ mod tests {
 
         assert!(text.contains("cpus: 2\n"));
         assert!(text.contains("FACEPAY_BIOMETRIC_WORKER__INFERENCE_CONCURRENCY: \"1000\""));
+        assert!(text.contains("FACEPAY_BIOMETRIC_WORKER__ADAPTIVE__ENABLED: \"false\""));
         assert!(text.starts_with("services:\n  biometric-worker:\n"));
     }
 
@@ -342,6 +345,10 @@ mod tests {
 
         assert!(!text.contains("cpus:"));
         assert!(!text.contains("INFERENCE_CONCURRENCY"));
+        assert!(
+            !text.contains("ADAPTIVE"),
+            "the worker regulates itself as in production"
+        );
     }
 
     #[test]

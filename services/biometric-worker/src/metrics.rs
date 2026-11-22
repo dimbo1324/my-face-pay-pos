@@ -54,6 +54,9 @@ pub struct WorkerMetrics {
     queue_refusals: CounterVec<1>,
     queue_depth: Gauge,
     inference: LatencyHistogramVec<1>,
+    calibrated_alone: Gauge,
+    calibrated_loaded: Gauge,
+    inference_target: Gauge,
 }
 
 impl WorkerMetrics {
@@ -84,7 +87,41 @@ impl WorkerMetrics {
                 "Time spent in a model run, by step",
                 ["step"],
             ),
+            calibrated_alone: registry.gauge(
+                "worker_calibration_alone_milliseconds",
+                "90th percentile of one model run alone, measured at start on a synthetic frame",
+            ),
+            calibrated_loaded: registry.gauge(
+                "worker_calibration_loaded_milliseconds",
+                "90th percentile of one model run with every slot busy, measured at start",
+            ),
+            inference_target: registry.gauge(
+                "worker_inference_target_milliseconds",
+                "90th percentile of one model run the limit regulator aims at",
+            ),
         }
+    }
+
+    /// What the measurement at start found; zero for what was not measured.
+    pub(crate) fn calibrated(
+        &self,
+        alone: Duration,
+        loaded: Duration,
+    ) {
+        self.calibrated_alone.set(Self::millis(alone));
+        self.calibrated_loaded.set(Self::millis(loaded));
+    }
+
+    /// The latency the regulator aims at.
+    pub(crate) fn target(
+        &self,
+        target: Duration,
+    ) {
+        self.inference_target.set(Self::millis(target));
+    }
+
+    fn millis(duration: Duration) -> i64 {
+        i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
     }
 
     /// Metrics nobody scrapes, for an engine built without a registry.

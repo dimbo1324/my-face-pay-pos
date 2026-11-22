@@ -71,7 +71,12 @@ fn the_defaults_fill_every_gap_from_the_machine() {
     assert_eq!(limits.inference_min, 1);
     assert_eq!(limits.max_waiting_inferences, 14);
     assert_eq!(limits.photo_concurrency, 4);
-    assert!(!config.adaptive.enabled);
+    assert!(config.adaptive.enabled, "the regulator is on by default");
+    assert!(
+        config.adaptive.calibrate,
+        "and measures its target at start"
+    );
+    assert_eq!(config.adaptive.target_p90_ms, None);
 }
 
 #[test]
@@ -200,24 +205,77 @@ fn an_interval_outside_its_range_is_refused() {
 
 #[test]
 fn a_wait_that_could_outlast_the_gateway_timeout_is_refused() {
-    // Two waits of 2.4 s and two runs at 400 ms are 5.6 s: the gateway gives up at 5 s.
+    // A frame: two waits of 2.4 s and two runs at 400 ms are 5.6 s; the gateway gives up at 5 s.
     assert_eq!(
-        refused(&config(&json!({"inference_queue_timeout_ms": 2_400})), 4),
+        refused(
+            &config(&json!({
+                "inference_queue_timeout_ms": 2_400,
+                "adaptive": {"target_p90_ms": 400},
+            })),
+            4
+        ),
         "inference_queue_timeout_ms"
     );
 }
 
 #[test]
-fn the_waits_and_runs_may_come_close_to_the_gateway_timeout_but_not_reach_it() {
-    // 2 * 2000 + 2 * 400 = 4800 ms < 5000 ms.
-    config(&json!({"inference_queue_timeout_ms": 2_000}))
+fn the_frame_path_may_come_close_to_the_gateway_timeout_but_not_reach_it() {
+    let frame = |queue: u64| {
+        config(&json!({
+            "inference_queue_timeout_ms": queue,
+            "photo_queue_timeout_ms": 1,
+            "adaptive": {"target_p90_ms": 400},
+        }))
+    };
+
+    // The photo path (1 + 3 * 1000 + 3 * 400 = 4201 ms) fits too, so the frame path decides.
+    // 2 * 1000 + 2 * 400 = 2800 ms < 5000 ms.
+    frame(1_000).resolve_limits(&budget(4)).unwrap();
+
+    // 2 * 2100 + 2 * 400 = 5000 ms, not below 5000 ms.
+    assert_eq!(refused(&frame(2_100), 4), "inference_queue_timeout_ms");
+}
+
+#[test]
+fn a_photo_wait_that_could_outlast_the_gateway_timeout_is_refused() {
+    let photo = |wait: u64| {
+        config(&json!({
+            "inference_queue_timeout_ms": 900,
+            "photo_queue_timeout_ms": wait,
+            "adaptive": {"target_p90_ms": 400},
+        }))
+    };
+
+    // A photo: its wait, three model waits and three runs: 1000 + 2700 + 1200 = 4900 ms.
+    photo(1_000).resolve_limits(&budget(4)).unwrap();
+
+    // 1100 + 2700 + 1200 = 5000 ms, not below 5000 ms.
+    assert_eq!(refused(&photo(1_100), 4), "photo_queue_timeout_ms");
+}
+
+#[test]
+fn the_default_waits_fit_and_leave_room_for_a_measured_target() {
+    let limits = config(&json!({})).resolve_limits(&budget(4)).unwrap();
+
+    // Defaults: 800 ms for a photo slot and for a model slot. The photo path binds:
+    // (4999 - 800 - 3 * 800) / 3 = 599 ms; the frame path would allow (4999 - 1600) / 2 = 1699 ms.
+    assert_eq!(limits.max_target, std::time::Duration::from_millis(599));
+}
+
+#[test]
+fn without_a_target_the_waits_must_still_leave_the_smallest_one() {
+    // (4999 - 1 - 3 * 1600) / 3 = 66 ms: room for a measured target of at least 50 ms.
+    config(&json!({"inference_queue_timeout_ms": 1_600, "photo_queue_timeout_ms": 1}))
         .resolve_limits(&budget(4))
         .unwrap();
 
-    // 2 * 2100 + 2 * 400 = 5000 ms, not below 5000 ms.
+    // (4999 - 1 - 3 * 1630) / 3 = 36 ms: below the smallest target.
     assert_eq!(
-        refused(&config(&json!({"inference_queue_timeout_ms": 2_100})), 4),
-        "inference_queue_timeout_ms"
+        refused(
+            &config(&json!({"inference_queue_timeout_ms": 1_630, "photo_queue_timeout_ms": 1})),
+            4
+        ),
+        "photo_queue_timeout_ms"
     );
 }
 
@@ -226,7 +284,15 @@ fn the_adaptive_settings_are_read_from_their_own_section() {
     let config = config(&json!({"adaptive": {"enabled": true, "target_p90_ms": 250}}));
 
     assert!(config.adaptive.enabled);
-    assert_eq!(config.adaptive.target_p90_ms, 250);
+    assert_eq!(config.adaptive.target_p90_ms, Some(250));
     assert_eq!(config.adaptive.interval_ms, 2_000);
     assert_eq!(config.adaptive.min_concurrency, 1);
+}
+
+#[test]
+fn the_measurement_can_be_switched_off_and_the_regulator_too() {
+    let config = config(&json!({"adaptive": {"enabled": false, "calibrate": false}}));
+
+    assert!(!config.adaptive.enabled);
+    assert!(!config.adaptive.calibrate);
 }

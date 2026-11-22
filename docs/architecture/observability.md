@@ -32,7 +32,9 @@ internal: it must never be exposed to terminals or the bank. The secure overlay 
   `worker_inference_duration_seconds{step}`, and the model slot gate (D-47):
   `worker_inference_limit`, `worker_inference_in_flight`, `worker_inference_queue_depth`,
   `worker_inference_refusals_total{reason=full|timeout}`, `worker_inference_wait_seconds`,
-  `worker_inference_limit_changes_total{direction=up|down}`.
+  `worker_inference_limit_changes_total{direction=up|down}`; what the worker measured at
+  start and aims at: `worker_calibration_alone_milliseconds`,
+  `worker_calibration_loaded_milliseconds`, `worker_inference_target_milliseconds`.
 - every service: `machine_cpus`, `machine_memory_bytes` (what the service read of its
   machine at start, after container limits).
 - identity-service: `identity_answers_total{operation,outcome,decision}`,

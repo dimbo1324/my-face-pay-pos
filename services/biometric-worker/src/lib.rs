@@ -10,6 +10,7 @@
 
 mod align;
 mod antispoof;
+mod calibration;
 #[cfg(test)]
 mod config_tests;
 mod context;
@@ -71,6 +72,15 @@ pub const SERVICE: &str = "biometric-worker";
 /// Fewest model runs in one regulator interval that are enough to judge the latency by.
 const ADAPTIVE_MIN_SAMPLES: usize = 20;
 
+/// The lowest latency target worth aiming at, in milliseconds.
+const MIN_TARGET_MS: u64 = 50;
+/// The highest latency target a setting may name, in milliseconds.
+const MAX_TARGET_SETTING_MS: u64 = 4_000;
+/// The target when nothing was set and nothing could be measured, in milliseconds.
+const FALLBACK_TARGET_MS: u64 = 400;
+/// The longest the measurement at start may take before it stops starting rounds.
+const CALIBRATION_DEADLINE: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// Everything the worker needs from its environment (`FACEPAY_BIOMETRIC_WORKER__*`).
 #[derive(Debug, serde::Deserialize)]
 pub struct ServiceConfig {
@@ -116,7 +126,8 @@ pub struct ServiceConfig {
     #[serde(default = "default_max_waiting_photos")]
     pub max_waiting_photos: usize,
     /// Longest a photo waits for a free slot, in milliseconds (`PHOTO_QUEUE_TIMEOUT_MS`, 1 to
-    /// 60000); after that it is refused with the `unavailable` outcome.
+    /// 60000); after that it is refused with the `unavailable` outcome. It counts against the
+    /// time the gateway waits for the worker, see [`ServiceConfig::resolve_limits`].
     #[serde(default = "default_photo_queue_timeout_ms")]
     pub photo_queue_timeout_ms: u64,
     /// The server's liveness models (`FACEPAY_BIOMETRIC_WORKER__LIVENESS__*`). Without them
@@ -139,19 +150,24 @@ pub struct ServiceConfig {
     #[serde(default = "default_inference_queue_timeout_ms")]
     pub inference_queue_timeout_ms: u64,
     /// The regulator that moves the limit by the latency of the models
-    /// (`FACEPAY_BIOMETRIC_WORKER__ADAPTIVE__*`); off by default.
+    /// (`FACEPAY_BIOMETRIC_WORKER__ADAPTIVE__*`); on by default, with the target measured at
+    /// start.
     #[serde(default)]
     pub adaptive: AdaptiveConfig,
 }
 
 /// Settings of the regulator that lowers the model slot limit when the models slow down and
-/// raises it while requests wait and the models are fast. Off until measured on the server.
+/// raises it while requests wait and the models are fast. On by default: the worker measures its
+/// models at start and derives the target, so a new machine needs no number tuned by hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(default)]
 pub struct AdaptiveConfig {
     pub enabled: bool,
+    /// Measure the models at start and derive the target and the starting limit from it.
+    pub calibrate: bool,
     /// The 90th percentile of one model run the limit aims at, in milliseconds (50 to 4000).
-    pub target_p90_ms: u64,
+    /// Set, it wins over the measurement; unset, the measurement decides (400 ms if it fails).
+    pub target_p90_ms: Option<u64>,
     /// How often the regulator looks, in milliseconds (100 to 60000).
     pub interval_ms: u64,
     /// The lowest limit the regulator may set (at least 1).
@@ -161,8 +177,9 @@ pub struct AdaptiveConfig {
 impl Default for AdaptiveConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
-            target_p90_ms: 400,
+            enabled: true,
+            calibrate: true,
+            target_p90_ms: None,
             interval_ms: 2_000,
             min_concurrency: 1,
         }
@@ -177,6 +194,10 @@ pub struct ResolvedLimits {
     pub inference_min: usize,
     pub inference_max: usize,
     pub max_waiting_inferences: usize,
+    /// The highest latency target that fits the time the gateway waits for the worker.
+    pub max_target: std::time::Duration,
+    /// The CPUs of the machine: more runs at once than this are not measured at start.
+    pub machine_cpus: usize,
 }
 
 /// The two `MiniFASNet` networks converted by `models-storage/convert_to_onnx.py`, the SHA-256
@@ -196,11 +217,11 @@ const fn default_max_waiting_photos() -> usize {
 }
 
 const fn default_photo_queue_timeout_ms() -> u64 {
-    5_000
+    800
 }
 
 const fn default_inference_queue_timeout_ms() -> u64 {
-    1_500
+    800
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -257,7 +278,11 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("inference_queue_timeout_ms"));
         }
 
-        if !(50..=4_000).contains(&self.adaptive.target_p90_ms) {
+        if self
+            .adaptive
+            .target_p90_ms
+            .is_some_and(|target| !(MIN_TARGET_MS..=MAX_TARGET_SETTING_MS).contains(&target))
+        {
             return Err(ConfigError::Setting("adaptive.target_p90_ms"));
         }
 
@@ -279,10 +304,18 @@ impl ServiceConfig {
     }
 
     /// Fills the gaps of the limits from the machine and checks how they fit together: the
-    /// minimum is not above the start, the start not above the maximum, and the time a request
-    /// may spend waiting for two model runs and running them fits inside the time the gateway
-    /// waits for the worker. A wait that does not would turn the quick refusal this gate exists
-    /// for into a slow timeout.
+    /// minimum is not above the start, the start not above the maximum, and every wait plus the
+    /// model runs after it fits inside the time the gateway waits for the worker. A wait that does
+    /// not would turn the quick refusal the gates exist for into a slow timeout.
+    ///
+    /// Two paths have to fit, with `Q` the wait for a model slot, `P` the wait for a photo slot
+    /// and `T` the latency target of one model run:
+    ///
+    /// - a terminal frame: liveness and embedding, `2Q + 2T`;
+    /// - a photo: its slot, detection, then the same two runs, `P + 3Q + 3T`.
+    ///
+    /// A target set in the settings must fit both; otherwise the largest target that fits
+    /// bounds what the measurement at start may choose.
     pub fn resolve_limits(
         &self,
         budget: &facepay_platform::MachineBudget,
@@ -303,16 +336,7 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("inference_concurrency"));
         }
 
-        let budget_ms = u64::try_from(facepay_messaging::DEFAULT_REQUEST_TIMEOUT.as_millis())
-            .unwrap_or(u64::MAX);
-        let worst_case_ms = self
-            .inference_queue_timeout_ms
-            .saturating_mul(2)
-            .saturating_add(self.adaptive.target_p90_ms.saturating_mul(2));
-
-        if worst_case_ms >= budget_ms {
-            return Err(ConfigError::Setting("inference_queue_timeout_ms"));
-        }
+        let max_target_ms = self.max_target_ms()?;
 
         Ok(ResolvedLimits {
             photo_concurrency: self
@@ -324,7 +348,105 @@ impl ServiceConfig {
             max_waiting_inferences: self
                 .max_waiting_inferences
                 .unwrap_or_else(|| start.saturating_mul(2)),
+            max_target: std::time::Duration::from_millis(max_target_ms),
+            machine_cpus: budget.cpus().get(),
         })
+    }
+
+    /// The largest target, in milliseconds, with which both paths stay strictly inside the
+    /// gateway's wait; the setting that breaks the budget is named in the error.
+    fn max_target_ms(&self) -> Result<u64, ConfigError> {
+        let budget_ms = u64::try_from(facepay_messaging::DEFAULT_REQUEST_TIMEOUT.as_millis())
+            .unwrap_or(u64::MAX);
+        let queue = self.inference_queue_timeout_ms;
+        // 2Q + 2T < B  ⇔  T ≤ (B − 1 − 2Q) / 2
+        let frame_cap = budget_ms
+            .saturating_sub(1)
+            .checked_sub(queue.saturating_mul(2))
+            .map(|left| left / 2);
+        // P + 3Q + 3T < B  ⇔  T ≤ (B − 1 − P − 3Q) / 3
+        let photo_cap = budget_ms
+            .saturating_sub(1)
+            .checked_sub(self.photo_queue_timeout_ms)
+            .and_then(|left| left.checked_sub(queue.saturating_mul(3)))
+            .map(|left| left / 3);
+        let wanted = self.adaptive.target_p90_ms.unwrap_or(MIN_TARGET_MS);
+
+        if frame_cap.is_none_or(|cap| cap < wanted) {
+            return Err(ConfigError::Setting("inference_queue_timeout_ms"));
+        }
+
+        match photo_cap {
+            Some(cap) if cap >= wanted => Ok(frame_cap.map_or(cap, |frame| frame.min(cap))),
+            _ => Err(ConfigError::Setting("photo_queue_timeout_ms")),
+        }
+    }
+
+    /// The latency target the regulator aims at, and the starting limit, decided before the
+    /// worker serves: the setting when there is one; otherwise a measurement of the models on
+    /// this machine; the fallback when measuring is off or learns nothing.
+    async fn decide_target(
+        &self,
+        limits: &ResolvedLimits,
+        engine: &WorkerEngine,
+        metrics: &WorkerMetrics,
+    ) -> calibration::CalibrationPlan {
+        let fallback = calibration::CalibrationPlan {
+            target: std::time::Duration::from_millis(FALLBACK_TARGET_MS).min(limits.max_target),
+            start: limits.inference_start,
+        };
+
+        if let Some(target) = self.adaptive.target_p90_ms {
+            tracing::info!(target_ms = target, "latency target from the settings");
+
+            return calibration::CalibrationPlan {
+                target: std::time::Duration::from_millis(target),
+                start: limits.inference_start,
+            };
+        }
+
+        if !(self.adaptive.enabled && self.adaptive.calibrate) {
+            return fallback;
+        }
+
+        let (embedder, liveness) = engine.models();
+        // More threads than CPUs would only measure the scheduler.
+        let concurrency = limits.inference_start.min(limits.machine_cpus);
+        let measured = tokio::task::spawn_blocking(move || {
+            calibration::ModelProbe::new(embedder, liveness)
+                .measure(concurrency, CALIBRATION_DEADLINE)
+        })
+        .await;
+        let Ok(Some(measurement)) = measured else {
+            tracing::warn!(
+                target_ms = fallback.target.as_millis(),
+                "the models could not be measured at start; the fallback target is used"
+            );
+
+            return fallback;
+        };
+        let plan = calibration::plan(
+            &measurement,
+            limits.inference_start,
+            &calibration::PlanBounds {
+                min_target: std::time::Duration::from_millis(MIN_TARGET_MS),
+                max_target: limits.max_target,
+                min_limit: limits.inference_min,
+            },
+        );
+
+        metrics.calibrated(measurement.alone, measurement.loaded);
+        tracing::info!(
+            alone_ms = measurement.alone.as_millis(),
+            loaded_ms = measurement.loaded.as_millis(),
+            concurrency = measurement.concurrency,
+            runs = measurement.runs,
+            target_ms = plan.target.as_millis(),
+            start = plan.start,
+            "models measured at start"
+        );
+
+        plan
     }
 
     /// Loads and verifies the models and builds the engine with its limits and its gate. A
@@ -387,6 +509,7 @@ impl ServiceConfig {
         &self,
         limits: &ResolvedLimits,
         gate: &Arc<InferenceGate>,
+        target: std::time::Duration,
         shutdown: &facepay_platform::ShutdownSignal,
     ) {
         if !self.adaptive.enabled {
@@ -396,7 +519,7 @@ impl ServiceConfig {
         let rules = inference_tuner::TunerRules {
             min: limits.inference_min,
             max: limits.inference_max,
-            target: std::time::Duration::from_millis(self.adaptive.target_p90_ms),
+            target,
             min_samples: ADAPTIVE_MIN_SAMPLES,
         };
 
@@ -483,7 +606,15 @@ pub async fn run(
         "worker limits resolved"
     );
 
-    let engine = config.build_engine(&limits, &gate, metrics)?;
+    let engine = config.build_engine(&limits, &gate, metrics.clone())?;
+    // Measured before the first request is served, so the models run on an idle machine.
+    let plan = config.decide_target(&limits, &engine, &metrics).await;
+
+    if plan.start != gate.limit() {
+        gate.set_limit(plan.start).await;
+    }
+
+    metrics.target(plan.target);
     let client = facepay_messaging::connect_with(
         facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
             .tls(config.tls.clone())
@@ -507,7 +638,7 @@ pub async fn run(
         transport.serve(subject.name(), handler).await?;
     }
 
-    config.start_tuner(&limits, &gate, &shutdown);
+    config.start_tuner(&limits, &gate, plan.target, &shutdown);
 
     tracing::info!("biometric-worker is serving");
     shutdown.wait().await;
