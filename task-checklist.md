@@ -1,28 +1,23 @@
-# Task: biometric revocation for the show, threshold calibration report
+# Task: Vlad's answers of 2026-11-21 and the SM3000 processing API v2
 
-Owner instruction 2026-11-21: take the recommended work that needs no server access: (1)
-`facepay-stand revoke`, the real revocation through the gateway with audit (sixth stop
-criterion of the MVP, needed for step 6 of the show), (2) a report for choosing the thresholds
-from labelled sessions (live people, photos, phone screens), (3) the run on the owner's Linux
-server is not possible yet: do everything that can be checked on this machine. `+` done, `-`
-not done.
+Owner instruction 2026-11-21: study Vlad's answers and the attached document thoroughly, put
+the document into the project if it matters, take the answers into account in the project, then
+delete the folder from the desktop once everything is recorded. `+` done, `-` not done.
 
 ## Preparation
 
-[+] Orientation: erase flow of the terminal API (`DELETE /api/v1/users/{userId}`, `enroll` permission, only users the same terminal created), what the audit stores (match score, liveness verdict, decision, reason, latency; no raw liveness score)
-[+] Decisions recorded (D-43): revoke goes through the gateway as the enrollment terminal; marks label the sessions for the report
+[+] Read the answers (text and screenshot: the same text) and the whole PDF "SM3000 API v2", contract v6.2 of 2026-10-16, 185 pages (Cyrillic text extracted with pdfminer in a container)
 
-## Implementation
+## Recording
 
-[+] `facepay-stand revoke <terminal-id> <tail> | --list`: mTLS call from a container on the stand network, nonce and timestamp, result checked in PostgreSQL
-[+] `facepay-stand mark <label>` and `facepay-stand calibrate`: labelled windows, audit export, `cargo xtask calibration` report in `out/reports/`
-[+] Unit tests: the report (14 Rust tests) and the revoke client (8 Python tests, run in a container; not part of the gate)
+[ ] The PDF in `docs/__arch__/reference/2026-11-21-sm3000-api-v2/` with a Russian README: what the API is, the operations that matter to us, the client link (`clientIdExt`), terminal registration, rules of the exchange
+[ ] Vlad's answers verbatim in the same folder (the screenshot only repeats the text and is not kept)
+[ ] Decision log: answers to questions 32-38 recorded, new open questions on the architecture he proposes (terminal to processing, keys in the terminal) with our analysis and recommendation; D-22 marked as under review, not changed
+[ ] Questions list for Vlad: status of every question and the agenda for the call he proposed
+[ ] Payments and overview documents, ROADMAP, project map: where the future ISO 8583 leg may live is open
 
 ## Verification and completion
 
-[+] Live check on a fresh local stand: seeded users revoked through the gateway (204, `erased`, vector removed, name gone, audit event), wrong terminal and repeat refused, mark and calibrate ran
-[-] Not checked live: a real face enrollment and the identification answering `not_found` afterwards (no face photo may be in the repository; needs a person at the terminal), the Qdrant point deletion (covered by the existing erase tests)
-[+] Show scenario, stand manual, command catalog, ROADMAP, open questions, CHANGELOG updated; sync-agents
-[+] Android: unit tests and lint green; debug app built, installed and started on the `POS-terminal` emulator (main screen rendered, no crash); guide `docs/architecture/android-studio.md`, `mobile-app/local.properties` prepared (git-ignored)
-[+] Final `cargo xtask gate` green (2026-11-21T21:19:22Z, all eight stages; the first run failed only on my hand-written `local.properties`, fixed)
-[+] Merge into `main` fast-forward, push, every other local and remote branch deleted (done right after this commit)
+[ ] No code change needed for the MVP (the simulator stays, D-30); stated in the report
+[ ] `cargo xtask gate` green; merge into `main`, push, delete the branch
+[ ] The desktop folder deleted after everything is recorded
