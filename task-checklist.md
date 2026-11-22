@@ -28,5 +28,5 @@ every other branch. `+` done, `-` not done.
 
 ## Verification and completion
 
-[ ] Unit tests of the check; every program still starts: services on a stand, `xtask` commands, the app on the emulator, the Python scripts, the stand and backup scripts
-[ ] `cargo xtask gate` green; merge into `main`, push, every other branch deleted
+[+] 6 unit tests of the check; it finds 24 entry points, all with the marker and 2-11 lines of code. Live: a fresh stand through the new `facepay-stand` (roles created by the init script through its library, migrations, all five services through `launch::start`, a revoke through the new `revoke.py`, the bank screen 200); `xtask` commands; the app on the emulator (main screen and settings, no crash); `fetch_models.py` and `convert_to_onnx.py` (on a copy, checksums match); `make_sounds.py` regenerates the five sounds byte for byte; the backup image's three commands; the stand's revoke tests
+[+] `cargo xtask gate` green (2026-11-22T02:39:01Z UTC, nine stages with the new `entry points`, 541 Rust tests). The first run lacked memory on this machine; the second failed two e2e tests that copied only the init script, fixed by copying its library too. Merge into `main`, push, every other branch deleted (right after this commit)
