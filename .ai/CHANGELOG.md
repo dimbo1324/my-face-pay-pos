@@ -4,6 +4,10 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `10-project-map.md` names the SM3000 processing API v2 materials and the customer's proposal
+  of terminal-to-host ISO 8583; `17-mvp-scope.md` says where the ISO 8583 leg lives is open
+  (question 39). Why: Vlad's answers of 2026-11-21. Decided by: executor, factual correction;
+  the architecture choice stays the owner's.
 - `11-commands.md` lists `cargo xtask calibration`; `16-command-reference.md` gains the stand's
   `revoke`, `mark` and `calibrate`; `14-logging.md` names the marks, the audit export and the
   calibration report. Why: the owner asked for biometric revocation and a threshold report for

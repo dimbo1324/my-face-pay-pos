@@ -405,7 +405,8 @@ terminal ◀── approved | declined(reason) | unknown
   does not compile in release and is not in the images; it is the processor of the MVP demo,
   with a demo account per payer and currency (balance, insufficient funds, void, journal).
   The customer's processing will be an ISO 8583 host-to-host implementation of
-  `PaymentProcessor` (not built; it waits for the specification).
+  `PaymentProcessor` (not built). The customer has since proposed that terminals reach the
+  processing themselves (open question 39); D-22 stands until the owner decides.
 - `POST /api/v1/payments/{paymentId}/void` asks the adapter to reverse a payment of the same
   terminal; it needs no identification. There is no terminal status endpoint; an `unknown`
   sale is resolved by repeating the request, by the adapter's `status` subject, or by the

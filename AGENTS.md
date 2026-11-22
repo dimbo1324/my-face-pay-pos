@@ -313,7 +313,8 @@ distribution.
 
 **Current phase: MVP** (owner, 2026-11-20; `17-mvp-scope.md`): payment by face confirmed
 with a smile, on the owner's own server, with a bank simulator behind `payment-adapter`;
-the customer's processing joins later over ISO 8583 host to host. Always online.
+the customer's processing joins later over ISO 8583 (host to host per D-22; the customer has
+proposed terminal to host, open question 39). Always online.
 
 ## Architecture (owner decision 2026-11-05)
 
@@ -367,7 +368,8 @@ Do not mix languages inside one file.
 
 `docs/__arch__/BLUEPRINT.md` (the specification) changes only by owner agreement.
 `docs/__arch__/reference/` holds what the customer sent: the original chat, the first
-specification draft and the SM3000 ISO 8583 protocol materials (each folder has a README):
+specification draft, the SM3000 ISO 8583 protocol materials and the SM3000 processing API v2
+with Vlad's answers of 2026-11-21 (each folder has a README):
 read-only, superseded wherever later decisions differ. The full map of
 state documents is in the progress-tracking module.
 
@@ -577,8 +579,9 @@ everything before the bank is real.
   in the step report, do not fix it.
 - Fail closed in the demo too: no pass-through liveness, no mock success. The smile is
   mandatory by default; only a debug-build setting turns it off.
-- The bank simulator is the MVP processor. ISO 8583 host to host replaces it later behind
-  the same `PaymentProcessor` trait; keep the "ISO 8583 later" notes at that seam true.
+- The bank simulator is the MVP processor. ISO 8583 replaces it later (host to host behind the
+  same `PaymentProcessor` trait per D-22, or on the terminal if the owner accepts the
+  customer's proposal, open question 39); keep the "ISO 8583 later" notes at that seam true.
 
 ## Working mode (overrides the checklist and progress-tracking modules where they differ)
 

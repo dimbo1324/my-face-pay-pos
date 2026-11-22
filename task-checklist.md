@@ -10,14 +10,14 @@ delete the folder from the desktop once everything is recorded. `+` done, `-` no
 
 ## Recording
 
-[ ] The PDF in `docs/__arch__/reference/2026-11-21-sm3000-api-v2/` with a Russian README: what the API is, the operations that matter to us, the client link (`clientIdExt`), terminal registration, rules of the exchange
-[ ] Vlad's answers verbatim in the same folder (the screenshot only repeats the text and is not kept)
-[ ] Decision log: answers to questions 32-38 recorded, new open questions on the architecture he proposes (terminal to processing, keys in the terminal) with our analysis and recommendation; D-22 marked as under review, not changed
-[ ] Questions list for Vlad: status of every question and the agenda for the call he proposed
-[ ] Payments and overview documents, ROADMAP, project map: where the future ISO 8583 leg may live is open
+[+] The PDF in `docs/__arch__/reference/2026-11-21-sm3000-api-v2/` with a Russian README: what the API is, the operations that matter to us, the client link (`clientIdExt`), terminal registration, rules of the exchange
+[+] Vlad's answers verbatim in the same folder (the screenshot only repeats the text and is not kept)
+[+] Decision log: answers to questions 32-38 recorded, new open questions on the architecture he proposes (terminal to processing, keys in the terminal) with our analysis and recommendation; D-22 marked as under review, not changed
+[+] Questions list for Vlad: status of every question and the agenda for the call he proposed
+[+] Payments and overview documents, ROADMAP, project map: where the future ISO 8583 leg may live is open
 
 ## Verification and completion
 
-[ ] No code change needed for the MVP (the simulator stays, D-30); stated in the report
+[+] No code change needed for the MVP (the simulator stays, D-30); the code comments on D-22 stay true until the owner decides question 39
 [ ] `cargo xtask gate` green; merge into `main`, push, delete the branch
 [ ] The desktop folder deleted after everything is recorded

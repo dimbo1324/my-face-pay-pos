@@ -12,8 +12,15 @@ wire format:
   the owner's server. Everything before it is real; only the money is imitated.
 - **Later (decision D-22):** the customer's processing, reached over **ISO 8583 host to host**
   by a new implementation of the trait (codec, TCP transport, reversal; see "Trace and
-  reversal seam"). It is not built: the specification has not arrived. Internal transport up
-  to `payment-adapter` stays NATS (D-27).
+  reversal seam"). It is not built. Internal transport up to `payment-adapter` stays NATS
+  (D-27).
+- **Under review (2026-11-21, open question 39):** the customer's side proposed that each
+  terminal connect to the processing itself, under its own TID and with its keys in the
+  terminal's secure module, after our server has identified the person ("terminal to host");
+  our identifier would reach the processing through the client record of its API
+  (`clientIdExt`). If the owner accepts it, the ISO 8583 leg moves to the terminal and this
+  adapter keeps the simulator and the payment audit; our recommendation is a single-use signed
+  payment token instead of the bare `user_id` (question 40). Until then D-22 stands.
 - **Placeholder:** `services/payment-adapter/src/bank.rs` speaks an invented JSON over NATS.
   It is not the customer's interface (see "Questions for the customer"); it exists so the
   adapter can run against a stand, and the ISO 8583 implementation replaces it.
