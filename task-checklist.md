@@ -15,4 +15,4 @@ join a queue group, so NATS hands each request to one instance. Then all checks,
 ## Verification and completion
 
 [+] Documents: overview (scaling the worker), D-47
-[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
+[+] `cargo xtask gate` green (2026-11-22T17:51:55Z UTC, ten stages, 671 Rust tests, 1 skipped as before); merge into `main`, push, branches deleted (right after this commit)
