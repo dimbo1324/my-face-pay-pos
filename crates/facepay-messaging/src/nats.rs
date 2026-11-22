@@ -233,6 +233,11 @@ impl NatsTransport {
     /// Serves `subject` until the subscription ends: every request is answered by
     /// `handler`, concurrently but never more than the configured number at once (see
     /// [`Self::with_max_concurrent_handlers`]).
+    ///
+    /// The subscription joins the queue group named after the subject, so several instances of
+    /// a service share the requests: NATS hands each one to a single instance. A plain
+    /// subscription would give every instance every request, and adding a worker would double
+    /// the work instead of sharing it.
     pub async fn serve(
         &self,
         subject: &str,
@@ -240,7 +245,7 @@ impl NatsTransport {
     ) -> Result<tokio::task::JoinHandle<()>, MessagingError> {
         let subscription = self
             .client
-            .subscribe(subject.to_owned())
+            .queue_subscribe(subject.to_owned(), subject.to_owned())
             .await
             .map_err(MessagingError::jetstream)?;
         let client = self.client.clone();

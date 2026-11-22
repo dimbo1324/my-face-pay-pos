@@ -256,7 +256,9 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
   `tls.max_connection_seconds` (default 600) however busy it is, and both routers answer 408
   after `request_timeout_seconds` / `bank.request_timeout_seconds` (default 60, 5 to 600); the
   terminal value must exceed `payment_timeout_ms` plus 5 s. `NatsTransport::serve` runs at most
-  256 handlers per subject (`with_max_concurrent_handlers`); `biometric-worker` lets
+  256 handlers per subject (`with_max_concurrent_handlers`) and subscribes in the queue group
+  named after the subject, so several instances of a service share the requests (each goes to
+  one instance; adding a `biometric-worker` adds capacity instead of repeating the work); `biometric-worker` lets
   `max_waiting_photos` (default 8) photos wait at most `photo_queue_timeout_ms` (default 800,
   1 to 60000, within the gateway's budget as above) for a slot and refuses the rest with `unavailable`
   (`FACEPAY_BIOMETRIC_WORKER__MAX_WAITING_PHOTOS`, `..__PHOTO_QUEUE_TIMEOUT_MS`).

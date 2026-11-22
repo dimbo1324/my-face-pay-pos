@@ -8,11 +8,11 @@ join a queue group, so NATS hands each request to one instance. Then all checks,
 
 ## Implementation
 
-[ ] `serve` subscribes in a queue group named after the subject
-[ ] Test against a real NATS: two instances, each request handled exactly once, both take part
-[ ] The secure configuration's permissions accept the queue subscription (existing test under the real permissions)
+[+] `serve` subscribes in a queue group named after the subject
+[+] Test against a real NATS: two instances, each request handled exactly once, both take part; with the plain subscription put back it fails with 80 handler calls for 40 requests, so the fault was real
+[+] The secure configuration's permissions accept the queue subscription: the four `secure_nats` tests pass under `nats.secure.conf`
 
 ## Verification and completion
 
-[ ] Documents: overview (scaling the worker), D-47
+[+] Documents: overview (scaling the worker), D-47
 [ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
