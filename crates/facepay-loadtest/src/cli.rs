@@ -130,7 +130,8 @@ impl Cli {
         let client = facepay_messaging::connect(&options.url).await?;
         let transport = Arc::new(NatsTransport::new(client).with_request_timeout(options.timeout));
         let request = Bytes::from(SyntheticFrames::request("load-test")?.encode_to_vec());
-        let generator = LoadGenerator::new(transport, request, options.timeout);
+        let generator = LoadGenerator::new(transport, request, options.timeout)
+            .with_retry_after(options.retry_after);
         let mut steps = Vec::with_capacity(options.steps.len());
 
         if options.ready_seconds > 0

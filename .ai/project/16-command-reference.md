@@ -75,7 +75,8 @@ cargo xtask load-test --no-docker --url nats://host:4222 --steps 1,2,4 --seconds
 cargo xtask load-test --path embedding            # models called from threads, release build, no NATS
 ```
 
-Frames are synthetic, never a real face. Reports: `out/reports/load-test-<UTC stamp>.md` and
+Frames are synthetic, never a real face. A refused client waits `--retry-after-ms` (1000 by
+default, 0 asks again at once) before its next request, as a terminal's customer does. Reports: `out/reports/load-test-<UTC stamp>.md` and
 `.json`; the recommendation is the client count with the most answers per second within
 `--target-p90-ms` and no timeouts. The stack is left running with `--keep`; otherwise only the
 worker is stopped.

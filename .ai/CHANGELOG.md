@@ -4,6 +4,9 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-22
 
+- `16-command-reference.md`: the load test's `--retry-after-ms`, the pause of a refused client.
+  Why: the first run on the real models showed that clients asking again at once make a storm
+  no terminal fleet makes. Decided by: executor, factual addition.
 - `11-commands.md` lists `cargo xtask load-test`; `16-command-reference.md` gains the load-test
   usage and the variables `FACEPAY_RESOURCES__CPUS`, `FACEPAY_RESOURCES__MEMORY_BYTES`,
   `FACEPAY_BUILD_JOBS`, `FACEPAY_TEST_THREADS`, `FACEPAY_GRADLE_HEAP_MB`. Why: services now read

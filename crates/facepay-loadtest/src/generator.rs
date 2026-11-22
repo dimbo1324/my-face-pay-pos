@@ -15,11 +15,15 @@ use tokio::time::Instant;
 
 /// Sends the same extraction request, over and over, from a number of concurrent clients, and
 /// sorts the answers. The load is closed-loop: a client sends its next request when the
-/// previous one is answered, so a worker that refuses quickly is asked again quickly.
+/// previous one is answered. After a refusal it waits `retry_after` first, as a terminal does:
+/// it shows "service unavailable" and the customer tries again seconds later. Without that pause
+/// a refused client asks again at once, and a handful of clients turn into a storm of a thousand
+/// requests a second that no terminal fleet produces.
 pub struct LoadGenerator {
     transport: Arc<dyn Transport>,
     request: Bytes,
     timeout: Duration,
+    retry_after: Duration,
 }
 
 impl std::fmt::Debug for LoadGenerator {
@@ -30,6 +34,7 @@ impl std::fmt::Debug for LoadGenerator {
         formatter
             .debug_struct("LoadGenerator")
             .field("timeout", &self.timeout)
+            .field("retry_after", &self.retry_after)
             .finish_non_exhaustive()
     }
 }
@@ -44,7 +49,18 @@ impl LoadGenerator {
             transport,
             request,
             timeout,
+            retry_after: Duration::ZERO,
         }
+    }
+
+    /// The pause a client takes after a refusal before it asks again; zero asks again at once.
+    #[must_use]
+    pub fn with_retry_after(
+        mut self,
+        retry_after: Duration,
+    ) -> Self {
+        self.retry_after = retry_after;
+        self
     }
 
     /// Asks until the worker answers at all (served or shed), for at most `patience`; a worker
@@ -84,12 +100,23 @@ impl LoadGenerator {
             let transport = Arc::clone(&self.transport);
             let request = self.request.clone();
             let timeout = self.timeout;
+            let retry_after = self.retry_after;
 
             clients.spawn(async move {
                 let mut samples = Vec::new();
 
                 while Instant::now() < deadline {
-                    samples.push(Self::one(&*transport, &request, timeout).await);
+                    let sample = Self::one(&*transport, &request, timeout).await;
+                    let refused = sample.verdict == Verdict::Refused;
+
+                    samples.push(sample);
+
+                    if refused && !retry_after.is_zero() {
+                        tokio::time::sleep(
+                            retry_after.min(deadline.saturating_duration_since(Instant::now())),
+                        )
+                        .await;
+                    }
                 }
 
                 samples
@@ -228,6 +255,27 @@ mod tests {
         assert_eq!(result.timed_out, 0);
         assert_eq!(result.served_p90_ms, Some(100.0));
         assert_eq!(result.refused_p90_ms, Some(1.0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_client_pauses_before_it_asks_again() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let transport = worker(1, Duration::from_millis(100));
+        let eager = generator(Arc::clone(&transport))
+            .run_step(4, Duration::from_secs(2))
+            .await;
+        let patient = generator(transport)
+            .with_retry_after(Duration::from_secs(1))
+            .run_step(4, Duration::from_secs(2))
+            .await;
+
+        assert!(eager.refused > 100, "{eager:?}");
+        assert!(
+            patient.refused <= 3 * 2,
+            "three clients refused at most once a second: {patient:?}"
+        );
+        assert!(patient.served > 0);
     }
 
     #[tokio::test(start_paused = true)]

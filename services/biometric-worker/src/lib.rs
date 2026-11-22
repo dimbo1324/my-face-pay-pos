@@ -410,8 +410,9 @@ impl ServiceConfig {
         }
 
         let (embedder, liveness) = engine.models();
-        // More threads than CPUs would only measure the scheduler.
-        let concurrency = limits.inference_start.min(limits.machine_cpus);
+        // Measured at the most the regulator may run, so the target holds when it gets there;
+        // more threads than CPUs would only measure the scheduler.
+        let concurrency = limits.inference_max.min(limits.machine_cpus);
         let measured = tokio::task::spawn_blocking(move || {
             calibration::ModelProbe::new(embedder, liveness)
                 .measure(concurrency, CALIBRATION_DEADLINE)

@@ -39,6 +39,8 @@ pub struct Options {
     pub models_dir: PathBuf,
     /// How long to wait for the worker to start answering before the first step (0 to skip).
     pub ready_seconds: u64,
+    /// The pause of a client after a refusal, as a terminal's customer takes (0: none).
+    pub retry_after: Duration,
 }
 
 impl Default for Options {
@@ -54,13 +56,15 @@ impl Default for Options {
             timeout: facepay_messaging::DEFAULT_REQUEST_TIMEOUT,
             models_dir: PathBuf::from("models-storage/cache"),
             ready_seconds: 60,
+            retry_after: Duration::from_secs(1),
         }
     }
 }
 
 impl Options {
     /// Reads `--url`, `--steps 1,2,4`, `--seconds`, `--target-p90-ms`, `--path nats|embedding`,
-    /// `--report`, `--label`, `--timeout-ms`, `--ready-seconds` and `--models-dir`. Anything else,
+    /// `--report`, `--label`, `--timeout-ms`, `--ready-seconds`, `--retry-after-ms` and
+    /// `--models-dir`. Anything else,
     /// a missing value or a value out of range is an error.
     pub fn parse(arguments: &[String]) -> Result<Self, OptionsError> {
         let mut options = Self::default();
@@ -108,6 +112,14 @@ impl Options {
                 "--models-dir" => options.models_dir = PathBuf::from(value()?),
                 "--ready-seconds" => {
                     options.ready_seconds = Self::number(&value()?, "--ready-seconds", 0, 600)?;
+                }
+                "--retry-after-ms" => {
+                    options.retry_after = Duration::from_millis(Self::number(
+                        &value()?,
+                        "--retry-after-ms",
+                        0,
+                        60_000,
+                    )?);
                 }
                 unknown => return Err(OptionsError::Unknown(unknown.to_owned())),
             }
@@ -178,6 +190,20 @@ mod tests {
         assert_eq!(options.target_p90_ms, 400);
         assert_eq!(options.path, LoadPath::Nats);
         assert_eq!(options.ready_seconds, 60);
+        assert_eq!(options.retry_after, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_pause_after_a_refusal_is_read_and_zero_turns_it_off() {
+        assert_eq!(
+            parse(&["--retry-after-ms", "250"]).unwrap().retry_after,
+            Duration::from_millis(250)
+        );
+        assert_eq!(
+            parse(&["--retry-after-ms", "0"]).unwrap().retry_after,
+            Duration::ZERO
+        );
+        assert!(parse(&["--retry-after-ms", "60001"]).is_err());
     }
 
     #[test]

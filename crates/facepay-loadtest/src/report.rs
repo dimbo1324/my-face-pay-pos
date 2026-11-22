@@ -68,9 +68,10 @@ impl Report {
                 .to_owned(),
         });
         parts.push(
-            "\nNotes: the frames are synthetic (no biometric data); the load is closed-loop, \
-             so a quickly refused request is asked again at once and the refused share grows with \
-             the clients; \"answered\" means the worker ran its models and replied, whatever the verdict.\n"
+            "\nNotes: the frames are synthetic (no biometric data); the load is closed-loop: \
+             a client asks again when answered, and after a refusal waits `--retry-after-ms` (1 s \
+             by default, as a terminal's customer would), so the refused share grows with the \
+             clients; \"answered\" means the worker ran its models and replied, whatever the verdict.\n"
                 .to_owned(),
         );
 
