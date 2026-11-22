@@ -25,4 +25,4 @@ layout, careful quality. Then all checks, merge into `main`, push, delete every 
 
 [+] `DesignSystemTest` (4 tests: long labels stay whole, disabled label visible, 48 dp segments select on tap, gradients come from the theme colours); all Android unit tests, the screenshot test of every screen in three languages reviewed
 [+] On the emulator: amount screen, settings in Russian and Spanish, toggles, rows
-[ ] `cargo xtask gate` green; merge into `main`, push, every other branch deleted
+[+] `cargo xtask gate` green (2026-11-22T03:34:44Z UTC, nine stages, 541 Rust tests); the run before failed one end-to-end test with a 503 under load, which passed alone and in this run. Merge into `main`, push, branch deleted (right after this commit)
