@@ -1252,6 +1252,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "facepay-loadtest"
+version = "0.1.0"
+dependencies = [
+ "biometric-worker",
+ "bytes",
+ "facepay-messaging",
+ "facepay-platform",
+ "facepay-proto",
+ "image",
+ "prost",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "facepay-messaging"
 version = "0.1.0"
 dependencies = [

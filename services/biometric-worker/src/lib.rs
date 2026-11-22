@@ -10,9 +10,16 @@
 
 mod align;
 mod antispoof;
+#[cfg(test)]
+mod config_tests;
 mod context;
 mod detector;
 mod engine;
+mod inference_gate;
+#[cfg(test)]
+mod inference_gate_tests;
+mod inference_tuner;
+mod latency_window;
 pub mod launch;
 mod liveness;
 mod metrics;
@@ -41,6 +48,7 @@ use facepay_proto::facepay::biometrics::v1::ExtractPhotoResponse;
 use facepay_proto::facepay::biometrics::v1::ExtractResponse;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Outcome;
+use inference_gate::InferenceGate;
 pub use liveness::UndecidedLiveness;
 pub use metrics::WorkerMetrics;
 pub use models::Detection;
@@ -59,6 +67,9 @@ pub use photo::PhotoNormalizer;
 use std::sync::Arc;
 
 pub const SERVICE: &str = "biometric-worker";
+
+/// Fewest model runs in one regulator interval that are enough to judge the latency by.
+const ADAPTIVE_MIN_SAMPLES: usize = 20;
 
 /// Everything the worker needs from its environment (`FACEPAY_BIOMETRIC_WORKER__*`).
 #[derive(Debug, serde::Deserialize)]
@@ -96,8 +107,10 @@ pub struct ServiceConfig {
     pub max_photo_pixels: u64,
     /// Shortest side of a face box, in pixels, below which the face is too small.
     pub min_face_side: f32,
-    /// Photos decoded and detected at the same time (at least 1).
-    pub photo_concurrency: usize,
+    /// Photos decoded and detected at the same time (at least 1); half the CPUs of the machine
+    /// (at least one) when unset.
+    #[serde(default)]
+    pub photo_concurrency: Option<usize>,
     /// Photos allowed to wait for a free processing slot (`MAX_WAITING_PHOTOS`, 0 or more);
     /// further ones are refused at once with the `unavailable` outcome.
     #[serde(default = "default_max_waiting_photos")]
@@ -110,6 +123,60 @@ pub struct ServiceConfig {
     /// the worker never confirms liveness, so every identification and enrollment is refused.
     #[serde(default)]
     pub liveness: Option<LivenessModelsConfig>,
+    /// Model runs (liveness, embedding, photo detection) allowed at the same time at the start
+    /// (`INFERENCE_CONCURRENCY`); the machine's CPUs minus one when unset.
+    #[serde(default)]
+    pub inference_concurrency: Option<usize>,
+    /// The most the limit may rise to (`INFERENCE_MAX_CONCURRENCY`); the machine's CPUs, or the
+    /// starting limit when that is higher, when unset.
+    #[serde(default)]
+    pub inference_max_concurrency: Option<usize>,
+    /// Requests allowed to wait for a model slot (`MAX_WAITING_INFERENCES`, 0 or more); twice
+    /// the starting limit when unset. Further ones are refused at once with `unavailable`.
+    #[serde(default)]
+    pub max_waiting_inferences: Option<usize>,
+    /// Longest a request waits for a model slot, in milliseconds (`INFERENCE_QUEUE_TIMEOUT_MS`).
+    #[serde(default = "default_inference_queue_timeout_ms")]
+    pub inference_queue_timeout_ms: u64,
+    /// The regulator that moves the limit by the latency of the models
+    /// (`FACEPAY_BIOMETRIC_WORKER__ADAPTIVE__*`); off by default.
+    #[serde(default)]
+    pub adaptive: AdaptiveConfig,
+}
+
+/// Settings of the regulator that lowers the model slot limit when the models slow down and
+/// raises it while requests wait and the models are fast. Off until measured on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct AdaptiveConfig {
+    pub enabled: bool,
+    /// The 90th percentile of one model run the limit aims at, in milliseconds (50 to 4000).
+    pub target_p90_ms: u64,
+    /// How often the regulator looks, in milliseconds (100 to 60000).
+    pub interval_ms: u64,
+    /// The lowest limit the regulator may set (at least 1).
+    pub min_concurrency: usize,
+}
+
+impl Default for AdaptiveConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target_p90_ms: 400,
+            interval_ms: 2_000,
+            min_concurrency: 1,
+        }
+    }
+}
+
+/// The limits a worker runs with: the settings, with the gaps filled in from the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedLimits {
+    pub photo_concurrency: usize,
+    pub inference_start: usize,
+    pub inference_min: usize,
+    pub inference_max: usize,
+    pub max_waiting_inferences: usize,
 }
 
 /// The two `MiniFASNet` networks converted by `models-storage/convert_to_onnx.py`, the SHA-256
@@ -130,6 +197,10 @@ const fn default_max_waiting_photos() -> usize {
 
 const fn default_photo_queue_timeout_ms() -> u64 {
     5_000
+}
+
+const fn default_inference_queue_timeout_ms() -> u64 {
+    1_500
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -166,12 +237,36 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("max_photo_pixels"));
         }
 
-        if self.photo_concurrency == 0 {
+        if self.photo_concurrency == Some(0) {
             return Err(ConfigError::Setting("photo_concurrency"));
         }
 
         if !(1..=60_000).contains(&self.photo_queue_timeout_ms) {
             return Err(ConfigError::Setting("photo_queue_timeout_ms"));
+        }
+
+        if self.inference_concurrency == Some(0) {
+            return Err(ConfigError::Setting("inference_concurrency"));
+        }
+
+        if self.inference_max_concurrency == Some(0) {
+            return Err(ConfigError::Setting("inference_max_concurrency"));
+        }
+
+        if !(1..=60_000).contains(&self.inference_queue_timeout_ms) {
+            return Err(ConfigError::Setting("inference_queue_timeout_ms"));
+        }
+
+        if !(50..=4_000).contains(&self.adaptive.target_p90_ms) {
+            return Err(ConfigError::Setting("adaptive.target_p90_ms"));
+        }
+
+        if !(100..=60_000).contains(&self.adaptive.interval_ms) {
+            return Err(ConfigError::Setting("adaptive.interval_ms"));
+        }
+
+        if self.adaptive.min_concurrency == 0 {
+            return Err(ConfigError::Setting("adaptive.min_concurrency"));
         }
 
         if let Some(liveness) = &self.liveness
@@ -181,6 +276,138 @@ impl ServiceConfig {
         }
 
         Ok(())
+    }
+
+    /// Fills the gaps of the limits from the machine and checks how they fit together: the
+    /// minimum is not above the start, the start not above the maximum, and the time a request
+    /// may spend waiting for two model runs and running them fits inside the time the gateway
+    /// waits for the worker. A wait that does not would turn the quick refusal this gate exists
+    /// for into a slow timeout.
+    pub fn resolve_limits(
+        &self,
+        budget: &facepay_platform::MachineBudget,
+    ) -> Result<ResolvedLimits, ConfigError> {
+        let start = self
+            .inference_concurrency
+            .unwrap_or_else(|| budget.cpus_for_heavy_work(1).get());
+        let max = self
+            .inference_max_concurrency
+            .unwrap_or_else(|| budget.cpus().get().max(start));
+        let min = self.adaptive.min_concurrency;
+
+        if min > start {
+            return Err(ConfigError::Setting("adaptive.min_concurrency"));
+        }
+
+        if start > max {
+            return Err(ConfigError::Setting("inference_concurrency"));
+        }
+
+        let budget_ms = u64::try_from(facepay_messaging::DEFAULT_REQUEST_TIMEOUT.as_millis())
+            .unwrap_or(u64::MAX);
+        let worst_case_ms = self
+            .inference_queue_timeout_ms
+            .saturating_mul(2)
+            .saturating_add(self.adaptive.target_p90_ms.saturating_mul(2));
+
+        if worst_case_ms >= budget_ms {
+            return Err(ConfigError::Setting("inference_queue_timeout_ms"));
+        }
+
+        Ok(ResolvedLimits {
+            photo_concurrency: self
+                .photo_concurrency
+                .unwrap_or_else(|| (budget.cpus().get() / 2).max(1)),
+            inference_start: start,
+            inference_min: min,
+            inference_max: max,
+            max_waiting_inferences: self
+                .max_waiting_inferences
+                .unwrap_or_else(|| start.saturating_mul(2)),
+        })
+    }
+
+    /// Loads and verifies the models and builds the engine with its limits and its gate. A
+    /// missing file, a wrong checksum or a wrong dimension is an error.
+    fn build_engine(
+        &self,
+        limits: &ResolvedLimits,
+        gate: &Arc<InferenceGate>,
+        metrics: WorkerMetrics,
+    ) -> Result<Arc<WorkerEngine>, LoadError> {
+        let embedder = SfaceEmbedder::load(
+            &self.model_path,
+            &self.model_sha256,
+            facepay_proto::facepay::common::v1::ModelRef {
+                model_id: self.model_id.clone(),
+                model_version: self.model_version.clone(),
+                dimension: self.dimension,
+            },
+        )?;
+        let detector: Arc<dyn Detector> = Arc::new(YuNetDetector::load(
+            &self.detector_model_path,
+            &self.detector_model_sha256,
+            DetectorThresholds {
+                score: self.detector_score_threshold,
+                nms: self.detector_nms_threshold,
+            },
+        )?);
+        let liveness = self.liveness_checker(Arc::clone(&detector))?;
+        let normalizer = PhotoNormalizer::new(
+            detector,
+            PhotoLimits {
+                max_bytes: self.max_photo_bytes,
+                max_pixels: self.max_photo_pixels,
+                min_face_side: self.min_face_side,
+            },
+        );
+
+        Ok(Arc::new(
+            WorkerEngine::new(
+                Arc::new(embedder),
+                liveness,
+                QualityLimits {
+                    min_face_confidence: self.min_face_confidence,
+                    min_sharpness: self.min_sharpness,
+                },
+            )
+            .with_normalizer(Arc::new(normalizer), limits.photo_concurrency)
+            .with_photo_queue(
+                self.max_waiting_photos,
+                std::time::Duration::from_millis(self.photo_queue_timeout_ms),
+            )
+            .with_inference_gate(Arc::clone(gate))
+            .with_metrics(metrics),
+        ))
+    }
+
+    /// Starts the regulator of the model slot limit when it is switched on; it stops with
+    /// `shutdown`.
+    fn start_tuner(
+        &self,
+        limits: &ResolvedLimits,
+        gate: &Arc<InferenceGate>,
+        shutdown: &facepay_platform::ShutdownSignal,
+    ) {
+        if !self.adaptive.enabled {
+            return;
+        }
+
+        let rules = inference_tuner::TunerRules {
+            min: limits.inference_min,
+            max: limits.inference_max,
+            target: std::time::Duration::from_millis(self.adaptive.target_p90_ms),
+            min_samples: ADAPTIVE_MIN_SAMPLES,
+        };
+
+        tokio::spawn(
+            inference_tuner::InferenceTuner::new(
+                Arc::clone(gate),
+                rules,
+                std::time::Duration::from_millis(self.adaptive.interval_ms),
+            )
+            .run(shutdown.clone()),
+        );
     }
 
     /// `MiniFASNet` on `detector` when the liveness models are configured; otherwise a check
@@ -229,52 +456,34 @@ impl ServiceConfig {
 pub async fn run(
     config: ServiceConfig,
     registry: facepay_platform::MetricsRegistry,
+    budget: facepay_platform::MachineBudget,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     config.validate()?;
 
-    let embedder = SfaceEmbedder::load(
-        &config.model_path,
-        &config.model_sha256,
-        facepay_proto::facepay::common::v1::ModelRef {
-            model_id: config.model_id.clone(),
-            model_version: config.model_version.clone(),
-            dimension: config.dimension,
-        },
-    )?;
-    let detector: Arc<dyn Detector> = Arc::new(YuNetDetector::load(
-        &config.detector_model_path,
-        &config.detector_model_sha256,
-        DetectorThresholds {
-            score: config.detector_score_threshold,
-            nms: config.detector_nms_threshold,
-        },
-    )?);
-    let liveness = config.liveness_checker(Arc::clone(&detector))?;
-    let normalizer = PhotoNormalizer::new(
-        detector,
-        PhotoLimits {
-            max_bytes: config.max_photo_bytes,
-            max_pixels: config.max_photo_pixels,
-            min_face_side: config.min_face_side,
-        },
-    );
-    let engine = Arc::new(
-        WorkerEngine::new(
-            Arc::new(embedder),
-            liveness,
-            QualityLimits {
-                min_face_confidence: config.min_face_confidence,
-                min_sharpness: config.min_sharpness,
-            },
+    let limits = config.resolve_limits(&budget)?;
+    let metrics = WorkerMetrics::new(&registry);
+    let gate = Arc::new(
+        InferenceGate::new(
+            limits.inference_start,
+            limits.inference_min,
+            limits.inference_max,
+            limits.max_waiting_inferences,
+            std::time::Duration::from_millis(config.inference_queue_timeout_ms),
         )
-        .with_normalizer(Arc::new(normalizer), config.photo_concurrency)
-        .with_photo_queue(
-            config.max_waiting_photos,
-            std::time::Duration::from_millis(config.photo_queue_timeout_ms),
-        )
-        .with_metrics(WorkerMetrics::new(&registry)),
+        .with_metrics(metrics.gate()),
     );
+
+    tracing::info!(
+        inference_start = limits.inference_start,
+        inference_max = limits.inference_max,
+        max_waiting_inferences = limits.max_waiting_inferences,
+        photo_concurrency = limits.photo_concurrency,
+        adaptive = config.adaptive.enabled,
+        "worker limits resolved"
+    );
+
+    let engine = config.build_engine(&limits, &gate, metrics)?;
     let client = facepay_messaging::connect_with(
         facepay_messaging::ConnectOptions::new(config.nats_url.as_str())
             .tls(config.tls.clone())
@@ -286,12 +495,19 @@ pub async fn run(
 
     config.check_nats_payload(client.server_info().max_payload)?;
 
+    // Beyond this many handlers per subject the dispatcher stops reading, and the request waits in
+    // NATS until the gateway gives up: fail closed, without piling frames up in memory here.
+    let handlers_per_subject = (limits.inference_max + limits.max_waiting_inferences)
+        .max(limits.photo_concurrency + config.max_waiting_photos);
     let transport = facepay_messaging::NatsTransport::new(client)
+        .with_max_concurrent_handlers(handlers_per_subject)
         .with_metrics(facepay_messaging::DispatcherMetrics::new(&registry));
 
     for (subject, handler) in handlers(engine) {
         transport.serve(subject.name(), handler).await?;
     }
+
+    config.start_tuner(&limits, &gate, &shutdown);
 
     tracing::info!("biometric-worker is serving");
     shutdown.wait().await;

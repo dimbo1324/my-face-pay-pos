@@ -29,7 +29,12 @@ internal: it must never be exposed to terminals or the bank. The secure overlay 
 - biometric-worker: `worker_liveness_refusals_total{verdict}`,
   `worker_quality_refusals_total{reason}`,
   `worker_photo_queue_refusals_total{reason=full|timeout}`, `worker_photo_queue_depth`,
-  `worker_inference_duration_seconds{step}`.
+  `worker_inference_duration_seconds{step}`, and the model slot gate (D-47):
+  `worker_inference_limit`, `worker_inference_in_flight`, `worker_inference_queue_depth`,
+  `worker_inference_refusals_total{reason=full|timeout}`, `worker_inference_wait_seconds`,
+  `worker_inference_limit_changes_total{direction=up|down}`.
+- every service: `machine_cpus`, `machine_memory_bytes` (what the service read of its
+  machine at start, after container limits).
 - identity-service: `identity_answers_total{operation,outcome,decision}`,
   `identity_duration_seconds{operation}`.
 - payment-adapter: `payment_transitions_total{from,to}`, `payments_stuck{status}`,
@@ -53,7 +58,9 @@ the datasource and four dashboards (gateway, payments, biometrics, audit and out
 Alerts: service down; payments stuck for 10 minutes (and an unreadable stuck count); `unknown`
 sale rate above 5%; audit outbox older than 30 minutes (and dead letters, audit store
 failures); liveness refusal spike; terminal mTLS failure spike; connection cap reached and 408
-timeouts (B6); photo queue refusals and NATS handler saturation (E4). Thresholds are starting
+timeouts (B6); photo queue refusals and NATS handler saturation (E4); the biometric worker
+shedding load because its model slots are busy (`FacepayBiometricWorkerShedding`: the server
+is short of compute, add a worker or a stronger machine). Thresholds are starting
 values. Alertmanager routing is not configured.
 
 Check with `promtool` from the `prom/prometheus:v3.16.0` image: `check config` on

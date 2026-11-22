@@ -1,0 +1,29 @@
+[package]
+name = "facepay-loadtest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Load generator for the biometric worker (cargo xtask load-test): synthetic frames only, never real biometrics."
+
+[dependencies]
+biometric-worker = { path = "../../services/biometric-worker" }
+bytes.workspace = true
+facepay-messaging.workspace = true
+facepay-proto.workspace = true
+image.workspace = true
+prost.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+biometric-worker = { path = "../../services/biometric-worker", features = ["testing"] }
+facepay-platform.workspace = true
+
+[lints]
+workspace = true

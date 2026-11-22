@@ -128,6 +128,15 @@ groups:
           summary: "The biometric worker refuses photos (E4)"
           description: "The photo queue is full or photos wait too long; add workers or raise photo_concurrency."
 
+      - alert: FacepayBiometricWorkerShedding
+        expr: sum(rate(facepay_worker_inference_refusals_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The biometric worker sheds load"
+          description: "Requests are refused because the model slots are busy; the server is short of compute: add a worker or a stronger machine."
+
       - alert: FacepayNatsHandlerSaturation
         expr: sum by (job, subject) (increase(facepay_nats_handler_saturations_total[5m])) > 0
         for: 5m

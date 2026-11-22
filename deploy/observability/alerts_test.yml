@@ -48,3 +48,29 @@ tests:
             exp_annotations:
               summary: "Audit outbox holds events older than 30 minutes"
               description: "The oldest undelivered audit event is 44m 0s old; the audit stream has been unavailable for a long time."
+
+  - interval: 1m
+    input_series:
+      - series: 'facepay_worker_inference_refusals_total{job="facepay-biometric-worker",reason="full"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: FacepayBiometricWorkerShedding
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: FacepayBiometricWorkerShedding
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The biometric worker sheds load"
+              description: "Requests are refused because the model slots are busy; the server is short of compute: add a worker or a stronger machine."
+
+  - interval: 1m
+    input_series:
+      - series: 'facepay_worker_inference_refusals_total{job="facepay-biometric-worker",reason="full"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FacepayBiometricWorkerShedding
+        exp_alerts: []

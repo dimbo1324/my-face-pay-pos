@@ -1,3 +1,4 @@
+use crate::resources::BuildBudget;
 use crate::shell::Invocation;
 use crate::shell::Shell;
 use crate::spacing::ItemSpacing;
@@ -200,12 +201,41 @@ impl<'a> Formatter<'a> {
     ) -> anyhow::Result<()> {
         let root = self.workspace.root();
         let wrapper = Programs::gradle_wrapper(root);
+        let budget = BuildBudget::current()?;
         let mut invocation = Invocation::new(&wrapper.display().to_string())
             .args(tasks)
             .args(["--console=plain"])
+            .args([format!("--max-workers={}", budget.gradle_workers)])
+            .args([budget.gradle_jvm_args()])
             .current_dir(&root.join("mobile-app"));
 
-        // On Windows the JVM often cannot open its loopback pipe in the default temp directory.
+        invocation = self.with_jvm_socket_directory(invocation);
+
+        self.shell.run(&invocation).context(
+            "if the log says \"Unable to establish loopback connection\", the JVM cannot open its \
+             socket directory: set JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a short ASCII \
+             directory> (.ai/project/16-command-reference.md)",
+        )
+    }
+
+    /// Stops the Gradle daemons, which otherwise keep their memory after the last build.
+    pub(crate) fn stop_gradle(&self) -> anyhow::Result<()> {
+        let root = self.workspace.root();
+        let wrapper = Programs::gradle_wrapper(root);
+
+        let invocation = Invocation::new(&wrapper.display().to_string())
+            .args(["--stop", "--console=plain"])
+            .current_dir(&root.join("mobile-app"));
+
+        self.shell.run(&self.with_jvm_socket_directory(invocation))
+    }
+
+    /// On Windows the JVM often cannot open its loopback pipe in the default temp directory;
+    /// every Gradle call, the one that stops the daemons included, needs the workaround.
+    fn with_jvm_socket_directory(
+        &self,
+        invocation: Invocation,
+    ) -> Invocation {
         if cfg!(windows)
             && let Some(directory) = Programs::jvm_socket_directory()
             && let Some(options) = Programs::java_tool_options(
@@ -215,14 +245,11 @@ impl<'a> Formatter<'a> {
         {
             self.workspace
                 .log(&format!("JAVA_TOOL_OPTIONS={options} (Gradle on Windows)"));
-            invocation = invocation.env("JAVA_TOOL_OPTIONS", &options);
+
+            return invocation.env("JAVA_TOOL_OPTIONS", &options);
         }
 
-        self.shell.run(&invocation).context(
-            "if the log says \"Unable to establish loopback connection\", the JVM cannot open its \
-             socket directory: set JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a short ASCII \
-             directory> (.ai/project/16-command-reference.md)",
-        )
+        invocation
     }
 
     fn fix_spacing(

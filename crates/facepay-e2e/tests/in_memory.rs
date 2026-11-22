@@ -11,15 +11,20 @@ use facepay_e2e::REGULAR_TERMINAL;
 use facepay_e2e::Stack;
 use facepay_e2e::scenarios;
 use facepay_messaging::AckFailure;
+use facepay_messaging::Handler;
 use facepay_messaging::InMemoryNonceStore;
 use facepay_messaging::InMemoryOutboxStore;
 use facepay_messaging::InMemoryTransport;
+use facepay_messaging::typed_handler;
 use facepay_platform::ShutdownSignal;
 use facepay_platform::testing::TestLogging;
 use facepay_proto::Subject;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
+use facepay_proto::facepay::biometrics::v1::ExtractRequest;
+use facepay_proto::facepay::biometrics::v1::ExtractResponse;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
+use facepay_proto::facepay::common::v1::Outcome;
 use facepay_store::InMemoryDirectory;
 use facepay_store::InMemoryIndex;
 use prost::Message;
@@ -45,6 +50,29 @@ async fn world_with(
     liveness: LivenessVerdict,
     require_enrollment_consent: bool,
 ) -> World {
+    world_serving(rate_limit, liveness, require_enrollment_consent, false).await
+}
+
+/// A worker that is overloaded: every extraction is answered `unavailable`, as the inference
+/// gate does when its slots and its line are full.
+fn overloaded_extraction() -> Handler {
+    typed_handler(
+        |_request: ExtractRequest| async {
+            ExtractResponse {
+                outcome: Outcome::Unavailable as i32,
+                ..ExtractResponse::default()
+            }
+        },
+        ExtractResponse::default(),
+    )
+}
+
+async fn world_serving(
+    rate_limit: u32,
+    liveness: LivenessVerdict,
+    require_enrollment_consent: bool,
+    overloaded: bool,
+) -> World {
     TestLogging::install("facepay-e2e-in-memory");
 
     let directory = Arc::new(InMemoryDirectory::new());
@@ -68,7 +96,15 @@ async fn world_with(
             require_enrollment_consent,
         },
         Stack::identity_config(Stack::dimension()),
-        async move |subject, handler| serving.serve(subject.name(), handler),
+        async move |subject, handler| {
+            let handler = if overloaded && subject.name() == Subject::EXTRACT.name() {
+                overloaded_extraction()
+            } else {
+                handler
+            };
+
+            serving.serve(subject.name(), handler);
+        },
     )
     .await;
 
@@ -466,4 +502,33 @@ async fn the_metrics_endpoint_follows_the_journey_and_carries_no_identifier() {
             "{forbidden} leaked into the metrics"
         );
     }
+}
+
+#[tokio::test]
+async fn an_overloaded_worker_gives_the_terminal_a_503_and_no_decision_is_recorded() {
+    let world = world_serving(1_000, LivenessVerdict::Live, false, true).await;
+
+    let identification = world
+        .stack
+        .send(
+            "POST",
+            "/api/v1/identifications",
+            &Call::from(REGULAR_TERMINAL),
+            Some(Stack::face_body(1, 0, "live")),
+        )
+        .await;
+    let (enrollment_status, enrollment) = enroll(&world).await;
+
+    assert_eq!(identification.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(identification.json["code"], "temporarily_unavailable");
+    assert_eq!(enrollment_status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(enrollment["code"], "temporarily_unavailable");
+
+    assert_eq!(
+        published_kinds(&world.transport),
+        Vec::<i32>::new(),
+        "no decision reached the audit stream"
+    );
+    assert_eq!(world.outbox.ids().len(), 0);
+    assert_eq!(world.directory.active_templates(), 0, "nobody was enrolled");
 }

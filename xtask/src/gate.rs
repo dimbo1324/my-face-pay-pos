@@ -2,11 +2,13 @@ use crate::agents::AgentSync;
 use crate::clean_safe::CleanSafe;
 use crate::entry_points::EntryPoints;
 use crate::formatter::Formatter;
+use crate::resources::BuildBudget;
 use crate::shell::Invocation;
 use crate::shell::Shell;
 use crate::workspace::Workspace;
 use anyhow::bail;
 use serde::Serialize;
+use std::cell::Cell;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -19,6 +21,7 @@ pub(crate) struct Gate<'a> {
     workspace: &'a Workspace,
     shell: Shell<'a>,
     quick: bool,
+    android_used: Cell<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,6 +57,7 @@ impl<'a> Gate<'a> {
             workspace,
             shell: Shell::new(workspace),
             quick,
+            android_used: Cell::new(false),
         }
     }
 
@@ -117,16 +121,22 @@ impl<'a> Gate<'a> {
     }
 
     fn clippy(&self) -> anyhow::Result<()> {
-        self.shell.run(&Invocation::new("cargo").args([
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--all-features",
-            "--locked",
-            "--",
-            "-D",
-            "warnings",
-        ]))
+        let budget = BuildBudget::current()?;
+
+        self.shell.run(
+            &Invocation::new("cargo")
+                .args([
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--all-features",
+                    "--locked",
+                    "--",
+                    "-D",
+                    "warnings",
+                ])
+                .env("CARGO_BUILD_JOBS", &budget.cargo_jobs.to_string()),
+        )
     }
 
     fn buf_lint(&self) -> anyhow::Result<()> {
@@ -147,20 +157,31 @@ impl<'a> Gate<'a> {
 
     fn rust_tests(&self) -> anyhow::Result<()> {
         let profile = if Workspace::is_ci() { "ci" } else { "default" };
+        let budget = BuildBudget::current()?;
+        let jobs = budget.cargo_jobs.to_string();
 
-        self.shell.run(&Invocation::new("cargo").args([
-            "nextest",
-            "run",
-            "--workspace",
-            "--all-features",
-            "--locked",
-            "--no-fail-fast",
-            "--profile",
-            profile,
-        ]))?;
+        self.shell.run(
+            &Invocation::new("cargo")
+                .args([
+                    "nextest",
+                    "run",
+                    "--workspace",
+                    "--all-features",
+                    "--locked",
+                    "--no-fail-fast",
+                    "--profile",
+                    profile,
+                    "--test-threads",
+                ])
+                .args([budget.test_threads.to_string()])
+                .env("CARGO_BUILD_JOBS", &jobs),
+        )?;
 
-        self.shell
-            .run(&Invocation::new("cargo").args(["test", "--workspace", "--doc", "--locked"]))
+        self.shell.run(
+            &Invocation::new("cargo")
+                .args(["test", "--workspace", "--doc", "--locked"])
+                .env("CARGO_BUILD_JOBS", &jobs),
+        )
     }
 
     fn android(
@@ -168,6 +189,8 @@ impl<'a> Gate<'a> {
         tasks: &[&str],
     ) -> anyhow::Result<()> {
         let tasks: Vec<String> = tasks.iter().map(|task| (*task).to_owned()).collect();
+
+        self.android_used.set(true);
 
         Formatter::new(self.workspace).gradle(&tasks)
     }
@@ -177,6 +200,8 @@ impl<'a> Gate<'a> {
         steps: Vec<Step<'_>>,
     ) -> anyhow::Result<()> {
         let mut outcomes = Vec::with_capacity(steps.len());
+
+        self.workspace.log(&BuildBudget::current()?.summary());
 
         for (name, step) in steps {
             self.workspace.log(&format!("\n=== {name} ==="));
@@ -195,6 +220,16 @@ impl<'a> Gate<'a> {
                 seconds: Self::seconds(elapsed),
                 error: result.err().map(|error| format!("{error:#}")),
             });
+        }
+
+        if self.android_used.get() {
+            // The Gradle daemon keeps gigabytes of memory after the last Android step.
+            self.workspace.log("\n=== stop the gradle daemon ===");
+
+            if let Err(error) = Formatter::new(self.workspace).stop_gradle() {
+                self.workspace
+                    .warn(&format!("the gradle daemon was not stopped: {error:#}"));
+            }
         }
 
         self.summarize(&outcomes)

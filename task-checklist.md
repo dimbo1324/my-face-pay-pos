@@ -1,31 +1,50 @@
-# Task: terminal themes — light and dark, six accent palettes
+# Task: resource-aware load (plan `resource-aware-load-plan.md`, D-47)
 
-Owner instruction 2026-11-22: the terminal gets a light and a dark theme, and accent colours
-blue, green and yellow plus every mix of two of them (blue-green, blue-yellow, green-yellow):
-2 modes x 6 palettes = 12 themes, chosen in the terminal settings. Introduced carefully, tested,
-debugged, full gate, merge into `main`, push, every other branch deleted. `+` done, `-` not done.
-Decisions: the default stays dark + blue (today's look); red is not an accent because it is the
-colour of refusal; no new screens, only the palette and one settings card.
+Owner instruction 2026-11-22: the services learn the machine they run on, the biometric worker
+limits its heavy model runs and sheds load quickly instead of timing out, an optional regulator
+moves the limit by latency, the dashboards and an alert show it, `cargo xtask load-test` finds the
+number for a machine, and the developer's gate sizes its parallelism from CPUs and free memory.
+Written on branch `perf/resource-aware-worker`; **nothing is committed or pushed** (owner asked to
+review first). `+` done, `-` not done.
 
-## Implementation
+## Stage 1 — machine budget in `facepay-platform`
 
-[+] Palette model: `ThemeMode` (dark, light), `AccentPalette` (six), colours per combination, one place
-[+] Colours of glass, sheen, aurora and ripples follow the palette (no fixed white or gold left)
-[+] Settings: two fields, saved in the preferences, read with a safe default
-[+] Settings sheet: an appearance card (mode switch, six swatches), strings in es, en, ru
-[+] System bar icons follow the mode (the kiosk hides the bars; a sheet brings them back)
+[+] `MachineBudget` (CPUs after cgroup v2/v1 quota, memory after cgroup limit or `/proc/meminfo`, overrides), `SystemProbe` behind a trait
+[+] Bootstrap logs `machine budget`, exports `machine_cpus` and `machine_memory_bytes`, `ServiceRuntime::budget()`
+[+] Tests: every case of the plan (quota forms, v1, memory forms, garbage, overrides, heavy-work CPUs)
 
-## Added in the same cycle (owner, 2026-11-22)
+## Stage 2 — inference gate in the worker
 
-[+] Uruguayan touch: with Spanish (Uruguay) and the peso the logo tile shows the Sun of May and the amount card the round flag; the picture was cut out of the owner's file (kept in `mobile-app/design-assets/`), tests for when it shows
-[+] Survives `git clean -fdX`: found two build-script modules that were never in git (`build/*.rs` under an ignored `build/`), moved to `build_support/`; `build/` in `.gitignore` narrowed; gate stage `survives git clean`; `local.properties` is recreated by Gradle; the checks above run on a fresh clone
-[+] A fresh clone builds: `cargo check --workspace --all-targets` and `assembleDebug` pass on a clone of the branch with no ignored file
-[+] The sun stands straight on the terminal background (no tile; at night a soft highlight glow behind it), and the sun and the flag pop in with a spin and a spring (`popIn`, off when the system's animations are off); looked at on the emulator in dark and light
+[+] `InferenceGate` (parked permits, bounded line, timeout, live limit change), `LatencyWindow`
+[+] Gate around liveness, embedding and photo detection; overload is `Outcome::Unavailable` without a refusal reason
+[+] Settings, `resolve_limits` with every validation (timeout ordering against the gateway's 5 s), dispatcher limit tied to slots plus line
+[+] Metrics `worker_inference_*`, one warning per overload episode
+[+] Tests: gate (paused time), engine (held embedder), config (one test per validation), e2e: overloaded worker gives 503 and no decision
+
+## Stage 3 — regulator
+
+[+] `InferenceTuner` (AIMD, cooldown, hysteresis, minimum samples), off by default; pure `next_step` tested by a table, loop tested with paused time
+
+## Stage 4 — observability
+
+[+] Grafana panels (limit / in use / waiting; refusals and limit changes), alert `FacepayBiometricWorkerShedding`, promtool tests pass
+
+## Stage 5 — load test
+
+[+] `crates/facepay-loadtest` (synthetic frames, NATS generator, in-process model benchmark, report), `cargo xtask load-test` (compose override, `--cpus`, `--limit`)
+[-] Not run against a real worker: `models-storage/cache` holds only the detector (no SFace, no converted MiniFASNet) and fetching models needs the owner's go-ahead; the generator is tested against in-memory workers, the docker flow is untested
+[-] The comparison reports (gate on and off) and the Grafana behaviour of the regulator need a machine with the models and Docker
+
+## Stage 6 — gate sized to the machine
+
+[+] `xtask/src/resources.rs` (`BuildBudget`, no new dependency: PowerShell / `/proc/meminfo`), cargo jobs, nextest threads, Gradle workers and heap, budget line in the transcript, Gradle daemon stopped after the Android steps
+
+## Documentation
+
+[+] overview, observability, D-47, rule modules and changelog, compose example
 
 ## Verification
 
-[+] Unit tests: every one of the 12 themes meets contrast limits (text, button text, accent on background)
-[+] Unit tests: settings round trip, unknown stored values fall back to the default
-[+] UI tests of the colour pills and of the settings sheet (choosing applies at once); the full gate runs all Android unit tests and lint
-[+] Looked at light + blue-yellow, dark + green-yellow and the settings sheet on the emulator; real-terminal look (camera screens, bright light) still to judge by the owner
-[+] `cargo xtask gate` green (2026-11-22T13:11:49Z UTC, ten stages including the new `survives git clean`, 544 Rust tests); two earlier runs found real defects (crate-private build steps, unescaped SDK path read by lint through a stale cache, the settings test needing a scroll, a clippy form) and were fixed. Merge into `main`, push, branches deleted (right after this commit)
+[+] `cargo xtask fmt`; `cargo xtask gate` green (2026-11-22T15:11:43Z UTC, ten stages, 657 Rust tests, 1 skipped as before); the first two runs found real defects (clippy forms, function length, `gradlew --stop` missing the Windows socket workaround) and were fixed
+[+] `promtool test rules` on the new alert (image `prom/prometheus:v3.16.0` pulled once, the one the docs name)
+[-] Nothing committed or pushed, as the owner asked; the work is on branch `perf/resource-aware-worker`

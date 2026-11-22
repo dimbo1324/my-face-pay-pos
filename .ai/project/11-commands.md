@@ -28,6 +28,7 @@ cargo xtask demo-timing     M7 timing report from the terminal logs (smile to an
 cargo xtask calibration     threshold report from labelled stand sessions (marks plus audit export)
 cargo xtask dist            release server programs and the debug APK into dist/<UTC stamp>/ with checksums
 cargo xtask log-level       how much services and the terminal app log: off | important | all (--show)
+cargo xtask load-test       load the worker step by step, report a model slot limit (Docker, models; not in the gate)
 cargo xtask ci-logs         GitHub Actions runs, jobs and failed logs into out/ (needs gh)
 cargo xtask backup          encrypted PostgreSQL and Qdrant backup
 cargo xtask restore         restore a backup and re-apply later erasures

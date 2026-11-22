@@ -1,4 +1,5 @@
 use crate::HealthServer;
+use crate::MachineBudget;
 use crate::PlatformConfig;
 use crate::PlatformError;
 use crate::ShutdownSignal;
@@ -19,6 +20,7 @@ pub struct ServiceRuntime {
     config: PlatformConfig,
     telemetry: Telemetry,
     metrics: MetricsRegistry,
+    budget: MachineBudget,
 }
 
 impl ServiceDescriptor {
@@ -51,12 +53,42 @@ impl ServiceRuntime {
             "service bootstrapped"
         );
 
+        let budget = MachineBudget::detect()?;
+        let metrics = MetricsRegistry::new();
+
+        tracing::info!(
+            cpus = budget.cpus().get(),
+            cpu_quota = budget.cpu_quota(),
+            memory_mb = budget.memory_bytes().map(|bytes| bytes / (1024 * 1024)),
+            source = ?budget.source(),
+            "machine budget"
+        );
+
+        metrics
+            .gauge("machine_cpus", "Logical CPUs this process may use")
+            .set_count(budget.cpus().get());
+
+        if let Some(bytes) = budget.memory_bytes() {
+            metrics
+                .gauge(
+                    "machine_memory_bytes",
+                    "Memory this process may use: the container limit or the machine's",
+                )
+                .set(i64::try_from(bytes).unwrap_or(i64::MAX));
+        }
+
         Ok(Self {
             descriptor,
             config,
             telemetry,
-            metrics: MetricsRegistry::new(),
+            metrics,
+            budget,
         })
+    }
+
+    /// What the machine (after container limits) lets this process use, read at start.
+    pub fn budget(&self) -> MachineBudget {
+        self.budget
     }
 
     /// The registry served at `/metrics` on the health listener; a service builds its typed

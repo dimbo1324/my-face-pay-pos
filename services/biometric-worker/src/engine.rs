@@ -6,6 +6,9 @@ use crate::NormalizeError;
 use crate::SERVICE;
 use crate::context::ContextError;
 use crate::context::ContextImage;
+use crate::inference_gate::GateRefusal;
+use crate::inference_gate::InferenceGate;
+use crate::inference_gate::InferencePermit;
 use crate::metrics::Inference;
 use crate::metrics::QualityRefusal;
 use crate::metrics::QueueRefusalKind;
@@ -30,6 +33,7 @@ use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::sync::OwnedSemaphorePermit;
 
 const CROP_SIDE: u32 = 112;
 const CROP_BYTES: usize = 112 * 112 * 3;
@@ -66,6 +70,16 @@ enum LivenessFailure {
     Context(ContextError),
     /// The model failed or stopped: an internal error, never a verdict.
     Model(String),
+    /// No model slot was free in time: the server is overloaded, which is not a verdict either.
+    Gate(GateRefusal),
+}
+
+/// Why the embedding step gave no vector.
+enum EmbeddingFailure {
+    /// No model slot was free in time.
+    Overloaded(GateRefusal),
+    /// The model failed, stopped or produced a vector that cannot be used.
+    Model(String),
 }
 
 /// Turns photos into crops; absent on a worker that was not given a face detector.
@@ -82,6 +96,7 @@ pub struct WorkerEngine {
     liveness: Arc<dyn LivenessChecker>,
     limits: QualityLimits,
     photos: Option<PhotoPipeline>,
+    gate: Arc<InferenceGate>,
     metrics: WorkerMetrics,
 }
 
@@ -117,6 +132,7 @@ impl WorkerEngine {
             liveness,
             limits,
             photos: None,
+            gate: Arc::new(InferenceGate::unconfigured()),
             metrics: WorkerMetrics::detached(),
         }
     }
@@ -133,6 +149,18 @@ impl WorkerEngine {
             ..pipeline
         });
         self.metrics = metrics;
+
+        self
+    }
+
+    /// Limits how many model runs (liveness, embedding, photo detection) go at the same time.
+    /// Without it nothing is held back. The gate is shared so a regulator can move its limit.
+    #[must_use]
+    pub(crate) fn with_inference_gate(
+        mut self,
+        gate: Arc<InferenceGate>,
+    ) -> Self {
+        self.gate = gate;
 
         self
     }
@@ -199,19 +227,9 @@ impl WorkerEngine {
 
             return answer(Outcome::Unavailable);
         };
-        let permit = match pipeline.queue.admit().await {
-            Ok(permit) => permit,
-            Err(QueueRefusal::Full) => {
-                self.metrics.queue_refused(QueueRefusalKind::Full);
-
-                return answer(Outcome::Unavailable);
-            }
-            Err(QueueRefusal::TimedOut) => {
-                self.metrics.queue_refused(QueueRefusalKind::Timeout);
-
-                return answer(Outcome::Unavailable);
-            }
-            Err(QueueRefusal::Closed) => return answer(Outcome::InternalError),
+        let (permit, run) = match self.admit_photo(pipeline).await {
+            Ok(slots) => slots,
+            Err(outcome) => return answer(outcome),
         };
         let normalizer = Arc::clone(&pipeline.normalizer);
         let format = PhotoFormat::try_from(request.format).unwrap_or(PhotoFormat::Unspecified);
@@ -221,6 +239,7 @@ impl WorkerEngine {
         let processing = tokio::task::spawn_blocking(move || {
             let result = normalizer.normalize(&request.data, format, selection);
 
+            drop(run);
             drop(permit);
 
             result
@@ -269,6 +288,37 @@ impl WorkerEngine {
             extraction: Some(extraction),
             ..answer(outcome)
         }
+    }
+
+    /// The two slots a photo needs, in this order: first the line that bounds the memory its
+    /// decoded pixels take, then a model slot that bounds the CPU its detection takes. Taken the
+    /// other way round, a photo waiting for memory would hold a CPU slot idle. The refusal is
+    /// the outcome to answer with.
+    async fn admit_photo(
+        &self,
+        pipeline: &PhotoPipeline,
+    ) -> Result<(OwnedSemaphorePermit, InferencePermit), Outcome> {
+        let permit = match pipeline.queue.admit().await {
+            Ok(permit) => permit,
+            Err(QueueRefusal::Full) => {
+                self.metrics.queue_refused(QueueRefusalKind::Full);
+
+                return Err(Outcome::Unavailable);
+            }
+            Err(QueueRefusal::TimedOut) => {
+                self.metrics.queue_refused(QueueRefusalKind::Timeout);
+
+                return Err(Outcome::Unavailable);
+            }
+            Err(QueueRefusal::Closed) => return Err(Outcome::InternalError),
+        };
+        let run = match self.gate.admit().await {
+            Ok(run) => run,
+            Err(GateRefusal::Full | GateRefusal::TimedOut) => return Err(Outcome::Unavailable),
+            Err(GateRefusal::Closed) => return Err(Outcome::InternalError),
+        };
+
+        Ok((permit, run))
     }
 
     #[tracing::instrument(skip_all, fields(request_id = request.envelope.as_ref().map_or("", |e| e.request_id.as_str())))]
@@ -327,6 +377,7 @@ impl WorkerEngine {
                 return refuse(Decision::QualityRejected, &error.to_string());
             }
             Err(LivenessFailure::Model(reason)) => return Self::failed(envelope, &reason),
+            Err(LivenessFailure::Gate(refusal)) => return Self::overloaded(envelope, refusal),
         };
 
         if liveness.verdict != LivenessVerdict::Live as i32 {
@@ -338,19 +389,12 @@ impl WorkerEngine {
             };
         }
 
-        let embedder = Arc::clone(&self.embedder);
-        let started = Instant::now();
-        let embedding = tokio::task::spawn_blocking(move || embedder.embed(&crop)).await;
-
-        self.metrics
-            .inferred(Inference::Embedding, started.elapsed());
-        let vector = match embedding {
-            Ok(Ok(vector)) if !vector.is_empty() && vector.iter().all(|v| v.is_finite()) => {
-                Self::normalise(vector)
+        let vector = match self.embed(crop).await {
+            Ok(vector) => vector,
+            Err(EmbeddingFailure::Overloaded(refusal)) => {
+                return Self::overloaded(envelope, refusal);
             }
-            Ok(Ok(_)) => return Self::failed(envelope, "model produced an invalid vector"),
-            Ok(Err(error)) => return Self::failed(envelope, &error.to_string()),
-            Err(error) => return Self::failed(envelope, &error.to_string()),
+            Err(EmbeddingFailure::Model(reason)) => return Self::failed(envelope, &reason),
         };
 
         tracing::info!(dimension = vector.len(), "embedding computed");
@@ -363,6 +407,43 @@ impl WorkerEngine {
             quality: Some(quality),
             embedding: vector,
             model: Some(self.embedder.model()),
+        }
+    }
+
+    /// Computes the unit-length reference embedding on the blocking pool, holding a model slot
+    /// for the run and not a moment longer.
+    async fn embed(
+        &self,
+        crop: Arc<FaceCrop>,
+    ) -> Result<Vec<f32>, EmbeddingFailure> {
+        let run = self
+            .gate
+            .admit()
+            .await
+            .map_err(EmbeddingFailure::Overloaded)?;
+        let embedder = Arc::clone(&self.embedder);
+        let started = Instant::now();
+        let embedding = tokio::task::spawn_blocking(move || {
+            let embedding = embedder.embed(&crop);
+
+            drop(run);
+
+            embedding
+        })
+        .await;
+
+        self.metrics
+            .inferred(Inference::Embedding, started.elapsed());
+
+        match embedding {
+            Ok(Ok(vector)) if !vector.is_empty() && vector.iter().all(|v| v.is_finite()) => {
+                Ok(Self::normalise(vector))
+            }
+            Ok(Ok(_)) => Err(EmbeddingFailure::Model(
+                "model produced an invalid vector".to_owned(),
+            )),
+            Ok(Err(error)) => Err(EmbeddingFailure::Model(error.to_string())),
+            Err(error) => Err(EmbeddingFailure::Model(error.to_string())),
         }
     }
 
@@ -381,9 +462,11 @@ impl WorkerEngine {
         crop: Arc<FaceCrop>,
         context: Option<EncodedImage>,
     ) -> Result<LivenessResult, LivenessFailure> {
+        let run: InferencePermit = self.gate.admit().await.map_err(LivenessFailure::Gate)?;
         let model = Arc::clone(&self.liveness);
         let started = Instant::now();
         let joined = tokio::task::spawn_blocking(move || {
+            let _run = run;
             let context = context
                 .map(ContextImage::decode)
                 .transpose()
@@ -402,6 +485,25 @@ impl WorkerEngine {
             .inferred(Inference::Liveness, started.elapsed());
 
         joined.unwrap_or_else(|error| Err(LivenessFailure::Model(error.to_string())))
+    }
+
+    /// The answer when no model slot was free in time. A full line or a slow one is
+    /// `Unavailable` without a refusal reason, which the gateway turns into 503; a closed gate
+    /// is an internal error. Neither is ever a success.
+    fn overloaded(
+        envelope: Envelope,
+        refusal: GateRefusal,
+    ) -> ExtractResponse {
+        let outcome = match refusal {
+            GateRefusal::Full | GateRefusal::TimedOut => Outcome::Unavailable,
+            GateRefusal::Closed => Outcome::InternalError,
+        };
+
+        ExtractResponse {
+            envelope: Some(envelope),
+            outcome: outcome as i32,
+            ..ExtractResponse::default()
+        }
     }
 
     fn failed(

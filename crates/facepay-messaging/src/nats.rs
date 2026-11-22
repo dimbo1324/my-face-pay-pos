@@ -15,7 +15,9 @@ use facepay_proto::JetStreamStream;
 use std::sync::Arc;
 use std::time::Duration;
 
-const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a request waits for its reply unless the transport is configured otherwise. A service
+/// that answers requests must finish its own waiting well inside this.
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 

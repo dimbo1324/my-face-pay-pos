@@ -4,6 +4,12 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-22
 
+- `11-commands.md` lists `cargo xtask load-test`; `16-command-reference.md` gains the load-test
+  usage and the variables `FACEPAY_RESOURCES__CPUS`, `FACEPAY_RESOURCES__MEMORY_BYTES`,
+  `FACEPAY_BUILD_JOBS`, `FACEPAY_TEST_THREADS`, `FACEPAY_GRADLE_HEAP_MB`. Why: services now read
+  the machine's resources, the worker gates its model runs and the gate sizes its parallelism
+  (D-47); the modules must name the new command and variables. Decided by: owner (task),
+  executor (wording).
 - `05-security-and-secrets.md` (Portability): nothing the project needs may be git-ignored, so
   `git clean -fdX` is harmless; the gate stage `survives git clean` enforces it. Why: owner
   instruction 2026-11-22 (D-46), after a cleanup removed build-script modules that the ignore

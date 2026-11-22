@@ -4,6 +4,7 @@
 use facepay_platform::MetricsRegistry;
 use facepay_platform::metrics::CounterVec;
 use facepay_platform::metrics::Gauge;
+use facepay_platform::metrics::LatencyHistogram;
 use facepay_platform::metrics::LatencyHistogramVec;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 use std::time::Duration;
@@ -32,9 +33,22 @@ pub(crate) enum QueueRefusalKind {
     Timeout,
 }
 
+/// The series of the inference gate: how many model runs may go at once, how many do, how many
+/// wait and what was refused.
+#[derive(Debug, Clone)]
+pub(crate) struct GateMetrics {
+    limit: Gauge,
+    in_flight: Gauge,
+    queue_depth: Gauge,
+    refusals: CounterVec<1>,
+    wait: LatencyHistogram,
+    limit_changes: CounterVec<1>,
+}
+
 /// The worker's metrics. Cloning shares the series.
 #[derive(Debug, Clone)]
 pub struct WorkerMetrics {
+    gate: GateMetrics,
     quality_refusals: CounterVec<1>,
     liveness_refusals: CounterVec<1>,
     queue_refusals: CounterVec<1>,
@@ -45,6 +59,7 @@ pub struct WorkerMetrics {
 impl WorkerMetrics {
     pub fn new(registry: &MetricsRegistry) -> Self {
         Self {
+            gate: GateMetrics::new(registry),
             quality_refusals: registry.counter_vec(
                 "worker_quality_refusals",
                 "Crops refused before any model ran, by reason",
@@ -117,6 +132,10 @@ impl WorkerMetrics {
         self.queue_refusals.inc([reason]);
     }
 
+    pub(crate) fn gate(&self) -> GateMetrics {
+        self.gate.clone()
+    }
+
     pub(crate) fn queue_depth(&self) -> Gauge {
         self.queue_depth.clone()
     }
@@ -152,5 +171,84 @@ impl WorkerMetrics {
             .into_iter()
             .map(|verdict| self.liveness_refusals.get([verdict]))
             .sum()
+    }
+}
+
+impl GateMetrics {
+    pub(crate) fn new(registry: &MetricsRegistry) -> Self {
+        Self {
+            limit: registry.gauge(
+                "worker_inference_limit",
+                "Model runs allowed at the same time now",
+            ),
+            in_flight: registry.gauge(
+                "worker_inference_in_flight",
+                "Model runs holding a slot now",
+            ),
+            queue_depth: registry.gauge(
+                "worker_inference_queue_depth",
+                "Requests waiting for a model slot now",
+            ),
+            refusals: registry.counter_vec(
+                "worker_inference_refusals",
+                "Requests refused because the model slots were busy and the line was full or too slow",
+                ["reason"],
+            ),
+            wait: registry.latency(
+                "worker_inference_wait_seconds",
+                "Time a request waited for a model slot",
+            ),
+            limit_changes: registry.counter_vec(
+                "worker_inference_limit_changes",
+                "Changes of the model slot limit, by direction",
+                ["direction"],
+            ),
+        }
+    }
+
+    pub(crate) fn limit(&self) -> &Gauge {
+        &self.limit
+    }
+
+    pub(crate) fn in_flight(&self) -> &Gauge {
+        &self.in_flight
+    }
+
+    pub(crate) fn queue_depth(&self) -> &Gauge {
+        &self.queue_depth
+    }
+
+    pub(crate) fn wait(&self) -> &LatencyHistogram {
+        &self.wait
+    }
+
+    pub(crate) fn refused(
+        &self,
+        reason: &'static str,
+    ) {
+        self.refusals.inc([reason]);
+    }
+
+    pub(crate) fn limit_changed(
+        &self,
+        direction: &'static str,
+    ) {
+        self.limit_changes.inc([direction]);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refusals(
+        &self,
+        reason: &'static str,
+    ) -> u64 {
+        self.refusals.get([reason])
+    }
+
+    #[cfg(test)]
+    pub(crate) fn limit_changes(
+        &self,
+        direction: &'static str,
+    ) -> u64 {
+        self.limit_changes.get([direction])
     }
 }

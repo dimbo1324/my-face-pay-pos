@@ -15,6 +15,7 @@ use crate::doctor;
 use crate::formatter;
 use crate::gate;
 use crate::hooks;
+use crate::load_test;
 use crate::log_level;
 use crate::pki;
 use crate::stand;
@@ -48,6 +49,8 @@ Commands:
                           M7 timing report from the copied logs into out/reports/demo-timing-*
   dist [--services] [--android]
                           Release server programs and the debug APK into dist/<UTC stamp>/ with checksums
+  load-test [--cpus <n>] [--limit <n>] [--no-docker] [--keep] [--steps 1,2,4] [--seconds <n>] [--target-p90-ms <n>]
+                          Load the biometric worker step by step and report a model slot limit (out/reports/load-test-*)
   log-level <off|important|all> [--no-device] | --show
                           How much services and the terminal app log (out/logs/log-level, adb)
   ci-logs [--run <id>] [--limit N]
@@ -98,6 +101,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
         "calibration" => calibration::Calibration::new(&workspace).run(options),
         "demo-timing" => demo_timing::DemoTiming::new(&workspace).run(options),
         "dist" => dist::Dist::new(&workspace).run(options),
+        "load-test" => load_test::LoadTest::new(&workspace).run(options),
         "log-level" => log_level::LogLevelSwitch::new(&workspace).run(options),
         "ci-logs" => ci_logs::CiLogs::new(&workspace).run(options),
         "pki" => pki::Pki::new(&workspace).run(options),

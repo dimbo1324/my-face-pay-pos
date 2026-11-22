@@ -35,6 +35,7 @@ pub use memory::AckFailure;
 pub use memory::InMemoryNonceStore;
 pub use memory::InMemoryTransport;
 pub use metrics::DispatcherMetrics;
+pub use nats::DEFAULT_REQUEST_TIMEOUT;
 pub use nats::NatsTransport;
 pub use nats::connect;
 pub use nats::connect_with;

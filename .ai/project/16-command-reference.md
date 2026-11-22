@@ -66,6 +66,20 @@ secrets are in `out/stand/stand.env`, never in `.env`; each run leaves a transcr
 `out/logs/stand/`. The show itself: `docs/__arch__/demo-scenario.md`. Details:
 `docs/architecture/demo-stand.md`.
 
+## Load test (needs Docker and the model files)
+
+```text
+cargo xtask load-test --cpus 2                    # worker limited to 2 CPUs, steps 1..32 clients
+cargo xtask load-test --cpus 2 --limit 1000       # the same without the gate, for the comparison
+cargo xtask load-test --no-docker --url nats://host:4222 --steps 1,2,4 --seconds 10
+cargo xtask load-test --path embedding            # models called from threads, release build, no NATS
+```
+
+Frames are synthetic, never a real face. Reports: `out/reports/load-test-<UTC stamp>.md` and
+`.json`; the recommendation is the client count with the most answers per second within
+`--target-p90-ms` and no timeouts. The stack is left running with `--keep`; otherwise only the
+worker is stopped.
+
 ## Environment
 
 | Variable                                        | Meaning                                                |
@@ -73,6 +87,11 @@ secrets are in `out/stand/stand.env`, never in `.env`; each run leaves a transcr
 | `FACEPAY_OUT_DIR`                               | root of `out/`; cargo sets it via `.cargo/config.toml` |
 | `FACEPAY_CONFIG_FILE`                           | optional TOML configuration file for a service         |
 | `FACEPAY_LOG__FILTER`                           | tracing filter, e.g. `info,facepay=debug`              |
+| `FACEPAY_RESOURCES__CPUS`                       | CPUs a service assumes (overrides detection)           |
+| `FACEPAY_RESOURCES__MEMORY_BYTES`               | memory a service assumes (overrides detection)         |
+| `FACEPAY_BUILD_JOBS`                            | cargo jobs of the gate (default from CPUs and memory)  |
+| `FACEPAY_TEST_THREADS`                          | nextest threads of the gate                            |
+| `FACEPAY_GRADLE_HEAP_MB`                        | Gradle heap of the gate, in MiB                        |
 | `FACEPAY_HEALTH__BIND_ADDRESS`                  | health endpoint address                                |
 | `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` | JDK 25 and Android SDK/NDK                             |
 

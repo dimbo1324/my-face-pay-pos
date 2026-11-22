@@ -29,6 +29,9 @@ pub enum PlatformError {
         source: std::io::Error,
     },
 
+    #[error("resource setting {name} is invalid: {reason}")]
+    Resources { name: &'static str, reason: String },
+
     #[error("service stopped with an error: {0}")]
     Service(String),
 

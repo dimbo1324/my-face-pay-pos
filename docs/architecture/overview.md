@@ -65,6 +65,24 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   `FACEPAY_BIOMETRIC_WORKER__{NATS_URL,MODEL_PATH,MODEL_SHA256,MODEL_ID,MODEL_VERSION,
   DIMENSION,MIN_FACE_CONFIDENCE,MIN_SHARPNESS}` and `LIVENESS__{V2_MODEL_PATH,
   V2_MODEL_SHA256,V1SE_MODEL_PATH,V1SE_MODEL_SHA256,THRESHOLD}`.
+- Resources and limits (D-47). Every service reads its machine at start
+  (`facepay_platform::MachineBudget`: logical CPUs after the cgroup quota, memory after the
+  cgroup limit, `FACEPAY_RESOURCES__CPUS` / `..__MEMORY_BYTES` as overrides), logs it as
+  `machine budget` and exports `machine_cpus` and `machine_memory_bytes`. The biometric
+  worker lets at most `INFERENCE_CONCURRENCY` model runs (liveness, embedding, photo
+  detection) go at once (default: CPUs minus one; ceiling `INFERENCE_MAX_CONCURRENCY`,
+  default the CPUs); `MAX_WAITING_INFERENCES` (default twice the limit) requests wait at
+  most `INFERENCE_QUEUE_TIMEOUT_MS` (default 1500) and the rest get `unavailable` at once,
+  which the gateway turns into `503 temporarily_unavailable`: a quick honest refusal instead
+  of a slow timeout. A run holds its slot only while it computes and is never interrupted.
+  The settings are checked at start: two waits and two runs at the target latency must fit
+  inside the 5 s the gateway waits for the worker. `ADAPTIVE__ENABLED` (off by default)
+  starts a regulator that lowers the limit to three quarters when the p90 of a model run
+  exceeds `ADAPTIVE__TARGET_P90_MS` or requests time out in line, and raises it by one
+  while requests wait and the p90 is under four fifths of the target. `photo_concurrency`
+  is optional now (half the CPUs). `cargo xtask load-test` finds the limit for a machine;
+  the gate sizes cargo jobs, test threads and Gradle workers and heap from CPUs and free
+  memory (`FACEPAY_BUILD_JOBS`, `FACEPAY_TEST_THREADS`, `FACEPAY_GRADLE_HEAP_MB`).
 - `services/identity-service` — identify (match, not found, ambiguous), enroll (with
   duplicate detection), revoke, erase; thresholds and model come from configuration only. A
   template whose user is `blocked` or erased is no candidate (`active_templates` joins
