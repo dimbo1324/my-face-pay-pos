@@ -1,23 +1,31 @@
-# Task: Vlad's answers of 2026-11-21 and the SM3000 processing API v2
+# Task: one folder for build results, one switch for logging
 
-Owner instruction 2026-11-21: study Vlad's answers and the attached document thoroughly, put
-the document into the project if it matters, take the answers into account in the project, then
-delete the folder from the desktop once everything is recorded. `+` done, `-` not done.
+Owner instruction 2026-11-21: (1) build results (APK, EXE and other binaries) go into one
+folder at the repository root, ignored by git for now; (3) logging is controlled by one command:
+off, only important information, or everything (as now). Test and debug everything, then merge
+into `main` and push. Task 2 (themes, UI, speed) is not part of this task. `+` done, `-` not done.
 
 ## Preparation
 
-[+] Read the answers (text and screenshot: the same text) and the whole PDF "SM3000 API v2", contract v6.2 of 2026-10-16, 185 pages (Cyrillic text extracted with pdfminer in a container)
+[+] Studied: build outputs (`target/`, `mobile-app/**/build/`, the stand's APK in `out/stand/`), the service log filter (`FACEPAY_LOG__FILTER`, default `info,facepay=debug`, span-close lines in the file sink), Android logging (Timber, Logcat in debug, JSON file always; `PaymentTiming` lines feed `demo-timing`)
+[ ] Decision D-44 recorded: these tasks are outside the MVP steps by the owner's instruction
 
-## Recording
+## Build results
 
-[+] The PDF in `docs/__arch__/reference/2026-11-21-sm3000-api-v2/` with a Russian README: what the API is, the operations that matter to us, the client link (`clientIdExt`), terminal registration, rules of the exchange
-[+] Vlad's answers verbatim in the same folder (the screenshot only repeats the text and is not kept)
-[+] Decision log: answers to questions 32-38 recorded, new open questions on the architecture he proposes (terminal to processing, keys in the terminal) with our analysis and recommendation; D-22 marked as under review, not changed
-[+] Questions list for Vlad: status of every question and the agenda for the call he proposed
-[+] Payments and overview documents, ROADMAP, project map: where the future ISO 8583 leg may live is open
+[ ] `dist/` at the root, ignored; `.gitignore` also ignores Windows and native binaries and archives wherever they appear
+[ ] `cargo xtask dist [--services] [--android]`: release builds of the six server programs and the debug APK into `dist/<UTC stamp>/` with `SHA256SUMS` and `manifest.json`; `dist/LATEST` names the newest
+[ ] `facepay-stand apk` writes its APK into `dist/stand/`
+
+## Logging switch
+
+[ ] Services: `FACEPAY_LOG__LEVEL` = `off` | `important` | `all`, or the file `out/config/log-level`; `important` = `info` without debug and without span timing lines; `off` = no log lines; `all` = the configured filter (unchanged behaviour)
+[ ] Compose: every service reads the level file through a read-only mount; the variable still wins
+[ ] Android: the same three levels; `important` keeps warnings, errors and the `PaymentTiming` lines; set from the developer machine through `adb` (debug builds), release default `important`
+[ ] `cargo xtask log-level <off|important|all>` and `--show`: writes the file, applies to a connected terminal, says how to restart; `facepay-stand log-level` restarts the stand's services
+[ ] Never switched off: the audit trail (a database, not a log), gate and xtask transcripts, test logs
 
 ## Verification and completion
 
-[+] No code change needed for the MVP (the simulator stays, D-30); the code comments on D-22 stay true until the owner decides question 39
-[+] `cargo xtask gate` green (2026-11-22T00:26:54Z UTC, all eight stages); merged into `main` locally
-[+] The desktop folder deleted (by the owner, after everything was recorded)
+[ ] Unit tests (platform level mapping, xtask parsing, Android tree filter); live: services in each level, the app on the emulator in each level, `dist` builds
+[ ] Docs and rule modules (commands, logging, command reference), CHANGELOG, sync-agents
+[ ] `cargo xtask gate` green; merge into `main`, push, every other branch deleted
