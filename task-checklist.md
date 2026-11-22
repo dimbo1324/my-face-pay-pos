@@ -15,6 +15,12 @@ colour of refusal; no new screens, only the palette and one settings card.
 [+] Settings sheet: an appearance card (mode switch, six swatches), strings in es, en, ru
 [+] System bar icons follow the mode (the kiosk hides the bars; a sheet brings them back)
 
+## Added in the same cycle (owner, 2026-11-22)
+
+[+] Uruguayan touch: with Spanish (Uruguay) and the peso the logo tile shows the Sun of May and the amount card the round flag; the picture was cut out of the owner's file (kept in `mobile-app/design-assets/`), tests for when it shows
+[+] Survives `git clean -fdX`: found two build-script modules that were never in git (`build/*.rs` under an ignored `build/`), moved to `build_support/`; `build/` in `.gitignore` narrowed; gate stage `survives git clean`; `local.properties` is recreated by Gradle; the checks above run on a fresh clone
+[ ] A fresh clone builds (Rust workspace check and the debug APK)
+
 ## Verification
 
 [+] Unit tests: every one of the 12 themes meets contrast limits (text, button text, accent on background)

@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-22
+
+- `05-security-and-secrets.md` (Portability): nothing the project needs may be git-ignored, so
+  `git clean -fdX` is harmless; the gate stage `survives git clean` enforces it. Why: owner
+  instruction 2026-11-22 (D-46), after a cleanup removed build-script modules that the ignore
+  list had kept out of git. Decided by: owner.
+
 ## 2026-11-21
 
 - `03-scope-and-code-style.md`: the entry-point rule (marker header, at most 10 lines of code,

@@ -1,5 +1,6 @@
 package com.company.pos.ui.entry
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Settings
@@ -27,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -69,7 +72,7 @@ fun AmountEntryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BrandMark()
+                BrandMark(uruguayanSun = state.settings.uruguayanTouch)
                 Spacer(Modifier.weight(1f))
                 IconCircleButton(
                     icon = Icons.Rounded.Settings,
@@ -79,11 +82,17 @@ fun AmountEntryScreen(
                 )
             }
             GlassPanel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
-                CurrencyChip(
-                    currency = currency,
-                    onClick = { onCurrencySelected(currency.next()) },
-                    modifier = Modifier.align(Alignment.End).testTag("currency-switcher"),
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (state.settings.uruguayanTouch) {
+                        UruguayFlag()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    CurrencyChip(
+                        currency = currency,
+                        onClick = { onCurrencySelected(currency.next()) },
+                        modifier = Modifier.testTag("currency-switcher"),
+                    )
+                }
                 AmountDisplay(
                     money = state.amount,
                     language = language,
@@ -101,6 +110,22 @@ fun AmountEntryScreen(
             )
         }
     }
+}
+
+/** The round flag of Uruguay in the corner of the amount card. */
+@Composable
+private fun UruguayFlag() {
+    val description = stringResource(R.string.cd_uruguay_flag)
+
+    Image(
+        painter = painterResource(R.drawable.uruguay_flag),
+        contentDescription = description,
+        modifier =
+            Modifier
+                .size(40.dp)
+                .border(1.dp, PosTheme.gradients.hairline, CircleShape)
+                .testTag("uruguay-flag"),
+    )
 }
 
 /** The active currency as a small pill; a tap switches to the next one. */

@@ -69,6 +69,10 @@ data class TerminalSettings(
     val themeMode: ThemeMode = ThemeMode.DEFAULT,
     val accent: AccentPalette = AccentPalette.DEFAULT,
 ) {
+    /** A nod to home: the Uruguayan flag and sun show with the Uruguayan Spanish and the peso. */
+    val uruguayanTouch: Boolean
+        get() = language == AppLanguage.SPANISH_UY && currency == Currency.UYU
+
     /** The smile rule this build applies: a release build ignores the debug-only switch. */
     fun smileCheck(debugBuild: Boolean): SmileCheck =
         if (debugBuild) SmileCheck(smileRequired, smileSensitivity) else SmileCheck(sensitivity = smileSensitivity)

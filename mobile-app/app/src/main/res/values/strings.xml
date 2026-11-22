@@ -46,6 +46,7 @@
     <string name="accent_blue_green">Azul y verde</string>
     <string name="accent_blue_yellow">Azul y amarillo</string>
     <string name="accent_green_yellow">Verde y amarillo</string>
+    <string name="cd_uruguay_flag">Bandera de Uruguay</string>
     <string name="settings_camera">Cámara del cliente</string>
     <string name="camera_front">Frontal</string>
     <string name="camera_back">Trasera</string>

@@ -151,4 +151,26 @@ class AmountEntryScreenTest {
 
         compose.onNodeWithText("Оплатить лицом").assertExists()
     }
+
+    @Test
+    fun `the Uruguayan flag and sun show with Uruguayan Spanish and the peso`() {
+        show(0, AppLanguage.SPANISH_UY, Currency.UYU)
+
+        compose.onNodeWithTag("uruguay-flag").assertExists()
+        compose.onNodeWithTag("uruguay-sun").assertExists()
+    }
+
+    @Test
+    fun `no flag with another language or another currency`() {
+        show(0, AppLanguage.ENGLISH, Currency.UYU)
+        compose.onNodeWithTag("uruguay-flag").assertDoesNotExist()
+        compose.onNodeWithTag("uruguay-sun").assertDoesNotExist()
+    }
+
+    @Test
+    fun `no flag with the peso replaced by the dollar`() {
+        show(0, AppLanguage.SPANISH_UY, Currency.USD)
+
+        compose.onNodeWithTag("uruguay-flag").assertDoesNotExist()
+    }
 }

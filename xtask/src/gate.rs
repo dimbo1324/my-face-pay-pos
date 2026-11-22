@@ -1,4 +1,5 @@
 use crate::agents::AgentSync;
+use crate::clean_safe::CleanSafe;
 use crate::entry_points::EntryPoints;
 use crate::formatter::Formatter;
 use crate::shell::Invocation;
@@ -69,6 +70,10 @@ impl<'a> Gate<'a> {
             (
                 "entry points",
                 Box::new(|| EntryPoints::new(self.workspace).check()),
+            ),
+            (
+                "survives git clean",
+                Box::new(|| CleanSafe::new(self.workspace).check()),
             ),
             ("clippy", Box::new(|| self.clippy())),
             ("buf lint", Box::new(|| self.buf_lint())),

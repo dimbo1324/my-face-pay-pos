@@ -31,7 +31,8 @@
 # --- Android / Gradle / Kotlin ----------------------------------------------------------
 .gradle/
 .kotlin/
-build/
+/mobile-app/build/
+/mobile-app/*/build/
 .cxx/
 .externalNativeBuild/
 captures/

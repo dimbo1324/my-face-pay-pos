@@ -1,5 +1,6 @@
 package com.company.pos.ui.terminal
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -30,7 +32,10 @@ import com.company.pos.ui.theme.PosTheme
 
 /** Logo tile and wordmark. */
 @Composable
-fun BrandMark(modifier: Modifier = Modifier) {
+fun BrandMark(
+    modifier: Modifier = Modifier,
+    uruguayanSun: Boolean = false,
+) {
     val colors = PosTheme.colors
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -43,7 +48,20 @@ fun BrandMark(modifier: Modifier = Modifier) {
                     .background(PosTheme.gradients.sheen),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Face, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(24.dp))
+            if (uruguayanSun) {
+                Image(
+                    painter = painterResource(R.drawable.uruguay_sun),
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp).testTag("uruguay-sun"),
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.Face,
+                    contentDescription = null,
+                    tint = colors.onAccent,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         Text(

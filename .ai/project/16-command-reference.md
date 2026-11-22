@@ -62,8 +62,8 @@ deploy/stand/facepay-stand log-level off|important|all  # services' logging, res
 ```
 
 Everything runs in containers (`cargo xtask stand` inside `deploy/docker/stand-tools.Dockerfile`);
-the stand's secrets are in `out/stand/stand.env`, never in `.env`. Every run of the script
-leaves a transcript in `out/logs/stand/`. The show itself: `docs/__arch__/demo-scenario.md`. Details:
+secrets are in `out/stand/stand.env`, never in `.env`; each run leaves a transcript in
+`out/logs/stand/`. The show itself: `docs/__arch__/demo-scenario.md`. Details:
 `docs/architecture/demo-stand.md`.
 
 ## Environment

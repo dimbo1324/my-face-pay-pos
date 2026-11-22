@@ -9,6 +9,7 @@ mod audit_chain;
 mod backup;
 mod calibration;
 mod ci_logs;
+mod clean_safe;
 pub mod cli;
 mod commit_message;
 mod database;
