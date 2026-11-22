@@ -1,28 +1,26 @@
-# Task: polish the terminal app's existing theme and UI
+# Task: make the terminal app faster on the hardware it has
 
-Owner instruction 2026-11-22: improve the Android app's design, UI and UX within the existing
-theme (no new colours or palettes, no performance work): gradients, a more adaptive and flexible
-layout, careful quality. Then all checks, merge into `main`, push, delete every other branch.
-`+` done, `-` not done.
+Owner instruction 2026-11-22: first measure (start-up time, frame smoothness, camera frames per
+second, model time), then improve: a startup profile, model threads by the number of cores, the
+analysis frame size, needless redraws; simpler algorithms where they waste resources; use the
+hardware fully while the app stays safe, convenient and maintainable. Be honest about limits: the
+laptop emulator is not a NewPOS; tuning to the terminal's hardware needs the terminal. Then all
+checks, merge into `main`, push, delete every other branch. `+` done, `-` not done.
 
-## Preparation
+## Measure (before)
 
-[+] Audit on the emulator and the rendered screens: labels cut where a box was fixed (one line, no shrinking), segmented controls of four different fixed widths with wide-tracked capitals, 44 dp segments and a ~28 dp currency chip (below the 48 dp touch target), flat keys, a disabled call to action barely readable
-[-] The checklist was written after the audit instead of before the work (recorded honestly)
+[ ] Cold start (`am start -W`, several runs), frame statistics (`dumpsys gfxinfo`) on the amount screen, pipeline stage timings and analysed frames per second from the app's own `pipeline timings` lines
 
-## Implementation
+## Improve
 
-[+] Theme: `PosGradients` built only from the existing `PosColors` (accent, brand, sheen, hairlines, raised surface, divider, glow), provided by `PosTheme.gradients`; text styles `button`, `segment`, `caption`; a card shape
-[+] `FitText`: a label in a fixed box keeps its size when it fits and steps down (to 72 %) before it would be cut; used by buttons, segments and the phase title
-[+] Buttons: accent gradient with sheen and a coloured glow that dims on press; disabled state an outlined glass slab with a readable label; labels up to two lines; secondary buttons can be rows with a leading icon and a chevron
-[+] Segmented control: 48 dp, equal segments, sentence-case labels, a glowing thumb with sheen
-[+] Keypad, glass panels, icon buttons, brand tile: sheen and lit hairlines from the theme; the currency chip is a 48 dp target
-[+] Settings: grouped glass cards, every control the full width, whole rows toggle their switch, rows to diagnostics and enrollment with icons and chevrons, the version under the Done button
-[+] Adaptive: the cashier's column keeps a terminal's width (560 dp at most) on larger screens; settings follow the sheet's width
-[+] Status and result: the phase title shrinks instead of being cut, the success line ends with an ellipsis, the countdown fills with a soft gradient
+[ ] Model sessions in one place: threads from the number of cores (leaving one for the camera and the UI), full graph optimisation, the optimised model cached between starts, XNNPACK where the runtime has it, with a safe fallback
+[ ] YUV to ARGB: planes copied once per frame into reusable arrays, the rotation resolved per row instead of per pixel, chroma once per two pixels; byte-identical output
+[ ] Start-up: `profileinstaller` and a baseline profile of our own code, so a side-loaded APK is compiled like a store install
+[ ] Frame cadence: analyse the next frame as soon as the previous one is done, with a floor between frames, instead of a fixed 150 ms
+[ ] Needless work on the UI thread and recompositions found on the way
 
 ## Verification and completion
 
-[+] `DesignSystemTest` (4 tests: long labels stay whole, disabled label visible, 48 dp segments select on tap, gradients come from the theme colours); all Android unit tests, the screenshot test of every screen in three languages reviewed
-[+] On the emulator: amount screen, settings in Russian and Spanish, toggles, rows
-[+] `cargo xtask gate` green (2026-11-22T03:34:44Z UTC, nine stages, 541 Rust tests); the run before failed one end-to-end test with a 503 under load, which passed alone and in this run. Merge into `main`, push, branch deleted (right after this commit)
+[ ] Unit tests for the changed code (conversion identical to the old one, thread choice, cadence)
+[ ] Measure (after) with the same procedure; results and limits in the report
+[ ] `cargo xtask gate` green; merge into `main`, push, every other branch deleted
