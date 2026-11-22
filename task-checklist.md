@@ -24,4 +24,5 @@ into `main`, push, every other branch deleted, `resource-aware-load-plan.md` del
 ## Verification and completion
 
 [+] Documents: D-47, overview, observability, compose example
-[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted, plan file deleted
+[+] Owner's ideas (exchange-rate hint on the terminal, `facepay-admin` CLI) recorded in `docs/__arch__/ideas.md`, linked from the ROADMAP
+[+] `cargo xtask gate` green (2026-11-22T17:17:09Z UTC, ten stages; one Gradle daemon to stop at the end); re-run after the ideas commit before the merge; then merge into `main`, push, branches deleted, plan file deleted (right after this commit)
