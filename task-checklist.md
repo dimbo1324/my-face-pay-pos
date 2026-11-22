@@ -19,5 +19,5 @@ delete the folder from the desktop once everything is recorded. `+` done, `-` no
 ## Verification and completion
 
 [+] No code change needed for the MVP (the simulator stays, D-30); the code comments on D-22 stay true until the owner decides question 39
-[ ] `cargo xtask gate` green; merge into `main`, push, delete the branch
-[ ] The desktop folder deleted after everything is recorded
+[+] `cargo xtask gate` green (2026-11-22T00:26:54Z UTC, all eight stages); merged into `main` locally
+[+] The desktop folder deleted (by the owner, after everything was recorded)
