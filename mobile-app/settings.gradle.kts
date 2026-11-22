@@ -25,7 +25,7 @@ if (!sdkPointer.exists() && System.getenv("ANDROID_HOME") == null && System.gete
     listOf("$home/AppData/Local/Android/Sdk", "$home/Library/Android/sdk", "$home/Android/Sdk")
         .map(::File)
         .firstOrNull { it.isDirectory }
-        ?.let { sdkPointer.writeText("sdk.dir=${it.invariantSeparatorsPath}\n") }
+        ?.let { sdkPointer.writeText("sdk.dir=${it.invariantSeparatorsPath.replace(":", "\\:")}\n") }
 }
 
 rootProject.name = "mobile-app"

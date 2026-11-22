@@ -6,7 +6,7 @@ const FALLBACK: &str = "<!doctype html>\n<html lang=\"en\">\n<head><meta charset
 /// With the `demo` feature, embeds `demo/bank-app/index.html` into the build. A page that
 /// cannot be read (for example a checkout without the `demo/` directory) is replaced by a
 /// short notice, and the reason is reported as a build warning.
-pub fn embed() -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn embed() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
 
     if std::env::var_os("CARGO_FEATURE_DEMO").is_none() {

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 /// Compiles every `.proto` file under the workspace's `proto/` directory into Rust types.
-pub fn generate() -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn generate() -> Result<(), Box<dyn std::error::Error>> {
     let proto_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../proto");
     let mut sources = Vec::new();
 

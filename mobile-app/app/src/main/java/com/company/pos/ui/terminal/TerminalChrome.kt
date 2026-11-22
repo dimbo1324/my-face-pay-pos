@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -27,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.company.pos.R
 import com.company.pos.domain.AppLanguage
 import com.company.pos.ui.designsystem.SegmentedControl
+import com.company.pos.ui.designsystem.popIn
 import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
@@ -39,22 +44,18 @@ fun BrandMark(
     val colors = PosTheme.colors
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier =
-                Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(PosTheme.gradients.brand)
-                    .background(PosTheme.gradients.sheen),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (uruguayanSun) {
-                Image(
-                    painter = painterResource(R.drawable.uruguay_sun),
-                    contentDescription = null,
-                    modifier = Modifier.size(34.dp).testTag("uruguay-sun"),
-                )
-            } else {
+        if (uruguayanSun) {
+            UruguayanSun()
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(PosTheme.gradients.brand)
+                        .background(PosTheme.gradients.sheen),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
                     Icons.Rounded.Face,
                     contentDescription = null,
@@ -70,6 +71,37 @@ fun BrandMark(
             color = colors.textPrimary,
             maxLines = 1,
             softWrap = false,
+        )
+    }
+}
+
+/**
+ * The Sun of May in the place of the logo tile, straight on the terminal background. At night the
+ * sun's dark outline would sink into the background, so a soft glow of the theme's highlight
+ * colour sits behind it; by day the picture stands on its own.
+ */
+@Composable
+private fun UruguayanSun() {
+    val colors = PosTheme.colors
+
+    Box(
+        modifier =
+            Modifier
+                .size(44.dp)
+                .drawBehind {
+                    if (!colors.isLight) {
+                        drawCircle(
+                            Brush.radialGradient(listOf(colors.highlight.copy(alpha = 0.32f), Color.Transparent)),
+                            radius = size.maxDimension * 0.62f,
+                        )
+                    }
+                }.popIn(spinDegrees = 360f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.uruguay_sun),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().testTag("uruguay-sun"),
         )
     }
 }

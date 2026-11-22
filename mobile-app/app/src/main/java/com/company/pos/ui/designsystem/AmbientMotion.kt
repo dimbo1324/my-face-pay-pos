@@ -105,7 +105,7 @@ object AmbientMotion {
     }
 
     @Composable
-    private fun rememberAnimationsOn(): Boolean {
+    fun rememberAnimationsOn(): Boolean {
         val context = LocalContext.current
 
         return remember(context) {

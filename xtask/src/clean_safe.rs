@@ -86,7 +86,7 @@ mod tests {
     fn results_and_personal_files_are_fine() {
         let listing = "out/\ntarget/\nmobile-app/app/build/\nmobile-app/local.properties\nmodels-storage/cache/\nmodels-storage/__pycache__/\n.env\n";
 
-        assert!(irreplaceable(listing).is_empty());
+        assert_eq!(irreplaceable(listing), Vec::<&str>::new());
     }
 
     #[test]

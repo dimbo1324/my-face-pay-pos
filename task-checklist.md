@@ -19,7 +19,8 @@ colour of refusal; no new screens, only the palette and one settings card.
 
 [+] Uruguayan touch: with Spanish (Uruguay) and the peso the logo tile shows the Sun of May and the amount card the round flag; the picture was cut out of the owner's file (kept in `mobile-app/design-assets/`), tests for when it shows
 [+] Survives `git clean -fdX`: found two build-script modules that were never in git (`build/*.rs` under an ignored `build/`), moved to `build_support/`; `build/` in `.gitignore` narrowed; gate stage `survives git clean`; `local.properties` is recreated by Gradle; the checks above run on a fresh clone
-[ ] A fresh clone builds (Rust workspace check and the debug APK)
+[+] A fresh clone builds: `cargo check --workspace --all-targets` and `assembleDebug` pass on a clone of the branch with no ignored file
+[+] The sun stands straight on the terminal background (no tile; at night a soft highlight glow behind it), and the sun and the flag pop in with a spin and a spring (`popIn`, off when the system's animations are off); looked at on the emulator in dark and light
 
 ## Verification
 

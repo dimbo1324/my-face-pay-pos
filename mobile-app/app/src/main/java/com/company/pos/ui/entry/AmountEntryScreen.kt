@@ -43,6 +43,7 @@ import com.company.pos.ui.designsystem.AuroraBackground
 import com.company.pos.ui.designsystem.GlassPanel
 import com.company.pos.ui.designsystem.IconCircleButton
 import com.company.pos.ui.designsystem.PrimaryButton
+import com.company.pos.ui.designsystem.popIn
 import com.company.pos.ui.terminal.BrandMark
 import com.company.pos.ui.terminal.TerminalUiState
 import com.company.pos.ui.theme.PosShapes
@@ -122,6 +123,7 @@ private fun UruguayFlag() {
         contentDescription = description,
         modifier =
             Modifier
+                .popIn(spinDegrees = -200f)
                 .size(40.dp)
                 .border(1.dp, PosTheme.gradients.hairline, CircleShape)
                 .testTag("uruguay-flag"),
