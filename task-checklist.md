@@ -20,4 +20,4 @@ checks, merge into `main`, push, every other branch deleted. `+` done, `-` not d
 ## Verification and completion
 
 [+] ROADMAP: the measurements under S8
-[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
+[+] `cargo xtask gate` green (2026-11-22T18:51:21Z UTC, ten stages, 673 Rust tests, 1 skipped as before); merge into `main`, push, branches deleted (right after this commit)
