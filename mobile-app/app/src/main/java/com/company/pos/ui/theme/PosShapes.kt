@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 
 object PosShapes {
     val Panel = RoundedCornerShape(28.dp)
+    val Card = RoundedCornerShape(24.dp)
     val Key = RoundedCornerShape(22.dp)
     val Button = RoundedCornerShape(20.dp)
     val Pill = CircleShape

@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -30,7 +29,11 @@ import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
-/** A pill switch with a sliding celeste thumb behind the selected option. */
+/**
+ * A pill switch with a sliding accent thumb behind the selected option. Segments share the
+ * width evenly; a label that does not fit shrinks instead of being cut. The default height
+ * is the 48 dp touch target.
+ */
 @Composable
 fun <T> SegmentedControl(
     options: List<T>,
@@ -38,9 +41,10 @@ fun <T> SegmentedControl(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 44.dp,
+    height: Dp = 48.dp,
 ) {
     val colors = PosTheme.colors
+    val gradients = PosTheme.gradients
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
 
     BoxWithConstraints(
@@ -49,7 +53,7 @@ fun <T> SegmentedControl(
                 .height(height)
                 .clip(PosShapes.Pill)
                 .background(colors.surface)
-                .border(1.dp, colors.outline, PosShapes.Pill)
+                .border(1.dp, gradients.hairline, PosShapes.Pill)
                 .padding(4.dp),
     ) {
         val segment = maxWidth / options.size
@@ -60,8 +64,10 @@ fun <T> SegmentedControl(
                 .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                 .width(segment)
                 .fillMaxHeight()
+                .shadow(8.dp, PosShapes.Pill, clip = false, ambientColor = gradients.glow, spotColor = gradients.glow)
                 .clip(PosShapes.Pill)
-                .background(Brush.horizontalGradient(listOf(colors.accent, colors.accentDeep))),
+                .background(gradients.accent)
+                .background(gradients.sheen),
         )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             options.forEach { option ->
@@ -77,10 +83,11 @@ fun <T> SegmentedControl(
                             .width(segment)
                             .fillMaxHeight()
                             .clip(PosShapes.Pill)
-                            .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(option) }),
+                            .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(option) })
+                            .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = label(option), style = PosTheme.type.label, color = textColor, maxLines = 1)
+                    FitText(text = label(option), style = PosTheme.type.segment, color = textColor)
                 }
             }
         }

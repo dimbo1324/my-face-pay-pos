@@ -67,6 +67,7 @@ private fun RowScope.KeypadButton(
     onKey: (KeypadKey) -> Unit,
 ) {
     val colors = PosTheme.colors
+    val gradients = PosTheme.gradients
     val feedback = LocalFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val press = { pressed: KeypadKey ->
@@ -87,7 +88,8 @@ private fun RowScope.KeypadButton(
                 .pressScale(interaction, pressedScale = 0.92f)
                 .clip(PosShapes.Key)
                 .background(if (key == KeypadKey.Backspace) colors.surface.copy(alpha = 0.04f) else colors.surface)
-                .border(1.dp, colors.outline, PosShapes.Key)
+                .background(gradients.sheen)
+                .border(1.dp, if (key == KeypadKey.Backspace) gradients.divider else gradients.hairline, PosShapes.Key)
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = ripple(color = colors.accent),

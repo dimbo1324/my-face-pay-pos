@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -40,7 +39,8 @@ fun BrandMark(modifier: Modifier = Modifier) {
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(13.dp))
-                    .background(Brush.linearGradient(listOf(colors.accent, colors.accentDeep))),
+                    .background(PosTheme.gradients.brand)
+                    .background(PosTheme.gradients.sheen),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.Face, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(24.dp))

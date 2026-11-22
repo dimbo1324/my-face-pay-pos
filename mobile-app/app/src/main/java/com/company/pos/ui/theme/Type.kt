@@ -73,4 +73,28 @@ data class PosTypography(
             lineHeight = 16.sp,
             letterSpacing = 1.6.sp,
         ),
+    val button: TextStyle =
+        TextStyle(
+            fontFamily = Manrope,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            lineHeight = 22.sp,
+            letterSpacing = 0.1.sp,
+        ),
+    val segment: TextStyle =
+        TextStyle(
+            fontFamily = Manrope,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.2.sp,
+        ),
+    val caption: TextStyle =
+        TextStyle(
+            fontFamily = Manrope,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.2.sp,
+        ),
 )

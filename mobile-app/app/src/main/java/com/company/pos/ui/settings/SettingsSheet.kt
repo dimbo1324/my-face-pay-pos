@@ -1,14 +1,24 @@
 package com.company.pos.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.PersonAddAlt1
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -19,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.company.pos.R
 import com.company.pos.domain.AppLanguage
@@ -27,10 +40,12 @@ import com.company.pos.domain.Currency
 import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.ui.components.currencyLabels
+import com.company.pos.ui.designsystem.GlassPanel
 import com.company.pos.ui.designsystem.PrimaryButton
 import com.company.pos.ui.designsystem.SecondaryButton
 import com.company.pos.ui.designsystem.SegmentedControl
 import com.company.pos.ui.localization.LocalizedContent
+import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
 /** Callbacks of the settings sheet; one object keeps the composable signature readable. */
@@ -88,81 +103,93 @@ private fun SettingsContent(
             .fillMaxWidth()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = 20.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
             text = stringResource(R.string.settings_title),
             style = PosTheme.type.headline,
             color = colors.textPrimary,
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
-        SettingRow(stringResource(R.string.settings_language)) {
-            SegmentedControl(
-                AppLanguage.entries,
-                settings.language,
-                AppLanguage::nativeName,
-                actions.onLanguage,
-                Modifier.width(300.dp),
-            )
-        }
-        SettingRow(stringResource(R.string.settings_currency)) {
-            SegmentedControl(
-                Currency.entries,
-                settings.currency,
-                currencyLabels(),
-                actions.onCurrency,
-                Modifier.width(320.dp),
-            )
-        }
-        SettingRow(stringResource(R.string.settings_camera)) {
-            val front = stringResource(R.string.camera_front)
-            val back = stringResource(R.string.camera_back)
-
-            SegmentedControl(
-                options = CameraLens.entries,
-                selected = settings.cameraLens,
-                label = { lens -> if (lens == CameraLens.FRONT) front else back },
-                onSelect = actions.onCameraLens,
-                modifier = Modifier.width(220.dp),
-            )
-        }
-        ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
-        ToggleRow(stringResource(R.string.settings_voice), settings.voicePrompt, actions.onVoice, "toggle-voice")
-        if (diagnostics) {
-            ToggleRow(
-                stringResource(R.string.settings_face_frame),
-                settings.showFaceFrame,
-                actions.onFaceFrame,
-                "toggle-face-frame",
-            )
-            ToggleRow(
-                stringResource(R.string.settings_smile),
-                settings.smileRequired,
-                actions.onSmile,
-                "toggle-smile",
-            )
-            SettingRow(stringResource(R.string.settings_smile_sensitivity)) {
-                val labels =
-                    mapOf(
-                        SmileSensitivity.LOW to stringResource(R.string.smile_low),
-                        SmileSensitivity.MEDIUM to stringResource(R.string.smile_medium),
-                        SmileSensitivity.HIGH to stringResource(R.string.smile_high),
-                    )
+        SettingsCard {
+            SettingRow(stringResource(R.string.settings_language)) {
+                SegmentedControl(
+                    AppLanguage.entries,
+                    settings.language,
+                    AppLanguage::nativeName,
+                    actions.onLanguage,
+                    Modifier.fillMaxWidth(),
+                )
+            }
+            SettingRow(stringResource(R.string.settings_currency)) {
+                SegmentedControl(
+                    Currency.entries,
+                    settings.currency,
+                    currencyLabels(),
+                    actions.onCurrency,
+                    Modifier.fillMaxWidth(),
+                )
+            }
+            SettingRow(stringResource(R.string.settings_camera)) {
+                val front = stringResource(R.string.camera_front)
+                val back = stringResource(R.string.camera_back)
 
                 SegmentedControl(
-                    options = SmileSensitivity.entries,
-                    selected = settings.smileSensitivity,
-                    label = { labels.getValue(it) },
-                    onSelect = actions.onSmileSensitivity,
-                    modifier = Modifier.width(260.dp),
+                    options = CameraLens.entries,
+                    selected = settings.cameraLens,
+                    label = { lens -> if (lens == CameraLens.FRONT) front else back },
+                    onSelect = actions.onCameraLens,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        SettingsCard(spacing = 0.dp) {
+            ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
+            CardDivider()
+            ToggleRow(stringResource(R.string.settings_voice), settings.voicePrompt, actions.onVoice, "toggle-voice")
+            if (diagnostics) {
+                CardDivider()
+                ToggleRow(
+                    stringResource(R.string.settings_face_frame),
+                    settings.showFaceFrame,
+                    actions.onFaceFrame,
+                    "toggle-face-frame",
+                )
+                CardDivider()
+                ToggleRow(
+                    stringResource(R.string.settings_smile),
+                    settings.smileRequired,
+                    actions.onSmile,
+                    "toggle-smile",
                 )
             }
         }
         if (diagnostics) {
+            SettingsCard {
+                SettingRow(stringResource(R.string.settings_smile_sensitivity)) {
+                    val labels =
+                        mapOf(
+                            SmileSensitivity.LOW to stringResource(R.string.smile_low),
+                            SmileSensitivity.MEDIUM to stringResource(R.string.smile_medium),
+                            SmileSensitivity.HIGH to stringResource(R.string.smile_high),
+                        )
+
+                    SegmentedControl(
+                        options = SmileSensitivity.entries,
+                        selected = settings.smileSensitivity,
+                        label = { labels.getValue(it) },
+                        onSelect = actions.onSmileSensitivity,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             SecondaryButton(
                 text = stringResource(R.string.diag_title),
                 onClick = actions.onDiagnostics,
+                icon = Icons.Rounded.MonitorHeart,
+                trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 modifier = Modifier.fillMaxWidth().testTag("open-diagnostics"),
             )
         }
@@ -170,20 +197,40 @@ private fun SettingsContent(
             SecondaryButton(
                 text = stringResource(R.string.enr_title),
                 onClick = actions.onEnrollment,
+                icon = Icons.Rounded.PersonAddAlt1,
+                trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 modifier = Modifier.fillMaxWidth().testTag("open-enrollment"),
             )
         }
-        Text(
-            text = stringResource(R.string.settings_version, versionName),
-            style = PosTheme.type.label,
-            color = colors.textTertiary,
-        )
         PrimaryButton(
             text = stringResource(R.string.settings_done),
             onClick = actions.onDismiss,
-            modifier = Modifier.fillMaxWidth().testTag("settings-done"),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("settings-done"),
+        )
+        Text(
+            text = stringResource(R.string.settings_version, versionName),
+            style = PosTheme.type.caption,
+            color = colors.textTertiary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** A group of related settings on one glass card. */
+@Composable
+private fun SettingsCard(
+    spacing: Dp = 18.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = PosShapes.Card,
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = if (spacing == 0.dp) 4.dp else 18.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        content = content,
+    )
 }
 
 @Composable
@@ -191,10 +238,21 @@ private fun SettingRow(
     title: String,
     control: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(text = title.uppercase(), style = PosTheme.type.label, color = PosTheme.colors.textSecondary)
         control()
     }
+}
+
+/** A hairline between the rows of a card, fading out at both ends. */
+@Composable
+private fun CardDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(PosTheme.gradients.divider),
+    )
 }
 
 @Composable
@@ -206,17 +264,33 @@ private fun ToggleRow(
 ) {
     val colors = PosTheme.colors
 
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = title, style = PosTheme.type.body, color = colors.textPrimary, modifier = Modifier.weight(1f))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .testTag(tag)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = PosTheme.type.body,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             colors =
                 SwitchDefaults.colors(
                     checkedTrackColor = colors.accentDeep,
                     checkedThumbColor = colors.textPrimary,
+                    checkedBorderColor = colors.accent.copy(alpha = 0.6f),
+                    uncheckedTrackColor = colors.surface,
+                    uncheckedThumbColor = colors.textSecondary,
+                    uncheckedBorderColor = colors.outlineStrong,
                 ),
-            modifier = Modifier.testTag(tag),
         )
     }
 }

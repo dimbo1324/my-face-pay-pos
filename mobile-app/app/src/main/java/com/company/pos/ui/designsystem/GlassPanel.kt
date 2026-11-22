@@ -11,8 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.company.pos.ui.theme.PosShapes
@@ -29,14 +27,15 @@ fun GlassPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = PosTheme.colors
+    val gradients = PosTheme.gradients
 
     Column(
         modifier =
             modifier
                 .clip(shape)
                 .background(colors.surface)
-                .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 0.45f to Color.Transparent))
-                .border(1.dp, Brush.verticalGradient(listOf(colors.outlineStrong, colors.outline)), shape)
+                .background(gradients.sheen)
+                .border(1.dp, gradients.hairline, shape)
                 .padding(contentPadding),
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = verticalArrangement,

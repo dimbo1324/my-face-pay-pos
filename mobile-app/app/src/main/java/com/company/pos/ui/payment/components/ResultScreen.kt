@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.company.pos.R
@@ -193,6 +194,7 @@ private fun ColumnScope.SuccessContent(
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         actions = {
@@ -355,9 +357,16 @@ private fun CountdownButton(
         icon = Icons.Rounded.AddShoppingCart,
         modifier =
             modifier.drawBehind {
+                val filled = size.width * elapsed.value
+
                 drawRoundRect(
-                    color = colors.success.copy(alpha = 0.22f),
-                    size = size.copy(width = size.width * elapsed.value),
+                    brush =
+                        Brush.horizontalGradient(
+                            listOf(colors.success.copy(alpha = 0.08f), colors.success.copy(alpha = 0.30f)),
+                            startX = 0f,
+                            endX = filled.coerceAtLeast(1f),
+                        ),
+                    size = size.copy(width = filled),
                     cornerRadius = CornerRadius(20.dp.toPx()),
                 )
             },

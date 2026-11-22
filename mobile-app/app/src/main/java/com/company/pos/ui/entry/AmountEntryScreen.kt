@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,8 @@ fun AmountEntryScreen(
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
+                .widthIn(max = MAX_CONTENT_WIDTH)
+                .align(Alignment.TopCenter)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -107,16 +111,19 @@ private fun CurrencyChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = PosTheme.colors
+    val gradients = PosTheme.gradients
     val description = stringResource(R.string.settings_currency)
 
     Row(
         modifier =
             modifier
+                .minimumInteractiveComponentSize()
                 .clip(PosShapes.Pill)
                 .background(colors.surface)
-                .border(1.dp, colors.outline, PosShapes.Pill)
+                .background(gradients.sheen)
+                .border(1.dp, gradients.accentHairline, PosShapes.Pill)
                 .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = currencyLabels()(currency), style = PosTheme.type.label, color = colors.accent)
@@ -129,5 +136,8 @@ private fun CurrencyChip(
         )
     }
 }
+
+/** On a tablet the cashier's column stays the width of a terminal instead of stretching. */
+private val MAX_CONTENT_WIDTH = 560.dp
 
 private fun Currency.next(): Currency = Currency.entries[(ordinal + 1) % Currency.entries.size]

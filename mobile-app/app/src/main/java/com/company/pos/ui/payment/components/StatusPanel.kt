@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.company.pos.R
+import com.company.pos.ui.designsystem.FitText
 import com.company.pos.ui.designsystem.GlassPanel
 import com.company.pos.ui.payment.FaceHint
 import com.company.pos.ui.payment.PaymentUiState.Phase
@@ -131,11 +132,13 @@ fun StatusPanel(
                     Icon(currentIcon, contentDescription = null, tint = color, modifier = Modifier.size(32.dp))
                 }
                 Spacer(Modifier.width(14.dp))
-                Text(
+                FitText(
                     text = stringResource(current.title),
                     style = PosTheme.type.headline,
                     color = PosTheme.colors.textPrimary,
                     maxLines = 2,
+                    minScale = 0.7f,
+                    textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
