@@ -43,6 +43,8 @@ use testcontainers::runners::AsyncRunner;
 use uuid::Uuid;
 
 const INIT_SCRIPT: &str = include_str!("../../../deploy/postgres/init/10-facepay-roles.sh");
+// The init script is an entry point; the work is in the library it sources.
+const INIT_LIBRARY: &str = include_str!("../../../deploy/postgres/init/lib/facepay-roles.sh");
 
 const DATABASE: &str = "facepay";
 
@@ -112,6 +114,11 @@ impl Server {
                     CopyTargetOptions::new("/docker-entrypoint-initdb.d/10-facepay-roles.sh")
                         .with_mode(0o755),
                     INIT_SCRIPT.as_bytes().to_vec(),
+                )
+                .with_copy_to(
+                    CopyTargetOptions::new("/docker-entrypoint-initdb.d/lib/facepay-roles.sh")
+                        .with_mode(0o644),
+                    INIT_LIBRARY.as_bytes().to_vec(),
                 )
                 .with_env_var("FACEPAY_DB_MIGRATOR_PASSWORD", password("facepay_migrator"));
 
