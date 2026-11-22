@@ -34,11 +34,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.company.pos.R
+import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
 import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.TerminalSettings
+import com.company.pos.domain.ThemeMode
 import com.company.pos.ui.components.currencyLabels
 import com.company.pos.ui.designsystem.GlassPanel
 import com.company.pos.ui.designsystem.PrimaryButton
@@ -61,6 +63,8 @@ data class SettingsActions(
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
     val onVoice: (Boolean) -> Unit = {},
+    val onThemeMode: (ThemeMode) -> Unit = {},
+    val onAccent: (AccentPalette) -> Unit = {},
 )
 
 /** Cashier settings, opened from the amount screen. Every change applies immediately. */
@@ -143,6 +147,23 @@ private fun SettingsContent(
                     onSelect = actions.onCameraLens,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+        SettingsCard {
+            SettingRow(stringResource(R.string.settings_theme)) {
+                val dark = stringResource(R.string.theme_dark)
+                val light = stringResource(R.string.theme_light)
+
+                SegmentedControl(
+                    options = ThemeMode.entries,
+                    selected = settings.themeMode,
+                    label = { mode -> if (mode == ThemeMode.DARK) dark else light },
+                    onSelect = actions.onThemeMode,
+                    modifier = Modifier.fillMaxWidth().testTag("theme-mode"),
+                )
+            }
+            SettingRow(stringResource(R.string.settings_accent)) {
+                AccentPicker(settings.themeMode, settings.accent, actions.onAccent)
             }
         }
         SettingsCard(spacing = 0.dp) {
@@ -285,7 +306,7 @@ private fun ToggleRow(
             colors =
                 SwitchDefaults.colors(
                     checkedTrackColor = colors.accentDeep,
-                    checkedThumbColor = colors.textPrimary,
+                    checkedThumbColor = if (colors.isLight) colors.surfaceStrong else colors.textPrimary,
                     checkedBorderColor = colors.accent.copy(alpha = 0.6f),
                     uncheckedTrackColor = colors.surface,
                     uncheckedThumbColor = colors.textSecondary,

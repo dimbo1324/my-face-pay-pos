@@ -66,6 +66,8 @@ data class TerminalSettings(
     val showFaceFrame: Boolean = false,
     val smileRequired: Boolean = true,
     val smileSensitivity: SmileSensitivity = SmileSensitivity.DEFAULT,
+    val themeMode: ThemeMode = ThemeMode.DEFAULT,
+    val accent: AccentPalette = AccentPalette.DEFAULT,
 ) {
     /** The smile rule this build applies: a release build ignores the debug-only switch. */
     fun smileCheck(debugBuild: Boolean): SmileCheck =

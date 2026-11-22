@@ -89,7 +89,7 @@ fun TerminalApp(
     }
 
     LocalizedContent(settings.language) {
-        PosTheme {
+        PosTheme(settings.themeMode, settings.accent) {
             ClampedFontScale {
                 CompositionLocalProvider(
                     LocalFeedback provides if (settings.soundEnabled) feedbackPlayer else SilentFeedbackPlayer,
@@ -241,6 +241,8 @@ fun TerminalApp(
                                             enrollmentOpen = true
                                         },
                                         onVoice = terminal::setVoicePrompt,
+                                        onThemeMode = terminal::selectThemeMode,
+                                        onAccent = terminal::selectAccent,
                                     ),
                             )
                         }

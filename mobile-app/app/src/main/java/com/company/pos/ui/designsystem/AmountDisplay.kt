@@ -64,7 +64,7 @@ fun AmountDisplay(
         ) {
             Text(
                 text = formatted.symbol,
-                style = minorStyle.copy(color = colors.accent),
+                style = minorStyle.copy(color = colors.accentInk),
                 modifier = Modifier.padding(end = 8.dp, bottom = (fitted.value * 0.16f).dp),
             )
             RollingText(formatted.whole, digitStyle)

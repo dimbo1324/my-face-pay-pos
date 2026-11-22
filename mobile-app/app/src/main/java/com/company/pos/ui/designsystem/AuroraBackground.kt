@@ -16,7 +16,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * A slow-drifting aurora of two soft light sources (celeste and gold) behind the content.
+ * A slow-drifting aurora of two soft light sources (the accent and its highlight) behind the content.
  * Two radial gradients per step, about 20 steps a second ([AmbientMotion]): cheap enough for a
  * Cortex-A53 that also runs the camera.
  */
@@ -35,20 +35,29 @@ fun AuroraBackground(
                 .background(colors.background)
                 .drawBehind {
                     val t = phase.value
-                    val celeste = Offset(size.width * (0.25f + 0.12f * cos(t)), size.height * (0.12f + 0.06f * sin(t)))
-                    val gold = Offset(size.width * (0.85f + 0.08f * sin(t)), size.height * (0.88f + 0.05f * cos(t)))
+                    val primary = Offset(size.width * (0.25f + 0.12f * cos(t)), size.height * (0.12f + 0.06f * sin(t)))
+                    val secondary =
+                        Offset(size.width * (0.85f + 0.08f * sin(t)), size.height * (0.88f + 0.05f * cos(t)))
 
                     drawRect(
                         Brush.radialGradient(
-                            colors = listOf(colors.accentDeep.copy(alpha = 0.32f), Color.Transparent),
-                            center = celeste,
+                            colors =
+                                listOf(
+                                    colors.accentDeep.copy(alpha = if (colors.isLight) 0.22f else 0.32f),
+                                    Color.Transparent,
+                                ),
+                            center = primary,
                             radius = size.maxDimension * 0.62f,
                         ),
                     )
                     drawRect(
                         Brush.radialGradient(
-                            colors = listOf(colors.gold.copy(alpha = 0.10f), Color.Transparent),
-                            center = gold,
+                            colors =
+                                listOf(
+                                    colors.highlight.copy(alpha = if (colors.isLight) 0.16f else 0.10f),
+                                    Color.Transparent,
+                                ),
+                            center = secondary,
                             radius = size.maxDimension * 0.48f,
                         ),
                     )

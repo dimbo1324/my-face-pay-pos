@@ -2,7 +2,9 @@ package com.company.pos.testing
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.AppLanguage
+import com.company.pos.domain.ThemeMode
 import com.company.pos.ui.feedback.Cue
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.feedback.LocalFeedback
@@ -17,10 +19,12 @@ const val TERMINAL_QUALIFIERS = "w360dp-h640dp-xhdpi"
 fun TerminalTestHost(
     language: AppLanguage = AppLanguage.SPANISH_UY,
     feedback: FeedbackPlayer = RecordingFeedbackPlayer(),
+    mode: ThemeMode = ThemeMode.DEFAULT,
+    palette: AccentPalette = AccentPalette.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     LocalizedContent(language) {
-        PosTheme {
+        PosTheme(mode, palette) {
             CompositionLocalProvider(LocalFeedback provides feedback, content = content)
         }
     }

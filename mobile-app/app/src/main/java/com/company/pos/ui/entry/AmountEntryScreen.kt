@@ -126,7 +126,7 @@ private fun CurrencyChip(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = currencyLabels()(currency), style = PosTheme.type.label, color = colors.accent)
+        Text(text = currencyLabels()(currency), style = PosTheme.type.label, color = colors.accentInk)
         Spacer(Modifier.width(6.dp))
         Icon(
             Icons.Rounded.SwapHoriz,

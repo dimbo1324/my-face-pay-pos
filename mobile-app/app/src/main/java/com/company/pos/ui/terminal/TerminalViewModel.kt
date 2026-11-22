@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.settings.SettingsStore
+import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.AmountInput
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
@@ -16,6 +17,7 @@ import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.domain.TerminalSettings
+import com.company.pos.domain.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,6 +105,14 @@ class TerminalViewModel(
 
     fun setSmileRequired(required: Boolean) {
         settingsStore.update { it.copy(smileRequired = required) }
+    }
+
+    fun selectThemeMode(mode: ThemeMode) {
+        settingsStore.update { it.copy(themeMode = mode) }
+    }
+
+    fun selectAccent(accent: AccentPalette) {
+        settingsStore.update { it.copy(accent = accent) }
     }
 
     fun selectSmileSensitivity(sensitivity: SmileSensitivity) {

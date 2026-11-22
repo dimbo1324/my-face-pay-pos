@@ -429,12 +429,12 @@ private fun ResultBadge(
     }
 }
 
-/** Expanding rings and a burst of celeste, gold and green particles behind the badge. */
+/** Expanding rings and a burst of accent, highlight and green particles behind the badge. */
 @Composable
 private fun CelebrationBurst(modifier: Modifier = Modifier) {
     val colors = PosTheme.colors
     val burst = remember { Animatable(0f) }
-    val palette = listOf(colors.accent, colors.gold, colors.success)
+    val palette = listOf(colors.accent, colors.highlight, colors.success)
 
     LaunchedEffect(Unit) {
         burst.animateTo(1f, tween(1_400, easing = PosMotion.EmphasizedDecelerate))

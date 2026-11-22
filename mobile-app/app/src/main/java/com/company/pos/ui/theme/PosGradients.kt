@@ -14,10 +14,10 @@ import androidx.compose.ui.graphics.Color
 class PosGradients(
     colors: PosColors,
 ) {
-    /** The call to action and the selected segment: celeste into deep blue, diagonally. */
+    /** The call to action and the selected segment: the accent into its deep tone, diagonally. */
     val accent: Brush = Brush.linearGradient(listOf(colors.accent, colors.accentDeep), Offset.Zero, Offset.Infinite)
 
-    /** The brand tile: the accent with a hint of gold light in its corner. */
+    /** The brand tile: the accent with a hint of the highlight in its corner. */
     val brand: Brush =
         Brush.linearGradient(
             0f to colors.accent,
@@ -28,7 +28,11 @@ class PosGradients(
         )
 
     /** Top light on glass surfaces. */
-    val sheen: Brush = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.08f), 0.5f to Color.Transparent)
+    val sheen: Brush =
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (colors.isLight) 0.4f else 0.08f),
+            0.5f to Color.Transparent,
+        )
 
     /** Hairline border of glass: brighter on the lit top edge. */
     val hairline: Brush = Brush.verticalGradient(listOf(colors.outlineStrong, colors.outline))

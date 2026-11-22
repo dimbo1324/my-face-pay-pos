@@ -34,6 +34,16 @@
     <string name="currency_conventional_unit">у.е.</string>
     <string name="settings_voice">Голосовые подсказки</string>
     <string name="settings_sound">Звуки и вибрация</string>
+    <string name="settings_theme">Тема</string>
+    <string name="settings_accent">Цвет акцента</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="accent_blue">Синий</string>
+    <string name="accent_green">Зелёный</string>
+    <string name="accent_yellow">Жёлтый</string>
+    <string name="accent_blue_green">Сине-зелёный</string>
+    <string name="accent_blue_yellow">Сине-жёлтый</string>
+    <string name="accent_green_yellow">Зелёно-жёлтый</string>
     <string name="settings_camera">Камера покупателя</string>
     <string name="camera_front">Фронтальная</string>
     <string name="camera_back">Задняя</string>

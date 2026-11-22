@@ -218,7 +218,7 @@ fun ScanOverlay(
                 )
                 drawOval(colors.outlineStrong, oval.topLeft, oval.size, style = Stroke(width = 2.dp.toPx()))
                 drawComet(oval, rotation.value, ringColor.value, ring, alpha = 1f - progress.value * 0.6f)
-                drawComet(oval, -rotation.value * 1.4f + 180f, colors.gold, ring, alpha = verifying.value)
+                drawComet(oval, -rotation.value * 1.4f + 180f, colors.highlight, ring, alpha = verifying.value)
                 drawArc(
                     color = ringColor.value,
                     startAngle = -90f,

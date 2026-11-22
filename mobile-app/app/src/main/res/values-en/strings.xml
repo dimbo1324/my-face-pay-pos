@@ -34,6 +34,16 @@
     <string name="currency_conventional_unit">c.u.</string>
     <string name="settings_voice">Voice prompts</string>
     <string name="settings_sound">Sounds and haptics</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_accent">Accent colour</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_yellow">Yellow</string>
+    <string name="accent_blue_green">Blue and green</string>
+    <string name="accent_blue_yellow">Blue and yellow</string>
+    <string name="accent_green_yellow">Green and yellow</string>
     <string name="settings_camera">Customer camera</string>
     <string name="camera_front">Front</string>
     <string name="camera_back">Rear</string>

@@ -36,6 +36,16 @@
     <string name="currency_conventional_unit">u.c.</string>
     <string name="settings_voice">Indicaciones por voz</string>
     <string name="settings_sound">Sonidos y vibración</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_accent">Color de acento</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="accent_blue">Azul</string>
+    <string name="accent_green">Verde</string>
+    <string name="accent_yellow">Amarillo</string>
+    <string name="accent_blue_green">Azul y verde</string>
+    <string name="accent_blue_yellow">Azul y amarillo</string>
+    <string name="accent_green_yellow">Verde y amarillo</string>
     <string name="settings_camera">Cámara del cliente</string>
     <string name="camera_front">Frontal</string>
     <string name="camera_back">Trasera</string>
