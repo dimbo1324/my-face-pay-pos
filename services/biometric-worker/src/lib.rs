@@ -13,6 +13,7 @@ mod antispoof;
 mod context;
 mod detector;
 mod engine;
+pub mod launch;
 mod liveness;
 mod metrics;
 mod models;

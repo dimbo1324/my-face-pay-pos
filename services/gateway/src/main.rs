@@ -1,18 +1,9 @@
-use facepay_platform::PlatformError;
-use facepay_platform::ServiceDescriptor;
-use facepay_platform::ServiceRuntime;
-use facepay_platform::load_service_config;
-
-const SERVICE: ServiceDescriptor =
-    ServiceDescriptor::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+// -----------
+// entry point
+// -----------
+// The gateway process starts here and hands over to `gateway::launch::start`.
 
 #[tokio::main]
-async fn main() -> Result<(), PlatformError> {
-    let runtime = ServiceRuntime::bootstrap(SERVICE)?;
-    let config = load_service_config(SERVICE.name())?;
-    let metrics = runtime.metrics();
-
-    runtime
-        .run_with(move |shutdown| gateway::run(config, metrics, shutdown))
-        .await
+async fn main() -> Result<(), facepay_platform::PlatformError> {
+    gateway::launch::start().await
 }

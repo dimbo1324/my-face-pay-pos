@@ -148,10 +148,21 @@ Purpose: change only what the task requires, and keep code readable without deco
 
 - Regular code files: keep under roughly 1000 lines; split by meaning when approaching
   the limit. Projects may set a stricter limit — the stricter limit wins.
-- Application entry points (`main`-type files): under roughly 100 lines; extract
-  configuration, startup, and service initialization into modules.
 - Exemptions: test files, developer-tool scripts, and any files the project explicitly
   exempts.
+
+## Entry points
+
+An entry point in any language (`main`, build script, launcher activity, `Application`,
+script, hook) sits in a file of at most 10 lines of code, 15 at the very most (comments,
+imports, attributes, blank lines not counted); the work goes to other files, however small.
+The file opens with this marker in its comment syntax (after a required shebang):
+
+```text
+// -----------
+// entry point
+// -----------
+```
 
 ## Interface restraint
 
@@ -313,8 +324,7 @@ distribution.
 
 **Current phase: MVP** (owner, 2026-11-20; `17-mvp-scope.md`): payment by face confirmed
 with a smile, on the owner's own server, with a bank simulator behind `payment-adapter`;
-the customer's processing joins later over ISO 8583 (D-22 host to host; terminal to host is
-open question 39). Always online.
+the customer's processing joins later over ISO 8583 (D-22, open question 39). Always online.
 
 ## Architecture (owner decision 2026-11-05)
 
@@ -367,9 +377,8 @@ Do not mix languages inside one file.
 ## Documentation policy
 
 `docs/__arch__/BLUEPRINT.md` (the specification) changes only by owner agreement.
-`docs/__arch__/reference/` holds what the customer sent: the original chat, the first
-specification draft, the SM3000 ISO 8583 protocol materials, the SM3000 API v2 and Vlad's
-answers (each folder has a README):
+`docs/__arch__/reference/` holds what the customer sent: chat, specification draft, SM3000
+materials (each folder has a README):
 read-only, superseded wherever later decisions differ. The full map of
 state documents is in the progress-tracking module.
 
@@ -425,7 +434,7 @@ These sharpen the universal rules for this codebase. Stricter wins.
 - `expect()` outside tests needs a message proving it cannot fail.
 - Async runtime is Tokio; never block inside async code (`spawn_blocking` for CPU-heavy
   inference).
-- Service `main.rs` stays a few lines: describe the service, call `ServiceRuntime`.
+- Service `main.rs` only calls `<service>::launch::start()`.
 - TLS is rustls only (`openssl` is banned in `deny.toml`).
 
 ## Kotlin / Android
@@ -579,9 +588,8 @@ everything before the bank is real.
   in the step report, do not fix it.
 - Fail closed in the demo too: no pass-through liveness, no mock success. The smile is
   mandatory by default; only a debug-build setting turns it off.
-- The bank simulator is the MVP processor. ISO 8583 replaces it later (host to host behind the
-  same `PaymentProcessor` trait per D-22, or on the terminal if the owner accepts the
-  customer's proposal, open question 39); keep the "ISO 8583 later" notes at that seam true.
+- The bank simulator is the MVP processor. ISO 8583 replaces it later (D-22; where it runs is
+  open question 39); keep the "ISO 8583 later" notes at that seam true.
 
 ## Working mode (overrides the checklist and progress-tracking modules where they differ)
 

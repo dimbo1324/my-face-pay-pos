@@ -4,6 +4,12 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `03-scope-and-code-style.md`: the entry-point rule (marker header, at most 10 lines of code,
+  15 at the very most, work in other files) replaces "entry points under roughly 100 lines";
+  `12-engineering-rules.md` names `launch::start`; the gate stage `entry points` enforces it.
+  To keep `AGENTS.md` within its budget, `10-project-map.md` and `17-mvp-scope.md` say the same
+  in fewer words. Why: owner instruction 2026-11-21 (D-45), easier call stacks when debugging.
+  Decided by: owner.
 - `14-logging.md` gains the logging switch (`off` | `important` | `all`, what each keeps, what
   is never switched off); `11-commands.md` lists `dist` and `log-level`; `16-command-reference.md`
   gains `facepay-stand log-level`; `10-project-map.md` names `dist/` (wording of the module

@@ -10,9 +10,11 @@ ARG POSTGRES_IMAGE=postgres:18.6-alpine
 
 FROM ${POSTGRES_IMAGE} AS check
 
-COPY facepay-backup-lib.sh facepay-backup facepay-restore facepay-backup-loop /scripts/
+# The three commands are thin entry points; their work is in the sourced scripts of lib/.
+COPY lib/ /scripts/lib/
+COPY facepay-backup facepay-restore facepay-backup-loop /scripts/
 
-RUN for script in /scripts/*; do sh -n "${script}" || exit 1; done
+RUN for script in /scripts/facepay-* /scripts/lib/*.sh; do sh -n "${script}" || exit 1; done
 
 FROM ${POSTGRES_IMAGE} AS runtime
 
@@ -26,7 +28,7 @@ RUN apk add --no-cache age=1.3.2-r1 curl=8.23.0-r0 jq=1.8.2-r0 \
     && install -d -o 65532 -g 65532 -m 0700 /work /backups \
     && install -d -o 65532 -g 65532 -m 0755 /var/log/facepay
 
-COPY --from=check /scripts/facepay-backup-lib.sh /usr/local/lib/facepay/facepay-backup-lib.sh
+COPY --from=check /scripts/lib/ /usr/local/lib/facepay/
 COPY --from=check --chmod=0755 /scripts/facepay-backup /scripts/facepay-restore /scripts/facepay-backup-loop /usr/local/bin/
 
 ENV FACEPAY_BACKUP_DIR=/backups \

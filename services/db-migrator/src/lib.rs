@@ -1,6 +1,8 @@
 //! One-shot job of the demo stand: applies the schema and exits, so the host needs neither
 //! Rust nor `sqlx-cli`. Compose starts the services only after it exits successfully.
 
+pub mod launch;
+
 /// Everything the job needs from its environment (`FACEPAY_DB_MIGRATOR__*`).
 #[derive(Debug, serde::Deserialize)]
 pub struct MigratorConfig {

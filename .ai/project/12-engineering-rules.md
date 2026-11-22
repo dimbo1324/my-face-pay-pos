@@ -46,7 +46,7 @@ These sharpen the universal rules for this codebase. Stricter wins.
 - `expect()` outside tests needs a message proving it cannot fail.
 - Async runtime is Tokio; never block inside async code (`spawn_blocking` for CPU-heavy
   inference).
-- Service `main.rs` stays a few lines: describe the service, call `ServiceRuntime`.
+- Service `main.rs` only calls `<service>::launch::start()`.
 - TLS is rustls only (`openssl` is banned in `deny.toml`).
 
 ## Kotlin / Android

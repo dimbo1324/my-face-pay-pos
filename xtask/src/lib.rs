@@ -1,0 +1,29 @@
+//! Task runner and quality gate. Run with `cargo xtask <command>`; the command list is
+//! in `.ai/project/11-commands.md`. The binary (`main.rs`) only calls [`cli::run`].
+
+#![allow(clippy::print_stdout, clippy::print_stderr)]
+
+mod agents;
+mod android_logs;
+mod audit_chain;
+mod backup;
+mod calibration;
+mod ci_logs;
+pub mod cli;
+mod commit_message;
+mod database;
+mod demo_timing;
+mod device_report;
+mod dist;
+mod doctor;
+mod entry_points;
+mod formatter;
+mod gate;
+mod hooks;
+mod log_level;
+mod pki;
+mod shell;
+mod spacing;
+mod stand;
+mod toolchain;
+mod workspace;

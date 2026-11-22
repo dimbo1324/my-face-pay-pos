@@ -1,4 +1,5 @@
 use crate::agents::AgentSync;
+use crate::entry_points::EntryPoints;
 use crate::formatter::Formatter;
 use crate::shell::Invocation;
 use crate::shell::Shell;
@@ -64,6 +65,10 @@ impl<'a> Gate<'a> {
             (
                 "formatting",
                 Box::new(|| Formatter::new(self.workspace).run(true)),
+            ),
+            (
+                "entry points",
+                Box::new(|| EntryPoints::new(self.workspace).check()),
             ),
             ("clippy", Box::new(|| self.clippy())),
             ("buf lint", Box::new(|| self.buf_lint())),

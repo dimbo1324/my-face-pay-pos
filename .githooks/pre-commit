@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# -----------
+# entry point
+# -----------
 # Formats the staged files and re-stages them, so every commit is already formatted.
 # Partially staged files are skipped and named (formatting them would pull the unstaged
 # half into the commit). Logic lives in `cargo xtask fmt --staged`; installed by

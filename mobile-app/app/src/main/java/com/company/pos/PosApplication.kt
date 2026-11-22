@@ -1,3 +1,8 @@
+// -----------
+// entry point
+// -----------
+// Android creates this first when the app's process starts: logging, development set-up and the
+// dependency container. The screen starts in MainActivity.
 package com.company.pos
 
 import android.app.Application

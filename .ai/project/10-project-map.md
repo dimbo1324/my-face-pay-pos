@@ -10,8 +10,7 @@ distribution.
 
 **Current phase: MVP** (owner, 2026-11-20; `17-mvp-scope.md`): payment by face confirmed
 with a smile, on the owner's own server, with a bank simulator behind `payment-adapter`;
-the customer's processing joins later over ISO 8583 (D-22 host to host; terminal to host is
-open question 39). Always online.
+the customer's processing joins later over ISO 8583 (D-22, open question 39). Always online.
 
 ## Architecture (owner decision 2026-11-05)
 
@@ -64,8 +63,7 @@ Do not mix languages inside one file.
 ## Documentation policy
 
 `docs/__arch__/BLUEPRINT.md` (the specification) changes only by owner agreement.
-`docs/__arch__/reference/` holds what the customer sent: the original chat, the first
-specification draft, the SM3000 ISO 8583 protocol materials, the SM3000 API v2 and Vlad's
-answers (each folder has a README):
+`docs/__arch__/reference/` holds what the customer sent: chat, specification draft, SM3000
+materials (each folder has a README):
 read-only, superseded wherever later decisions differ. The full map of
 state documents is in the progress-tracking module.

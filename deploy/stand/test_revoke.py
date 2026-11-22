@@ -5,7 +5,7 @@ import unittest
 import uuid
 from datetime import datetime, timezone
 
-import revoke
+import revoke_client as revoke
 
 
 class HeaderTests(unittest.TestCase):
@@ -54,6 +54,3 @@ class ArgumentTests(unittest.TestCase):
 
         self.assertIn("999", revoke.explain(999))
 
-
-if __name__ == "__main__":
-    unittest.main()

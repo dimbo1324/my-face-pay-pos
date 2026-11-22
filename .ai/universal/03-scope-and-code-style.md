@@ -38,10 +38,21 @@ Purpose: change only what the task requires, and keep code readable without deco
 
 - Regular code files: keep under roughly 1000 lines; split by meaning when approaching
   the limit. Projects may set a stricter limit — the stricter limit wins.
-- Application entry points (`main`-type files): under roughly 100 lines; extract
-  configuration, startup, and service initialization into modules.
 - Exemptions: test files, developer-tool scripts, and any files the project explicitly
   exempts.
+
+## Entry points
+
+An entry point in any language (`main`, build script, launcher activity, `Application`,
+script, hook) sits in a file of at most 10 lines of code, 15 at the very most (comments,
+imports, attributes, blank lines not counted); the work goes to other files, however small.
+The file opens with this marker in its comment syntax (after a required shebang):
+
+```text
+// -----------
+// entry point
+// -----------
+```
 
 ## Interface restraint
 

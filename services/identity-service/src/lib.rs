@@ -2,6 +2,7 @@
 //! PostgreSQL directory and the Qdrant vector index.
 
 mod engine;
+pub mod launch;
 mod metrics;
 
 pub use engine::ConfigError;

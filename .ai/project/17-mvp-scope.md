@@ -20,9 +20,8 @@ everything before the bank is real.
   in the step report, do not fix it.
 - Fail closed in the demo too: no pass-through liveness, no mock success. The smile is
   mandatory by default; only a debug-build setting turns it off.
-- The bank simulator is the MVP processor. ISO 8583 replaces it later (host to host behind the
-  same `PaymentProcessor` trait per D-22, or on the terminal if the owner accepts the
-  customer's proposal, open question 39); keep the "ISO 8583 later" notes at that seam true.
+- The bank simulator is the MVP processor. ISO 8583 replaces it later (D-22; where it runs is
+  open question 39); keep the "ISO 8583 later" notes at that seam true.
 
 ## Working mode (overrides the checklist and progress-tracking modules where they differ)
 

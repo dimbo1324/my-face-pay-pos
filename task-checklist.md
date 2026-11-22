@@ -8,7 +8,7 @@ Every such file starts on its first line with the comment block `entry point` be
 lines. Record the rule for every assistant. Then the full check, merge into `main`, push, delete
 every other branch. `+` done, `-` not done.
 
-## Inventory (22 entry points)
+## Inventory (24 entry points)
 
 [+] Rust: `xtask` main; six service mains (`gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `db-migrator`); the `audit-chain` tool; two build scripts (`crates/facepay-proto`, `services/gateway`)
 [+] Kotlin: `PosApplication` (process start) and `MainActivity` (the launcher activity)
@@ -18,13 +18,13 @@ every other branch. `+` done, `-` not done.
 
 ## Work
 
-[ ] Decision D-45 recorded
-[ ] Rust: service bodies into `src/launch.rs`; `xtask` becomes a library plus a thin binary (`cli.rs` holds the usage text and the dispatch); build-script logic into `build/*.rs`
-[ ] Kotlin: `MainActivity` delegates to a `TerminalHost`; `PosApplication` stays small
-[ ] Python: logic into sibling modules loaded by path (the scripts run with `python -I`); `test_revoke.py` loses its runner; sounds regenerate byte for byte
-[ ] Shell: bodies into sourced libraries; a shebang stays on line 1 where the system needs it, the header follows it
-[ ] Header on every entry file; a gate check that finds entry points and enforces the header and the size
-[ ] Rule in the rule modules, CHANGELOG, `sync-agents`
+[+] Decision D-45 recorded
+[+] Rust: service bodies into `src/launch.rs`; `xtask` becomes a library plus a thin binary (`cli.rs` holds the usage text and the dispatch); build-script logic into `build/*.rs`
+[+] Kotlin: `MainActivity` delegates to a `TerminalHost`; `PosApplication` stays small
+[+] Python: logic into sibling modules loaded by path (the scripts run with `python -I`); `test_revoke.py` loses its runner; sounds regenerate byte for byte
+[+] Shell: bodies into sourced libraries; a shebang stays on line 1 where the system needs it, the header follows it
+[+] Header on every entry file; a gate check that finds entry points and enforces the header and the size
+[+] Rule in the rule modules, CHANGELOG, `sync-agents` (`AGENTS.md` kept within its budget by saying three older lines in fewer words)
 
 ## Verification and completion
 

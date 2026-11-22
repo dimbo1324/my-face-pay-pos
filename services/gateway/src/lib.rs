@@ -15,6 +15,7 @@ mod decision;
 mod digest_key;
 mod guard;
 mod idempotency;
+pub mod launch;
 mod listeners;
 mod metrics;
 mod operator_id;

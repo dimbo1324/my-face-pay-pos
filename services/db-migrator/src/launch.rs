@@ -1,0 +1,22 @@
+//! How the db-migrator starts: the platform runtime (settings, logging, metrics, health), the
+//! service's own settings, then the service until shutdown. `main.rs` only calls [`start`], so the
+//! process's entry point stays a single call.
+
+use facepay_platform::PlatformError;
+use facepay_platform::ServiceDescriptor;
+use facepay_platform::ServiceRuntime;
+use facepay_platform::load_service_config;
+
+/// Name and version the runtime reports in logs, metrics and health.
+pub const SERVICE: ServiceDescriptor =
+    ServiceDescriptor::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+
+/// Runs the db-migrator until a shutdown signal; an error stops the process with it.
+pub async fn start() -> Result<(), PlatformError> {
+    let runtime = ServiceRuntime::bootstrap(SERVICE)?;
+    let config = load_service_config(SERVICE.name())?;
+
+    runtime
+        .run_with(move |_shutdown| crate::migrate(config))
+        .await
+}

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# -----------
+# entry point
+# -----------
 # Enforces `type(scope): subject` (Conventional Commits). See `cargo xtask commit-msg`.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"

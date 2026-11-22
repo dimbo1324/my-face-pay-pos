@@ -1,3 +1,6 @@
+// -----------
+// entry point
+// -----------
 use audit_service::chain::ChainCommand;
 use audit_service::chain::ChainTool;
 use std::process::ExitCode;

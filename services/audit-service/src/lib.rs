@@ -3,6 +3,7 @@
 //! The table's hash chain is checked and exported by the `audit-chain` tool ([`chain`]).
 
 pub mod chain;
+pub mod launch;
 
 mod metrics;
 mod persist;
