@@ -34,13 +34,13 @@ object AmbientMotion {
             if (!animationsOn) return@produceState
 
             var start = -1L
-            var lastStep = Long.MIN_VALUE
+            var lastStep = -1L
 
             while (true) {
                 withInfiniteAnimationFrameMillis { now ->
                     if (start < 0) start = now
 
-                    if (now - lastStep >= TICK_MS) {
+                    if (isStepDue(now, lastStep)) {
                         lastStep = now
                         value = phaseAt(now - start, periodMs)
                     }
@@ -78,6 +78,12 @@ object AmbientMotion {
             }
         }
     }
+
+    /** Whether a drift last stepped at [lastStepMs] (negative: never) moves at [nowMs]. */
+    fun isStepDue(
+        nowMs: Long,
+        lastStepMs: Long,
+    ): Boolean = lastStepMs < 0 || nowMs - lastStepMs >= TICK_MS
 
     /** The phase of a drift [elapsedMs] into it. */
     fun phaseAt(

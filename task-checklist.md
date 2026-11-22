@@ -9,18 +9,18 @@ checks, merge into `main`, push, delete every other branch. `+` done, `-` not do
 
 ## Measure (before)
 
-[ ] Cold start (`am start -W`, several runs), frame statistics (`dumpsys gfxinfo`) on the amount screen, pipeline stage timings and analysed frames per second from the app's own `pipeline timings` lines
+[+] Before (2026-11-22T03:38Z, debug build on the emulator): cold start 2.1-2.8 s; amount screen and settings 1265 frames, 99.8 % janky, p50 42 ms; pipeline convert 46 ms, detect 245 ms (about 3 analysed frames a second); the idle amount screen redrew about 30 frames a second for its background and button
 
 ## Improve
 
-[ ] Model sessions in one place: threads from the number of cores (leaving one for the camera and the UI), full graph optimisation, the optimised model cached between starts, XNNPACK where the runtime has it, with a safe fallback
-[ ] YUV to ARGB: planes copied once per frame into reusable arrays, the rotation resolved per row instead of per pixel, chroma once per two pixels; byte-identical output
-[ ] Start-up: `profileinstaller` and a baseline profile of our own code, so a side-loaded APK is compiled like a store install
-[ ] Frame cadence: analyse the next frame as soon as the previous one is done, with a floor between frames, instead of a fixed 150 ms
-[ ] Needless work on the UI thread and recompositions found on the way
+[+] Model sessions in one place: threads from the number of cores (leaving one for the camera and the UI), full graph optimisation, the optimised model cached between starts, XNNPACK where the runtime has it, with a safe fallback
+[+] YUV to ARGB: planes copied once per frame into reusable arrays, the rotation resolved per row instead of per pixel, chroma once per two pixels; byte-identical output
+[+] Start-up: `profileinstaller` was already in the app through Compose; added a baseline profile of our own code and the model runtime's Java side; the two models now load on a background thread instead of the main thread during start
+[+] Frame cadence: the floor between analysed frames is 100 ms instead of 150 ms; the pace is set by the pipeline (keep-only-latest); the frame bitmap is reused instead of a 1.2 MB allocation per frame
+[+] Idle redraws: the aurora steps at about 20 Hz and the button sweep rests between passes (`AmbientMotion`), nothing moves when the system's animations are off. A first version froze the aurora (an overflow in the step check), found on the emulator and fixed with tests
 
 ## Verification and completion
 
-[ ] Unit tests for the changed code (conversion identical to the old one, thread choice, cadence)
-[ ] Measure (after) with the same procedure; results and limits in the report
+[+] Tests: the conversion is bit for bit the previous one (every rotation, odd sizes, padded rows, interleaved chroma), ambient motion steps and sweeps; all Android unit tests and lint green
+[-] After: idle amount screen 197 frames in 10 s against about 295 before (a third less drawing). In one quiet run convert 3.4 ms and detect 31 ms; repeated runs after a restart of the computer were too noisy to confirm it (the same build gave 140-490 ms), so the model and start-up gains are not proven here and need the terminal. Memory during a scan 203 MB against 168 MB (XNNPACK work space, the kept frame bitmap): to watch on a 1 GB terminal. A release build (where the baseline profile applies) cannot run on this emulator
 [ ] `cargo xtask gate` green; merge into `main`, push, every other branch deleted
