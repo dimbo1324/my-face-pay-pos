@@ -1,0 +1,11 @@
+# Baseline profile of the terminal app. A release build carries it (assets/dexopt/baseline.prof);
+# profileinstaller, which Compose already brings, hands it to the system on the first start of a
+# side-loaded APK, so the code below is compiled ahead of time instead of being interpreted and
+# JIT-compiled while the cashier waits. The libraries (Compose, CameraX) ship their own profiles.
+#
+# Our own code: start-up, the amount screen, the camera pipeline, the network client.
+HSPLcom/company/pos/**->**(**)**
+Lcom/company/pos/**;
+# The model runtime's Java side: session creation and the per-frame tensor calls.
+HSPLai/onnxruntime/**->**(**)**
+Lai/onnxruntime/**;

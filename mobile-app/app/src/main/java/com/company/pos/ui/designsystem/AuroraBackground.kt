@@ -1,11 +1,5 @@
 package com.company.pos.ui.designsystem
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -18,13 +12,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * A slow-drifting aurora of two soft light sources (celeste and gold) behind the content.
- * Two radial gradients per frame: cheap enough for a Cortex-A53.
+ * Two radial gradients per step, about 20 steps a second ([AmbientMotion]): cheap enough for a
+ * Cortex-A53 that also runs the camera.
  */
 @Composable
 fun AuroraBackground(
@@ -32,14 +26,7 @@ fun AuroraBackground(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = PosTheme.colors
-    val transition = rememberInfiniteTransition(label = "aurora")
-    val phase =
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(PosMotion.AMBIENT * 2, easing = LinearEasing), RepeatMode.Restart),
-            label = "auroraPhase",
-        )
+    val phase = AmbientMotion.rememberAmbientPhase(PosMotion.AMBIENT * 2)
 
     Box(
         modifier =

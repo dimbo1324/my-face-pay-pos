@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.ai.model.OnnxSessions
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -47,15 +48,7 @@ class FaceDetector(
         try {
             val modelBytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
             loadedEnvironment = OrtEnvironment.getEnvironment()
-            loadedSession =
-                loadedEnvironment.createSession(
-                    modelBytes,
-                    OrtSession.SessionOptions().apply {
-                        setIntraOpNumThreads(2)
-                        setInterOpNumThreads(1)
-                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                    },
-                )
+            loadedSession = OnnxSessions.create(loadedEnvironment, modelBytes, MODEL_ASSET)
         } catch (error: Exception) {
             Timber.e(error, "face detector model could not be loaded: %s", MODEL_ASSET)
         }

@@ -39,7 +39,7 @@ object ImageUtils {
         val argb = buffers.argb(frame.width * frame.height)
         val (width, height) = YuvConverter.toArgb(frame, imageProxy.imageInfo.rotationDegrees, argb)
 
-        return Bitmap.createBitmap(argb, 0, width, width, height, Bitmap.Config.ARGB_8888)
+        return buffers.bitmap(width, height).apply { setPixels(argb, 0, width, 0, 0, width, height) }
     }
 
     /** How the camera lays a frame out; logged whenever it changes, so a device can be diagnosed from its log. */
@@ -156,6 +156,28 @@ object ImageUtils {
  */
 class FrameBuffers {
     private var pixels = IntArray(0)
+    private var frame: Bitmap? = null
+
+    /**
+     * The frame bitmap, mutable and reused while the size stays the same: a camera frame no longer
+     * costs a 1.2 MB allocation. It belongs to these buffers and is overwritten by the next frame,
+     * so whoever keeps a part of it copies that part (the best-shot selector does); it is never
+     * recycled by its users.
+     */
+    fun bitmap(
+        width: Int,
+        height: Int,
+    ): Bitmap {
+        val current = frame
+
+        if (current != null && !current.isRecycled && current.width == width && current.height == height) {
+            return current
+        }
+
+        current?.recycle()
+
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame = it }
+    }
 
     /** An int buffer of at least [size] entries; grows once, to the size of the camera frame. */
     fun argb(size: Int): IntArray {

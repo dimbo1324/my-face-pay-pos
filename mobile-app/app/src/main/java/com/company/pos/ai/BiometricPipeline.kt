@@ -12,7 +12,11 @@ import com.company.pos.domain.QualityScores
 import com.company.pos.utils.FrameBuffers
 import com.company.pos.utils.ImageUtils
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -81,9 +85,20 @@ interface FaceFrameProcessor {
 class BiometricPipeline(
     context: Context,
 ) : FaceFrameProcessor {
-    private val detector = FaceDetector(context)
+    private val appContext = context.applicationContext
+    private val loading = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * The two models load on a background thread as soon as the pipeline exists: reading and
+     * optimising them takes hundreds of milliseconds, which the app's start must not wait for.
+     * The first frame waits for them only if the customer is faster than the loading.
+     */
+    private val models: Deferred<Models> =
+        loading.async { Models(FaceDetector(appContext), LivenessDetector(appContext)).also { loaded = it } }
+
+    @Volatile
+    private var loaded: Models? = null
     private val bestShotSelector = BestShotSelector()
-    private val livenessDetector = LivenessDetector(context)
     private val buffers = FrameBuffers()
     private val primaryFaces = PrimaryFacePolicy()
     private val oneFrameAtATime = Mutex()
@@ -115,6 +130,8 @@ class BiometricPipeline(
     ): PipelineResult =
         oneFrameAtATime.withLock {
             withContext(Dispatchers.Default) {
+                val (detector, livenessDetector) = models.await()
+
                 if (newSessionRequested.getAndSet(false)) {
                     bestShotSelector.startNewSession()
                 }
@@ -127,8 +144,10 @@ class BiometricPipeline(
 
                 val frameWidth = bitmap.width
                 val frameHeight = bitmap.height
+                // The frame bitmap belongs to `buffers` and is reused by the next frame; the selector
+                // copies what it keeps, so nothing below holds on to it or recycles it.
                 val bestShot =
-                    try {
+                    run {
                         val faces = timings.measure(Stage.DETECT) { detector.detectFaces(bitmap) }
                         val primaryFace =
                             when (val choice = primaryFaces.choose(faces.map { it.region() })) {
@@ -161,12 +180,9 @@ class BiometricPipeline(
                                 frameHeight = frameHeight,
                             )
                         } ?: return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
-                    } finally {
-                        // The selector copies what it keeps, so the frame is recycled on every path.
-                        bitmap.recycle()
                     }
 
-                complete(bestShot, frameWidth)
+                complete(bestShot, frameWidth, livenessDetector)
             }
         }
 
@@ -174,6 +190,7 @@ class BiometricPipeline(
     private fun complete(
         bestShot: BestShotCandidate,
         frameWidth: Int,
+        livenessDetector: LivenessDetector,
     ): PipelineResult =
         try {
             val liveness = timings.measure(Stage.LIVENESS) { livenessDetector.readHint(bestShot.faceBitmap) }
@@ -221,11 +238,17 @@ class BiometricPipeline(
 
     override fun diagnostics() =
         ProcessorDiagnostics(
-            detectorLoaded = detector.isLoaded,
-            livenessModelLoaded = livenessDetector.isLoaded,
+            detectorLoaded = loaded?.detector?.isLoaded ?: false,
+            livenessModelLoaded = loaded?.liveness?.isLoaded ?: false,
             frameLayout = lastLayout,
             timings = timings.snapshot(),
         )
 }
+
+/** The two on-device models, loaded together. */
+private data class Models(
+    val detector: FaceDetector,
+    val liveness: LivenessDetector,
+)
 
 private fun FaceBoundingBox.region() = FaceRegion(rect.left, rect.top, rect.right, rect.bottom)

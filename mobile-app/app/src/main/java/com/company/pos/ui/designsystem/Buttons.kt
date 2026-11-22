@@ -1,14 +1,8 @@
 package com.company.pos.ui.designsystem
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -208,18 +202,9 @@ fun IconCircleButton(
     }
 }
 
-/** The light sweep's position across a button, from just before it to just after it. */
+/** The light sweep's position across a button: a 1.4 s pass every 4.2 s, resting out of sight. */
 @Composable
-private fun rememberSweep(): State<Float> {
-    val sweep = rememberInfiniteTransition(label = "sweep")
-
-    return sweep.animateFloat(
-        initialValue = -0.3f,
-        targetValue = 1.3f,
-        animationSpec = infiniteRepeatable(tween(2_800, easing = LinearEasing), RepeatMode.Restart),
-        label = "shine",
-    )
-}
+private fun rememberSweep(): State<Float> = AmbientMotion.rememberSweepPosition(sweepMs = 1_400, restMs = 2_800)
 
 @Composable
 private fun ButtonContent(

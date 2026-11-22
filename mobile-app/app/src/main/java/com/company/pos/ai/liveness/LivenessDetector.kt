@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
+import com.company.pos.ai.model.OnnxSessions
 import com.company.pos.domain.LivenessHint
 import com.company.pos.domain.LivenessVerdict
 import java.io.IOException
@@ -32,13 +33,10 @@ class LivenessDetector(
         try {
             val modelBytes = loadModelFromAssets(MODEL_ASSET)
             if (modelBytes != null) {
-                ortEnv = OrtEnvironment.getEnvironment()
-                val sessionOptions =
-                    OrtSession.SessionOptions().apply {
-                        setIntraOpNumThreads(2)
-                        setInterOpNumThreads(2)
-                    }
-                ortSession = ortEnv?.createSession(modelBytes, sessionOptions)
+                val environment = OrtEnvironment.getEnvironment()
+
+                ortEnv = environment
+                ortSession = OnnxSessions.create(environment, modelBytes, MODEL_ASSET)
                 isInitialized = true
             } else {
                 Timber.w("liveness model is not packaged; the server decides liveness alone")

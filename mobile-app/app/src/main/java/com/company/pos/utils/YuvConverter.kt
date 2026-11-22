@@ -51,6 +51,11 @@ object YuvConverter {
     /**
      * Converts [planes] into [out] (at least width * height ints), rotated clockwise by
      * [rotationDegrees], which must be a multiple of 90. Returns the picture's width and height.
+     *
+     * Hot path, once per camera frame: the planes are copied once into reusable arrays (a bulk
+     * copy instead of three buffer reads per pixel), the rotation becomes a start and a step per
+     * row instead of a branch per pixel, and the chroma terms are computed once for the two
+     * pixels that share them. The output is the same, bit for bit.
      */
     fun toArgb(
         planes: YuvPlanes,
@@ -64,34 +69,84 @@ object YuvConverter {
         require(out.size >= width * height) { "The output buffer is too small for the frame" }
 
         val (outWidth, _) = rotatedSize(width, height, rotation)
+        val scratch = SCRATCH.get() ?: Scratch().also { SCRATCH.set(it) }
+        val luma = scratch.copy(0, planes.y)
+        val blueDifference = scratch.copy(1, planes.u)
+        val redDifference = scratch.copy(2, planes.v)
+        val yRowStride = planes.yRowStride
+        val uvRowStride = planes.uvRowStride
+        val uvPixelStride = planes.uvPixelStride
+        val step =
+            when (rotation) {
+                90 -> outWidth
+                180 -> -1
+                270 -> -outWidth
+                else -> 1
+            }
 
         for (row in 0 until height) {
-            val yRow = row * planes.yRowStride
-            val uvRow = (row shr 1) * planes.uvRowStride
+            val yRow = row * yRowStride
+            val uvRow = (row shr 1) * uvRowStride
+            var destination =
+                when (rotation) {
+                    90 -> height - 1 - row
+                    180 -> (height - 1 - row) * outWidth + width - 1
+                    270 -> (width - 1) * outWidth + row
+                    else -> row * outWidth
+                }
+            var column = 0
 
-            for (column in 0 until width) {
-                val luma = (planes.y.get(yRow + column).toInt() and 0xFF) - 16
-                val chroma = uvRow + (column shr 1) * planes.uvPixelStride
-                val u = (planes.u.get(chroma).toInt() and 0xFF) - 128
-                val v = (planes.v.get(chroma).toInt() and 0xFF) - 128
-                val scaled = 1192 * luma.coerceAtLeast(0)
-                val red = clamp((scaled + 1634 * v) shr 10)
-                val green = clamp((scaled - 400 * u - 833 * v) shr 10)
-                val blue = clamp((scaled + 2066 * u) shr 10)
-                val destination =
-                    when (rotation) {
-                        90 -> column * outWidth + (height - 1 - row)
-                        180 -> (height - 1 - row) * outWidth + (width - 1 - column)
-                        270 -> (width - 1 - column) * outWidth + row
-                        else -> row * outWidth + column
-                    }
+            while (column < width) {
+                val chroma = uvRow + (column shr 1) * uvPixelStride
+                val u = (blueDifference[chroma].toInt() and 0xFF) - 128
+                val v = (redDifference[chroma].toInt() and 0xFF) - 128
+                val redTerm = 1634 * v
+                val greenTerm = -400 * u - 833 * v
+                val blueTerm = 2066 * u
+                val pairEnd = minOf(column + 2, width)
 
-                out[destination] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+                while (column < pairEnd) {
+                    val scaled = 1192 * ((luma[yRow + column].toInt() and 0xFF) - 16).coerceAtLeast(0)
+
+                    out[destination] =
+                        (0xFF shl 24) or
+                        (clamp((scaled + redTerm) shr 10) shl 16) or
+                        (clamp((scaled + greenTerm) shr 10) shl 8) or
+                        clamp((scaled + blueTerm) shr 10)
+                    destination += step
+                    column += 1
+                }
             }
         }
 
         return rotatedSize(width, height, rotation)
     }
+
+    /** Per-thread copies of the three planes, grown to the camera's frame size once. */
+    private class Scratch {
+        private val planes = arrayOf(ByteArray(0), ByteArray(0), ByteArray(0))
+
+        /** The readable bytes of [buffer] from index 0, as the absolute reads saw them. */
+        fun copy(
+            slot: Int,
+            buffer: ByteBuffer,
+        ): ByteArray {
+            val size = buffer.limit()
+
+            if (planes[slot].size < size) {
+                planes[slot] = ByteArray(size)
+            }
+
+            val view = buffer.duplicate()
+
+            view.position(0)
+            view.get(planes[slot], 0, size)
+
+            return planes[slot]
+        }
+    }
+
+    private val SCRATCH = ThreadLocal<Scratch>()
 
     private fun clamp(value: Int): Int =
         if (value < 0) {
