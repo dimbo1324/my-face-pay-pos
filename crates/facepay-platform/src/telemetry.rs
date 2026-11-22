@@ -20,9 +20,10 @@ type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
 /// The process-wide logger of a service.
 ///
 /// Two sinks: a machine-readable JSON-lines file under
-/// `<log dir>/services/<service>/` that records every event and every span close (so each
-/// step carries its duration), and a human-readable console stream. Dropping the value
-/// flushes the file sink, so it must live until `main` returns.
+/// `<log dir>/services/<service>/` that records every event and, at level `all`, every span
+/// close (so each step carries its duration), and a human-readable console stream. The level
+/// ([`crate::LogLevel`]) applies to both. Dropping the value flushes the file sink, so it must
+/// live until `main` returns.
 #[derive(Debug)]
 pub struct Telemetry {
     directory: PathBuf,
@@ -46,6 +47,13 @@ impl Telemetry {
             .build(&directory)?;
 
         let (file_writer, file_guard) = tracing_appender::non_blocking(appender);
+        let resolved = config.resolved_level();
+        let filter = resolved.level.filter(service, &config.filter);
+        let span_events = if resolved.level.records_span_timing() {
+            FmtSpan::CLOSE
+        } else {
+            FmtSpan::NONE
+        };
 
         let file_layer = fmt::layer()
             .json()
@@ -53,15 +61,15 @@ impl Telemetry {
             .with_timer(UtcTime::rfc_3339())
             .with_current_span(true)
             .with_span_list(true)
-            .with_span_events(FmtSpan::CLOSE)
+            .with_span_events(span_events)
             .with_thread_names(true)
             .with_file(true)
             .with_line_number(true)
-            .with_filter(Self::filter(&config.filter)?)
+            .with_filter(Self::filter(&filter)?)
             .boxed();
 
         let console_layer = Self::console_layer(config.console_format)
-            .with_filter(Self::filter(&config.filter)?)
+            .with_filter(Self::filter(&filter)?)
             .boxed();
 
         tracing_subscriber::registry()
@@ -69,6 +77,16 @@ impl Telemetry {
             .try_init()?;
 
         Self::install_panic_hook();
+
+        tracing::info!(
+            level = resolved.level.name(),
+            source = %resolved.source,
+            "log level"
+        );
+
+        if let Some(problem) = &resolved.problem {
+            tracing::warn!(%problem, source = %resolved.source, "log level file ignored: logging everything");
+        }
 
         Ok(Self {
             directory,

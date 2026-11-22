@@ -60,6 +60,10 @@ authentication failed": restore the file, or start under another name with
 `FACEPAY_STAND_PROJECT=<name>` (fresh volumes), or remove the old volumes deliberately once their
 data is not needed. `FACEPAY_STAND_PROJECT` also lets two stands share one machine.
 
+`facepay-stand log-level off|important|all` sets how much the services log and restarts them:
+`important` keeps warnings, errors and the decisions, without debug and timing lines; `off`
+writes no log lines at all. The audit trail is stored whatever the level. Default `all`.
+
 Every run of `facepay-stand` leaves a transcript in
 `out/logs/stand/<command>-<UTC stamp>.log`: the command and its arguments, the UTC start time,
 the host, the commit, the Docker and Compose versions, everything the run printed, and the exit
@@ -114,14 +118,14 @@ developer's checkout (or name them with `--ca` and `--gateway-cert`), then:
 
 ```text
 deploy/stand/facepay-stand apk --host <address the terminals dial>
-adb install -r out/stand/facepay-pos-<host>-<UTC stamp>.apk
+adb install -r dist/stand/facepay-pos-<host>-<UTC stamp>.apk
 ```
 
 `apk` refuses to build when the gateway's certificate does not name the host, when it was not
 issued by the CA, or when a `--pin` given by hand does not include the certificate's pin: such an
 app could never reach the gateway. Otherwise it computes the pin (`cargo xtask pki pin` in the tool
 container), runs `gradlew assembleDebug` with `-PbackendUrl=https://<host>:8443/`,
-`-PcertificatePins` and `-PgatewayCaFile`, copies the APK into `out/stand/` with its SHA-256 in
+`-PcertificatePins` and `-PgatewayCaFile`, copies the APK into `dist/stand/` (git-ignored) with its SHA-256 in
 the transcript, and prints the `adb` commands that follow. The certificates it was built with
 stay in `out/stand/apk/`. To give the gateway a new name, delete `out/pki/server-gateway.crt` and
 `.key` on the server, run `facepay-stand down` and `facepay-stand up` with every `--host`, and

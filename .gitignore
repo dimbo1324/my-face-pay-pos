@@ -1,6 +1,28 @@
 # --- Logs, test reports, gate transcripts: everything a run produces ------------------
 /out/
 
+# --- Build results: what `cargo xtask dist` and `facepay-stand apk` hand over -------------
+/dist/
+
+# --- Native and Windows binaries and archives, wherever a tool drops them -----------------
+*.exe
+*.dll
+*.so
+*.so.*
+*.dylib
+*.msi
+*.lib
+*.a
+*.o
+*.obj
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.deb
+*.rpm
+
 # --- Rust --------------------------------------------------------------------------------
 /target/
 **/*.rs.bk

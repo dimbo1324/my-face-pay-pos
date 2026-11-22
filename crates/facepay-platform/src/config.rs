@@ -1,3 +1,4 @@
+use crate::LogLevel;
 use crate::PlatformError;
 use figment::Figment;
 use figment::providers::Env;
@@ -30,6 +31,13 @@ pub struct LogConfig {
     pub filter: String,
     pub console_format: LogFormat,
     pub retained_files: usize,
+    /// `FACEPAY_LOG__LEVEL`: off, important or all. Wins over the level file.
+    #[serde(default)]
+    pub level: Option<LogLevel>,
+    /// `FACEPAY_LOG__LEVEL_FILE`: where the level switch is read; `<directory>/log-level`
+    /// when unset.
+    #[serde(default)]
+    pub level_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +76,16 @@ impl LogConfig {
 
         out_dir.join("logs")
     }
+
+    /// The level in force: the variable, the level file, or `all`.
+    pub fn resolved_level(&self) -> crate::ResolvedLevel {
+        let file = self
+            .level_file
+            .clone()
+            .unwrap_or_else(|| LogLevel::default_file(&self.directory));
+
+        LogLevel::resolve(self.level, &file)
+    }
 }
 
 /// Service-specific settings from `FACEPAY_<SERVICE>__*` environment variables (and the
@@ -101,6 +119,8 @@ impl Default for LogConfig {
             filter: "info,facepay=debug".to_owned(),
             console_format: LogFormat::Pretty,
             retained_files: 14,
+            level: None,
+            level_file: None,
         }
     }
 }
@@ -139,6 +159,19 @@ mod tests {
 
             assert_eq!(config.log.filter, "warn");
             assert_eq!(config.health.bind_address, "127.0.0.1:9000");
+            assert_eq!(config.log.level, None);
+
+            jail.set_env("FACEPAY_LOG__LEVEL", "important");
+            jail.set_env("FACEPAY_LOG__LEVEL_FILE", "/run/facepay/level");
+
+            let config = PlatformConfig::load().map_err(|error| error.to_string())?;
+
+            assert_eq!(config.log.level, Some(LogLevel::Important));
+            assert_eq!(
+                config.log.level_file.as_deref(),
+                Some(std::path::Path::new("/run/facepay/level"))
+            );
+            assert_eq!(config.log.resolved_level().level, LogLevel::Important);
 
             Ok(())
         });

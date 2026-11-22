@@ -11,7 +11,7 @@ import org.json.JSONObject
 import timber.log.Timber
 
 /**
- * Writes every log event as one JSON line to `files/logs/pos-<UTC date>.jsonl` on the
+ * Writes every log event the [level] admits as one JSON line to `files/logs/pos-<UTC date>.jsonl` on the
  * device, keeping the newest [retainedFiles] files; older files are pruned when the first line of
  * a day is written. Writes happen on a single background thread so the camera and UI threads
  * never block on disk I/O.
@@ -22,6 +22,7 @@ class JsonFileLogTree(
     private val directory: File,
     private val retainedFiles: Int = 7,
     private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
+    private val level: LogLevel = LogLevel.ALL,
 ) : Timber.Tree() {
     private val writer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
@@ -30,6 +31,11 @@ class JsonFileLogTree(
 
     /** The day of the file written last; touched only on the writer thread. */
     private var currentDay: LocalDate? = null
+
+    override fun isLoggable(
+        tag: String?,
+        priority: Int,
+    ): Boolean = level.admits(tag, priority)
 
     override fun log(
         priority: Int,

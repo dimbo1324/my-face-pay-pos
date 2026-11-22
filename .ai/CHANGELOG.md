@@ -4,6 +4,11 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-21
 
+- `14-logging.md` gains the logging switch (`off` | `important` | `all`, what each keeps, what
+  is never switched off); `11-commands.md` lists `dist` and `log-level`; `16-command-reference.md`
+  gains `facepay-stand log-level`; `10-project-map.md` names `dist/` (wording of the module
+  shortened to keep `AGENTS.md` within its budget). Why: owner instruction
+  2026-11-21 (D-44). Decided by: owner (task), executor (wording).
 - `10-project-map.md` names the SM3000 processing API v2 materials and the customer's proposal
   of terminal-to-host ISO 8583; `17-mvp-scope.md` says where the ISO 8583 leg lives is open
   (question 39). Why: Vlad's answers of 2026-11-21. Decided by: executor, factual correction;

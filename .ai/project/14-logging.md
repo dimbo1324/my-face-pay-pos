@@ -23,6 +23,7 @@ out/logs/docker/                                     service logs when run under
 out/test-results/nextest/<profile>/junit.xml         Rust test results
 out/test-results/android/<task>/                     Android unit-test results
 out/reports/                                         gate summary, lint, ktlint, demo-timing, calibration, ci-latest
+out/logs/log-level, out/logs/docker/log-level        the logging switch (`cargo xtask log-level`)
 ```
 
 ## What to log
@@ -53,3 +54,14 @@ fact and the size (`embedding_dimension = 512`), never the value. `#[instrument]
   `FACEPAY_LOG__DIRECTORY` (default `$FACEPAY_OUT_DIR/logs`).
 - Files are JSON lines in UTC with RFC 3339 timestamps; they rotate daily and keep 14
   files per service.
+
+## One switch: off, important, all
+
+`cargo xtask log-level <off|important|all>` (D-44; `--show` prints it). `all` (default):
+everything, as above. `important`: warnings, errors, `info` of our own code, no debug or span
+timing; on the terminal warnings, errors and `PaymentTiming`. `off`: nothing.
+
+- Services read `FACEPAY_LOG__LEVEL`, else `<log directory>/log-level`; the app reads
+  `files/log-level`; both at start. `facepay-stand log-level` also restarts the stand.
+- Never off: the audit trail, gate and xtask transcripts, test logs.
+- Decisions stay `info!` in our crates, so `important` still explains what happened.

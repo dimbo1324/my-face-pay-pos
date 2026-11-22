@@ -43,7 +43,7 @@ Usage: deploy/stand/facepay-stand <command>
                                     demo tenant; --enroll registers it for enrollment
   apk --host HOST [--ca FILE] [--gateway-cert FILE] [--pin PIN]
                                     on a developer machine (Android SDK, JDK, Docker): build the
-                                    debug APK that dials https://HOST:8443/ into out/stand/;
+                                    debug APK that dials https://HOST:8443/ into dist/stand/;
                                     FILE defaults to the stand's out/pki/ca.crt and
                                     out/pki/server-gateway.crt, PIN to the gateway's pin
   models                            fetch and convert the models into models-storage/cache
@@ -55,6 +55,7 @@ Usage: deploy/stand/facepay-stand <command>
                                     impostor, photo, screen or print (optionally -suffix), or end
   calibrate                         export the audited identifications and write the threshold
                                     report into out/reports/calibration-*
+  log-level off|important|all       how much the services log; restarts them (audit is unaffected)
   status                            the containers of the stand
   logs [service]                    follow the logs
   logs --save [service]             write the logs so far into out/logs/stand/compose-<stamp>.log
@@ -402,6 +403,19 @@ SQL
   tools calibration --events "$target"
 }
 
+# One switch for how much the services log: writes out/logs/docker/log-level (through the tool
+# container, which may write there) and restarts the services, which read it when they start.
+cmd_log_level() {
+  local level="${1:-}"
+
+  [[ "$level" =~ ^(off|important|all)$ ]] || die "log-level needs: off, important or all"
+  [[ -f "$ENV_FILE" ]] || die "run up first"
+
+  tools log-level "$level" --no-device
+  compose --profile app restart gateway identity-service biometric-worker audit-service payment-adapter
+  say "the stand's services log at level '$level' (the audit trail is unaffected)"
+}
+
 check_android_build() {
   [[ -x mobile-app/gradlew ]] || die "mobile-app/gradlew is missing or not executable"
 
@@ -557,8 +571,10 @@ models-storage/cache by 'python -I models-storage/fetch_models.py'"
 
   [[ -f "$DEBUG_APK" ]] || die "Gradle succeeded but $DEBUG_APK is missing"
 
-  local target="out/stand/facepay-pos-${host//[^A-Za-z0-9.-]/_}-$(utc_stamp).apk"
+  # Build results go to dist/ (git-ignored), next to what `cargo xtask dist` produces.
+  local target="dist/stand/facepay-pos-${host//[^A-Za-z0-9.-]/_}-$(utc_stamp).apk"
 
+  mkdir -p dist/stand
   cp "$DEBUG_APK" "$target"
   say "APK ready: $target"
   printf 'sha256: %s\n' "$(sha256sum "$target" | cut -d ' ' -f 1)"
@@ -666,6 +682,7 @@ main() {
     revoke) cmd_revoke "$@" ;;
     mark) cmd_mark "$@" ;;
     calibrate) cmd_calibrate ;;
+    log-level) cmd_log_level "$@" ;;
     status) compose --profile app ps ;;
     logs) cmd_logs "$@" ;;
     down) compose --profile app down ;;

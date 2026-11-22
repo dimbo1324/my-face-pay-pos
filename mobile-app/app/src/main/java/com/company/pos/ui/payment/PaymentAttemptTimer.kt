@@ -1,6 +1,7 @@
 package com.company.pos.ui.payment
 
 import com.company.pos.domain.MonotonicClock
+import com.company.pos.logging.LogTags
 import timber.log.Timber
 
 /**
@@ -106,7 +107,7 @@ class PaymentAttemptTimer(
 
     companion object {
         /** The Timber tag of the timing line; the log parser selects lines by it. */
-        const val TAG = "PaymentTiming"
+        const val TAG = LogTags.PAYMENT_TIMING
 
         /** The attempt ended without a result: a new attempt started or the screen went away. */
         const val ABANDONED = "ABANDONED"

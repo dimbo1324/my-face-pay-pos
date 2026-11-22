@@ -13,10 +13,12 @@ mod commit_message;
 mod database;
 mod demo_timing;
 mod device_report;
+mod dist;
 mod doctor;
 mod formatter;
 mod gate;
 mod hooks;
+mod log_level;
 mod pki;
 mod shell;
 mod spacing;
@@ -52,6 +54,10 @@ Commands:
                           Threshold report from labelled stand sessions into out/reports/calibration-*
   demo-timing [--since <RFC3339>] [--device <name>]
                           M7 timing report from the copied logs into out/reports/demo-timing-*
+  dist [--services] [--android]
+                          Release server programs and the debug APK into dist/<UTC stamp>/ with checksums
+  log-level <off|important|all> [--no-device] | --show
+                          How much services and the terminal app log (out/logs/log-level, adb)
   ci-logs [--run <id>] [--limit N]
                           Latest GitHub Actions runs (gh CLI) into out/logs/ci/ and out/reports/ci-latest.md
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
@@ -99,6 +105,8 @@ fn main() -> ExitCode {
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
         "calibration" => calibration::Calibration::new(&workspace).run(options),
         "demo-timing" => demo_timing::DemoTiming::new(&workspace).run(options),
+        "dist" => dist::Dist::new(&workspace).run(options),
+        "log-level" => log_level::LogLevelSwitch::new(&workspace).run(options),
         "ci-logs" => ci_logs::CiLogs::new(&workspace).run(options),
         "pki" => pki::Pki::new(&workspace).run(options),
         "stand" => stand::Stand::new(&workspace).run(options),

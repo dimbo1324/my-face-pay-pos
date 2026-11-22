@@ -1,6 +1,7 @@
 package com.company.pos.logging
 
 import android.content.Context
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -8,7 +9,10 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +57,29 @@ class JsonFileLogTreeTest {
         assertEquals("verify failed", event.getString("message"))
         assertTrue(event.getString("error").contains("boom"))
         assertTrue(event.getString("timestamp").endsWith("Z"))
+    }
+
+    @Test
+    fun `the important level writes only what it admits`() {
+        val tree = JsonFileLogTree(directory, level = LogLevel.IMPORTANT)
+
+        Timber.plant(tree)
+        Timber.tag("Checkout").i("dropped")
+        Timber.tag("Checkout").w("kept warning")
+        Timber.tag(LogTags.PAYMENT_TIMING).i("payment timing: kept")
+        Timber.uproot(tree)
+
+        awaitLines(2)
+        Thread.sleep(100)
+
+        val messages =
+            directory.listFiles().orEmpty().flatMap { it.readLines() }.map {
+                JSONObject(
+                    it,
+                ).getString("message")
+            }
+
+        assertEquals(listOf("kept warning", "payment timing: kept"), messages)
     }
 
     @Test
@@ -115,11 +142,19 @@ class JsonFileLogTreeTest {
 
 @RunWith(AndroidJUnit4::class)
 class PosLoggingTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val levelFile = File(context.filesDir, LogLevel.FILE_NAME)
+
+    @After
+    fun tearDown() {
+        levelFile.delete()
+        PosLogging.resetForTests()
+    }
+
     @Test
     fun `installs the trees once`() {
-        Timber.uprootAll()
-
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        PosLogging.resetForTests()
+        levelFile.delete()
 
         PosLogging.install(context)
 
@@ -129,6 +164,63 @@ class PosLoggingTest {
 
         assertEquals(planted, Timber.treeCount)
         assertTrue(planted >= 1)
-        Timber.uprootAll()
+        assertEquals(LogLevel.ALL, PosLogging.level)
+    }
+
+    @Test
+    fun `the level file switches logging off`() {
+        PosLogging.resetForTests()
+        context.filesDir.mkdirs()
+        levelFile.writeText("off\n")
+
+        PosLogging.install(context)
+
+        assertEquals(LogLevel.OFF, PosLogging.level)
+        assertEquals(0, Timber.treeCount)
+    }
+
+    @Test
+    fun `the level file selects important`() {
+        PosLogging.resetForTests()
+        context.filesDir.mkdirs()
+        levelFile.writeText("important")
+
+        PosLogging.install(context)
+
+        assertEquals(LogLevel.IMPORTANT, PosLogging.level)
+        assertTrue(Timber.treeCount >= 1)
+    }
+}
+
+class LogLevelTest {
+    @Test
+    fun `parses the three names and nothing else`() {
+        assertEquals(LogLevel.OFF, LogLevel.parse("off"))
+        assertEquals(LogLevel.IMPORTANT, LogLevel.parse(" important\r\n"))
+        assertEquals(LogLevel.ALL, LogLevel.parse("all"))
+        listOf("", "OFF", "debug", "verbose").forEach { assertNull(LogLevel.parse(it)) }
+    }
+
+    @Test
+    fun `a missing or wrong file means all`() {
+        val directory = Files.createTempDirectory("pos-level").toFile()
+
+        assertEquals(LogLevel.ALL, LogLevel.read(File(directory, "missing")))
+        assertEquals(LogLevel.ALL, LogLevel.read(File(directory, "wrong").apply { writeText("loud") }))
+        assertEquals(LogLevel.OFF, LogLevel.read(File(directory, "off").apply { writeText("off") }))
+    }
+
+    @Test
+    fun `important keeps warnings, errors and the report lines`() {
+        val level = LogLevel.IMPORTANT
+
+        assertFalse(level.admits("Checkout", Log.INFO))
+        assertFalse(level.admits(null, Log.DEBUG))
+        assertTrue(level.admits("Checkout", Log.WARN))
+        assertTrue(level.admits(null, Log.ERROR))
+        assertTrue(level.admits(LogTags.PAYMENT_TIMING, Log.INFO))
+        assertTrue(level.admits(LogTags.LOGGING, Log.INFO))
+        assertFalse(LogLevel.OFF.admits(LogTags.PAYMENT_TIMING, Log.ERROR))
+        assertTrue(LogLevel.ALL.admits(null, Log.VERBOSE))
     }
 }

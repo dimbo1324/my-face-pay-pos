@@ -160,6 +160,9 @@ services:
       FACEPAY_BIOMETRIC_WORKER__LIVENESS__THRESHOLD: ${FACEPAY_LIVENESS_THRESHOLD:?set an uncalibrated placeholder until stage S8}
     volumes:
       - ./models-storage/cache:/models:ro
+      # Its own list replaces the shared one, so the log directory (and the log level file in
+      # it) is named again.
+      - ./out/logs/docker:/var/log/facepay
     ports:
       - "127.0.0.1:8082:8080"
 

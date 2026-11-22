@@ -1,30 +1,64 @@
 package com.company.pos.logging
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.company.pos.BuildConfig
 import java.io.File
 import timber.log.Timber
 
 /**
  * Installs the application's log sinks once per process: Logcat in debug builds and the
- * JSON-lines file sink always. Code logs through [Timber] only; biometric data, images,
- * embeddings and secrets must never be passed to a log call.
+ * JSON-lines file sink always, both filtered by the [LogLevel] in `files/log-level`. Code logs
+ * through [Timber] only; biometric data, images, embeddings and secrets must never be passed to a
+ * log call.
  */
 object PosLogging {
     private const val LOG_DIRECTORY = "logs"
 
+    @Volatile
+    private var installed = false
+
+    var level: LogLevel = LogLevel.ALL
+        private set
+
+    @Synchronized
     fun install(context: Context) {
-        if (Timber.treeCount > 0) {
+        if (installed) {
             return
         }
 
-        if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
+        installed = true
+        level = LogLevel.read(File(context.filesDir, LogLevel.FILE_NAME))
+
+        if (level != LogLevel.OFF) {
+            if (BuildConfig.DEBUG) {
+                Timber.plant(LevelDebugTree(level))
+            }
+
+            Timber.plant(JsonFileLogTree(File(context.filesDir, LOG_DIRECTORY), level = level))
         }
 
-        Timber.plant(JsonFileLogTree(File(context.filesDir, LOG_DIRECTORY)))
         Thread.setDefaultUncaughtExceptionHandler(CrashLogger(Thread.getDefaultUncaughtExceptionHandler()))
-        Timber.i("logging installed: version=%s debug=%s", BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+        Timber
+            .tag(LogTags.LOGGING)
+            .i("logging installed: version=%s debug=%s level=%s", BuildConfig.VERSION_NAME, BuildConfig.DEBUG, level.id)
+    }
+
+    @VisibleForTesting
+    @Synchronized
+    internal fun resetForTests() {
+        Timber.uprootAll()
+        installed = false
+        level = LogLevel.ALL
+    }
+
+    private class LevelDebugTree(
+        private val level: LogLevel,
+    ) : Timber.DebugTree() {
+        override fun isLoggable(
+            tag: String?,
+            priority: Int,
+        ): Boolean = level.admits(tag, priority)
     }
 
     private class CrashLogger(

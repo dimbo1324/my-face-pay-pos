@@ -21,7 +21,7 @@
    `out/pki/server-gateway.crt` в свой `out/pki/`, затем
    `deploy/stand/facepay-stand apk --host <тот же адрес>`. Команда сама проверит, что сертификат
    шлюза называет этот адрес, и напечатает команды `adb`.
-4. **APK и .p12 установлены.** `adb install -r out/stand/facepay-pos-<адрес>-<время>.apk`. Затем
+4. **APK и .p12 установлены.** `adb install -r dist/stand/facepay-pos-<адрес>-<время>.apk`. Затем
    положить на устройство `terminal-pos-1-enroll.p12` и файл с его паролем — по шагам из
    `docs/architecture/terminal-dev-certificate.md`. Пароль не пересылать в чатах и почте.
    Локальные копии удалить после импорта.

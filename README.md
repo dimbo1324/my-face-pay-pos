@@ -31,6 +31,7 @@ invariants: [docs/architecture/invariants.md](docs/architecture/invariants.md).
 | `deploy/`         | Dockerfiles and observability configuration                                                          |
 | `models-storage/` | Model conversion scripts and the model licence register                                              |
 | `out/`            | Logs, test results and reports of every run (git-ignored)                                            |
+| `dist/`           | Build results: release server programs, APKs, checksums (`cargo xtask dist`; git-ignored)            |
 
 ## Requirements
 
@@ -125,6 +126,8 @@ first); then `./gradlew assembleDebug`, then install
 | `cargo xtask android-logs`  | pull the app's logs from a connected terminal into `out/`          |
 | `cargo xtask demo-timing`   | M7 timing report from the pulled logs (`--since`, `--device`)      |
 | `cargo xtask ci-logs`       | latest GitHub Actions runs into `out/` through the `gh` CLI        |
+| `cargo xtask dist`          | release server programs and the debug APK into `dist/<stamp>/`     |
+| `cargo xtask log-level`     | logging of services and the app: `off`, `important` or `all`       |
 | `cargo xtask backup`        | encrypted backup of PostgreSQL and Qdrant (`--list` lists them)    |
 | `cargo xtask restore`       | verified restore that re-applies later erasures                    |
 
