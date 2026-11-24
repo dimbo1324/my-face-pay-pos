@@ -19,4 +19,4 @@ every other branch deleted. `+` done, `-` not done.
 ## Completion
 
 [+] Documents: demo-stand.md (exchange rates section); exchange-rates.md already covered the settings
-[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
+[-] Full gate skipped at the owner's explicit request (2026-11-24): only `docker-compose.stand.yml` and documents changed since the last green gate; the pre-push hook ran the quick gate. Merged into `main`, pushed, branch deleted
