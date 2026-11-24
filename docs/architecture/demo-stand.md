@@ -70,6 +70,15 @@ the host, the commit, the Docker and Compose versions, everything the run printe
 status with the UTC end time. If `out/logs/` belongs to root after a run with `sudo`, keep using
 `sudo` or take the directory back with `chown`.
 
+## Exchange rates
+
+The stand's gateway serves the exchange-rate hint (D-48, [exchange-rates](exchange-rates.md)): it
+asks the free ExchangeRate-API hourly (`FACEPAY_EXCHANGE_RATES_URL` in `out/stand/stand.env` names
+another URL of the same format) and keeps 30 daily values in
+`out/logs/docker/exchange-rates/history.json`. The gateway needs outgoing HTTPS for it; without it
+the terminals show the 30-day average or the built-in reference values, labelled as such. The log
+line `exchange-rate table read` (`facepay-stand logs gateway`) shows that the API answered.
+
 ## Ports and firewall
 
 | Port   | Listener                             | Published on    |

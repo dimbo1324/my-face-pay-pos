@@ -7,16 +7,16 @@ every other branch deleted. `+` done, `-` not done.
 
 ## Stand
 
-[ ] `docker-compose.stand.yml`: the gateway asks the free API (URL overridable) and keeps its history next to the logs
-[ ] `facepay-stand up --host 10.0.2.2` on this machine (the emulator's name for it)
-[ ] Terminal certificate, stand APK, certificate imported on the emulator
+[+] `docker-compose.stand.yml`: the gateway asks the free API (URL overridable) and keeps its history next to the logs
+[-] `facepay-stand up --host 10.0.2.2`: started, then stopped at the owner's request before the images were built; Docker cleaned; the owner runs it himself with the commands given
+[-] Terminal certificate, stand APK, import on the emulator: left to the owner
 
 ## Check
 
-[ ] The gateway log shows the table read from the API
-[ ] The emulator shows the line under the amount with the live source
+[-] The gateway log line: not seen, the stand was not brought up
+[-] The line on the emulator from the stand: not seen. The API itself answered a request of the same URL on 2026-11-24
 
 ## Completion
 
-[ ] Documents: demo-stand.md, exchange-rates.md
+[+] Documents: demo-stand.md (exchange rates section); exchange-rates.md already covered the settings
 [ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
