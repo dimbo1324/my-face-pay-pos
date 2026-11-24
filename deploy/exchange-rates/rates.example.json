@@ -1,0 +1,11 @@
+{
+  "source": "EXAMPLE - not real rates",
+  "asOf": "2026-11-24T15:00:00Z",
+  "base": "UYU",
+  "rates": [
+    { "currency": "USD", "rate": "40.10" },
+    { "currency": "EUR", "rate": "43.55" },
+    { "currency": "ARS", "rate": "0.0405" },
+    { "currency": "BRL", "rate": "7.02" }
+  ]
+}

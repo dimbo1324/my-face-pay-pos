@@ -46,10 +46,11 @@ class SharedPreferencesSettingsStore(
             .putString(KEY_SMILE_SENSITIVITY, current.smileSensitivity.name)
             .putString(KEY_THEME_MODE, current.themeMode.name)
             .putString(KEY_ACCENT, current.accent.name)
+            .putBoolean(KEY_EXCHANGE_HINT, current.showExchangeHint)
             .apply()
 
         Timber.i(
-            "settings saved: language=%s currency=%s sound=%s voice=%s camera=%s faceFrame=%s smile=%s/%s theme=%s/%s",
+            "settings saved: language=%s currency=%s sound=%s voice=%s camera=%s faceFrame=%s smile=%s/%s theme=%s/%s exchangeHint=%s",
             current.language.tag,
             current.currency.code,
             current.soundEnabled,
@@ -60,6 +61,7 @@ class SharedPreferencesSettingsStore(
             current.smileSensitivity,
             current.themeMode,
             current.accent,
+            current.showExchangeHint,
         )
     }
 
@@ -77,6 +79,7 @@ class SharedPreferencesSettingsStore(
             smileSensitivity = SmileSensitivity.fromName(preferences.getString(KEY_SMILE_SENSITIVITY, null)),
             themeMode = ThemeMode.fromName(preferences.getString(KEY_THEME_MODE, null)),
             accent = AccentPalette.fromName(preferences.getString(KEY_ACCENT, null)),
+            showExchangeHint = preferences.getBoolean(KEY_EXCHANGE_HINT, defaults.showExchangeHint),
         )
     }
 
@@ -92,5 +95,6 @@ class SharedPreferencesSettingsStore(
         private const val KEY_SMILE_SENSITIVITY = "smile_sensitivity"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ACCENT = "accent"
+        private const val KEY_EXCHANGE_HINT = "show_exchange_hint"
     }
 }

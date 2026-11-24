@@ -12,11 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.company.pos.fx.ExchangeRateTable
 import com.company.pos.ui.components.CameraPreview
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
+import kotlinx.coroutines.flow.StateFlow
 import timber.log.Timber
 
 /** Binds [TerminalApp] to the real camera and the runtime camera permission. */
@@ -28,6 +30,7 @@ fun TerminalRoute(
     feedbackPlayer: FeedbackPlayer,
     diagnostics: DiagnosticsViewModel? = null,
     enrollment: EnrollmentViewModel? = null,
+    exchangeRates: StateFlow<ExchangeRateTable?>? = null,
 ) {
     val context = LocalContext.current
     var granted by remember {
@@ -56,6 +59,7 @@ fun TerminalRoute(
         onRequestCamera = { launcher.launch(Manifest.permission.CAMERA) },
         diagnostics = diagnostics,
         enrollment = enrollment,
+        exchangeRates = exchangeRates,
         camera = { lens, onFrame -> CameraPreview(lens = lens, onFrameAvailable = onFrame) },
     )
 }

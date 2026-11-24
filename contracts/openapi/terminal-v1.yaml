@@ -35,6 +35,7 @@ tags:
   - name: Enrollment
   - name: Payment
   - name: Diagnostics
+  - name: Information
 paths:
   /api/v1/identifications:
     post:
@@ -261,6 +262,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /api/v1/exchange-rates:
+    get:
+      tags: [Information]
+      operationId: exchangeRates
+      summary: Reference exchange rates, to show the entered amount in other currencies.
+      description: |
+        Optional (D-48): served only when the gateway is configured for it; otherwise the route
+        does not exist (`404`). The rates inform the customer and nothing else: no amount,
+        payment or decision uses them. The terminal shows the converted amount as approximate,
+        names the source and the time, and hides it after `validUntil` or on any error.
+
+        Each rate is how many units of `base` one unit of `currency` costs, as decimal text (no
+        floating point on the wire). A table older than the gateway's maximum age is not served
+        (`503`).
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      responses:
+        "200":
+          description: The current table.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExchangeRates"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The gateway does not offer exchange rates.
+        "409":
+          $ref: "#/components/responses/Replayed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   securitySchemes:
     mutualTls:
@@ -592,6 +630,43 @@ components:
         serverTime:
           type: string
           format: date-time
+    ExchangeRates:
+      type: object
+      required: [base, source, asOf, validUntil, rates]
+      properties:
+        base:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: ISO 4217 code every rate is quoted in.
+        source:
+          type: string
+          maxLength: 64
+          description: Where the rates come from, shown to the customer.
+        asOf:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+          description: After this moment the terminal stops showing the rates.
+        rates:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/ExchangeRate"
+    ExchangeRate:
+      type: object
+      required: [currency, rate]
+      properties:
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        rate:
+          type: string
+          pattern: "^[0-9]{1,15}(\\.[0-9]{1,10})?$"
+          description: Units of `base` for one unit of `currency`; positive.
+          examples: ["40.10"]
     Problem:
       type: object
       description: RFC 9457 problem details. Never contains stack traces, SQL or biometric values.

@@ -65,6 +65,7 @@ data class SettingsActions(
     val onVoice: (Boolean) -> Unit = {},
     val onThemeMode: (ThemeMode) -> Unit = {},
     val onAccent: (AccentPalette) -> Unit = {},
+    val onExchangeHint: (Boolean) -> Unit = {},
 )
 
 /** Cashier settings, opened from the amount screen. Every change applies immediately. */
@@ -170,6 +171,13 @@ private fun SettingsContent(
             ToggleRow(stringResource(R.string.settings_sound), settings.soundEnabled, actions.onSound, "toggle-sound")
             CardDivider()
             ToggleRow(stringResource(R.string.settings_voice), settings.voicePrompt, actions.onVoice, "toggle-voice")
+            CardDivider()
+            ToggleRow(
+                stringResource(R.string.settings_exchange_hint),
+                settings.showExchangeHint,
+                actions.onExchangeHint,
+                "toggle-exchange-hint",
+            )
             if (diagnostics) {
                 CardDivider()
                 ToggleRow(

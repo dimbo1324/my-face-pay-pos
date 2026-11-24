@@ -65,6 +65,12 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   `FACEPAY_BIOMETRIC_WORKER__{NATS_URL,MODEL_PATH,MODEL_SHA256,MODEL_ID,MODEL_VERSION,
   DIMENSION,MIN_FACE_CONFIDENCE,MIN_SHARPNESS}` and `LIVENESS__{V2_MODEL_PATH,
   V2_MODEL_SHA256,V1SE_MODEL_PATH,V1SE_MODEL_SHA256,THRESHOLD}`.
+- Exchange-rate hint (D-48, `docs/architecture/exchange-rates.md`). With
+  `FACEPAY_GATEWAY__EXCHANGE_RATES__FILE` set, the gateway serves a checked rate table to terminals
+  (`GET /api/v1/exchange-rates`, refused when older than `..__MAX_AGE_HOURS`); the terminal shows
+  the entered amount in up to four other currencies under the amount, marked approximate with the
+  source and the time, and hides it when the table expires. Informational only; a settings
+  checkbox (on by default) switches it off. The feature is two folders and marked wiring lines.
 - Resources and limits (D-47). Every service reads its machine at start
   (`facepay_platform::MachineBudget`: logical CPUs after the cgroup quota, memory after the
   cgroup limit, `FACEPAY_RESOURCES__CPUS` / `..__MEMORY_BYTES` as overrides), logs it as

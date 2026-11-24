@@ -13,6 +13,9 @@ mod audit_outbox;
 mod bank;
 mod decision;
 mod digest_key;
+mod exchange_rates;
+#[cfg(test)]
+mod exchange_rates_tests;
 mod guard;
 mod idempotency;
 pub mod launch;
@@ -60,6 +63,11 @@ pub use bank::ListenError;
 pub use bank::bank_router;
 pub use digest_key::DigestKey;
 pub use digest_key::DigestKeyError;
+pub use exchange_rates::ExchangeRateBook;
+pub use exchange_rates::ExchangeRatesConfig;
+pub use exchange_rates::FileRateSource;
+pub use exchange_rates::RateError;
+pub use exchange_rates::RateSource;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
 pub use metrics::GatewayMetrics;
@@ -165,6 +173,11 @@ pub struct ServiceConfig {
     /// so terminals that do not send consent keep working until the deployment requires it.
     #[serde(default)]
     pub require_enrollment_consent: bool,
+    /// The approximate amount in other currencies on the terminal
+    /// (`FACEPAY_GATEWAY__EXCHANGE_RATES__*`, D-48); absent means off and the route does not
+    /// exist.
+    #[serde(default)]
+    pub exchange_rates: Option<ExchangeRatesConfig>,
 }
 
 const fn default_audit_outbox_replicas() -> usize {
@@ -292,6 +305,12 @@ fn validate_settings(
         bank.validate()?;
     }
 
+    if let Some(rates) = &config.exchange_rates {
+        rates
+            .validate()
+            .map_err(|setting| format!("{setting} is out of range"))?;
+    }
+
     Ok(())
 }
 
@@ -377,7 +396,13 @@ async fn open_service(
     )
     .with_metrics(metrics)
     .with_request_timeout(Duration::from_secs(config.request_timeout_seconds))
-    .with_enrollment_consent_required(config.require_enrollment_consent);
+    .with_enrollment_consent_required(config.require_enrollment_consent)
+    .with_exchange_rates(
+        config
+            .exchange_rates
+            .as_ref()
+            .map(|rates| Arc::new(rates.book())),
+    );
 
     Ok((service, directory))
 }

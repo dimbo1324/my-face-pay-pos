@@ -41,6 +41,7 @@ class SharedPreferencesSettingsStoreTest {
                 smileSensitivity = com.company.pos.domain.SmileSensitivity.LOW,
                 themeMode = ThemeMode.LIGHT,
                 accent = AccentPalette.BLUE_YELLOW,
+                showExchangeHint = false,
             )
 
         store.update { changed }

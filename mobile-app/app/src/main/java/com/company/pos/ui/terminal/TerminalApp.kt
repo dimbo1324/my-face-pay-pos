@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.company.pos.domain.CameraLens
+import com.company.pos.fx.ExchangeHintLine
+import com.company.pos.fx.ExchangeRateTable
 import com.company.pos.ui.designsystem.ClampedFontScale
 import com.company.pos.ui.diagnostics.DiagnosticsActions
 import com.company.pos.ui.diagnostics.DiagnosticsScreen
@@ -44,6 +46,8 @@ import com.company.pos.ui.settings.SettingsActions
 import com.company.pos.ui.settings.SettingsSheet
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** Build facts the UI needs to show. */
 data class TerminalBuild(
@@ -66,6 +70,7 @@ fun TerminalApp(
     onRequestCamera: () -> Unit,
     diagnostics: DiagnosticsViewModel? = null,
     enrollment: EnrollmentViewModel? = null,
+    exchangeRates: StateFlow<ExchangeRateTable?>? = null,
     camera: @Composable (CameraLens, (ImageProxy) -> Unit) -> Unit,
 ) {
     val state by terminal.state.collectAsState()
@@ -74,6 +79,7 @@ fun TerminalApp(
     var diagnosticsOpen by remember { mutableStateOf(false) }
     var enrollmentOpen by remember { mutableStateOf(false) }
     val settings = state.settings
+    val rates by (exchangeRates ?: NO_EXCHANGE_RATES).collectAsState()
 
     LaunchedEffect(payment, settings.voicePrompt, settings.language) {
         payment.setVoicePrompt(settings.voicePrompt, settings.language)
@@ -110,6 +116,12 @@ fun TerminalApp(
                                         onCurrencySelected = terminal::selectCurrency,
                                         onSettingsRequested = { settingsOpen = true },
                                         onCharge = terminal::charge,
+                                        // Exchange-rate hint (D-48).
+                                        belowAmount = {
+                                            if (settings.showExchangeHint) {
+                                                ExchangeHintLine(rates, state.amount, settings.language)
+                                            }
+                                        },
                                     )
                                 }
 
@@ -241,6 +253,7 @@ fun TerminalApp(
                                             enrollmentOpen = true
                                         },
                                         onVoice = terminal::setVoicePrompt,
+                                        onExchangeHint = terminal::setExchangeHint,
                                         onThemeMode = terminal::selectThemeMode,
                                         onAccent = terminal::selectAccent,
                                     ),
@@ -258,3 +271,6 @@ private fun screenTransition(): ContentTransform =
         fadeIn(tween(PosMotion.MEDIUM)) +
             scaleIn(tween(PosMotion.LONG, easing = PosMotion.Emphasized), initialScale = 0.97f)
     ).togetherWith(fadeOut(tween(PosMotion.SHORT)) + scaleOut(targetScale = 1.02f))
+
+/** The rate table of a terminal built without one (previews, tests). */
+private val NO_EXCHANGE_RATES: StateFlow<ExchangeRateTable?> = MutableStateFlow(null)

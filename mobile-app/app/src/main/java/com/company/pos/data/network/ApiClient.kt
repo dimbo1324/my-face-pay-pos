@@ -90,15 +90,19 @@ object GatewayCa {
 class ApiClient(
     private val config: ApiConfig,
 ) {
-    val terminalApi: TerminalApi by lazy {
+    private val retrofit: Retrofit by lazy {
         Retrofit
             .Builder()
             .baseUrl(config.baseUrl)
             .client(httpClient())
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(TerminalApi::class.java)
     }
+
+    val terminalApi: TerminalApi by lazy { retrofit.create(TerminalApi::class.java) }
+
+    /** Another interface over the same connection settings (TLS identity, pins, timeouts). */
+    fun <T> create(service: Class<T>): T = retrofit.create(service)
 
     internal fun httpClient(): OkHttpClient {
         val builder =

@@ -45,6 +45,8 @@
     <string name="accent_blue_yellow">Сине-жёлтый</string>
     <string name="accent_green_yellow">Зелёно-жёлтый</string>
     <string name="cd_uruguay_flag">Флаг Уругвая</string>
+    <string name="settings_exchange_hint">Сумма в других валютах (ориентировочно)</string>
+    <string name="fx_caption">Ориентировочно · %1$s · %2$s</string>
     <string name="settings_camera">Камера покупателя</string>
     <string name="camera_front">Фронтальная</string>
     <string name="camera_back">Задняя</string>

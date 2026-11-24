@@ -7,9 +7,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.company.pos.di.AppContainer
@@ -35,6 +37,10 @@ class TerminalHost(
         activity.enableEdgeToEdge()
         enterKioskPresentation()
         activity.lifecycleScope.launch { container.clockMonitor.refresh() }
+        // Exchange-rate hint (D-48): keeps the rate table current while the terminal is shown.
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) { container.exchangeRates.run() }
+        }
 
         val player = SoundPoolFeedbackPlayer(activity, activity.window.decorView)
         val build = TerminalBuild(versionName = container.config.versionName, demo = container.config.isDebug)
@@ -52,6 +58,7 @@ class TerminalHost(
                 feedbackPlayer = player,
                 diagnostics = diagnostics,
                 enrollment = enrollment,
+                exchangeRates = container.exchangeRates.table,
             )
         }
     }

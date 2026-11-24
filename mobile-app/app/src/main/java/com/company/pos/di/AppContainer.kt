@@ -28,6 +28,9 @@ import com.company.pos.data.settings.SettingsStore
 import com.company.pos.data.settings.SharedPreferencesSettingsStore
 import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.StandardFlowPayment
+import com.company.pos.fx.ExchangeRateFeed
+import com.company.pos.fx.ExchangeRatesApi
+import com.company.pos.fx.GatewayExchangeRateSource
 import com.company.pos.ui.diagnostics.BuildFacts
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.enrollment.EnrollmentViewModel
@@ -81,7 +84,7 @@ class AppContainer(
         )
     }
 
-    private val terminalApi: TerminalApi by lazy {
+    private val apiClient: ApiClient by lazy {
         ApiClient(
             ApiConfig(
                 baseUrl = config.backendUrl,
@@ -92,7 +95,22 @@ class AppContainer(
                 requireClientCertificate = !config.isDebug,
                 gatewayCaPem = config.gatewayCaPem,
             ),
-        ).terminalApi
+        )
+    }
+
+    private val terminalApi: TerminalApi by lazy { apiClient.terminalApi }
+
+    /** Exchange-rate hint (D-48): the rate table the amount screen shows conversions from. */
+    val exchangeRates: ExchangeRateFeed by lazy {
+        ExchangeRateFeed(
+            source =
+                GatewayExchangeRateSource(
+                    api = apiClient.create(ExchangeRatesApi::class.java),
+                    clock = wallClock,
+                    nonces = SecureNonceGenerator(),
+                ),
+            clock = wallClock,
+        )
     }
 
     val identificationRepository: IdentificationRepository by lazy {

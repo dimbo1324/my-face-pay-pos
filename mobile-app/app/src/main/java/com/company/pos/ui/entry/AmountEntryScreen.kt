@@ -58,6 +58,7 @@ fun AmountEntryScreen(
     onSettingsRequested: () -> Unit,
     onCharge: () -> Unit,
     modifier: Modifier = Modifier,
+    belowAmount: @Composable () -> Unit = {},
 ) {
     val language = state.settings.language
     val currency = state.settings.currency
@@ -100,6 +101,7 @@ fun AmountEntryScreen(
                     size = 60.sp,
                     modifier = Modifier.testTag("amount"),
                 )
+                belowAmount()
             }
             Keypad(onKey = onKey, modifier = Modifier.fillMaxWidth().weight(1f))
             PrimaryButton(

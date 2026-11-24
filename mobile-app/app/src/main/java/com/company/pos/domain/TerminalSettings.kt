@@ -67,6 +67,8 @@ data class TerminalSettings(
     val smileRequired: Boolean = true,
     val smileSensitivity: SmileSensitivity = SmileSensitivity.DEFAULT,
     val themeMode: ThemeMode = ThemeMode.DEFAULT,
+    /** The approximate amount in other currencies under the amount (D-48); on by default. */
+    val showExchangeHint: Boolean = true,
     val accent: AccentPalette = AccentPalette.DEFAULT,
 ) {
     /** A nod to home: the Uruguayan flag and sun show with the Uruguayan Spanish and the peso. */

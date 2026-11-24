@@ -20,6 +20,7 @@ pub(crate) enum Route {
     Void,
     Erase,
     Health,
+    ExchangeRates,
     Other,
 }
 
@@ -84,6 +85,7 @@ impl Route {
             "/api/v1/enrollments" => Self::Enroll,
             "/api/v1/payments" => Self::Pay,
             "/api/v1/health" => Self::Health,
+            crate::exchange_rates::ROUTE => Self::ExchangeRates,
             _ if path.starts_with("/api/v1/payments/") && path.ends_with("/void") => Self::Void,
             _ if path.starts_with("/api/v1/users/") => Self::Erase,
             _ => Self::Other,
@@ -98,6 +100,7 @@ impl Route {
             Self::Void => "void",
             Self::Erase => "erase",
             Self::Health => "health",
+            Self::ExchangeRates => "exchange_rates",
             Self::Other => "other",
         }
     }

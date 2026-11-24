@@ -42,15 +42,25 @@ type Fingerprint = Option<Extension<ClientCertFingerprint>>;
 pub fn router(service: Arc<GatewayService>) -> Router {
     let request_timeout = service.request_timeout();
     let metrics = service.metrics.clone();
-
-    Router::new()
+    let exchange_rates = service
+        .exchange_rates
+        .clone()
+        .map(|book| crate::exchange_rates::routes(Arc::clone(&service), book));
+    let routes = Router::new()
         .route("/api/v1/identifications", post(identify))
         .route("/api/v1/enrollments", post(enroll))
         .route("/api/v1/payments", post(pay))
         .route("/api/v1/payments/{payment_id}/void", post(void_payment))
         .route("/api/v1/users/{user_id}", delete(erase))
         .route("/api/v1/health", get(health))
-        .with_state(service)
+        .with_state(service);
+    // The exchange-rate hint (D-48) exists only when it is configured.
+    let routes = match exchange_rates {
+        Some(rates) => routes.merge(rates),
+        None => routes,
+    };
+
+    routes
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             request_timeout,

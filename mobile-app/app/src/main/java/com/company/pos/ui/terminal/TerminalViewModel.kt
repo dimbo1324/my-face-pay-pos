@@ -107,6 +107,10 @@ class TerminalViewModel(
         settingsStore.update { it.copy(smileRequired = required) }
     }
 
+    fun setExchangeHint(visible: Boolean) {
+        settingsStore.update { it.copy(showExchangeHint = visible) }
+    }
+
     fun selectThemeMode(mode: ThemeMode) {
         settingsStore.update { it.copy(themeMode = mode) }
     }

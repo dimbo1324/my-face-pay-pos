@@ -189,6 +189,8 @@ pub struct GatewayService {
     request_timeout: std::time::Duration,
     require_enrollment_consent: bool,
     pub(crate) metrics: GatewayMetrics,
+    /// The rate table of the exchange-rate hint (D-48); `None` when the feature is off.
+    pub(crate) exchange_rates: Option<Arc<crate::ExchangeRateBook>>,
 }
 
 impl std::fmt::Debug for GatewayService {
@@ -228,7 +230,18 @@ impl GatewayService {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             require_enrollment_consent: false,
             metrics: GatewayMetrics::detached(),
+            exchange_rates: None,
         }
+    }
+
+    /// Serves `GET /api/v1/exchange-rates` from `book`; `None` leaves the route out.
+    #[must_use]
+    pub fn with_exchange_rates(
+        mut self,
+        book: Option<Arc<crate::ExchangeRateBook>>,
+    ) -> Self {
+        self.exchange_rates = book;
+        self
     }
 
     /// Records requests, outcomes and refusals into `metrics` (unexported by default).
