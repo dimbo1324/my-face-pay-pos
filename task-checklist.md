@@ -1,32 +1,26 @@
-# Task: exchange-rate hint on the terminal, sources register, customer meeting notes
+# Task: live exchange rates from a free API, 30-day history and fallbacks
 
-Owner instruction 2026-11-24: (1) a Markdown register of the third-party sources the project
-uses (repositories, libraries, models) with links and what each holds; (2) an uncommitted
-Markdown file in the repository root to prepare the meeting with the customer (question, why it
-matters, recommendation, state in the project with files, practice elsewhere); (3) idea 1 of
-`docs/__arch__/ideas.md`: the approximate amount in other currencies on the terminal, built so it
-is easy to remove or replace, with a settings checkbox, on by default. Then all checks, merge
-into `main`, push, every other branch deleted. `+` done, `-` not done.
+Owner instruction 2026-11-24: get the rates of the exchange-rate hint (D-48) from a free internet
+API instead of a file kept by hand; check every value (a number, positive, sane); keep the daily
+values and, when the API cannot be reached, use their average over the last 30 days; when there is
+no history either, use reference values built into the code. Then all checks, merge into `main`,
+push, every other branch deleted. `+` done, `-` not done.
 
-## Sources and meeting notes
+## Server
 
-[+] `docs/__arch__/sources.md`: models, model runtimes, server infrastructure, Rust crates, Android libraries, tools, standards and external systems, each with its link and what it holds
-[+] Meeting notes `meeting-prep-vlad-fyodor.md` in the repository root, not committed: 17 questions in five blocks (question, why, recommendation, state with files, practice elsewhere) and a 30-minute agenda
+[ ] HTTP source: ExchangeRate-API open access (`open.er-api.com`, no key, daily, attribution), any URL of that format; values checked and inverted to "base per unit"
+[ ] Plausibility: a fetched rate far from the 30-day average is refused
+[ ] Daily history, at most 30 days, kept in a file when one is configured
+[ ] Fallback order: live table, else the 30-day average, else built-in reference values; the answer says which (`kind`)
+[ ] Settings: provider `file` or `http`, URL, base, currencies, refresh interval, history file, built-in fallback switch
 
-## Exchange-rate hint: server
+## Terminal
 
-[+] Gateway module `exchange_rates`: a rate table (base, source, time, rates) read from a file the operator or a feed keeps, validated, cached, refused when stale; off unless configured
-[+] `GET /api/v1/exchange-rates` for an authenticated terminal; contract `terminal-v1.yaml`; example table in `deploy/exchange-rates/`
-[+] Tests: table validation (18 broken tables), staleness, cache and failed reloads, the route for a known and an unknown terminal, stale and off
-
-## Exchange-rate hint: terminal
-
-[+] Package `fx`: client of the route, periodic refresh, conversion of the entered amount (never a float), hidden when stale, absent or not convertible
-[+] A line under the amount, "approximately", source and time; strings in es, en, ru
-[+] Settings checkbox, on by default, saved
-[+] Tests: conversion and rounding in three languages, staleness, contract check of the answer, refresh and expiry with virtual time, the line on and off, the checkbox, settings round trip. Not looked at on a device: the line is checked by Robolectric UI tests only
+[ ] The caption names the kind: live source and time, "30-day average" or "reference values"
 
 ## Verification and completion
 
-[+] Documents: overview, D-48, ideas and ROADMAP status, `docs/architecture/exchange-rates.md` with the removal list, compose example
-[+] `cargo xtask gate` green (2026-11-24T16:53:20Z UTC, ten stages, 685 Rust tests, 1 skipped as before); merge into `main`, push, branches deleted (right after this commit)
+[ ] Tests: API answer parsing and every refusal, inversion, history and average, plausibility, fallback order, persistence; terminal caption per kind
+[ ] New dependency named and checked (`cargo deny`)
+[ ] Documents: exchange-rates.md, D-48, overview, sources
+[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
