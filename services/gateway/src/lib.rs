@@ -14,6 +14,10 @@ mod bank;
 mod decision;
 mod digest_key;
 mod exchange_rates;
+mod exchange_rates_history;
+mod exchange_rates_live;
+#[cfg(test)]
+mod exchange_rates_live_tests;
 #[cfg(test)]
 mod exchange_rates_tests;
 mod guard;
@@ -65,9 +69,7 @@ pub use digest_key::DigestKey;
 pub use digest_key::DigestKeyError;
 pub use exchange_rates::ExchangeRateBook;
 pub use exchange_rates::ExchangeRatesConfig;
-pub use exchange_rates::FileRateSource;
 pub use exchange_rates::RateError;
-pub use exchange_rates::RateSource;
 pub use guard::RateLimiter;
 pub use guard::ReplayGuard;
 pub use metrics::GatewayMetrics;

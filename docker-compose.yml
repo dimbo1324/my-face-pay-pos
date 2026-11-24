@@ -93,10 +93,10 @@ services:
     # The bank enrollment channel is off unless these are set. It serves plain HTTP, so keep
     # the bind address on loopback or put TLS in front and set ALLOW_PLAINTEXT_HTTP.
     # environment:
-    # Exchange-rate hint (D-48), off unless set: a JSON table kept current by the operator or a
-    # feed, format in deploy/exchange-rates/rates.example.json; mount it into the container.
-    #   FACEPAY_GATEWAY__EXCHANGE_RATES__FILE: /etc/facepay/rates.json
-    #   FACEPAY_GATEWAY__EXCHANGE_RATES__MAX_AGE_HOURS: 26
+    # Exchange-rate hint (D-48), off unless set: a free API asked hourly (or FILE instead of URL,
+    # format in deploy/exchange-rates/rates.example.json); the history keeps 30 daily values.
+    #   FACEPAY_GATEWAY__EXCHANGE_RATES__URL: https://open.er-api.com/v6/latest/UYU
+    #   FACEPAY_GATEWAY__EXCHANGE_RATES__HISTORY_FILE: /var/log/facepay/exchange-rates/history.json
     #   FACEPAY_GATEWAY__BANK__BIND_ADDRESS: 127.0.0.1:8090
     #   FACEPAY_GATEWAY__BANK__TENANT_ID: <uuid of an existing tenant>
     #   FACEPAY_GATEWAY__BANK__API_KEY: <256 random bits: 43 base64url or 64 hex characters>

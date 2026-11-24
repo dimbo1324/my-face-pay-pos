@@ -47,6 +47,8 @@
     <string name="cd_uruguay_flag">Flag of Uruguay</string>
     <string name="settings_exchange_hint">Approximate amount in other currencies</string>
     <string name="fx_caption">Approximate · %1$s · %2$s</string>
+    <string name="fx_caption_average">Approximate · 30-day average</string>
+    <string name="fx_caption_reference">Approximate · reference values</string>
     <string name="settings_camera">Customer camera</string>
     <string name="camera_front">Front</string>
     <string name="camera_back">Rear</string>

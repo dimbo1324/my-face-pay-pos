@@ -49,6 +49,8 @@
     <string name="cd_uruguay_flag">Bandera de Uruguay</string>
     <string name="settings_exchange_hint">Monto aproximado en otras monedas</string>
     <string name="fx_caption">Aproximado · %1$s · %2$s</string>
+    <string name="fx_caption_average">Aproximado · promedio de 30 días</string>
+    <string name="fx_caption_reference">Aproximado · valores de referencia</string>
     <string name="settings_camera">Cámara del cliente</string>
     <string name="camera_front">Frontal</string>
     <string name="camera_back">Trasera</string>

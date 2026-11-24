@@ -40,6 +40,13 @@ class ExchangeRateSourceTest {
     }
 
     @Test
+    fun `the kind is read, and an answer without one is live`() {
+        assertEquals(RateKind.LIVE, dto().toTable()!!.kind)
+        assertEquals(RateKind.AVERAGE, dto().copy(kind = "average").toTable()!!.kind)
+        assertEquals(RateKind.REFERENCE, dto().copy(kind = "reference").toTable()!!.kind)
+    }
+
+    @Test
     fun `an answer that breaks the contract is no table`() {
         val broken =
             mapOf(
@@ -56,6 +63,7 @@ class ExchangeRateSourceTest {
                 "an exponent" to dto(rates = listOf(ExchangeRateDto("USD", "4E1"))),
                 "a comma" to dto(rates = listOf(ExchangeRateDto("USD", "40,10"))),
                 "the base listed" to dto(rates = listOf(ExchangeRateDto("UYU", "1"))),
+                "an unknown kind" to dto().copy(kind = "guess"),
                 "a currency twice" to dto(rates = listOf(ExchangeRateDto("USD", "40"), ExchangeRateDto("USD", "41"))),
             )
 

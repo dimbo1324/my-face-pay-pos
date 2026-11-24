@@ -66,8 +66,10 @@ Runs end to end on test vectors; verified on real NATS (JetStream), PostgreSQL a
   DIMENSION,MIN_FACE_CONFIDENCE,MIN_SHARPNESS}` and `LIVENESS__{V2_MODEL_PATH,
   V2_MODEL_SHA256,V1SE_MODEL_PATH,V1SE_MODEL_SHA256,THRESHOLD}`.
 - Exchange-rate hint (D-48, `docs/architecture/exchange-rates.md`). With
-  `FACEPAY_GATEWAY__EXCHANGE_RATES__FILE` set, the gateway serves a checked rate table to terminals
-  (`GET /api/v1/exchange-rates`, refused when older than `..__MAX_AGE_HOURS`); the terminal shows
+  `FACEPAY_GATEWAY__EXCHANGE_RATES__URL` (a free API, asked hourly) or `..__FILE` set, the gateway
+  serves a checked rate table to terminals (`GET /api/v1/exchange-rates`): live while fresh, else
+  the 30-day average of its daily history, else built-in reference values, with the kind named;
+  a rate twice off its average is refused. The terminal shows
   the entered amount in up to four other currencies under the amount, marked approximate with the
   source and the time, and hides it when the table expires. Informational only; a settings
   checkbox (on by default) switches it off. The feature is two folders and marked wiring lines.

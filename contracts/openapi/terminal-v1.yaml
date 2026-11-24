@@ -632,7 +632,7 @@ components:
           format: date-time
     ExchangeRates:
       type: object
-      required: [base, source, asOf, validUntil, rates]
+      required: [base, source, kind, asOf, validUntil, rates]
       properties:
         base:
           type: string
@@ -642,6 +642,13 @@ components:
           type: string
           maxLength: 64
           description: Where the rates come from, shown to the customer.
+        kind:
+          type: string
+          enum: [live, average, reference]
+          description: |
+            `live`: read from the source and fresh. `average`: the source could not be read
+            lately; the mean of the daily values of the last 30 days. `reference`: nothing is
+            known; reference values built into the gateway. The terminal labels each.
         asOf:
           type: string
           format: date-time

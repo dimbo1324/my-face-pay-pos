@@ -58,7 +58,12 @@ fun ExchangeHintLine(
                 modifier = Modifier.fillMaxWidth(),
             )
             FitText(
-                text = stringResource(R.string.fx_caption, shown.source, time),
+                text =
+                    when (shown.kind) {
+                        RateKind.LIVE -> stringResource(R.string.fx_caption, shown.source, time)
+                        RateKind.AVERAGE -> stringResource(R.string.fx_caption_average)
+                        RateKind.REFERENCE -> stringResource(R.string.fx_caption_reference)
+                    },
                 style = PosTheme.type.caption,
                 color = PosTheme.colors.textTertiary,
                 modifier = Modifier.fillMaxWidth(),

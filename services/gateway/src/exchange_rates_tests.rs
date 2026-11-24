@@ -7,8 +7,8 @@ use crate::GatewayBuses;
 use crate::GatewayService;
 use crate::RateError;
 use crate::RateLimiter;
-use crate::RateSource;
 use crate::ReplayGuard;
+use crate::exchange_rates::RateSource;
 use crate::exchange_rates::RateTable;
 use crate::problem::ApiErrorKind;
 use crate::router;
@@ -25,7 +25,6 @@ use facepay_messaging::InMemoryOutboxStore;
 use facepay_messaging::InMemoryTransport;
 use facepay_platform::testing::TestLogging;
 use facepay_store::InMemoryDirectory;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
@@ -193,16 +192,20 @@ impl ScriptedSource {
 }
 
 impl RateSource for ScriptedSource {
-    fn load(&self) -> Result<String, RateError> {
+    fn load(
+        &self,
+        now: OffsetDateTime,
+    ) -> Result<RateTable, RateError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
 
         let mut answers = self.answers.lock().unwrap();
-
-        if answers.len() > 1 {
+        let answer = if answers.len() > 1 {
             answers.remove(0)
         } else {
             answers[0].clone()
-        }
+        };
+
+        RateTable::parse(&answer?, now)
     }
 
     fn describe(&self) -> String {
@@ -237,8 +240,18 @@ async fn the_table_is_served_with_the_moment_it_stops_being_valid() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_table_older_than_the_maximum_age_is_not_served() {
+async fn a_table_older_than_the_maximum_age_is_served_only_as_part_of_the_average() {
     let source = ScriptedSource::new(vec![Ok(table(&at(time::Duration::hours(-27))))]);
+
+    assert_eq!(
+        book(&source).current(now()).await.unwrap().kind,
+        crate::exchange_rates::RateKind::Average
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_table_older_than_the_history_window_is_not_served_at_all() {
+    let source = ScriptedSource::new(vec![Ok(table(&at(time::Duration::days(-31))))]);
 
     assert_eq!(
         book(&source).current(now()).await,
@@ -294,23 +307,84 @@ async fn the_source_is_read_once_a_minute_and_a_failed_read_keeps_the_table() {
     );
 }
 
+fn config(settings: &serde_json::Value) -> ExchangeRatesConfig {
+    serde_json::from_value(settings.clone()).unwrap()
+}
+
 #[test]
 fn the_settings_are_checked() {
-    let config = |hours: u64, file: &str| ExchangeRatesConfig {
-        file: PathBuf::from(file),
-        max_age_hours: hours,
-    };
+    let good = serde_json::json!({"url": "https://open.er-api.com/v6/latest/UYU"});
 
-    assert_eq!(config(26, "rates.json").validate(), Ok(()));
+    assert_eq!(config(&good).validate(), Ok(()));
     assert_eq!(
-        config(0, "rates.json").validate(),
-        Err("exchange_rates.max_age_hours")
+        config(&serde_json::json!({"file": "rates.json"})).validate(),
+        Ok(())
     );
-    assert_eq!(
-        config(169, "rates.json").validate(),
-        Err("exchange_rates.max_age_hours")
-    );
-    assert_eq!(config(26, "").validate(), Err("exchange_rates.file"));
+
+    let refused = [
+        (serde_json::json!({}), "exchange_rates.url"),
+        (
+            serde_json::json!({"url": "https://x", "file": "rates.json"}),
+            "exchange_rates.url",
+        ),
+        (
+            serde_json::json!({"url": "http://open.er-api.com/v6/latest/UYU"}),
+            "exchange_rates.url",
+        ),
+        (serde_json::json!({"file": ""}), "exchange_rates.file"),
+        (
+            serde_json::json!({"file": "r.json", "base": "uyu"}),
+            "exchange_rates.base",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "currencies": ""}),
+            "exchange_rates.currencies",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "currencies": "USD,UYU"}),
+            "exchange_rates.currencies",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "currencies": "USD,USD"}),
+            "exchange_rates.currencies",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "currencies": "USD,eur"}),
+            "exchange_rates.currencies",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "refresh_minutes": 14}),
+            "exchange_rates.refresh_minutes",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "refresh_minutes": 1441}),
+            "exchange_rates.refresh_minutes",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "max_age_hours": 0}),
+            "exchange_rates.max_age_hours",
+        ),
+        (
+            serde_json::json!({"file": "r.json", "max_age_hours": 169}),
+            "exchange_rates.max_age_hours",
+        ),
+    ];
+
+    for (settings, name) in refused {
+        assert_eq!(config(&settings).validate(), Err(name), "{settings}");
+    }
+}
+
+#[test]
+fn the_defaults_ask_hourly_for_four_currencies_with_the_built_in_fallback() {
+    let settings = config(&serde_json::json!({"url": "https://open.er-api.com/v6/latest/UYU"}));
+
+    assert_eq!(settings.base, "UYU");
+    assert_eq!(settings.currencies, "USD,EUR,ARS,BRL");
+    assert_eq!(settings.refresh_minutes, 60);
+    assert_eq!(settings.max_age_hours, 26);
+    assert!(settings.builtin_fallback);
+    assert!(settings.history_file.is_none());
 }
 
 fn service(book: Option<Arc<ExchangeRateBook>>) -> axum::Router {
@@ -390,8 +464,8 @@ async fn an_unknown_terminal_is_refused() {
 }
 
 #[tokio::test]
-async fn a_stale_table_answers_unavailable() {
-    let source = ScriptedSource::new(vec![Ok(table(&at(time::Duration::hours(-30))))]);
+async fn a_table_older_than_every_fallback_answers_unavailable() {
+    let source = ScriptedSource::new(vec![Ok(table(&at(time::Duration::days(-32))))]);
     let app = with_fingerprint(service(Some(Arc::new(book(&source)))), FINGERPRINT);
 
     assert_eq!(

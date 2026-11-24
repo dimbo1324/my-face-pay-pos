@@ -15,28 +15,62 @@ line says "approximate", names the source and the time, and disappears when the 
 ## How it works
 
 ```text
-rates file (operator, cron job, bank feed)
-        │ read at most once a minute, checked
+free internet API (ExchangeRate-API)  or  a JSON file someone keeps
+        │ asked hourly (a file: every minute), every value checked
         ▼
-gateway: ExchangeRateBook ──GET /api/v1/exchange-rates (mTLS, nonce)──▶ terminal: ExchangeRateFeed
-        │ refused when older than max_age_hours                          │ every 15 min, retry 1 min,
-        ▼                                                                ▼ dropped at validUntil
-503 → the terminal shows nothing                     amount screen: ExchangeHintLine (setting on)
+gateway: ExchangeRateBook ── daily history, 30 days (file) ── plausibility check
+        │ answer: live while fresh → else 30-day average → else built-in reference values
+        ▼
+GET /api/v1/exchange-rates (mTLS, nonce)  ──▶  terminal: ExchangeRateFeed → ExchangeHintLine
 ```
 
 ### Gateway
 
-- `services/gateway/src/exchange_rates.rs` holds the whole server side: the settings, the table
-  and its rules, the `RateSource` trait, `FileRateSource`, the cache (`ExchangeRateBook`) and the
-  route. Tests: `exchange_rates_tests.rs`.
-- Off unless configured; then the route does not exist (`404`):
+- The server side is three files: `services/gateway/src/exchange_rates.rs` (settings, table and
+  its rules, `RateSource`, `FileRateSource`, the book with its fallbacks, the route),
+  `exchange_rates_live.rs` (the internet source) and `exchange_rates_history.rs` (daily history,
+  average, plausibility, built-in reference values). Tests: `exchange_rates_tests.rs`,
+  `exchange_rates_live_tests.rs`.
+- Off unless configured; then the route does not exist (`404`). Exactly one of `URL` and `FILE`:
 
-  | Variable                                         | Meaning                                                 |
-  | ------------------------------------------------ | ------------------------------------------------------- |
-  | `FACEPAY_GATEWAY__EXCHANGE_RATES__FILE`          | the JSON table, read again every minute                 |
-  | `FACEPAY_GATEWAY__EXCHANGE_RATES__MAX_AGE_HOURS` | 1 to 168, default 26: older tables are no longer served |
+  | Variable (`FACEPAY_GATEWAY__EXCHANGE_RATES__…`) | Meaning                                                                                      |
+  | ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
+  | `URL`                                           | an HTTPS API in the format of ExchangeRate-API, e.g. `https://open.er-api.com/v6/latest/UYU` |
+  | `FILE`                                          | instead of `URL`: a JSON table someone keeps current, read every minute                      |
+  | `BASE`                                          | the currency every rate is quoted in, default `UYU` (the URL must ask for it)                |
+  | `CURRENCIES`                                    | taken from the API, in the order shown, default `USD,EUR,ARS,BRL` (at most 16)               |
+  | `REFRESH_MINUTES`                               | how often the API is asked, 15 to 1440, default 60                                           |
+  | `MAX_AGE_HOURS`                                 | 1 to 168, default 26: a live table older than this gives way to the average                  |
+  | `HISTORY_FILE`                                  | where the daily values are kept; without it they live in memory only                         |
+  | `BUILTIN_FALLBACK`                              | show the built-in reference values when nothing else is known, default `true`                |
 
-- The table (`deploy/exchange-rates/rates.example.json`; its source says it is an example):
+- **The internet source.** ExchangeRate-API's open access endpoint: no key, updated once a day,
+  commercial use allowed, caching allowed; it asks to be called at most hourly and requires the
+  attribution "Rates By Exchange Rate API" (the terminal shows "ExchangeRate-API" as the source of
+  every live rate) and forbids redistributing the data (we only display converted amounts). Its
+  answer gives units of each currency per one unit of the base; the gateway inverts them. Every
+  value is checked: the call succeeded, the base is the one asked for, the time is not ahead of the
+  clock, each rate is a finite number between 10⁻⁹ and 10⁹; a currency the API lacks is left out.
+  HTTP client: `ureq` (rustls with ring, no OpenSSL), 10 s timeout, answers over 256 KiB cut.
+  Any API returning the same JSON can be named by `URL`; another format is another `RateSource`.
+- **History and plausibility.** Every table taken is the value of its day (a later one replaces
+  the earlier); 30 days are kept, in `HISTORY_FILE` when set (written next to it and renamed, so a
+  crash never leaves half a file). Once three days are known, a new table with a rate more than
+  twice above or below its 30-day average is refused as implausible and the previous one stays.
+- **Fallbacks, in order**, and the answer's `kind` says which:
+  1. `live` — the last table taken, while younger than `MAX_AGE_HOURS`;
+  2. `average` — the mean of the daily values of the last 30 days, valid 30 days from the newest;
+  3. `reference` — values built into the code (UYU base, taken from ExchangeRate-API on
+     2026-11-24), only when nothing else is known and `BUILTIN_FALLBACK` is on;
+  4. otherwise `503`, and the terminal shows nothing.
+
+  The average is a plain mean, not an extrapolation: exchange rates move like a random walk, and a
+  trend projected forward adds error while claiming to be current.
+- A failed or refused read keeps what was held and is tried again after the usual interval. The
+  route needs a registered terminal, a request id, a nonce and a timestamp, like every terminal
+  route. Contract: `contracts/openapi/terminal-v1.yaml`, `exchangeRates`. Metric label:
+  `route="exchange_rates"`.
+- The file format (`deploy/exchange-rates/rates.example.json`):
 
   ```json
   {
@@ -47,16 +81,7 @@ gateway: ExchangeRateBook ──GET /api/v1/exchange-rates (mTLS, nonce)──�
   }
   ```
 
-  A rate is how many units of `base` one unit of `currency` costs, as decimal text. The gateway
-  refuses a table with a wrong code, the base among the rates, a currency twice, a rate that is not
-  a positive decimal (at most 15 + 10 digits), more than 16 rates, an empty source or a time more
-  than five minutes ahead. A refused or unreadable file keeps the table already held; a table
-  older than the maximum age is never served.
-- The route needs a registered terminal, a request id, a nonce and a timestamp, like every
-  terminal route, and counts against the terminal's rate limit. Contract:
-  `contracts/openapi/terminal-v1.yaml`, `exchangeRates`. Metric label: `route="exchange_rates"`.
-- Another source (the Central Bank of Uruguay, the partner bank's feed) is another
-  `RateSource`; nothing else changes. Until then a cron job can write the file.
+  A rate is how many units of `base` one unit of `currency` costs, as decimal text.
 
 ### Terminal
 
@@ -68,7 +93,9 @@ gateway: ExchangeRateBook ──GET /api/v1/exchange-rates (mTLS, nonce)──�
     an expired table or a currency without a rate (RUB, the conventional unit);
   - `ExchangeRateFeed.kt` — refresh every 15 minutes, retry after one, the table dropped at its
     `validUntil` even when the gateway cannot be reached;
-  - `ExchangeHintLine.kt` — the two lines under the amount, in the number style of the language.
+  - `ExchangeHintLine.kt` — the two lines under the amount, in the number style of the language;
+    the caption names the source and the time of live rates, or says "30-day average" or
+    "reference values".
 - Tests: `mobile-app/app/src/test/java/com/company/pos/fx/`.
 - The setting "Approximate amount in other currencies" (`TerminalSettings.showExchangeHint`, on by
   default, saved as `show_exchange_hint`) switches the line off.
@@ -78,8 +105,8 @@ gateway: ExchangeRateBook ──GET /api/v1/exchange-rates (mTLS, nonce)──�
 Every place outside the two feature folders carries the comment "exchange-rate hint (D-48)" or
 the names below. To remove the feature:
 
-1. Gateway: delete `services/gateway/src/exchange_rates.rs` and `exchange_rates_tests.rs`; in
-   `lib.rs` the two `mod` lines, the `pub use exchange_rates::…` lines, the `exchange_rates` field
+1. Gateway: delete `services/gateway/src/exchange_rates*.rs` (five files) and the `ureq`
+   dependency (`Cargo.toml` of the workspace and of the gateway); in `lib.rs` the `mod` lines, the `pub use exchange_rates::…` lines, the `exchange_rates` field
    of `ServiceConfig`, its check in `validate_settings` and the `.with_exchange_rates(…)` call;
    in `service.rs` the `exchange_rates` field and `with_exchange_rates`; in `router.rs` the merge
    of the route; in `metrics.rs` the `ExchangeRates` route.
@@ -92,10 +119,10 @@ the names below. To remove the feature:
    `belowAmount` slot of `AmountEntryScreen` may stay, it is generic).
 4. Setting: `showExchangeHint` in `domain/TerminalSettings.kt`, its key in
    `data/settings/SettingsStore.kt`, `setExchangeHint` in `TerminalViewModel.kt`, `onExchangeHint`
-   and the toggle row in `ui/settings/SettingsSheet.kt`, the strings `settings_exchange_hint` and
-   `fx_caption` in the three `strings.xml`.
+   and the toggle row in `ui/settings/SettingsSheet.kt`, the strings `settings_exchange_hint`,
+   `fx_caption`, `fx_caption_average` and `fx_caption_reference` in the three `strings.xml`.
 5. Documents: this file, D-48 in `docs/__arch__/open-questions.md`, the line in
    `docs/architecture/overview.md`.
 
-To replace only the source of the rates, implement `RateSource` in the gateway; to change only
-the look, edit `ExchangeHintLine.kt`.
+To replace only the source of the rates, set another `URL` of the same format or implement
+`RateSource` in the gateway; to change only the look, edit `ExchangeHintLine.kt`.

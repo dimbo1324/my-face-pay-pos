@@ -82,6 +82,18 @@ class ExchangeHintLineTest {
     }
 
     @Test
+    fun `an average or reference values say so instead of a source and a time`() {
+        showAmountScreen(100_000, table.copy(kind = RateKind.AVERAGE))
+        compose.onNodeWithText("Approximate · 30-day average").assertExists()
+    }
+
+    @Test
+    fun `reference values are labelled as such`() {
+        showAmountScreen(100_000, table.copy(kind = RateKind.REFERENCE))
+        compose.onNodeWithText("Approximate · reference values").assertExists()
+    }
+
+    @Test
     fun `nothing is shown without rates or for a zero amount`() {
         showAmountScreen(100_000, null)
         compose.onNodeWithTag("exchange-hint").assertDoesNotExist()

@@ -47,6 +47,8 @@
     <string name="cd_uruguay_flag">Флаг Уругвая</string>
     <string name="settings_exchange_hint">Сумма в других валютах (ориентировочно)</string>
     <string name="fx_caption">Ориентировочно · %1$s · %2$s</string>
+    <string name="fx_caption_average">Ориентировочно · среднее за 30 дней</string>
+    <string name="fx_caption_reference">Ориентировочно · справочные значения</string>
     <string name="settings_camera">Камера покупателя</string>
     <string name="camera_front">Фронтальная</string>
     <string name="camera_back">Задняя</string>

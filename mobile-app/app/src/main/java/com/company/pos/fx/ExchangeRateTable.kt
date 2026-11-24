@@ -28,6 +28,7 @@ data class ExchangeRateTable(
     val asOf: Instant,
     val validUntil: Instant,
     val rates: List<ExchangeRate>,
+    val kind: RateKind = RateKind.LIVE,
 ) {
     init {
         require(rates.isNotEmpty()) { "A rate table holds at least one rate" }
@@ -73,7 +74,7 @@ data class ExchangeRateTable(
                 )
             }
 
-        return ExchangeHint(amounts = amounts, source = source, asOf = asOf)
+        return ExchangeHint(amounts = amounts, source = source, asOf = asOf, kind = kind)
     }
 
     private fun rateOf(currency: String): BigDecimal? = rates.firstOrNull { it.currency == currency }?.rate
@@ -86,6 +87,26 @@ data class ExchangeRateTable(
         const val SHOWN_DECIMALS = 2
 
         private val CALCULATION = MathContext.DECIMAL64
+    }
+}
+
+/** What kind of values a table holds; the caption under the amount says which. */
+enum class RateKind(
+    val wire: String,
+) {
+    /** Read from the source and fresh: the caption names the source and the time. */
+    LIVE("live"),
+
+    /** The source could not be read lately: the mean of the last 30 days. */
+    AVERAGE("average"),
+
+    /** Nothing is known: reference values built into the gateway. */
+    REFERENCE("reference"),
+    ;
+
+    companion object {
+        /** An answer without a kind comes from a gateway before it existed: live. */
+        fun fromWire(text: String?): RateKind? = if (text == null) LIVE else entries.firstOrNull { it.wire == text }
     }
 }
 
@@ -106,6 +127,7 @@ data class ExchangeHint(
     val amounts: List<ApproximateAmount>,
     val source: String,
     val asOf: Instant,
+    val kind: RateKind = RateKind.LIVE,
 ) {
     /** "≈ 41,20 USD · 37,90 EUR" in the number style of [language]. */
     fun line(language: AppLanguage): String =

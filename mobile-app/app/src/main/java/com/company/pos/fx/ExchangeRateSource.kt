@@ -24,6 +24,8 @@ data class ExchangeRatesDto(
     val asOf: String?,
     val validUntil: String?,
     val rates: List<ExchangeRateDto>?,
+    /** `live`, `average` or `reference`; absent from a gateway before D-48 had kinds (then live). */
+    val kind: String? = null,
 )
 
 data class ExchangeRateDto(
@@ -101,6 +103,7 @@ class GatewayExchangeRateSource(
 fun ExchangeRatesDto.toTable(): ExchangeRateTable? {
     val base = base?.takeIf(::isCurrencyCode) ?: return null
     val source = source?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_SOURCE_CHARS } ?: return null
+    val kind = RateKind.fromWire(kind) ?: return null
     val asOf = instant(asOf) ?: return null
     val validUntil = instant(validUntil)?.takeIf { it.isAfter(asOf) } ?: return null
     val parsed =
@@ -117,7 +120,7 @@ fun ExchangeRatesDto.toTable(): ExchangeRateTable? {
         return null
     }
 
-    return ExchangeRateTable(base, source, asOf, validUntil, parsed)
+    return ExchangeRateTable(base, source, asOf, validUntil, parsed, kind)
 }
 
 private const val MAX_RATES = 16
