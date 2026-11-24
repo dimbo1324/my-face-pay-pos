@@ -23,4 +23,6 @@ push, every other branch deleted. `+` done, `-` not done.
 [+] Tests (28 gateway tests of the feature, a local HTTP server for the client; terminal caption per kind): API answer parsing and every refusal, inversion, history and average, plausibility, fallback order, persistence; terminal caption per kind
 [+] New dependency `ureq` 3.5.2 (MIT OR Apache-2.0, rustls + ring, no OpenSSL; `webpki-roots` CDLA-Permissive-2.0, already allowed); `cargo deny` in the gate. Not called against the real API from the code: its format was checked by a live request on 2026-11-24
 [+] Documents: exchange-rates.md, D-48, overview, sources
+[+] Owner addition 2026-11-24: `docs/__arch__/sources.md` rewritten as a register of the whole stack (languages, tools, models, images, crates, Android libraries, external APIs, standards: name, version, site, source code); the duty to keep it current is in `.ai/project/13-progress-tracking.md` for every assistant (changelog, `AGENTS.md` regenerated within its budget)
+[+] The first gate run found one clippy lint (a missing semicolon after formatting), fixed
 [ ] `cargo xtask gate` green; merge into `main`, push, branches deleted

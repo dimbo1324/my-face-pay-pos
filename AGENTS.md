@@ -464,17 +464,17 @@ project stands and where it is going — **from files, not from memory**.
 
 ## Where the truth lives
 
-| Question                                     | File                                                        |
-| -------------------------------------------- | ----------------------------------------------------------- |
-| What the product is                          | `docs/__arch__/BLUEPRINT.md`                                |
-| What is planned, in what order, what is done | `docs/__arch__/ROADMAP.md`                                  |
-| What is actually built right now             | `docs/architecture/overview.md`                             |
-| What must never break                        | `docs/architecture/invariants.md`                           |
-| Owner decisions and open questions           | `docs/__arch__/open-questions.md`                           |
-| What the current or last task was            | `task-checklist.md`                                         |
-| What actually happened recently              | `git log -15 --date=iso-strict --pretty=format:"%h %cd %s"` |
-| What the last gate run found                 | `out/reports/gate-latest.json` (local only)                 |
-| How the rules themselves changed             | `.ai/CHANGELOG.md`                                          |
+| Question                                     | File                                        |
+| -------------------------------------------- | ------------------------------------------- |
+| What the product is                          | `docs/__arch__/BLUEPRINT.md`                |
+| What is planned, in what order, what is done | `docs/__arch__/ROADMAP.md`                  |
+| What is actually built right now             | `docs/architecture/overview.md`             |
+| What must never break                        | `docs/architecture/invariants.md`           |
+| Owner decisions and open questions           | `docs/__arch__/open-questions.md`           |
+| What the current or last task was            | `task-checklist.md`                         |
+| What actually happened recently              | `git log`, as in the ritual below           |
+| What the last gate run found                 | `out/reports/gate-latest.json` (local only) |
+| How the rules themselves changed             | `.ai/CHANGELOG.md`                          |
 
 ## Orientation ritual — at the start of EVERY task
 
@@ -507,6 +507,8 @@ project stands and where it is going — **from files, not from memory**.
 - New invariant → `docs/architecture/invariants.md`.
 - Changed a rule module → `.ai/CHANGELOG.md` and `cargo xtask sync-agents`.
 - Changed what a user can install or run → `README.md`.
+- Stack changed (language, tool, library, model, image, API) → its row in
+  `docs/__arch__/sources.md`.
 
 ## Drift guard
 

@@ -92,7 +92,7 @@ impl RateHistory {
                     tracing::info!(days = history.days.len(), "exchange-rate history read");
                 }
                 Ok(_) => {
-                    tracing::warn!("exchange-rate history holds another base; it starts again")
+                    tracing::warn!("exchange-rate history holds another base; it starts again");
                 }
                 Err(error) => {
                     tracing::warn!(%error, "exchange-rate history unreadable; it starts again");
