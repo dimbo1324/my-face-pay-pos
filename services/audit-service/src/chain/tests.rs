@@ -1,6 +1,8 @@
 use super::*;
+use async_trait::async_trait;
 use facepay_platform::testing::TestLogging;
 use facepay_store::AuditChainSource;
+use facepay_store::ChainHead;
 use facepay_store::ChainedAuditRow;
 use facepay_store::InMemoryAuditChain;
 use uuid::Uuid;
@@ -451,4 +453,102 @@ fn times_are_rendered_in_utc_with_microseconds() {
 
     assert_eq!(rfc3339_micros(START + 1), "2027-01-15T08:00:00.000001Z");
     assert_eq!(hex(&[0, 15, 255]), "000fff");
+}
+
+struct TamperedHead {
+    inner: InMemoryAuditChain,
+    head: ChainHead,
+}
+
+#[async_trait]
+impl AuditChainSource for TamperedHead {
+    async fn head(&self) -> Result<ChainHead, StoreError> {
+        Ok(self.head.clone())
+    }
+
+    async fn legacy_rows(
+        &self,
+        after: Option<Uuid>,
+        limit: i64,
+    ) -> Result<Vec<ChainedAuditRow>, StoreError> {
+        self.inner.legacy_rows(after, limit).await
+    }
+
+    async fn chained_rows(
+        &self,
+        after_seq: i64,
+        limit: i64,
+    ) -> Result<Vec<ChainedAuditRow>, StoreError> {
+        self.inner.chained_rows(after_seq, limit).await
+    }
+
+    async fn row_at(
+        &self,
+        seq: i64,
+    ) -> Result<Option<ChainedAuditRow>, StoreError> {
+        self.inner.row_at(seq).await
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_chain_format_is_reported() {
+    for bad_format in [Some(99_i16), None] {
+        let mut chain = chain(5);
+        let index = position_of(&chain, 3);
+
+        chain.rows_mut()[index].chain_format = bad_format;
+
+        let found = broken(verdict(&chain).await);
+
+        assert_eq!(found.kind, BreakKind::UnknownFormat);
+        assert_eq!(found.seq, Some(3));
+        assert_eq!(found.row_id, Some(Uuid::from_u128(3)));
+    }
+}
+
+#[tokio::test]
+async fn a_tampered_head_hash_with_matching_sequence_is_caught() {
+    let source = chain(5);
+    let mut head = source.head().await.unwrap();
+
+    head.row_hash[0] ^= 0xff;
+
+    let tampered = TamperedHead {
+        inner: source,
+        head,
+    };
+    let found = broken(ChainVerifier::new(&tampered).verify(None).await.unwrap());
+
+    assert_eq!(
+        found.kind,
+        BreakKind::Head {
+            head_seq: 5,
+            last_seq: 5,
+        }
+    );
+}
+
+#[tokio::test]
+async fn verifier_rejects_a_damaged_segment_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let segments = SegmentDirectory::new(directory.path());
+    let source = chain(3);
+    let report = ChainExporter::new(&source, segments.clone(), 10, clock())
+        .export()
+        .await
+        .unwrap();
+    let written = directory.path().join(&report.segments[0].file);
+    let text = std::fs::read_to_string(&written).unwrap();
+
+    std::fs::write(&written, text.replace("matched", "not_found")).unwrap();
+
+    let error = ChainVerifier::new(&source)
+        .verify(Some(&segments))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, ChainError::DamagedSegment(ref file) if file == &report.segments[0].file),
+        "{error:?}"
+    );
 }

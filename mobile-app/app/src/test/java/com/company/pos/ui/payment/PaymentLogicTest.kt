@@ -51,6 +51,22 @@ class FaceHintTest {
     }
 
     @Test
+    fun `exact distance and centring thresholds behave consistently`() {
+        val exact = FrameSpec(1_000, 1_000, mirrored = false)
+
+        // Exact width ratios 0.30 and 0.75 are acceptable; just outside triggers guidance.
+        assertNull(FaceHintResolver.resolve(FaceBox(350f, 100f, 650f, 400f), exact))
+        assertEquals(FaceHint.MOVE_CLOSER, FaceHintResolver.resolve(FaceBox(351f, 100f, 650f, 400f), exact))
+        assertNull(FaceHintResolver.resolve(FaceBox(125f, 100f, 875f, 800f), exact))
+        assertEquals(FaceHint.MOVE_BACK, FaceHintResolver.resolve(FaceBox(124f, 100f, 875f, 800f), exact))
+
+        // Exact center offset ratio 0.20 (centerX = 700 on width 1000) is acceptable; 701 asks to center.
+        assertNull(FaceHintResolver.resolve(FaceBox(500f, 100f, 900f, 500f), exact))
+        assertEquals(FaceHint.CENTER_FACE, FaceHintResolver.resolve(FaceBox(501f, 100f, 901f, 500f), exact))
+        assertNull(FaceHintResolver.resolve(FaceBox(0f, 0f, 100f, 100f), FrameSpec(-10, 480, false)))
+    }
+
+    @Test
     fun `the stabiliser waits for three equal frames and resets`() {
         val stabilizer = HintStabilizer()
 

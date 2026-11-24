@@ -604,4 +604,28 @@ mod tests {
         assert_eq!(store.ids(), [ID]);
         assert!(store.remove(ID).await.is_ok());
     }
+
+    #[tokio::test]
+    async fn put_replaces_existing_payload_and_debug_omits_raw_bytes() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = InMemoryOutboxStore::new();
+
+        store.put(ID, b"first-payload".to_vec()).await.unwrap();
+        store.put(ID, b"updated-payload".to_vec()).await.unwrap();
+
+        let zero_page = store.pending(0).await.unwrap();
+
+        assert_eq!((zero_page.total, zero_page.items.len()), (1, 0));
+
+        let page = store.pending(10).await.unwrap();
+
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].payload, b"updated-payload");
+
+        let debug = format!("{:?}", page.items[0]);
+
+        assert!(debug.contains("payload_bytes: 15"), "{debug}");
+        assert!(!debug.contains("updated-payload"), "{debug}");
+    }
 }

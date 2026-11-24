@@ -180,4 +180,117 @@ mod tests {
             "every handler is counted out"
         );
     }
+
+    #[tokio::test]
+    async fn a_panicking_handler_releases_its_permit_so_later_messages_finish() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let metrics = DispatcherMetrics::detached();
+        let dispatcher = BoundedDispatcher::new(1, metrics);
+        let subject = facepay_proto::Subject::IDENTIFY.name();
+        let completed = Arc::new(AtomicUsize::new(0));
+        let done = Arc::clone(&completed);
+
+        dispatcher
+            .run(subject, futures::stream::iter(0_usize..4), move |index| {
+                let done = Arc::clone(&done);
+
+                async move {
+                    assert!(index >= 2, "simulated handler panic for {index}");
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+            .await;
+
+        for _ in 0..100 {
+            if completed.load(Ordering::SeqCst) == 2 {
+                break;
+            }
+
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        assert_eq!(
+            completed.load(Ordering::SeqCst),
+            2,
+            "permits recovered after handler panics"
+        );
+    }
+
+    async fn wait_until(mut ready: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if ready() {
+                return;
+            }
+
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn saturation_resets_after_an_unblocked_message_and_counts_a_second_episode() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let metrics = DispatcherMetrics::detached();
+        let dispatcher = BoundedDispatcher::new(2, metrics.clone());
+        let subject = facepay_proto::Subject::ENROLL.name();
+        let release = Arc::new(Notify::new());
+        let finished = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<bool>();
+        let incoming = Box::pin(futures::stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|item| (item, rx))
+        }));
+        let serving = {
+            let release = Arc::clone(&release);
+            let finished = Arc::clone(&finished);
+
+            tokio::spawn(async move {
+                dispatcher
+                    .run(subject, incoming, move |block| {
+                        let release = Arc::clone(&release);
+                        let finished = Arc::clone(&finished);
+
+                        async move {
+                            if block {
+                                release.notified().await;
+                            }
+
+                            finished.fetch_add(1, Ordering::SeqCst);
+                        }
+                    })
+                    .await;
+            })
+        };
+
+        tx.send(true).unwrap();
+        tx.send(true).unwrap();
+        wait_until(|| metrics.saturations(subject) == 1).await;
+
+        assert_eq!(metrics.saturations(subject), 1);
+
+        wait_until(|| {
+            release.notify_waiters();
+            finished.load(Ordering::SeqCst) == 2 && metrics.in_flight(subject) == 0
+        })
+        .await;
+
+        // With limit = 2, accepting one message leaves one permit free so the next
+        // `try_acquire_owned()` deterministically succeeds and clears the saturation latch.
+        tx.send(false).unwrap();
+        wait_until(|| finished.load(Ordering::SeqCst) == 3 && metrics.in_flight(subject) == 0)
+            .await;
+
+        tx.send(true).unwrap();
+        tx.send(true).unwrap();
+        wait_until(|| metrics.saturations(subject) == 2).await;
+
+        assert_eq!(metrics.saturations(subject), 2);
+        drop(tx);
+        wait_until(|| {
+            release.notify_waiters();
+            finished.load(Ordering::SeqCst) == 5
+        })
+        .await;
+        serving.await.unwrap();
+    }
 }

@@ -28,12 +28,42 @@ impl std::fmt::Debug for Secret {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TestLogging;
+
+    #[derive(Debug, Deserialize)]
+    struct Holder {
+        token: Secret,
+        optional: Option<Secret>,
+    }
 
     #[test]
     fn debug_output_hides_the_value_but_expose_returns_it() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let secret = Secret::new("postgres://user:hunter2@db/x");
 
+        assert_eq!(format!("{secret:?}"), "Secret(<redacted>)");
+        assert_eq!(format!("{secret:#?}"), "Secret(<redacted>)");
         assert!(!format!("{secret:?}").contains("hunter2"));
         assert_eq!(secret.expose(), "postgres://user:hunter2@db/x");
+    }
+
+    #[test]
+    fn deserialized_and_nested_secrets_never_appear_in_debug() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let holder: Holder = serde_json::from_str(
+            r#"{"token":"primary-secret-value","optional":"secondary-secret-value"}"#,
+        )
+        .unwrap();
+        let debug = format!("{holder:?}");
+
+        assert!(!debug.contains("primary-secret-value"), "{debug}");
+        assert!(!debug.contains("secondary-secret-value"), "{debug}");
+        assert_eq!(holder.token.expose(), "primary-secret-value");
+        assert_eq!(
+            holder.optional.as_ref().map(Secret::expose),
+            Some("secondary-secret-value")
+        );
     }
 }

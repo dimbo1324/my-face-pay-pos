@@ -160,6 +160,81 @@ class SharedPreferencesPendingPaymentStoreTest {
     }
 
     @Test
+    fun `blank ids, negative amounts or negative timestamps are dropped safely`() {
+        val corruptedRecords =
+            listOf(
+                mapOf(
+                    "request_id" to "   ",
+                    "identification_request_id" to "id-1",
+                    "amount_minor" to 500L,
+                    "currency" to "UYU",
+                    "created_at_epoch_seconds" to 10L,
+                ),
+                mapOf(
+                    "request_id" to "sale-1",
+                    "identification_request_id" to " ",
+                    "amount_minor" to 500L,
+                    "currency" to "UYU",
+                    "created_at_epoch_seconds" to 10L,
+                ),
+                mapOf(
+                    "request_id" to "sale-1",
+                    "identification_request_id" to "id-1",
+                    "amount_minor" to -10L,
+                    "currency" to "UYU",
+                    "created_at_epoch_seconds" to 10L,
+                ),
+                mapOf(
+                    "request_id" to "sale-1",
+                    "identification_request_id" to "id-1",
+                    "amount_minor" to 500L,
+                    "currency" to "UYU",
+                    "created_at_epoch_seconds" to -1L,
+                ),
+                mapOf(
+                    "request_id" to "sale-1",
+                    "identification_request_id" to "id-1",
+                    "amount_minor" to 500L,
+                    "created_at_epoch_seconds" to 10L,
+                ),
+            )
+
+        corruptedRecords.forEach { record ->
+            val editor = preferences.edit().clear()
+
+            record.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Long -> editor.putLong(key, value)
+                }
+            }
+            editor.commit()
+
+            assertNull("corrupted record must be dropped: $record", store().pending.value)
+            assertTrue("corrupted preferences must be cleared: $record", preferences.all.isEmpty())
+        }
+    }
+
+    @Test
+    fun `after clearing one pending payment a different request id can be saved across all currencies`() =
+        runBlocking {
+            val s = store()
+
+            Currency.entries.forEachIndexed { index, currency ->
+                val item =
+                    PendingPayment(
+                        SaleRequest("sale-$index", "id-$index", Money(100L + index, currency)),
+                        createdAtEpochSeconds = index.toLong(),
+                    )
+
+                assertTrue(s.save(item))
+                assertEquals(item, store().pending.value)
+                assertTrue(s.clear(item.request.requestId))
+                assertNull(store().pending.value)
+            }
+        }
+
+    @Test
     fun `the file holds ids, the amount and a timestamp only`() =
         runBlocking {
             store().save(payment)

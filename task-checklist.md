@@ -8,26 +8,27 @@ in preparation for real bank/money workloads and subsequent business-logic moder
 
 ## Preparation
 
-[ ] Create branch `test/strengthen-service-tests` from `main` and record baseline test counts
-[ ] Commit this task checklist before writing test code
+[+] Create branch `test/strengthen-service-tests` from `main` and record baseline test counts (990 test functions)
+[+] Commit this task checklist before writing test code (`892e3ca`)
 
 ## Multi-agent test hardening
 
-[ ] `gateway-test-engineer`: strengthen tests for terminal API, bank channel, admin API, replay/rate guards, decision & idempotency ledgers, audit outbox, exchange rates
-[ ] `payments-test-engineer`: strengthen tests for `payment-adapter` state machine, idempotency, void_unknown (D-40), bank wire protocol, reconciler, simulator, bank screen, currency/amount boundaries
-[ ] `biometrics-identity-test-engineer`: strengthen tests for `identity-service` (1:N ambiguity, same-user multi-template, blocked/erased filtering, rollback, concurrency) and `biometric-worker` (liveness, SFace, YuNet photo limits, inference gate, adaptive tuner)
-[ ] `platform-audit-store-test-engineer`: strengthen tests for `audit-service` (hash chain tamper detection, event_id spoofing, SQL error routing), `facepay-messaging`, `facepay-store`, `facepay-platform`, and new adversarial E2E scenarios in `facepay-e2e`
-[ ] `android-test-engineer`: strengthen tests for Android POS edge cases (smile spoofing/geometry, payment recovery & double-charge prevention, YuNet/aligner/BestShot, mTLS/pinning/clock skew, exchange-rate arithmetic)
+[+] `gateway-test-engineer`: strengthened tests for terminal API, bank channel, admin API, replay/rate guards, decision & idempotency ledgers, audit outbox, exchange rates (+58 test functions, 14 files)
+[+] `payments-test-engineer`: strengthened tests for `payment-adapter` state machine, idempotency, void_unknown (D-40), bank wire protocol, reconciler, simulator, bank screen, currency/amount boundaries (+49 test functions, 8 files)
+[+] `biometrics-identity-test-engineer`: strengthened tests for `identity-service` (+20 test functions) and `biometric-worker` (+32 test functions, including new `photo.rs` unit suite) across 11 files
+[+] `platform-audit-store-test-engineer`: strengthened tests for `audit-service` (+7), `facepay-messaging` (+13), `facepay-store` (+13), `facepay-platform` (+10), and added pure in-memory adversarial E2E suite `crates/facepay-e2e/tests/edge_cases.rs` (+7)
+[+] `android-test-engineer`: strengthened tests for Android POS edge cases (+52 test functions across 21 files: smile spoofing/geometry, payment recovery & double-charge prevention, YuNet/aligner/BestShot, mTLS/pinning/clock skew, exchange-rate arithmetic)
 
 ## Tech Lead review and verification
 
-[ ] Review every agent's diff against project invariants, style, logging (`TestLogging::install`), and clippy/ktlint; run review iteration rounds via `send_message` where needed
-[ ] Run `cargo xtask fmt` and verify formatting across Rust, Kotlin, Protobuf, Markdown, JSON/YAML
-[ ] Run Rust tests (`cargo test` / `cargo nextest`), clippy (`-D warnings`), and `cargo deny`
-[ ] Run Android unit tests, Kover coverage (>= 95%), ktlint, and Android lint
-[ ] Collect any suspected business-logic edge-case findings for the follow-up modernization phase
+[+] Review every agent's diff against project invariants, style, logging (`TestLogging::install`), and clippy/ktlint; ran Round 1 review iterations via `send_message` with all agents until clean
+[+] Run `cargo xtask fmt` and verify formatting across Rust, Kotlin, Protobuf, Markdown, JSON/YAML (`cargo xtask gate --quick` passed)
+[+] Run Rust unit tests (`--all-features` and default features), in-memory E2E suites (`in_memory`, `payment_resume`, `edge_cases`), doc tests, clippy (`-D warnings`), and `cargo xtask deny`
+[-] Docker-backed `testcontainers` integration tests (`facepay-e2e` infrastructure/secure_nats/secure_postgres, `facepay-store` postgres_payments) and full `cargo xtask gate` were not executed because the local Docker stand was shut down; all non-Docker Rust and Android checks passed
+[+] Run Android unit tests (492/492 passed), Kover coverage (>= 95% verified), `ktlintCheck`, and `lintDebug`
+[+] Collect suspected business-logic edge-case findings (~31 items across all services and Android) for the follow-up modernization phase
 
 ## Completion
 
-[ ] Fill `task-checklist.md` honestly (`+`/`-`) and commit completed test suite on branch
-[ ] Deliver final Russian report to the owner (baseline vs new counts, verified checks, uncovered logic risks)
+[+] Fill `task-checklist.md` honestly (`+`/`-`) and commit completed test suite on branch `test/strengthen-service-tests`
+[+] Deliver final Russian report to the owner (baseline vs new counts, verified checks, uncovered logic risks)

@@ -296,3 +296,73 @@ fn the_measurement_can_be_switched_off_and_the_regulator_too() {
     assert!(!config.adaptive.enabled);
     assert!(!config.adaptive.calibrate);
 }
+
+#[test]
+fn photo_and_liveness_settings_outside_their_ranges_are_refused() {
+    for (setting, extra) in [
+        ("min_face_side", json!({"min_face_side": 0.0})),
+        ("min_face_side", json!({"min_face_side": -1.0})),
+        ("max_photo_bytes", json!({"max_photo_bytes": 0})),
+        ("max_photo_pixels", json!({"max_photo_pixels": 0})),
+        (
+            "photo_queue_timeout_ms",
+            json!({"photo_queue_timeout_ms": 0}),
+        ),
+        (
+            "photo_queue_timeout_ms",
+            json!({"photo_queue_timeout_ms": 60_001}),
+        ),
+    ] {
+        assert_eq!(refused(&config(&extra), 4), setting, "{extra}");
+    }
+
+    let liveness = |threshold: f32| {
+        config(&json!({
+            "liveness": {
+                "v2_model_path": "v2.onnx",
+                "v2_model_sha256": "00",
+                "v1se_model_path": "v1se.onnx",
+                "v1se_model_sha256": "00",
+                "threshold": threshold,
+            }
+        }))
+    };
+
+    for bad in [0.0, 1.0, -0.1, 1.5] {
+        assert_eq!(refused(&liveness(bad), 4), "liveness.threshold", "{bad}");
+    }
+
+    let mut nan_liveness = liveness(0.5);
+
+    nan_liveness.liveness.as_mut().unwrap().threshold = f32::NAN;
+
+    assert_eq!(refused(&nan_liveness, 4), "liveness.threshold");
+
+    let mut nan_face_side = config(&json!({}));
+
+    nan_face_side.min_face_side = f32::NAN;
+
+    assert_eq!(refused(&nan_face_side, 4), "min_face_side");
+    assert!(liveness(0.5).validate().is_ok());
+}
+
+#[test]
+fn check_nats_payload_accepts_up_to_half_and_refuses_larger_photos() {
+    let cfg = config(&json!({"max_photo_bytes": 1024}));
+
+    assert!(cfg.check_nats_payload(2048).is_ok());
+    assert!(cfg.check_nats_payload(2049).is_ok());
+
+    for payload in [2047, 0] {
+        assert!(
+            matches!(
+                cfg.check_nats_payload(payload),
+                Err(ConfigError::PhotoExceedsPayload {
+                    photo: 1024,
+                    payload: actual,
+                }) if actual == payload
+            ),
+            "payload {payload}"
+        );
+    }
+}

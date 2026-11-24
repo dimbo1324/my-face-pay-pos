@@ -145,4 +145,48 @@ mod tests {
         assert_eq!(summary.samples, 3);
         assert_eq!(summary.p90, Some(Duration::from_millis(3)));
     }
+
+    #[test]
+    fn zero_capacity_clamps_to_one_and_keeps_latest_sample() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let window = LatencyWindow::with_capacity(0);
+
+        window.record(Duration::from_millis(10));
+        window.record(Duration::from_millis(25));
+
+        assert_eq!(
+            window.drain(),
+            WindowSummary {
+                samples: 1,
+                p90: Some(Duration::from_millis(25)),
+            }
+        );
+    }
+
+    #[test]
+    fn nearest_rank_handles_edge_counts_zero_duration_and_default_capacity_eviction() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for (values, expected) in [
+            (vec![0], 0),
+            (vec![10, 20], 20),
+            ((1..=9).collect(), 9),
+            ((1..=11).collect(), 10),
+        ] {
+            let window = millis(values.clone());
+
+            assert_eq!(
+                window.drain().p90,
+                Some(Duration::from_millis(expected)),
+                "values {values:?}"
+            );
+        }
+
+        let overflow = millis(1..=300);
+        let summary = overflow.drain();
+
+        assert_eq!(summary.samples, WINDOW_CAPACITY);
+        assert_eq!(summary.p90, Some(Duration::from_millis(275)));
+    }
 }

@@ -164,6 +164,100 @@ class PaymentViewModelTest {
         }
 
     @Test
+    fun `an already smiling customer or interrupted smile streak never charges`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            feed(completed())
+
+            repeat(10) { feed(mouth(65f)) }
+
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+            assertTrue(payments.sales.isEmpty())
+
+            // Relax once, then alternate smile and neutral without two consecutive smiling frames.
+            feed(mouth(50f), mouth(65f), mouth(50f), mouth(65f), completed())
+
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+            assertTrue(payments.sales.isEmpty())
+
+            // A second consecutive smiling frame confirms and charges exactly once.
+            feed(mouth(65f))
+
+            assertEquals(1, payments.sales.size)
+            assertTrue(viewModel.state.value.phase is Phase.Success)
+        }
+
+    @Test
+    fun `rapid duplicate frames and smile frames never issue two sales`() =
+        runTest(main.dispatcher) {
+            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            processor.enqueue(completed(), completed())
+
+            val first = frame()
+            val duplicate = frame()
+
+            viewModel.onFrame(first)
+            viewModel.onFrame(duplicate)
+            runCurrent()
+
+            verify(exactly = 1) { first.close() }
+            verify(exactly = 1) { duplicate.close() }
+            assertEquals(1, repository.requests.size)
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+
+            // Begin while active in ConfirmSmile is ignored.
+            viewModel.begin(Money(5_000, Currency.UYU), mirrored = false, smile = withoutSmile)
+            assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+            assertEquals(amount, viewModel.state.value.amount)
+
+            feed(mouth(50f), mouth(50f), mouth(50f), mouth(62f), mouth(62f), mouth(62f), mouth(62f))
+
+            assertEquals(1, payments.sales.size)
+            assertTrue(viewModel.state.value.phase is Phase.Success)
+        }
+
+    @Test
+    fun `cancelling or retrying while identification is in flight drops the late match and never asks for a smile`() =
+        runTest(main.dispatcher) {
+            val gated = GatedIdentification(uninterruptible = true)
+            val checkout = PaymentViewModel(processor, gated, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+
+            checkout.begin(amount, mirrored = false, smile = withSmile)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            runCurrent()
+
+            assertEquals(Phase.Processing, checkout.state.value.phase)
+
+            checkout.retry()
+            assertEquals(Phase.WaitingForFace, checkout.state.value.phase)
+
+            gated.answer.complete(RecordingRepository.approved())
+            runCurrent()
+            advanceUntilIdle()
+
+            assertEquals(Phase.WaitingForFace, checkout.state.value.phase)
+            assertTrue(payments.sales.isEmpty())
+
+            val gatedForCancel = GatedIdentification(uninterruptible = true)
+            val second =
+                PaymentViewModel(processor, gatedForCancel, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+
+            second.begin(amount, mirrored = false, smile = withSmile)
+            processor.enqueue(completed())
+            second.onFrame(frame())
+            runCurrent()
+            second.cancel()
+
+            gatedForCancel.answer.complete(RecordingRepository.approved())
+            runCurrent()
+            advanceUntilIdle()
+
+            assertEquals(Phase.Processing, second.state.value.phase)
+            assertTrue(payments.sales.isEmpty())
+        }
+
+    @Test
     fun `a retry after a missing smile identifies again and asks for a new smile`() =
         runTest(main.dispatcher) {
             viewModel.begin(amount, mirrored = false, smile = withSmile)
@@ -304,8 +398,12 @@ class PaymentViewModelTest {
 
             checkout.begin(amount, mirrored = true, smile = withoutSmile)
             processor.enqueue(completed())
-            checkout.onFrame(frame())
 
+            val blocked = frame()
+
+            checkout.onFrame(blocked)
+
+            verify(exactly = 1) { blocked.close() }
             assertTrue("no face is sent before the new measurement", repository.requests.isEmpty())
 
             advanceUntilIdle()
@@ -356,6 +454,22 @@ class PaymentViewModelTest {
             advanceUntilIdle()
 
             assertEquals(Phase.Failure(FailureReason.REPLAYED), checkout.state.value.phase)
+        }
+
+    @Test
+    fun `a replay refusal with an unreachable clock monitor stays a replay`() =
+        runTest(main.dispatcher) {
+            val monitor = StaticClockMonitor().apply { next = ClockStatus.Unknown }
+            val checkout = checkoutWith(monitor)
+
+            repository.outcome = IdentificationOutcome.Refused(RefusalReason.REPLAYED)
+            checkout.begin(amount, mirrored = true, smile = withoutSmile)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            advanceUntilIdle()
+
+            assertEquals(Phase.Failure(FailureReason.REPLAYED), checkout.state.value.phase)
+            assertEquals(2, monitor.refreshes)
         }
 
     @Test
@@ -1025,6 +1139,30 @@ class PaymentViewModelTest {
             viewModel.voidPayment()
             runCurrent()
 
+            assertTrue(payments.voids.isEmpty())
+        }
+
+    @Test
+    fun `void is ignored while processing or waiting for a smile`() =
+        runTest(main.dispatcher) {
+            val gated = GatedIdentification(uninterruptible = false)
+            val checkout = PaymentViewModel(processor, gated, payments, pendingStore, clock, timing) { "tx-${++ids}" }
+
+            checkout.begin(amount, mirrored = false, smile = withSmile)
+            processor.enqueue(completed())
+            checkout.onFrame(frame())
+            runCurrent()
+
+            checkout.voidPayment()
+            assertEquals(Phase.Processing, checkout.state.value.phase)
+
+            gated.answer.complete(RecordingRepository.approved())
+            runCurrent()
+
+            assertEquals(Phase.ConfirmSmile, checkout.state.value.phase)
+
+            checkout.voidPayment()
+            assertEquals(Phase.ConfirmSmile, checkout.state.value.phase)
             assertTrue(payments.voids.isEmpty())
         }
 

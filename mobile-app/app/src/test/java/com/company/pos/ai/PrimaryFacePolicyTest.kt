@@ -78,8 +78,54 @@ class PrimaryFacePolicyTest {
     }
 
     @Test
+    fun `a second face at the exact ratio threshold refuses the frame`() {
+        val exact = PrimaryFacePolicy(otherFaceRatio = 0.25f)
+        val largest = FaceRegion(0f, 0f, 200f, 200f)
+        val exactQuarter = FaceRegion(300f, 0f, 400f, 100f)
+        val justBelowQuarter = FaceRegion(300f, 0f, 399f, 100f)
+
+        assertEquals(FaceSelection.SeveralPeople, exact.choose(listOf(largest, exactQuarter)))
+        assertEquals(FaceSelection.Single(0), exact.choose(listOf(largest, justBelowQuarter)))
+    }
+
+    @Test
+    fun `inverted and non-finite boxes are ignored without shifting the chosen index`() {
+        val faces =
+            listOf(
+                FaceRegion(100f, 100f, 50f, 200f),
+                FaceRegion(Float.NaN, 0f, 200f, 200f),
+                face(320f, 240f, 200f),
+                face(60f, 60f, 50f),
+            )
+
+        assertEquals(FaceSelection.Single(2), policy.choose(faces))
+        assertEquals(
+            FaceSelection.NoFace,
+            policy.choose(listOf(FaceRegion(50f, 50f, 10f, 10f), FaceRegion(Float.NaN, 0f, 100f, 100f))),
+        )
+    }
+
+    @Test
+    fun `a ratio of one allows any strictly smaller face and still refuses equal faces`() {
+        val strict = PrimaryFacePolicy(otherFaceRatio = 1f)
+
+        assertEquals(
+            FaceSelection.Single(0),
+            strict.choose(listOf(face(200f, 240f, 200f), face(440f, 240f, 199f))),
+        )
+        assertEquals(
+            FaceSelection.SeveralPeople,
+            strict.choose(listOf(face(200f, 240f, 200f), face(440f, 240f, 200f))),
+        )
+    }
+
+    @Test
     fun `the ratio must be above zero and at most one`() {
         assertThrows(IllegalArgumentException::class.java) { PrimaryFacePolicy(0f) }
+        assertThrows(IllegalArgumentException::class.java) { PrimaryFacePolicy(-0.2f) }
         assertThrows(IllegalArgumentException::class.java) { PrimaryFacePolicy(1.2f) }
+        assertThrows(IllegalArgumentException::class.java) { PrimaryFacePolicy(Float.NaN) }
+        assertThrows(IllegalArgumentException::class.java) { PrimaryFacePolicy(Float.POSITIVE_INFINITY) }
+        assertThrows(IllegalArgumentException::class.java) { PrimaryFacePolicy(Float.NEGATIVE_INFINITY) }
     }
 }

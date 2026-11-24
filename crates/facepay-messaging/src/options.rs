@@ -399,4 +399,139 @@ mod tests {
 
         assert_eq!(prefixes.len(), users.len());
     }
+
+    #[test]
+    fn url_with_embedded_credentials_or_bad_scheme_is_refused_without_leaking_secret() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let urls = [
+            "nats://alice:top-secret-pw@nats:4222",
+            "tls://bob:top-secret-pw@nats:4222/path",
+            "alice:top-secret-pw@nats:4222",
+            "nats://a:4222,nats://carol:top-secret-pw@b:4222",
+            "",
+            "   ",
+            "http://nats:4222",
+            "ws://nats:4222",
+        ];
+
+        for url in urls {
+            let options = ConnectOptions::new(url);
+            let error = options.validate().unwrap_err();
+            let debug = format!("{options:?}");
+            let message = error.to_string();
+
+            assert!(
+                matches!(error, MessagingError::Options { .. }),
+                "{url:?} -> {error:?}"
+            );
+            assert!(
+                !debug.contains("top-secret-pw"),
+                "Debug leaked secret: {debug}"
+            );
+            assert!(
+                !message.contains("top-secret-pw"),
+                "Error leaked secret: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn credentials_over_plaintext_are_refused_and_tls_allows_them() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let auth = || {
+            Some(NatsAuth::user_and_password(
+                "gateway",
+                Secret::new("s3cr3t"),
+            ))
+        };
+
+        assert!(
+            ConnectOptions::new("nats://nats:4222")
+                .auth(auth())
+                .validate()
+                .is_err(),
+            "plaintext nats:// must refuse credentials"
+        );
+        assert!(
+            ConnectOptions::new("tls://a:4222,nats://b:4222")
+                .auth(auth())
+                .validate()
+                .is_err(),
+            "mixed tls/nats URL list must refuse credentials without require_tls"
+        );
+        assert!(
+            ConnectOptions::new("nats://nats:4222")
+                .require_tls(true)
+                .auth(auth())
+                .validate()
+                .is_ok(),
+            "require_tls enforces TLS via system trust store"
+        );
+        assert!(
+            ConnectOptions::new("tls://a:4222,tls://b:4222")
+                .auth(auth())
+                .validate()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn incomplete_or_conflicting_auth_and_invalid_tls_are_refused() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bad_auths = [
+            NatsAuth::default(),
+            NatsAuth {
+                user: Some("gateway".to_owned()),
+                password: None,
+                creds_file: None,
+            },
+            NatsAuth {
+                user: None,
+                password: Some(Secret::new("pw")),
+                creds_file: None,
+            },
+            NatsAuth::user_and_password("", Secret::new("pw")),
+            NatsAuth {
+                user: Some("gateway".to_owned()),
+                password: Some(Secret::new("pw")),
+                creds_file: Some(PathBuf::from("service.creds")),
+            },
+            NatsAuth::creds_file("definitely-missing-file.creds"),
+        ];
+
+        for auth in bad_auths {
+            let options = ConnectOptions::new("tls://nats:4222").auth(Some(auth));
+
+            assert!(options.validate().is_err());
+        }
+
+        let bad_tls = ConnectOptions::new("nats://nats:4222").tls(Some(TlsClientConfig {
+            ca_file: PathBuf::from("missing-ca.pem"),
+            client_cert_file: None,
+            client_key_file: None,
+        }));
+
+        assert!(bad_tls.validate().is_err());
+
+        let bad_client = ConnectOptions::new("tls://nats:4222")
+            .auth(Some(NatsAuth::creds_file("service.creds")))
+            .client_name("bad.name");
+
+        assert!(bad_client.inbox_prefix().is_err());
+    }
+
+    #[test]
+    fn redact_url_strips_credentials_across_addresses_and_preserves_paths() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let redacted = redact_url("nats://u:pw1@h1:4222/v1, tls://u2:pw2@h2:4222, raw:pw3@h3:4222");
+
+        assert_eq!(redacted, "nats://h1:4222/v1,tls://h2:4222,h3:4222");
+        assert!(!redacted.contains("pw1"));
+        assert!(!redacted.contains("pw2"));
+        assert!(!redacted.contains("pw3"));
+    }
 }

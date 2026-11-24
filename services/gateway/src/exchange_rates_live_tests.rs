@@ -300,6 +300,8 @@ fn a_rate_more_than_twice_off_the_average_is_implausible_once_there_is_history()
 
 #[test]
 fn reference_values_exist_for_the_peso_only_and_only_for_known_currencies() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
     let table = reference_table("UYU", &currencies()).unwrap();
 
     assert_eq!(rate_of(&table, "USD"), "40.64");
@@ -413,4 +415,78 @@ async fn an_implausible_table_is_refused_and_the_previous_one_stays() {
     assert_eq!(book.history_days(), 3, "the implausible day was not kept");
     assert_eq!(answer.kind, RateKind::Live);
     assert_eq!(answer.rates[0].rate, "40");
+}
+
+#[test]
+fn live_answer_enforces_exact_five_minute_future_skew_boundary() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    assert!(parse_answer(&answer(NOW + 300, "0.024608"), "UYU", &currencies(), now()).is_ok());
+    assert_eq!(
+        parse_answer(&answer(NOW + 301, "0.024608"), "UYU", &currencies(), now()),
+        Err(RateError::Invalid("asOf is in the future"))
+    );
+}
+
+#[test]
+fn plausibility_accepts_exact_half_and_double_boundaries_and_refuses_just_outside() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let mut history = RateHistory::open("UYU", None);
+
+    for days_ago in [3, 2, 1] {
+        history.record(&day_table(days_ago, "40"), now());
+    }
+
+    assert_eq!(history.implausible(&day_table(0, "20"), now()), None);
+    assert_eq!(history.implausible(&day_table(0, "80"), now()), None);
+    assert_eq!(
+        history.implausible(&day_table(0, "19.99"), now()),
+        Some("USD".to_owned())
+    );
+    assert_eq!(
+        history.implausible(&day_table(0, "80.01"), now()),
+        Some("USD".to_owned())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn fallback_order_moves_live_to_average_to_reference_or_unavailable() {
+    let with_reference = book(vec![Ok(day_table(0, "40")), down()], true);
+    let without_reference = book(vec![Ok(day_table(0, "40")), down()], false);
+
+    assert_eq!(
+        with_reference.current(now()).await.unwrap().kind,
+        RateKind::Live
+    );
+    assert_eq!(
+        without_reference.current(now()).await.unwrap().kind,
+        RateKind::Live
+    );
+
+    tokio::time::advance(Duration::from_secs(3_601)).await;
+
+    let stale_live = now() + time::Duration::days(2);
+
+    assert_eq!(
+        with_reference.current(stale_live).await.unwrap().kind,
+        RateKind::Average
+    );
+    assert_eq!(
+        without_reference.current(stale_live).await.unwrap().kind,
+        RateKind::Average
+    );
+
+    tokio::time::advance(Duration::from_secs(3_601)).await;
+
+    let expired_history = now() + time::Duration::days(32);
+
+    assert_eq!(
+        with_reference.current(expired_history).await.unwrap().kind,
+        RateKind::Reference
+    );
+    assert_eq!(
+        without_reference.current(expired_history).await,
+        Err(ApiErrorKind::TemporarilyUnavailable)
+    );
 }

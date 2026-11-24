@@ -828,4 +828,195 @@ mod tests {
             Some(Currency::Usd.demo_opening_balance_minor())
         );
     }
+
+    #[tokio::test]
+    async fn exact_balance_depletion_leaves_zero_and_next_minor_unit_declines() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = bank();
+
+        assert!(matches!(
+            bank.sale(&sale(10, 10_000, Currency::Uyu)).await,
+            SaleVerdict::Approved { .. }
+        ));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(0));
+        assert!(matches!(
+            bank.sale(&sale(11, 1, Currency::Uyu)).await,
+            SaleVerdict::Declined {
+                reason: PaymentReason::InsufficientFunds,
+                ..
+            }
+        ));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(0));
+
+        let zero_bank = SimulatedProcessor::new(overriding("UYU", 0));
+
+        assert!(matches!(
+            zero_bank.sale(&sale(12, 1, Currency::Uyu)).await,
+            SaleVerdict::Declined {
+                reason: PaymentReason::InsufficientFunds,
+                ..
+            }
+        ));
+        assert_eq!(zero_bank.balance(PAYER, Currency::Uyu), Some(0));
+    }
+
+    #[tokio::test]
+    async fn i64_max_balance_and_repeated_voids_never_overflow_or_double_credit() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = SimulatedProcessor::new(overriding("UYU", i64::MAX));
+
+        assert!(matches!(
+            bank.sale(&sale(10, i64::MAX, Currency::Uyu)).await,
+            SaleVerdict::Approved { .. }
+        ));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(0));
+        assert_eq!(bank.void(&void(10)).await, VoidVerdict::Voided);
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(i64::MAX));
+        assert_eq!(bank.void(&void(10)).await, VoidVerdict::Voided);
+        assert_eq!(bank.void(&void(10)).await, VoidVerdict::Voided);
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(i64::MAX));
+        assert_eq!(
+            bank.journal().len(),
+            2,
+            "repeated voids must not write extra credits"
+        );
+
+        let mut second_payer = sale(11, 1_000, Currency::Uyu);
+
+        second_payer.user_id = Uuid::from_u128(99);
+        assert!(matches!(
+            bank.sale(&second_payer).await,
+            SaleVerdict::Approved { .. }
+        ));
+        assert_eq!(
+            bank.balance(second_payer.user_id, Currency::Uyu),
+            Some(i64::MAX - 1_000)
+        );
+        assert_eq!(bank.void(&void(11)).await, VoidVerdict::Voided);
+        assert_eq!(bank.void(&void(11)).await, VoidVerdict::Voided);
+        assert_eq!(
+            bank.balance(second_payer.user_id, Currency::Uyu),
+            Some(i64::MAX)
+        );
+    }
+
+    #[tokio::test]
+    async fn journal_ring_buffer_caps_at_journal_length_and_evicts_oldest() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = SimulatedProcessor::new(overriding("UYU", 2_000));
+        let total = u128::try_from(JOURNAL_LENGTH + 5).unwrap();
+
+        for id in 1..=total {
+            assert!(matches!(
+                bank.sale(&sale(id, 1, Currency::Uyu)).await,
+                SaleVerdict::Approved { .. }
+            ));
+        }
+
+        let journal = bank.journal();
+
+        assert_eq!(journal.len(), JOURNAL_LENGTH);
+        assert_eq!(journal[0].payment_id, Uuid::from_u128(6));
+        assert_eq!(
+            journal[JOURNAL_LENGTH - 1].payment_id,
+            Uuid::from_u128(total)
+        );
+        assert_eq!(bank.snapshot(5, 5).unwrap().journal_length, JOURNAL_LENGTH);
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(995));
+    }
+
+    #[tokio::test]
+    async fn demo_switches_respect_insufficient_funds_and_void_credits_unanswered_sale() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let low = SimulatedProcessor::new(overriding("UYU", 100));
+
+        assert!(matches!(
+            low.sale(&sale(10, 199, Currency::Uyu)).await,
+            SaleVerdict::Declined {
+                reason: PaymentReason::InsufficientFunds,
+                ..
+            }
+        ));
+        assert!(matches!(
+            low.sale(&sale(11, 177, Currency::Uyu)).await,
+            SaleVerdict::Declined {
+                reason: PaymentReason::LimitExceeded,
+                ..
+            }
+        ));
+        assert_eq!(low.balance(PAYER, Currency::Uyu), Some(100));
+
+        let bank = bank();
+
+        assert_eq!(
+            bank.sale(&sale(12, 199, Currency::Uyu)).await,
+            SaleVerdict::Unknown
+        );
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(9_801));
+        assert_eq!(bank.void(&void(12)).await, VoidVerdict::Voided);
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(10_000));
+        assert_eq!(bank.status(&status(12)).await, StatusVerdict::Voided);
+    }
+
+    #[tokio::test]
+    async fn concurrent_sales_never_overdraw_and_same_payment_id_debits_once() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let bank = Arc::new(SimulatedProcessor::new(overriding("UYU", 1_000)));
+        let mut tasks = Vec::new();
+
+        for id in 1_u128..=20 {
+            let bank = Arc::clone(&bank);
+
+            tasks.push(tokio::spawn(async move {
+                bank.sale(&sale(id, 100, Currency::Uyu)).await
+            }));
+        }
+
+        let mut approved = 0_usize;
+        let mut declined = 0_usize;
+
+        for task in tasks {
+            match task.await.unwrap() {
+                SaleVerdict::Approved { .. } => approved += 1,
+                SaleVerdict::Declined {
+                    reason: PaymentReason::InsufficientFunds,
+                    ..
+                } => declined += 1,
+                other => panic!("unexpected verdict: {other:?}"),
+            }
+        }
+
+        assert_eq!((approved, declined), (10, 10));
+        assert_eq!(bank.balance(PAYER, Currency::Uyu), Some(0));
+
+        let second_payer = Uuid::from_u128(42);
+        let mut duplicate_tasks = Vec::new();
+
+        for _ in 0..10 {
+            let bank = Arc::clone(&bank);
+
+            duplicate_tasks.push(tokio::spawn(async move {
+                let mut order = sale(999, 250, Currency::Uyu);
+
+                order.user_id = second_payer;
+                bank.sale(&order).await
+            }));
+        }
+
+        for task in duplicate_tasks {
+            assert_eq!(
+                task.await.unwrap(),
+                SaleVerdict::Approved {
+                    processor_reference: format!("{SIMULATED_PREFIX}{}", Uuid::from_u128(999)),
+                }
+            );
+        }
+
+        assert_eq!(bank.balance(second_payer, Currency::Uyu), Some(750));
+    }
 }

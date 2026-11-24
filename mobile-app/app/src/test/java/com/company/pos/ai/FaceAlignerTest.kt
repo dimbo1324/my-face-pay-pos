@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -56,13 +57,45 @@ class FaceAlignerTest {
     }
 
     @Test
-    fun `coinciding points cannot define a transform`() {
+    fun `coinciding, mismatched, odd or non-finite points cannot define a transform`() {
         assertThrows(IllegalArgumentException::class.java) {
             SimilarityTransform.estimate(FloatArray(10), FaceAligner.TEMPLATE)
         }
         assertThrows(IllegalArgumentException::class.java) {
+            SimilarityTransform.estimate(FloatArray(10) { 42f }, FaceAligner.TEMPLATE)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
             SimilarityTransform.estimate(FloatArray(2), FloatArray(2))
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            SimilarityTransform.estimate(FloatArray(0), FloatArray(0))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SimilarityTransform.estimate(FloatArray(5), FloatArray(5))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SimilarityTransform.estimate(FloatArray(8), FloatArray(10))
+        }
+        val withNaN = FaceAligner.TEMPLATE.copyOf().apply { this[0] = Float.NaN }
+        val withInf = FaceAligner.TEMPLATE.copyOf().apply { this[3] = Float.POSITIVE_INFINITY }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            SimilarityTransform.estimate(withNaN, FaceAligner.TEMPLATE)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SimilarityTransform.estimate(withInf, FaceAligner.TEMPLATE)
+        }
+    }
+
+    @Test
+    fun `collinear distinct landmarks still yield a finite similarity transform`() {
+        val collinear = floatArrayOf(10f, 50f, 20f, 50f, 30f, 50f, 40f, 50f, 50f, 50f)
+        val transform = SimilarityTransform.estimate(collinear, FaceAligner.TEMPLATE)
+        val frame = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+
+        assertTrue(transform.a.isFinite() && transform.b.isFinite())
+        assertTrue(transform.translateX.isFinite() && transform.translateY.isFinite())
+        assertNotNull(FaceAligner.align(frame, collinear))
     }
 
     @Test
@@ -79,7 +112,12 @@ class FaceAlignerTest {
     fun `wrong or degenerate landmarks give no crop`() {
         val frame = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
 
+        assertNull(FaceAligner.align(frame, FloatArray(0)))
         assertNull(FaceAligner.align(frame, FloatArray(4)))
+        assertNull(FaceAligner.align(frame, FloatArray(12)))
         assertNull(FaceAligner.align(frame, FloatArray(10)))
+        assertNull(FaceAligner.align(frame, FloatArray(10) { 25f }))
+        assertNull(FaceAligner.align(frame, FaceAligner.TEMPLATE.copyOf().apply { this[4] = Float.NaN }))
+        assertNull(FaceAligner.align(frame, FaceAligner.TEMPLATE.copyOf().apply { this[7] = Float.NEGATIVE_INFINITY }))
     }
 }

@@ -15,20 +15,24 @@ use crate::VoidVerdict;
 use async_trait::async_trait;
 use facepay_platform::ShutdownSignal;
 use facepay_platform::testing::TestLogging;
+use facepay_store::Admission;
 use facepay_store::Currency;
 use facepay_store::InMemoryPaymentStore;
 use facepay_store::NewPayment;
 use facepay_store::PaymentReason;
+use facepay_store::PaymentRecord;
 use facepay_store::PaymentStatus;
 use facepay_store::PaymentStore;
 use facepay_store::PaymentUpdate;
 use facepay_store::ReconcileItem;
 use facepay_store::ReconcileWindow;
 use facepay_store::StoreError;
+use facepay_store::StuckPayments;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -143,7 +147,7 @@ impl PaymentStore for DownStore {
     async fn admit(
         &self,
         _payment: &NewPayment,
-    ) -> Result<facepay_store::Admission, StoreError> {
+    ) -> Result<Admission, StoreError> {
         Err(StoreError::Database("down".to_owned()))
     }
 
@@ -151,7 +155,7 @@ impl PaymentStore for DownStore {
         &self,
         _tenant_id: Uuid,
         _payment_id: Uuid,
-    ) -> Result<Option<facepay_store::PaymentRecord>, StoreError> {
+    ) -> Result<Option<PaymentRecord>, StoreError> {
         Err(StoreError::Database("down".to_owned()))
     }
 
@@ -159,7 +163,7 @@ impl PaymentStore for DownStore {
         &self,
         _tenant_id: Uuid,
         _idempotency_key: &str,
-    ) -> Result<Option<facepay_store::PaymentRecord>, StoreError> {
+    ) -> Result<Option<PaymentRecord>, StoreError> {
         Err(StoreError::Database("down".to_owned()))
     }
 
@@ -168,7 +172,7 @@ impl PaymentStore for DownStore {
         _tenant_id: Uuid,
         _payment_id: Uuid,
         _update: &PaymentUpdate,
-    ) -> Result<Option<facepay_store::PaymentRecord>, StoreError> {
+    ) -> Result<Option<PaymentRecord>, StoreError> {
         Err(StoreError::Database("down".to_owned()))
     }
 
@@ -189,7 +193,7 @@ impl PaymentStore for DownStore {
     async fn count_stuck(
         &self,
         _unchanged_since_unix: i64,
-    ) -> Result<facepay_store::StuckPayments, StoreError> {
+    ) -> Result<StuckPayments, StoreError> {
         Err(StoreError::Database("down".to_owned()))
     }
 }
@@ -761,21 +765,21 @@ fn the_reconciler_is_off_by_default_and_its_defaults_are_valid() {
 fn nonsense_settings_are_refused() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-    let bad = |change: fn(&mut ReconcilerConfig)| {
+    let check = |field: &'static str, change: fn(&mut ReconcilerConfig)| {
         let mut config = ReconcilerConfig::default();
 
         change(&mut config);
 
-        config.validate().is_err()
+        assert_eq!(config.validate(), Err(ConfigError::BadReconciler(field)));
     };
 
-    assert!(bad(|c| c.interval_secs = 0));
-    assert!(bad(|c| c.grace_secs = 0));
-    assert!(bad(|c| c.retry_after_secs = 0));
-    assert!(bad(|c| c.batch_size = 0));
-    assert!(bad(|c| c.max_attempts = 0));
-    assert!(bad(|c| c.max_age_secs = c.grace_secs));
-    assert!(bad(|c| c.max_age_secs = u64::MAX));
+    check("interval_secs", |c| c.interval_secs = 0);
+    check("grace_secs", |c| c.grace_secs = 0);
+    check("retry_after_secs", |c| c.retry_after_secs = 0);
+    check("batch_size", |c| c.batch_size = 0);
+    check("max_attempts", |c| c.max_attempts = 0);
+    check("max_age_secs", |c| c.max_age_secs = c.grace_secs);
+    check("max_age_secs", |c| c.max_age_secs = u64::MAX);
 }
 
 fn bank_with(
@@ -980,4 +984,276 @@ async fn a_store_that_cannot_count_leaves_the_stuck_gauges_alone() {
 
     assert!(monitor.check().await.is_err());
     assert_eq!(metrics.stuck_count("unknown"), 0);
+}
+
+#[tokio::test]
+async fn grace_period_and_lease_reclamation_follow_exact_second_boundaries() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let harness = Harness::new();
+    let other = harness.second_reconciler();
+    let id = harness.payment("a", Seed::Pending).await;
+
+    harness.advance(59);
+
+    assert_eq!(harness.reconciler.tick().await.claimed, 0);
+
+    harness.advance(1);
+
+    let claimed = harness.reconciler.tick().await;
+
+    assert_eq!(claimed.claimed, 1);
+    assert_eq!(claimed.unresolved, 1);
+    assert_eq!(harness.processor.status_queries(), 1);
+
+    harness.advance(299);
+
+    assert_eq!(
+        other.tick().await.claimed,
+        0,
+        "a leased payment is skipped until retry_after_secs elapses"
+    );
+
+    harness.processor.answer(id, approved());
+    harness.advance(1);
+
+    let reclaimed = other.tick().await;
+
+    assert_eq!(reclaimed.claimed, 1);
+    assert_eq!(reclaimed.resolved, 1);
+    assert_eq!(harness.status(id).await, PaymentStatus::Approved);
+    assert!(harness.processor.only_status_queries());
+}
+
+#[tokio::test]
+async fn single_attempt_and_max_age_stop_at_exact_boundaries_without_mutating_status() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let one_try = Harness::with(&ReconcilerConfig {
+        max_attempts: 1,
+        ..config()
+    });
+    let id = one_try.payment("one", Seed::Unknown).await;
+
+    one_try.advance(60);
+
+    let first = one_try.reconciler.tick().await;
+
+    assert_eq!(first.claimed, 1);
+    assert_eq!(first.given_up, 0);
+
+    one_try.advance(299);
+
+    assert_eq!(one_try.reconciler.tick().await, ReconcileReport::default());
+
+    one_try.advance(1);
+
+    let exhausted = one_try.reconciler.tick().await;
+
+    assert_eq!(exhausted.claimed, 0);
+    assert_eq!(exhausted.given_up, 1);
+    assert_eq!(one_try.processor.status_queries(), 1);
+    assert_eq!(one_try.status(id).await, PaymentStatus::Unknown);
+
+    let aged = Harness::with(&ReconcilerConfig {
+        max_attempts: 10,
+        max_age_secs: 1_000,
+        ..config()
+    });
+    let aged_id = aged.payment("aged", Seed::Pending).await;
+
+    aged.advance(60);
+
+    assert_eq!(aged.reconciler.tick().await.claimed, 1);
+
+    aged.advance(939);
+
+    let just_before_max_age = aged.reconciler.tick().await;
+
+    assert_eq!(just_before_max_age.claimed, 1);
+    assert_eq!(just_before_max_age.given_up, 0);
+
+    aged.advance(300);
+
+    let past_max_age = aged.reconciler.tick().await;
+
+    assert_eq!(past_max_age.claimed, 0);
+    assert_eq!(past_max_age.given_up, 1);
+    assert_eq!(aged.status(aged_id).await, PaymentStatus::Pending);
+    assert!(aged.processor.only_status_queries());
+}
+
+#[tokio::test]
+async fn batch_size_caps_each_pass_and_remaining_payments_follow_in_later_passes() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let harness = Harness::with(&ReconcilerConfig {
+        batch_size: 2,
+        ..config()
+    });
+
+    for index in 0..5 {
+        let id = harness.payment(&format!("b{index}"), Seed::Pending).await;
+
+        harness.processor.answer(id, approved());
+    }
+
+    harness.advance(60);
+
+    let first = harness.reconciler.tick().await;
+    let second = harness.reconciler.tick().await;
+    let third = harness.reconciler.tick().await;
+    let fourth = harness.reconciler.tick().await;
+
+    assert_eq!((first.claimed, first.resolved), (2, 2));
+    assert_eq!((second.claimed, second.resolved), (2, 2));
+    assert_eq!((third.claimed, third.resolved), (1, 1));
+    assert_eq!(fourth, ReconcileReport::default());
+    assert!(harness.processor.only_status_queries());
+}
+
+#[test]
+fn validate_against_enforces_exact_millisecond_boundary_over_gateway_plus_bank() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let bank = bank_with(10_001, 1_000, 1_000);
+    let forty = ReconcilerConfig {
+        grace_secs: 40,
+        gateway_payment_timeout_ms: 30_000,
+        ..ReconcilerConfig::default()
+    };
+    let forty_one = ReconcilerConfig {
+        grace_secs: 41,
+        ..forty.clone()
+    };
+
+    assert_eq!(
+        forty.validate_against(Some(&bank)),
+        Err(ConfigError::GraceTooShort {
+            grace_secs: 40,
+            required_ms: 40_001,
+        })
+    );
+    assert_eq!(forty_one.validate_against(Some(&bank)), Ok(()));
+}
+
+struct FlakyStore {
+    inner: Arc<InMemoryPaymentStore>,
+    fail_give_up: AtomicBool,
+    fail_count_stuck: AtomicBool,
+}
+
+#[async_trait]
+impl PaymentStore for FlakyStore {
+    async fn admit(
+        &self,
+        payment: &NewPayment,
+    ) -> Result<Admission, StoreError> {
+        self.inner.admit(payment).await
+    }
+
+    async fn payment(
+        &self,
+        tenant_id: Uuid,
+        payment_id: Uuid,
+    ) -> Result<Option<PaymentRecord>, StoreError> {
+        self.inner.payment(tenant_id, payment_id).await
+    }
+
+    async fn payment_by_key(
+        &self,
+        tenant_id: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentRecord>, StoreError> {
+        self.inner.payment_by_key(tenant_id, idempotency_key).await
+    }
+
+    async fn transition(
+        &self,
+        tenant_id: Uuid,
+        payment_id: Uuid,
+        update: &PaymentUpdate,
+    ) -> Result<Option<PaymentRecord>, StoreError> {
+        self.inner.transition(tenant_id, payment_id, update).await
+    }
+
+    async fn claim_unresolved(
+        &self,
+        window: &ReconcileWindow,
+    ) -> Result<Vec<ReconcileItem>, StoreError> {
+        self.inner.claim_unresolved(window).await
+    }
+
+    async fn give_up_unresolved(
+        &self,
+        window: &ReconcileWindow,
+    ) -> Result<Vec<ReconcileItem>, StoreError> {
+        if self.fail_give_up.load(Ordering::SeqCst) {
+            return Err(StoreError::Database("give_up failed".to_owned()));
+        }
+
+        self.inner.give_up_unresolved(window).await
+    }
+
+    async fn count_stuck(
+        &self,
+        unchanged_since_unix: i64,
+    ) -> Result<StuckPayments, StoreError> {
+        if self.fail_count_stuck.load(Ordering::SeqCst) {
+            return Err(StoreError::Database("count_stuck failed".to_owned()));
+        }
+
+        self.inner.count_stuck(unchanged_since_unix).await
+    }
+}
+
+#[tokio::test]
+async fn partial_store_failure_on_give_up_still_reconciles_and_stuck_failure_keeps_last_gauges() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let harness = Harness::new();
+    let flaky = Arc::new(FlakyStore {
+        inner: Arc::clone(&harness.store),
+        fail_give_up: AtomicBool::new(true),
+        fail_count_stuck: AtomicBool::new(false),
+    });
+    let store: Arc<dyn PaymentStore> = flaky.clone();
+    let clock = || Arc::new(ManualClock(Arc::clone(&harness.now)));
+    let engine = Arc::new(PaymentEngine::new(
+        Arc::clone(&store),
+        harness.processor.clone(),
+    ));
+    let reconciler = PaymentReconciler::new(engine, Arc::clone(&store), clock(), config());
+    let metrics = crate::PaymentMetrics::new(&facepay_platform::MetricsRegistry::new());
+    let monitor = crate::StuckPaymentMonitor::new(store, clock(), metrics.clone(), 60);
+
+    let pending = harness.payment("p", Seed::Pending).await;
+    let _unknown = harness.payment("u", Seed::Unknown).await;
+
+    harness.advance(60);
+    monitor.check().await.unwrap();
+
+    assert_eq!(metrics.stuck_count("pending"), 1);
+    assert_eq!(metrics.stuck_count("unknown"), 1);
+
+    flaky.fail_count_stuck.store(true, Ordering::SeqCst);
+
+    assert!(monitor.check().await.is_err());
+    assert_eq!(
+        metrics.stuck_count("pending"),
+        1,
+        "a failed count must not reset the gauge to zero"
+    );
+    assert_eq!(metrics.stuck_count("unknown"), 1);
+
+    harness.processor.answer(pending, approved());
+
+    let report = reconciler.tick().await;
+
+    assert!(report.store_failed);
+    assert_eq!(report.claimed, 2);
+    assert_eq!(report.resolved, 1);
+    assert_eq!(report.unresolved, 1);
+    assert_eq!(harness.status(pending).await, PaymentStatus::Approved);
+    assert!(harness.processor.only_status_queries());
 }

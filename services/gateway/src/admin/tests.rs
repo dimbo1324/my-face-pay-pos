@@ -1,3 +1,4 @@
+use crate::ApiErrorKind;
 use crate::AuditOutbox;
 use crate::AuditOutboxPolicy;
 use crate::ClientCertFingerprint;
@@ -19,6 +20,7 @@ use axum::body::Body;
 use axum::http::HeaderMap;
 use axum::http::Request;
 use axum::http::StatusCode;
+use axum::http::header;
 use facepay_messaging::AckFailure;
 use facepay_messaging::Bus;
 use facepay_messaging::InMemoryDecisionStore;
@@ -31,6 +33,7 @@ use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_store::InMemoryDirectory;
 use facepay_store::TerminalAdmin;
+use facepay_store::TerminalStatus;
 use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
@@ -258,19 +261,19 @@ async fn a_blocked_terminal_cannot_be_blocked_again_and_an_active_one_cannot_be_
     let rig = Rig::new();
     let id = rig.register().await;
     let one = format!("{}/{id}", rig.terminals_uri());
+    let (status, body) = rig.call("POST", &format!("{one}/unblock"), None).await;
 
-    assert_eq!(
-        rig.call("POST", &format!("{one}/unblock"), None).await.0,
-        StatusCode::CONFLICT
-    );
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "invalid_transition");
     assert_eq!(
         rig.call("POST", &format!("{one}/block"), None).await.0,
         StatusCode::OK
     );
-    assert_eq!(
-        rig.call("POST", &format!("{one}/block"), None).await.0,
-        StatusCode::CONFLICT
-    );
+
+    let (status, body) = rig.call("POST", &format!("{one}/block"), None).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "invalid_transition");
 }
 
 #[tokio::test]
@@ -312,16 +315,16 @@ async fn registration_refuses_duplicates_unknown_tenants_and_bad_input() {
         assert_eq!(body["code"], "invalid_request");
     }
 
-    assert_eq!(
-        rig.call(
+    let (status, body) = rig
+        .call(
             "POST",
             "/admin/v1/tenants/not-a-uuid/terminals",
-            Some(Rig::registration())
+            Some(Rig::registration()),
         )
-        .await
-        .0,
-        StatusCode::BAD_REQUEST
-    );
+        .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "invalid_request");
 }
 
 #[tokio::test]
@@ -524,19 +527,23 @@ async fn a_status_change_is_refused_when_its_intent_cannot_be_stored() {
     for action in ["block", "revoke"] {
         rig.transport.fail_next_acks(2, AckFailure::Refused);
 
-        let (status, _) = rig.call("POST", &format!("{one}/{action}"), None).await;
+        let (status, body) = rig.call("POST", &format!("{one}/{action}"), None).await;
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{action}");
+        assert_eq!(body["code"], "temporarily_unavailable", "{action}");
         assert!(rig.lookup().await, "{action} did not happen");
     }
 
     rig.transport.fail_next_acks(2, AckFailure::Refused);
 
+    let (status, body) = rig.call("GET", &rig.terminals_uri(), None).await;
+
     assert_eq!(
-        rig.call("GET", &rig.terminals_uri(), None).await.0,
+        status,
         StatusCode::SERVICE_UNAVAILABLE,
         "even a listing needs its audit event"
     );
+    assert_eq!(body["code"], "temporarily_unavailable");
 }
 
 #[tokio::test]
@@ -609,22 +616,30 @@ async fn a_blocked_terminal_is_refused_on_its_very_next_request() {
 
     rig.call("POST", &format!("{one}/block"), None).await;
 
-    assert!(
-        gateway
-            .admit(Some(&fingerprint), &request(&nonce('b')), false)
-            .await
-            .is_err(),
+    let blocked = gateway
+        .admit(Some(&fingerprint), &request(&nonce('b')), false)
+        .await
+        .err()
+        .expect("the blocked terminal is refused at once");
+
+    assert_eq!(
+        blocked.kind(),
+        ApiErrorKind::TerminalUnauthorized,
         "the blocked terminal is refused at once"
     );
 
     rig.call("POST", &format!("{one}/unblock"), None).await;
     rig.call("POST", &format!("{one}/revoke"), None).await;
 
-    assert!(
-        gateway
-            .admit(Some(&fingerprint), &request(&nonce('c')), false)
-            .await
-            .is_err(),
+    let revoked = gateway
+        .admit(Some(&fingerprint), &request(&nonce('c')), false)
+        .await
+        .err()
+        .expect("the revoked terminal is refused");
+
+    assert_eq!(
+        revoked.kind(),
+        ApiErrorKind::TerminalUnauthorized,
         "the revoked terminal is refused"
     );
 }
@@ -721,4 +736,205 @@ async fn an_unknown_terminal_is_named_in_the_reason_and_never_referenced_by_the_
         "an unconfirmed terminal id must not reach a column that references terminals"
     );
     assert!(denied.reason.contains(&unknown.to_string()), "{denied:?}");
+}
+
+#[tokio::test]
+async fn invalid_uuids_on_every_admin_route_return_bad_request_without_auditing() {
+    let rig = Rig::new();
+    let valid_terminal = Uuid::new_v4();
+    let base = rig.terminals_uri();
+    let cases = [
+        ("GET", "/admin/v1/tenants/not-a-uuid/terminals".to_owned()),
+        (
+            "GET",
+            format!("/admin/v1/tenants/not-a-uuid/terminals/{valid_terminal}"),
+        ),
+        (
+            "POST",
+            format!("/admin/v1/tenants/not-a-uuid/terminals/{valid_terminal}/block"),
+        ),
+        (
+            "POST",
+            format!("/admin/v1/tenants/not-a-uuid/terminals/{valid_terminal}/unblock"),
+        ),
+        (
+            "POST",
+            format!("/admin/v1/tenants/not-a-uuid/terminals/{valid_terminal}/revoke"),
+        ),
+        ("GET", format!("{base}/not-a-uuid")),
+        ("POST", format!("{base}/not-a-uuid/block")),
+        ("POST", format!("{base}/not-a-uuid/unblock")),
+        ("POST", format!("{base}/not-a-uuid/revoke")),
+    ];
+
+    for (method, uri) in &cases {
+        let (status, body) = rig.call(method, uri, None).await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {uri}");
+        assert_eq!(body["code"], "invalid_request", "{method} {uri}");
+    }
+
+    assert_eq!(rig.audited().len(), 0);
+}
+
+#[tokio::test]
+async fn unblock_and_show_fail_closed_when_audit_intent_cannot_be_stored() {
+    let rig = Rig::new();
+    let id = rig.register().await;
+    let terminal_id = Uuid::parse_str(&id).unwrap();
+    let one = format!("{}/{id}", rig.terminals_uri());
+
+    assert_eq!(
+        rig.call("POST", &format!("{one}/block"), None).await.0,
+        StatusCode::OK
+    );
+
+    rig.transport.fail_next_acks(2, AckFailure::Refused);
+
+    let (status, body) = rig.call("POST", &format!("{one}/unblock"), None).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "temporarily_unavailable");
+
+    let stored = rig
+        .directory
+        .find(rig.tenant, terminal_id)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        stored.status,
+        TerminalStatus::Suspended,
+        "failed audit must leave the terminal suspended"
+    );
+
+    rig.transport.fail_next_acks(2, AckFailure::Refused);
+
+    let (status, body) = rig.call("GET", &one, None).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "temporarily_unavailable");
+}
+
+#[tokio::test]
+async fn multiple_operators_are_attributed_strictly_from_their_own_certificates() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let bob = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let directory = Arc::new(InMemoryDirectory::new());
+    let transport = Arc::new(InMemoryTransport::new());
+    let tenant = directory.add_tenant(false);
+    let operators = OperatorRegistry::from_entries(&[
+        AdminOperatorEntry {
+            id: "alice".to_owned(),
+            fingerprint: ALICE.to_owned(),
+        },
+        AdminOperatorEntry {
+            id: "bob".to_owned(),
+            fingerprint: bob.to_owned(),
+        },
+    ])
+    .unwrap();
+    let service = Arc::new(AdminService::new(AdminParts {
+        terminals: directory.clone(),
+        audit: AuditPublisher::new(
+            Bus::new(transport.clone()),
+            Arc::new(AuditOutbox::new(
+                Arc::new(InMemoryOutboxStore::new()),
+                Bus::new(transport.clone()),
+                Arc::new(|| NOW),
+                AuditOutboxPolicy::default(),
+            )),
+        ),
+        operators,
+        limiter: RateLimiter::new(100, Duration::from_secs(60)),
+        clock: Arc::new(|| NOW),
+        request_timeout: Duration::from_secs(30),
+    }));
+    let rig = Rig {
+        service,
+        directory,
+        transport,
+        tenant,
+    };
+    let uri = rig.terminals_uri();
+
+    assert_eq!(
+        rig.call_as(
+            Some(ALICE),
+            Rig::request("GET", &uri, None, &[("x-operator-id", "bob")]),
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        rig.call_as(
+            Some(bob),
+            Rig::request("GET", &uri, None, &[("x-operator-id", "alice")]),
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        rig.reasons(),
+        vec![
+            "TERMINAL_LIST_REQUESTED op=alice".to_owned(),
+            "TERMINAL_LIST_REQUESTED op=bob".to_owned(),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn oversized_registration_body_is_refused_as_invalid_request() {
+    let rig = Rig::new();
+    let huge = json!({
+        "name": "x".repeat(5 * 1024),
+        "certificateFingerprint": TERMINAL_FINGERPRINT,
+    });
+    let (status, body) = rig.call("POST", &rig.terminals_uri(), Some(huge)).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "invalid_request");
+    assert!(!rig.lookup().await);
+}
+
+#[tokio::test]
+async fn admin_responses_mint_request_id_set_no_store_and_report_retry_after() {
+    let rig = Rig::with_limit(1);
+    let caller_id = Uuid::new_v4().to_string();
+    let ok = rig
+        .app_as(Some(ALICE))
+        .oneshot(Rig::request(
+            "GET",
+            &rig.terminals_uri(),
+            None,
+            &[("x-request-id", &caller_id)],
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert_eq!(ok.headers()[header::CACHE_CONTROL], "no-store");
+
+    let minted = ok.headers()["x-request-id"].to_str().unwrap();
+
+    assert!(Uuid::parse_str(minted).is_ok());
+    assert_ne!(minted, caller_id);
+
+    let limited = rig
+        .app_as(Some(ALICE))
+        .oneshot(Rig::request("GET", &rig.terminals_uri(), None, &[]))
+        .await
+        .unwrap();
+
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        limited.headers()[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
+    assert!(limited.headers().contains_key(header::RETRY_AFTER));
 }

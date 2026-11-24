@@ -482,4 +482,64 @@ mod tests {
         assert_eq!(text.matches("# TYPE facepay_probe_shared").count(), 1);
         assert!(!text.contains("42"), "{text}");
     }
+
+    #[test]
+    fn repeated_scrapes_and_cloned_registries_render_consistently() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let registry = MetricsRegistry::default();
+        let clone = registry.clone();
+        let counter = registry.counter("scrape_hits", "Hits.");
+        let gauge = clone.gauge("scrape_depth", "Depth.");
+
+        counter.inc_by(5);
+        gauge.set(10);
+        gauge.dec();
+        gauge.inc();
+
+        let first = registry.render().unwrap();
+        let second = clone.render().unwrap();
+
+        assert_eq!(first, second);
+        assert!(first.contains("facepay_scrape_hits_total 5"), "{first}");
+        assert!(first.contains("facepay_scrape_depth 10"), "{first}");
+        assert!(first.ends_with("# EOF\n"));
+        assert!(format!("{registry:?}").contains("metrics: 2"));
+    }
+
+    #[test]
+    fn gauges_saturate_and_histograms_cover_extreme_durations() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let registry = MetricsRegistry::new();
+        let count_gauge = registry.gauge("sat_count", "Saturating count.");
+        let age_gauge = registry.gauge("sat_age", "Saturating age.");
+        let vec_gauge = registry.gauge_vec("slot_gauge", "Slots.", ["slot"]);
+        let latency = registry.latency("tail_latency_seconds", "Tail.");
+
+        count_gauge.set_count(usize::MAX);
+        age_gauge.set_seconds(Duration::from_secs(42));
+        vec_gauge.set(["a"], 3);
+        vec_gauge.dec(["a"]);
+        vec_gauge.inc(["b"]);
+        latency.observe(Duration::ZERO);
+        latency.observe(Duration::from_secs(200));
+
+        assert_eq!(count_gauge.get(), i64::MAX);
+        assert_eq!(age_gauge.get(), 42);
+        assert_eq!(vec_gauge.get(["a"]), 2);
+        assert_eq!(vec_gauge.get(["b"]), 1);
+        assert_eq!(vec_gauge.get(["untouched"]), 0);
+
+        let text = registry.render().unwrap();
+
+        assert!(
+            text.contains(r#"facepay_tail_latency_seconds_bucket{le="+Inf"} 2"#),
+            "{text}"
+        );
+        assert!(
+            text.contains("facepay_tail_latency_seconds_count 2"),
+            "{text}"
+        );
+    }
 }

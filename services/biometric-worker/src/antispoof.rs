@@ -790,7 +790,15 @@ mod tests {
     fn a_threshold_outside_zero_to_one_or_no_network_is_refused() {
         let detector: Arc<dyn Detector> = Arc::new(Faces(one_face()));
 
-        for threshold in [0.0, 1.0, -0.5, f32::NAN] {
+        for threshold in [
+            0.0,
+            1.0,
+            -0.5,
+            1.0001,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ] {
             let patches = vec![MiniFasPatch::new(
                 2.7,
                 fixed(Ok([0.0; CLASSES])) as Arc<dyn PatchClassifier>,
@@ -800,5 +808,121 @@ mod tests {
         }
 
         assert!(MiniFasLiveness::new(detector, Vec::new(), 0.8).is_err());
+    }
+
+    #[test]
+    fn exact_threshold_boundary_is_live_and_one_ulp_above_is_uncertain() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let logits = [0.0, 2.0, 0.0];
+        let exact = MiniFasLiveness::softmax(logits)[LIVE_CLASS];
+        let above = f32::from_bits(exact.to_bits() + 1);
+        let detector: Arc<dyn Detector> = Arc::new(Faces(one_face()));
+        let at_limit = MiniFasLiveness::new(
+            Arc::clone(&detector),
+            vec![MiniFasPatch::new(2.7, fixed(Ok(logits)))],
+            exact,
+        )
+        .unwrap();
+        let just_below = MiniFasLiveness::new(
+            detector,
+            vec![MiniFasPatch::new(2.7, fixed(Ok(logits)))],
+            above,
+        )
+        .unwrap();
+        let view = view();
+        let aligned = crop(1);
+        let input = LivenessInput {
+            aligned: &aligned,
+            context: Some(&view),
+        };
+        let pass = at_limit.check(&input).unwrap();
+        let fail = just_below.check(&input).unwrap();
+
+        assert_eq!(pass.verdict, LivenessVerdict::Live as i32);
+        assert!((pass.score - exact).abs() < f32::EPSILON);
+        assert_eq!(fail.verdict, LivenessVerdict::Uncertain as i32);
+        assert!((fail.score - exact).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn non_finite_logits_always_return_model_error() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let view = view();
+
+        for bad in [
+            [f32::NAN, 0.0, 0.0],
+            [0.0, f32::NAN, 0.0],
+            [0.0, 0.0, f32::NAN],
+            [0.0, f32::INFINITY, 0.0],
+            [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY],
+        ] {
+            let err = check(one_face(), [Ok(bad), Ok([0.0, 6.0, 0.0])], Some(&view));
+
+            assert!(matches!(err, Err(ModelError::Inference(_))), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn tie_between_live_class_and_class_two_is_spoof() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let detector: Arc<dyn Detector> = Arc::new(Faces(one_face()));
+        let liveness = MiniFasLiveness::new(
+            detector,
+            vec![MiniFasPatch::new(2.7, fixed(Ok([0.0, 5.0, 5.0])))],
+            0.4,
+        )
+        .unwrap();
+        let view = view();
+        let aligned = crop(1);
+        let result = liveness
+            .check(&LivenessInput {
+                aligned: &aligned,
+                context: Some(&view),
+            })
+            .unwrap();
+
+        assert_eq!(result.verdict, LivenessVerdict::Spoof as i32);
+    }
+
+    #[derive(Debug)]
+    struct OutOfBoundsOnCanvas;
+
+    impl Detector for OutOfBoundsOnCanvas {
+        fn detect(
+            &self,
+            image: &RgbImage,
+        ) -> Result<Vec<Detection>, ModelError> {
+            Ok(if image.width() > 320 {
+                vec![face(400.0, 10.0, 480.0, 90.0)]
+            } else {
+                Vec::new()
+            })
+        }
+    }
+
+    #[test]
+    fn canvas_fallback_ignores_faces_outside_original_view_bounds() {
+        facepay_platform::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let liveness = MiniFasLiveness::new(
+            Arc::new(OutOfBoundsOnCanvas),
+            vec![MiniFasPatch::new(2.7, fixed(Ok([0.0, 9.0, 0.0])))],
+            0.8,
+        )
+        .unwrap();
+        let view = view();
+        let aligned = crop(1);
+        let result = liveness
+            .check(&LivenessInput {
+                aligned: &aligned,
+                context: Some(&view),
+            })
+            .unwrap();
+
+        assert_eq!(result.verdict, LivenessVerdict::Uncertain as i32);
+        assert!(result.score.abs() < f32::EPSILON);
     }
 }

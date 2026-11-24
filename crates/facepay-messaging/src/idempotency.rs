@@ -192,6 +192,7 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
 mod tests {
     use super::*;
     use facepay_platform::testing::TestLogging;
+    use std::sync::Arc;
 
     #[tokio::test]
     async fn remember_keeps_the_first_value_and_replace_overwrites_it() {
@@ -220,5 +221,47 @@ mod tests {
 
         assert_eq!(store.recall("key").await.unwrap(), None);
         assert!(store.remember("key", b"second".to_vec()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn replace_inserts_an_absent_key_and_concurrent_remember_has_one_winner() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = Arc::new(InMemoryIdempotencyStore::new());
+
+        assert_eq!(store.recall("absent").await.unwrap(), None);
+
+        store.replace("absent", b"inserted".to_vec()).await.unwrap();
+
+        assert_eq!(
+            store.recall("absent").await.unwrap(),
+            Some(b"inserted".to_vec())
+        );
+
+        let tasks = (0_u32..16).map(|index| {
+            let store = Arc::clone(&store);
+
+            tokio::spawn(async move {
+                let value = format!("winner-{index}").into_bytes();
+                let won = store.remember("race", value.clone()).await.unwrap();
+
+                (value, won)
+            })
+        });
+        let winners: Vec<Vec<u8>> = futures::future::join_all(tasks)
+            .await
+            .into_iter()
+            .filter_map(|result| {
+                let (value, won) = result.unwrap();
+
+                won.then_some(value)
+            })
+            .collect();
+
+        assert_eq!(winners.len(), 1);
+        assert_eq!(
+            store.recall("race").await.unwrap(),
+            Some(winners[0].clone())
+        );
     }
 }

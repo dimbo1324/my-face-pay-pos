@@ -553,4 +553,125 @@ mod tests {
             .expect("the tuner stops when asked")
             .unwrap();
     }
+
+    #[test]
+    fn headroom_four_fifths_and_min_samples_exact_boundaries() {
+        check([
+            (
+                "one below min_samples keeps",
+                4,
+                0,
+                signal(19, Some(500), 3, 0),
+                TunerStep::Keep,
+            ),
+            (
+                "exact min_samples one ms over target decreases",
+                4,
+                0,
+                signal(20, Some(401), 0, 0),
+                TunerStep::Decrease(3),
+            ),
+            (
+                "exact four fifths of target keeps",
+                4,
+                0,
+                signal(20, Some(320), 1, 0),
+                TunerStep::Keep,
+            ),
+            (
+                "one ms below four fifths with demand increases by one",
+                4,
+                0,
+                signal(20, Some(319), 1, 0),
+                TunerStep::Increase(5),
+            ),
+            (
+                "below four fifths without demand keeps",
+                4,
+                0,
+                signal(20, Some(319), 0, 0),
+                TunerStep::Keep,
+            ),
+        ]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn limit_stays_clamped_within_min_and_max_across_repeated_steps() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let rules = TunerRules {
+            min: 2,
+            max: 5,
+            target: Duration::from_millis(400),
+            min_samples: 20,
+        };
+        let gate = Arc::new(InferenceGate::new(
+            4,
+            rules.min,
+            rules.max,
+            0,
+            Duration::from_millis(10),
+        ));
+        let mut tuner = InferenceTuner::new(Arc::clone(&gate), rules, Duration::from_secs(2));
+
+        for expected in [
+            TunerStep::Decrease(3),
+            TunerStep::Decrease(2),
+            TunerStep::Keep,
+        ] {
+            record(&gate, 20, Duration::from_millis(600));
+
+            assert_eq!(tuner.step().await, expected);
+        }
+
+        assert_eq!(gate.limit(), 2);
+
+        // Burn off the remaining cooldown step (the Keep above already consumed one of two).
+        record(&gate, 20, Duration::from_millis(100));
+        let held = demand(&gate, 2).await;
+
+        assert_eq!(tuner.step().await, TunerStep::Keep);
+        drop(held);
+
+        for (limit_before, expected) in [
+            (2, TunerStep::Increase(3)),
+            (3, TunerStep::Increase(4)),
+            (4, TunerStep::Increase(5)),
+            (5, TunerStep::Keep),
+        ] {
+            record(&gate, 20, Duration::from_millis(100));
+            let held = demand(&gate, limit_before).await;
+
+            assert_eq!(tuner.step().await, expected);
+            drop(held);
+        }
+
+        assert_eq!(gate.limit(), 5);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn previous_timeouts_do_not_retrigger_decreases_in_later_intervals() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let gate = Arc::new(InferenceGate::new(
+            4,
+            RULES.min,
+            RULES.max,
+            4,
+            Duration::from_millis(10),
+        ));
+        let mut tuner = InferenceTuner::new(Arc::clone(&gate), RULES, Duration::from_secs(2));
+        let mut held = Vec::new();
+
+        for _ in 0..4 {
+            held.push(gate.admit().await.unwrap());
+        }
+
+        assert!(gate.admit().await.is_err());
+        drop(held);
+
+        assert_eq!(tuner.step().await, TunerStep::Decrease(3));
+        assert_eq!(tuner.step().await, TunerStep::Keep);
+        assert_eq!(gate.limit(), 3);
+    }
 }

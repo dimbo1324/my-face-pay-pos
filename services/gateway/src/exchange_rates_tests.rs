@@ -8,8 +8,10 @@ use crate::GatewayService;
 use crate::RateError;
 use crate::RateLimiter;
 use crate::ReplayGuard;
+use crate::exchange_rates::RateKind;
 use crate::exchange_rates::RateSource;
 use crate::exchange_rates::RateTable;
+use crate::exchange_rates::decimal_text;
 use crate::problem::ApiErrorKind;
 use crate::router;
 use crate::router::with_fingerprint;
@@ -66,8 +68,12 @@ fn a_valid_table_is_taken_as_written() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
     assert!(RateTable::parse(&fresh(), now()).is_ok());
-    // Five minutes of clock difference are tolerated.
-    assert!(RateTable::parse(&table(&at(time::Duration::minutes(4))), now()).is_ok());
+    // Exactly five minutes ahead is the inclusive boundary; one second further is refused.
+    assert!(RateTable::parse(&table(&at(time::Duration::minutes(5))), now()).is_ok());
+    assert_eq!(
+        RateTable::parse(&table(&at(time::Duration::seconds(301))), now()),
+        Err(RateError::Invalid("asOf is in the future"))
+    );
 }
 
 #[test]
@@ -245,7 +251,7 @@ async fn a_table_older_than_the_maximum_age_is_served_only_as_part_of_the_averag
 
     assert_eq!(
         book(&source).current(now()).await.unwrap().kind,
-        crate::exchange_rates::RateKind::Average
+        RateKind::Average
     );
 }
 
@@ -455,11 +461,16 @@ async fn a_known_terminal_gets_the_rates() {
 async fn an_unknown_terminal_is_refused() {
     let source = ScriptedSource::new(vec![Ok(fresh())]);
     let app = with_fingerprint(service(Some(Arc::new(book(&source)))), "ffff");
+    let response = app.oneshot(request()).await.unwrap();
 
-    assert_eq!(
-        app.oneshot(request()).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(json["code"], "terminal_unauthorized");
     assert_eq!(source.reads(), 0, "nothing is read for a stranger");
 }
 
@@ -467,11 +478,16 @@ async fn an_unknown_terminal_is_refused() {
 async fn a_table_older_than_every_fallback_answers_unavailable() {
     let source = ScriptedSource::new(vec![Ok(table(&at(time::Duration::days(-32))))]);
     let app = with_fingerprint(service(Some(Arc::new(book(&source)))), FINGERPRINT);
+    let response = app.oneshot(request()).await.unwrap();
 
-    assert_eq!(
-        app.oneshot(request()).await.unwrap().status(),
-        StatusCode::SERVICE_UNAVAILABLE
-    );
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(json["code"], "temporarily_unavailable");
 }
 
 #[tokio::test]
@@ -482,4 +498,116 @@ async fn without_the_setting_the_route_does_not_exist() {
         app.oneshot(request()).await.unwrap().status(),
         StatusCode::NOT_FOUND
     );
+}
+
+#[test]
+fn non_finite_non_positive_and_out_of_bound_rates_and_sources_are_refused() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    for bad_float in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        0.0,
+        -0.0,
+        -40.5,
+        1e-12,
+        1e20,
+    ] {
+        assert_eq!(decimal_text(bad_float), None, "{bad_float}");
+    }
+
+    assert_eq!(decimal_text(40.1), Some("40.1".to_owned()));
+    assert_eq!(decimal_text(1.0), Some("1".to_owned()));
+
+    let as_of = at(time::Duration::hours(-1));
+    let with_rate = |rate: &str| {
+        serde_json::json!({
+            "source": "BCU",
+            "asOf": as_of,
+            "base": "UYU",
+            "rates": [{ "currency": "USD", "rate": rate }],
+        })
+        .to_string()
+    };
+
+    for bad_rate in [
+        "NaN",
+        "inf",
+        "-inf",
+        "Infinity",
+        "+40.10",
+        " 40.10",
+        "0",
+        "1234567890123456",
+    ] {
+        assert_eq!(
+            RateTable::parse(&with_rate(bad_rate), now()),
+            Err(RateError::Invalid("a rate is not a positive decimal")),
+            "{bad_rate}"
+        );
+    }
+
+    assert!(RateTable::parse(&with_rate("123456789012345.1234567890"), now()).is_ok());
+
+    let with_source = |source: &str| {
+        serde_json::json!({
+            "source": source,
+            "asOf": as_of,
+            "base": "UYU",
+            "rates": [{ "currency": "USD", "rate": "40" }],
+        })
+        .to_string()
+    };
+    let too_long_source = "S".repeat(65);
+
+    assert_eq!(
+        RateTable::parse(&with_source("BC\nU"), now()),
+        Err(RateError::Invalid(
+            "source must name where the rates come from"
+        ))
+    );
+    assert_eq!(
+        RateTable::parse(&with_source(&too_long_source), now()),
+        Err(RateError::Invalid(
+            "source must name where the rates come from"
+        ))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn max_age_boundary_serves_live_at_exact_limit_and_average_one_second_later() {
+    let at_edge = ScriptedSource::new(vec![Ok(table(&at(time::Duration::hours(-26))))]);
+    let past_edge = ScriptedSource::new(vec![Ok(table(&at(
+        time::Duration::hours(-26) - time::Duration::seconds(1)
+    )))]);
+
+    assert_eq!(
+        book(&at_edge).current(now()).await.unwrap().kind,
+        RateKind::Live
+    );
+    assert_eq!(
+        book(&past_edge).current(now()).await.unwrap().kind,
+        RateKind::Average
+    );
+}
+
+#[tokio::test]
+async fn route_returns_503_when_builtin_fallback_is_disabled_and_source_is_unreadable() {
+    let directory = tempfile::tempdir().unwrap();
+    let settings = config(&serde_json::json!({
+        "file": directory.path().join("missing.json"),
+        "builtin_fallback": false,
+    }));
+    let app = with_fingerprint(service(Some(Arc::new(settings.book()))), FINGERPRINT);
+    let response = app.oneshot(request()).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(json["code"], "temporarily_unavailable");
 }

@@ -4,6 +4,8 @@ import com.company.pos.data.api.PaymentRequestDto
 import com.company.pos.data.api.PaymentResponseDto
 import com.company.pos.data.api.TerminalApi
 import com.company.pos.data.api.VoidResponseDto
+import com.company.pos.data.network.ApiClient
+import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.NonceGenerator
 import com.company.pos.data.network.WallClock
 import com.company.pos.domain.Currency
@@ -26,6 +28,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -235,10 +239,13 @@ class GatewayPaymentRepositoryTest {
     @Test
     fun `an answer for another request id is not confirmed and not repeated`() =
         runTest {
-            answerSale(sale(approved.copy(requestId = "other-sale")), sale(approved))
+            listOf("other-sale", "", "sale-1 ", " sale-1").forEach { spoofedId ->
+                answerSale(sale(approved.copy(requestId = spoofedId)), sale(approved))
 
-            assertEquals(notConfirmed, repository(testScheduler).pay(request))
-            coVerify(exactly = 1) { api.pay(any(), any(), any(), any()) }
+                assertEquals("spoofed=$spoofedId", notConfirmed, repository(testScheduler).pay(request))
+            }
+
+            coVerify(exactly = 4) { api.pay(any(), any(), any(), any()) }
         }
 
     @Test
@@ -395,5 +402,77 @@ class GatewayPaymentRepositoryTest {
             coEvery { api.voidPayment(any(), any(), any(), any()) } throws CancellationException("stop")
 
             repository(testScheduler).cancel(paymentId, voidId)
+        }
+
+    @Test
+    fun `malformed JSON or empty HTTP 200 bodies over the wire fail closed after at most two attempts`() =
+        runTest {
+            val server = MockWebServer()
+
+            server.start()
+            try {
+                val wireApi =
+                    ApiClient(
+                        ApiConfig(
+                            baseUrl = server.url("/").toString(),
+                            userAgent = "FacePay-POS/test",
+                            connectTimeoutMs = 1_000,
+                            callTimeoutMs = 2_000,
+                            certificatePins = emptyList(),
+                            requireClientCertificate = false,
+                        ),
+                    ).terminalApi
+                val wireRepo =
+                    GatewayPaymentRepository(
+                        api = wireApi,
+                        clock =
+                            object : WallClock {
+                                override fun now(): Instant = Instant.parse("2026-11-06T10:00:00Z")
+                            },
+                        nonces =
+                            object : NonceGenerator {
+                                override fun next(): String = "nonce-${++nonceCounter}"
+                            },
+                        dispatcher = StandardTestDispatcher(testScheduler),
+                    )
+
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("{broken")
+                        .build(),
+                )
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("")
+                        .build(),
+                )
+
+                assertEquals(notConfirmed, wireRepo.pay(request))
+                assertEquals(2, server.requestCount)
+
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("not-json")
+                        .build(),
+                )
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("")
+                        .build(),
+                )
+
+                assertEquals(voidNotConfirmed, wireRepo.cancel(paymentId, voidId))
+                assertEquals(4, server.requestCount)
+            } finally {
+                server.close()
+            }
         }
 }

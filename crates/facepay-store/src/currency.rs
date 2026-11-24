@@ -81,9 +81,12 @@ impl Currency {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
 
     #[test]
     fn every_currency_round_trips_through_its_code() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         for currency in Currency::ALL {
             assert_eq!(Currency::parse(currency.code()), Some(*currency));
         }
@@ -91,6 +94,8 @@ mod tests {
 
     #[test]
     fn codes_and_numbers_are_unique_and_well_formed() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let mut codes: Vec<_> = Currency::ALL
             .iter()
             .map(|currency| currency.code())
@@ -115,15 +120,21 @@ mod tests {
 
     #[test]
     fn the_rouble_and_the_conventional_unit_are_registered() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         assert_eq!(Currency::parse("RUB"), Some(Currency::Rub));
         assert_eq!(Currency::Rub.numeric(), 643);
         assert_eq!(Currency::parse("XXX"), Some(Currency::ConventionalUnit));
-        assert_eq!(Currency::parse("rub"), None);
-        assert_eq!(Currency::parse("EUR"), None);
+
+        for invalid in ["", "rub", "USD ", " USD", "EUR", "840"] {
+            assert_eq!(Currency::parse(invalid), None, "{invalid:?}");
+        }
     }
 
     #[test]
     fn demo_opening_balances_are_not_negative() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         assert!(
             Currency::ALL
                 .iter()

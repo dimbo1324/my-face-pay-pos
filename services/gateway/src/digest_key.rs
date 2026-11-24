@@ -251,11 +251,19 @@ mod tests {
     fn a_trivially_weak_key_is_rejected() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        for byte in [0_u8, 0x5a, 0xff] {
-            let error = DigestKey::from_bytes(vec![byte; 64]).unwrap_err();
+        for length in [DigestKey::MINIMUM_BYTES, 64] {
+            for byte in [0_u8, 0x5a, 0xff] {
+                let error = DigestKey::from_bytes(vec![byte; length]).unwrap_err();
 
-            assert!(matches!(error, DigestKeyError::Weak));
+                assert!(matches!(error, DigestKeyError::Weak));
+            }
         }
+
+        let mut almost_equal = vec![0x42_u8; DigestKey::MINIMUM_BYTES];
+
+        almost_equal[DigestKey::MINIMUM_BYTES - 1] = 0x43;
+
+        assert!(DigestKey::from_bytes(almost_equal).is_ok());
     }
 
     #[test]
@@ -328,10 +336,16 @@ mod tests {
     fn a_short_key_is_rejected() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let error = DigestKey::from_bytes(vec![7; DigestKey::MINIMUM_BYTES - 1]).unwrap_err();
+        for length in [0, 1, DigestKey::MINIMUM_BYTES - 1] {
+            let bytes = (0..length)
+                .map(|index| u8::try_from(index).unwrap_or(0))
+                .collect();
+            let error = DigestKey::from_bytes(bytes).unwrap_err();
 
-        assert!(matches!(error, DigestKeyError::TooShort { minimum: 32 }));
-        assert!(DigestKey::from_bytes(Vec::new()).is_err());
+            assert!(matches!(error, DigestKeyError::TooShort { minimum: 32 }));
+        }
+
+        assert!(DigestKey::from_bytes(varied().to_vec()).is_ok());
     }
 
     #[test]
@@ -340,14 +354,23 @@ mod tests {
 
         let long = STANDARD.encode(varied());
         let short = STANDARD.encode([9_u8; 16]);
+        let weak = STANDARD.encode([0xaa_u8; DigestKey::MINIMUM_BYTES]);
 
-        assert!(DigestKey::from_base64(&format!("{long}\n")).is_ok());
+        assert!(DigestKey::from_base64(&format!("  {long}\r\n")).is_ok());
         assert!(matches!(
             DigestKey::from_base64(&short),
-            Err(DigestKeyError::TooShort { .. })
+            Err(DigestKeyError::TooShort { minimum: 32 })
+        ));
+        assert!(matches!(
+            DigestKey::from_base64(&weak),
+            Err(DigestKeyError::Weak)
         ));
         assert!(matches!(
             DigestKey::from_base64("***"),
+            Err(DigestKeyError::NotBase64)
+        ));
+        assert!(matches!(
+            DigestKey::from_base64(&format!("{} {}", &long[..10], &long[10..])),
             Err(DigestKeyError::NotBase64)
         ));
     }
@@ -391,5 +414,51 @@ mod tests {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
         assert_eq!(format!("{:?}", key(1)), "DigestKey(<redacted>)");
+    }
+
+    #[test]
+    fn cross_channel_domain_separation_holds_for_empty_and_multi_field_inputs() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let secret = key(7);
+        let terminal_empty = secret.digest(b"").unwrap();
+        let bank_none = secret.digest_fields(&[]).unwrap();
+        let bank_one_empty = secret.digest_fields(&[b""]).unwrap();
+        let bank_two_empty = secret.digest_fields(&[b"", b""]).unwrap();
+
+        assert_ne!(terminal_empty, bank_none);
+        assert_ne!(terminal_empty, bank_one_empty);
+        assert_ne!(bank_none, bank_one_empty);
+        assert_ne!(bank_one_empty, bank_two_empty);
+        assert!(!secret.matches(b"", &bank_one_empty));
+        assert!(!secret.matches_fields(&[b""], &terminal_empty));
+    }
+
+    #[test]
+    fn tampered_truncated_or_extended_tags_never_verify() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let secret = key(3);
+        let stored = secret.digest(b"face-payload").unwrap();
+        let encoded = stored.strip_prefix(DIGEST_PREFIX).unwrap();
+        let raw = STANDARD.decode(encoded).unwrap();
+        let mut flipped = raw.clone();
+
+        flipped[0] ^= 0x01;
+
+        let mut extended = raw.clone();
+
+        extended.push(0x00);
+
+        let tampered_cases = [
+            format!("{DIGEST_PREFIX}{}", STANDARD.encode(&flipped)),
+            format!("{DIGEST_PREFIX}{}", STANDARD.encode(&raw[..raw.len() - 1])),
+            format!("{DIGEST_PREFIX}{}", STANDARD.encode(&extended)),
+            format!("hmac-sha256.v2:{encoded}"),
+        ];
+
+        for candidate in &tampered_cases {
+            assert!(!secret.matches(b"face-payload", candidate), "{candidate}");
+        }
     }
 }

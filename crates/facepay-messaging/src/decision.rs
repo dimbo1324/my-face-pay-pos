@@ -215,3 +215,116 @@ impl DecisionStore for InMemoryDecisionStore {
         Ok(Self::locked(&self.receipts)?.get(key).cloned())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn issue_is_create_if_absent_and_preserves_the_original_record() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = InMemoryDecisionStore::new();
+
+        assert_eq!(store.lookup("missing").await.unwrap(), None);
+        assert!(store.issue("d1", b"first".to_vec()).await.unwrap());
+        assert!(!store.issue("d1", b"second".to_vec()).await.unwrap());
+        assert_eq!(store.lookup("d1").await.unwrap(), Some(b"first".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn consume_returns_taken_once_and_keeps_the_winning_receipt() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = InMemoryDecisionStore::new();
+
+        assert_eq!(store.receipt("d1").await.unwrap(), None);
+        assert_eq!(
+            store.consume("d1", b"receipt-1".to_vec()).await.unwrap(),
+            Consumption::Taken
+        );
+        assert_eq!(
+            store.consume("d1", b"receipt-2".to_vec()).await.unwrap(),
+            Consumption::AlreadyTaken(b"receipt-1".to_vec())
+        );
+        assert_eq!(
+            store.receipt("d1").await.unwrap(),
+            Some(b"receipt-1".to_vec())
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_consumers_allow_only_one_winner_with_consistent_receipt() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = Arc::new(InMemoryDecisionStore::new());
+        let tasks = (0_u32..16).map(|index| {
+            let store = Arc::clone(&store);
+
+            tokio::spawn(async move {
+                let receipt = format!("payment-{index}").into_bytes();
+                let outcome = store
+                    .consume("shared-decision", receipt.clone())
+                    .await
+                    .unwrap();
+
+                (receipt, outcome)
+            })
+        });
+        let outcomes = futures::future::join_all(tasks).await;
+        let mut winner = None;
+        let mut losers = Vec::new();
+
+        for result in outcomes {
+            let (receipt, outcome) = result.unwrap();
+
+            match outcome {
+                Consumption::Taken => {
+                    assert!(winner.is_none(), "at most one caller may win");
+                    winner = Some(receipt);
+                }
+                Consumption::AlreadyTaken(stored) => losers.push(stored),
+            }
+        }
+
+        let winner = winner.expect("exactly one caller must win");
+
+        assert_eq!(losers.len(), 15);
+        assert!(losers.iter().all(|seen| seen == &winner));
+        assert_eq!(
+            store.receipt("shared-decision").await.unwrap(),
+            Some(winner)
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_issuers_allow_only_one_writer() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = Arc::new(InMemoryDecisionStore::new());
+        let tasks = (0_u32..16).map(|index| {
+            let store = Arc::clone(&store);
+
+            tokio::spawn(async move {
+                let value = format!("decision-{index}").into_bytes();
+                let stored = store.issue("k", value.clone()).await.unwrap();
+
+                (value, stored)
+            })
+        });
+        let outcomes = futures::future::join_all(tasks).await;
+        let winners: Vec<Vec<u8>> = outcomes
+            .into_iter()
+            .filter_map(|result| {
+                let (value, stored) = result.unwrap();
+
+                stored.then_some(value)
+            })
+            .collect();
+
+        assert_eq!(winners.len(), 1);
+        assert_eq!(store.lookup("k").await.unwrap(), Some(winners[0].clone()));
+    }
+}

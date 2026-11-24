@@ -422,9 +422,11 @@ mod tests {
     use facepay_messaging::AckFailure;
     use facepay_messaging::InMemoryOutboxStore;
     use facepay_messaging::InMemoryTransport;
+    use facepay_messaging::OutboxPage;
     use facepay_platform::testing::TestLogging;
     use facepay_proto::facepay::audit::v1::EventKind;
     use facepay_proto::facepay::common::v1::Envelope;
+    use std::pin::Pin;
     use std::sync::atomic::AtomicI64;
     use std::sync::atomic::Ordering;
 
@@ -548,14 +550,22 @@ mod tests {
         let refused = rig.outbox.drain_once(&signal).await;
         let lost = rig.outbox.drain_once(&signal).await;
 
-        assert_eq!((refused.delivered, refused.failed), (0, 1));
-        assert_eq!((lost.delivered, lost.failed), (0, 1));
+        assert_eq!(
+            (refused.delivered, refused.failed, refused.pending),
+            (0, 1, 1)
+        );
+        assert_eq!((lost.delivered, lost.failed, lost.pending), (0, 1, 1));
+        assert!(!refused.healthy());
         assert_eq!(rig.store.ids(), [FIRST]);
         assert_eq!(rig.transport.published().len(), 0);
 
         let delivered = rig.outbox.drain_once(&signal).await;
 
-        assert_eq!(delivered.delivered, 1);
+        assert_eq!(
+            (delivered.delivered, delivered.failed, delivered.pending),
+            (1, 0, 0)
+        );
+        assert!(delivered.healthy());
         assert_eq!(rig.store.ids().len(), 0);
         assert_eq!(rig.transport.published().len(), 1);
     }
@@ -770,5 +780,196 @@ mod tests {
             .unwrap();
 
         assert_eq!(rig.store.ids(), [FIRST]);
+    }
+
+    struct FailingOutboxStore {
+        inner: Option<Arc<InMemoryOutboxStore>>,
+    }
+
+    impl OutboxStore for FailingOutboxStore {
+        fn put<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            id: &'life1 str,
+            payload: Vec<u8>,
+        ) -> Pin<Box<dyn Future<Output = Result<(), MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            match &self.inner {
+                Some(inner) => inner.put(id, payload),
+                None => Box::pin(async { Err(MessagingError::JetStream("put failed".to_owned())) }),
+            }
+        }
+
+        fn pending<'life0, 'async_trait>(
+            &'life0 self,
+            limit: usize,
+        ) -> Pin<Box<dyn Future<Output = Result<OutboxPage, MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            Self: 'async_trait,
+        {
+            match &self.inner {
+                Some(inner) => inner.pending(limit),
+                None => {
+                    Box::pin(async { Err(MessagingError::JetStream("pending failed".to_owned())) })
+                }
+            }
+        }
+
+        fn remove<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            id: &'life1 str,
+        ) -> Pin<Box<dyn Future<Output = Result<(), MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            match &self.inner {
+                Some(inner) => inner.remove(id),
+                None => {
+                    Box::pin(async { Err(MessagingError::JetStream("remove failed".to_owned())) })
+                }
+            }
+        }
+
+        fn quarantine<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _id: &'life1 str,
+        ) -> Pin<Box<dyn Future<Output = Result<(), MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Err(MessagingError::JetStream("quarantine failed".to_owned())) })
+        }
+    }
+
+    #[tokio::test]
+    async fn stashing_a_dead_prefixed_or_malformed_event_id_is_refused() {
+        let rig = rig();
+
+        for bad_id in [
+            "dead:anything",
+            "dead:",
+            "",
+            ":leading",
+            "trailing:",
+            "has.dot",
+            "has space",
+        ] {
+            let error = rig.outbox.stash(bad_id, &event(1_000)).await.unwrap_err();
+
+            assert!(matches!(error, MessagingError::JetStream(_)), "{bad_id:?}");
+        }
+
+        assert_eq!(rig.store.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_outbox_reports_unreadable_and_is_not_healthy() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let outbox = AuditOutbox::new(
+            Arc::new(FailingOutboxStore { inner: None }),
+            Bus::new(Arc::new(InMemoryTransport::new())),
+            Arc::new(|| 1_000),
+            AuditOutboxPolicy::default(),
+        );
+        let (_stop, signal) = ShutdownSignal::manual();
+        let report = outbox.drain_once(&signal).await;
+
+        assert!(report.unreadable);
+        assert!(!report.healthy());
+        assert_eq!((report.delivered, report.failed, report.pending), (0, 0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_corrupted_entry_whose_quarantine_fails_stays_pending_for_retry() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let inner = Arc::new(InMemoryOutboxStore::new());
+
+        inner
+            .put("corrupted", vec![0xff, 0xff, 0xff])
+            .await
+            .unwrap();
+
+        let outbox = AuditOutbox::new(
+            Arc::new(FailingOutboxStore {
+                inner: Some(inner.clone()),
+            }),
+            Bus::new(Arc::new(InMemoryTransport::new())),
+            Arc::new(|| 1_000),
+            AuditOutboxPolicy::default(),
+        );
+        let (_stop, signal) = ShutdownSignal::manual();
+        let report = outbox.drain_once(&signal).await;
+
+        assert_eq!(
+            (report.dead_lettered, report.failed, report.pending),
+            (0, 1, 1)
+        );
+        assert_eq!(inner.ids(), ["corrupted"]);
+        assert_eq!(inner.dead_ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn drain_once_respects_batch_size_and_reports_remaining_pending() {
+        let rig = rig_with(AuditOutboxPolicy {
+            batch_size: 2,
+            ..AuditOutboxPolicy::default()
+        });
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        for index in 0..5 {
+            rig.outbox
+                .stash(&format!("event-{index}:enrollment"), &event(1_000))
+                .await
+                .unwrap();
+        }
+
+        let first = rig.outbox.drain_once(&signal).await;
+        let second = rig.outbox.drain_once(&signal).await;
+        let third = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!((first.delivered, first.pending), (2, 3));
+        assert_eq!((second.delivered, second.pending), (2, 1));
+        assert_eq!((third.delivered, third.pending), (1, 0));
+        assert_eq!(rig.store.ids().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn drain_once_stops_immediately_when_shutdown_has_already_fired() {
+        let rig = rig();
+        let (stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(1_000)).await.unwrap();
+        stop.fire();
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert!(report.interrupted);
+        assert_eq!((report.delivered, report.pending), (0, 1));
+        assert_eq!(rig.store.ids(), [FIRST]);
+        assert_eq!(rig.transport.published().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn oldest_age_clamps_future_event_timestamps_to_zero() {
+        let rig = rig();
+        let (_stop, signal) = ShutdownSignal::manual();
+
+        rig.outbox.stash(FIRST, &event(2_000)).await.unwrap();
+        rig.transport.fail_next_acks(1, AckFailure::Refused);
+
+        let report = rig.outbox.drain_once(&signal).await;
+
+        assert_eq!(report.pending, 1);
+        assert_eq!(report.oldest_age_seconds, Some(0));
     }
 }

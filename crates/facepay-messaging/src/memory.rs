@@ -185,10 +185,13 @@ impl NonceStore for InMemoryNonceStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
     use std::sync::Arc;
 
     #[tokio::test]
     async fn a_registered_handler_answers_and_an_unknown_subject_has_no_responders() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let transport = InMemoryTransport::new();
 
         transport.serve(
@@ -207,7 +210,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn published_events_are_recorded_in_order() {
+    async fn published_events_are_recorded_in_order_and_deduplicated_by_id() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let transport = InMemoryTransport::new();
 
         transport
@@ -215,25 +220,80 @@ mod tests {
             .await
             .unwrap();
         transport
+            .publish_acked("a", "1", Bytes::from("duplicate"))
+            .await
+            .unwrap();
+        transport
             .publish_acked("b", "2", Bytes::from("2"))
             .await
             .unwrap();
 
-        let names: Vec<_> = transport
-            .published()
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
+        let recorded = transport.published();
 
-        assert_eq!(names, ["a", "b"]);
+        assert_eq!(
+            recorded,
+            vec![
+                ("a".to_owned(), Bytes::from("1")),
+                ("b".to_owned(), Bytes::from("2")),
+            ]
+        );
     }
 
     #[tokio::test]
-    async fn a_nonce_can_be_claimed_only_once() {
-        let store = InMemoryNonceStore::new();
+    async fn simulated_ack_failures_distinguish_refusal_from_lost_ack() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        assert!(store.claim("n1").await.unwrap());
-        assert!(!store.claim("n1").await.unwrap());
-        assert!(store.claim("n2").await.unwrap());
+        let transport = InMemoryTransport::new();
+
+        transport.fail_next_acks(1, AckFailure::Refused);
+
+        assert!(matches!(
+            transport
+                .publish_acked("audit", "m1", Bytes::from("p1"))
+                .await,
+            Err(MessagingError::NotAcknowledged { .. })
+        ));
+        assert_eq!(transport.published(), Vec::new());
+
+        transport.fail_next_acks(1, AckFailure::AckLost);
+
+        assert!(matches!(
+            transport
+                .publish_acked("audit", "m2", Bytes::from("p2"))
+                .await,
+            Err(MessagingError::AckTimeout { .. })
+        ));
+        assert_eq!(transport.published().len(), 1);
+
+        transport
+            .publish_acked("audit", "m2", Bytes::from("p2"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            transport.published().len(),
+            1,
+            "retrying after a lost ack must not duplicate the stored event"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_nonce_can_be_claimed_only_once_even_under_concurrency() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let store = Arc::new(InMemoryNonceStore::new());
+        let tasks = (0..16).map(|_| {
+            let store = Arc::clone(&store);
+
+            tokio::spawn(async move { store.claim("raced-nonce").await.unwrap() })
+        });
+        let results = futures::future::join_all(tasks).await;
+        let winners = results
+            .into_iter()
+            .filter(|outcome| *outcome.as_ref().unwrap())
+            .count();
+
+        assert_eq!(winners, 1);
+        assert!(store.claim("distinct-nonce").await.unwrap());
     }
 }

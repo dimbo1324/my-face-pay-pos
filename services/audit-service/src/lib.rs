@@ -369,6 +369,8 @@ mod tests {
 
     #[test]
     fn the_wait_before_a_second_try_doubles_and_stops_at_a_minute() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let waits: Vec<u64> = [-3, 0, 1, 2, 3, 4, 5, 6, 7, 1_000]
             .into_iter()
             .map(|delivered| retry_delay(delivered).as_secs())
@@ -379,13 +381,18 @@ mod tests {
 
     #[test]
     fn a_complete_event_becomes_a_row() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let record = to_record(&event()).unwrap();
 
         assert_eq!(record.kind, "identification");
         assert_eq!(record.decision.as_deref(), Some("matched"));
         assert_eq!(record.liveness.as_deref(), Some("live"));
         assert_eq!(record.model_id.as_deref(), Some("m"));
+        assert_eq!(record.model_version.as_deref(), Some("1"));
+        assert_eq!(record.score.map(f32::to_bits), Some(0.97_f32.to_bits()));
         assert_eq!(record.latency_ms, Some(120));
+        assert_eq!(record.occurred_at_unix, 0);
         assert!(record.terminal_id.is_none());
     }
 
@@ -416,24 +423,62 @@ mod tests {
     }
 
     #[test]
-    fn an_id_the_table_would_refuse_is_replaced_by_a_derived_one() {
+    fn an_id_spoofing_the_reserved_sha256_prefix_is_replaced_deterministically() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
+        let spoofed = format!("sha256:{}", "0".repeat(64));
+        let mut given = event();
+
+        given.event_id.clone_from(&spoofed);
+
+        let first = event_id_of(&given);
+        let retry = event_id_of(&given.clone());
+
+        assert!(first.starts_with("sha256:"));
+        assert_eq!(first.len(), 7 + 64);
+        assert_ne!(first, spoofed, "a caller cannot forge a derived id");
+        assert_eq!(first, retry, "retries derive the same id");
+    }
+
+    #[test]
+    fn valid_boundary_event_id_is_kept_and_invalid_ids_are_replaced() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let exact_max = "a".repeat(AuditRecord::MAX_EVENT_ID_LENGTH);
+        let mut max_event = event();
+
+        max_event.event_id.clone_from(&exact_max);
+
+        assert_eq!(event_id_of(&max_event), exact_max);
+
         for bad in [
-            "a".repeat(201),
+            "a".repeat(AuditRecord::MAX_EVENT_ID_LENGTH + 1),
             "with space".to_owned(),
+            "with\ttab".to_owned(),
             "line\nbreak".to_owned(),
+            "nul\x00byte".to_owned(),
+            "ctrl\x1fchar".to_owned(),
+            "del\x7fchar".to_owned(),
+            "non-ascii-\u{00e9}".to_owned(),
+            "sha256:forged".to_owned(),
         ] {
             let mut given = event();
 
-            given.event_id = bad.clone();
+            given.event_id.clone_from(&bad);
 
-            assert!(to_record(&given).unwrap().event_id.starts_with("sha256:"));
+            let derived = event_id_of(&given);
+
+            assert!(derived.starts_with("sha256:"), "{bad:?}");
+            assert_eq!(derived.len(), 7 + 64, "{bad:?}");
+            assert_ne!(derived, bad, "{bad:?}");
+            assert_eq!(derived, event_id_of(&given), "deterministic for {bad:?}");
         }
     }
 
     #[test]
     fn unusable_events_are_dropped() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let mut no_request = event();
 
         no_request.envelope = Some(Envelope::new("not-a-uuid", "g"));
@@ -442,13 +487,75 @@ mod tests {
 
         no_kind.kind = EventKind::Unspecified as i32;
 
+        let mut unknown_kind = event();
+
+        unknown_kind.kind = 999;
+
         assert!(to_record(&no_request).is_none());
         assert!(to_record(&no_kind).is_none());
+        assert!(to_record(&unknown_kind).is_none());
         assert!(to_record(&AuditEvent::default()).is_none());
     }
 
     #[test]
+    fn every_event_kind_maps_and_optional_fields_tolerate_malformed_values() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let cases = [
+            (EventKind::Identification, "identification"),
+            (EventKind::Enrollment, "enrollment"),
+            (EventKind::Revocation, "revocation"),
+            (EventKind::Erasure, "erasure"),
+            (EventKind::AccessDenied, "access_denied"),
+            (EventKind::Payment, "payment"),
+            (EventKind::TerminalAdmin, "terminal_admin"),
+        ];
+
+        for (kind, expected) in cases {
+            let mut given = event();
+
+            given.kind = kind as i32;
+
+            assert_eq!(to_record(&given).unwrap().kind, expected);
+        }
+
+        let mut messy = event();
+
+        messy.tenant_id = "not-a-uuid".to_owned();
+        messy.terminal_id = "bad".to_owned();
+        messy.user_id = "bad".to_owned();
+        messy.template_id = "bad".to_owned();
+        messy.score = 0.0;
+        messy.reason = String::new();
+        messy.model = Some(ModelRef {
+            model_id: String::new(),
+            model_version: String::new(),
+            dimension: 0,
+        });
+        messy.latency_ms = u32::MAX;
+        messy.occurred_at = Some(facepay_proto::Timestamp {
+            seconds: 1_800_000_000,
+            nanos: 0,
+        });
+
+        let record = to_record(&messy).unwrap();
+
+        assert!(record.tenant_id.is_none());
+        assert!(record.terminal_id.is_none());
+        assert!(record.user_id.is_none());
+        assert!(record.template_id.is_none());
+        assert!(record.score.is_none());
+        assert!(record.reason.is_none());
+        assert!(record.model_id.is_none());
+        assert!(record.model_version.is_none());
+        assert!(record.latency_ms.is_none());
+        assert_eq!(record.occurred_at_unix, 1_800_000_000);
+    }
+
+    #[test]
     fn every_decision_and_liveness_has_a_database_name() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         for decision in [
             Decision::Matched,
             Decision::NotFound,
@@ -461,11 +568,14 @@ mod tests {
         }
 
         assert!(decision_name(Decision::Unspecified as i32).is_none());
+        assert_eq!(decision_name(99), None);
+        assert_eq!(liveness_name(LivenessVerdict::Live as i32), Some("live"));
         assert_eq!(liveness_name(LivenessVerdict::Spoof as i32), Some("spoof"));
         assert_eq!(
             liveness_name(LivenessVerdict::Uncertain as i32),
             Some("uncertain")
         );
+        assert_eq!(liveness_name(LivenessVerdict::Unspecified as i32), None);
         assert_eq!(liveness_name(99), None);
     }
 }

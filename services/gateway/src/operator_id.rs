@@ -40,19 +40,30 @@ mod tests {
     fn an_operator_id_has_a_strict_charset_and_length() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        for good in ["alice", "a.b-c_d@example", &"x".repeat(64)] {
-            assert!(OperatorId::parse(good).is_some(), "{good}");
+        let max_len = "x".repeat(OperatorId::MAX_LENGTH);
+
+        for good in ["a", "0", "alice", "A_Z.0-9@bank.example", max_len.as_str()] {
+            let parsed = OperatorId::parse(good).expect("valid operator id");
+
+            assert_eq!(parsed.as_str(), good);
+            assert_eq!(parsed.to_string(), good);
         }
+
+        let too_long = "x".repeat(OperatorId::MAX_LENGTH + 1);
 
         for bad in [
             "",
             "has space",
             "a=b",
             "a\nb",
+            "a\rb",
+            "a\tb",
+            "a\0b",
+            "a;b",
             "über",
             "a/b",
             "a,b",
-            &"x".repeat(65),
+            too_long.as_str(),
         ] {
             assert!(OperatorId::parse(bad).is_none(), "{bad:?}");
         }

@@ -153,3 +153,150 @@ impl QdrantSecurity {
         self.api_key.as_ref().map(|key| key.expose().to_owned())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir()
+                .join("facepay-store-security")
+                .join(Uuid::new_v4().to_string());
+
+            std::fs::create_dir_all(&path).unwrap();
+
+            Self(path)
+        }
+
+        fn write(
+            &self,
+            name: &str,
+            content: &str,
+        ) -> PathBuf {
+            let file = self.0.join(name);
+
+            std::fs::write(&file, content).unwrap();
+
+            file
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn postgres_require_tls_rejects_unverified_modes_and_accepts_verified_ones() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let required = PostgresSecurity::new().require_tls(true);
+
+        assert!(required.tls_enforced());
+
+        for url in [
+            "postgres://u:super-secret@db/facepay",
+            "postgres://u:super-secret@db/facepay?sslmode=disable",
+            "postgres://u:super-secret@db/facepay?sslmode=allow",
+            "postgres://u:super-secret@db/facepay?sslmode=prefer",
+            "postgres://u:super-secret@db/facepay?sslmode=require",
+        ] {
+            let options = PgConnectOptions::from_str(url).unwrap();
+            let error = required.apply(options).unwrap_err();
+
+            assert!(matches!(error, StoreError::Configuration(_)), "{url}");
+            assert!(!error.to_string().contains("super-secret"));
+        }
+
+        for url in [
+            "postgres://u:pw@db/facepay?sslmode=verify-ca",
+            "postgres://u:pw@db/facepay?sslmode=verify-full",
+        ] {
+            let options = PgConnectOptions::from_str(url).unwrap();
+
+            assert!(required.apply(options).is_ok(), "{url}");
+        }
+
+        let relaxed = PostgresSecurity::new();
+
+        assert!(!relaxed.tls_enforced());
+        assert!(
+            relaxed
+                .apply(
+                    PgConnectOptions::from_str("postgres://u:pw@db/facepay?sslmode=disable")
+                        .unwrap()
+                )
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn postgres_tls_block_validates_files_and_forces_verify_full() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let missing = PostgresSecurity::new().tls(Some(TlsClientConfig {
+            ca_file: PathBuf::from("nonexistent-ca.pem"),
+            client_cert_file: None,
+            client_key_file: None,
+        }));
+
+        assert!(
+            missing
+                .apply(PgConnectOptions::from_str("postgres://u:pw@db/facepay").unwrap())
+                .is_err()
+        );
+
+        let dir = TempDir::new();
+        let ca = dir.write(
+            "ca.pem",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        );
+        let security = PostgresSecurity::new().tls(Some(TlsClientConfig {
+            ca_file: ca,
+            client_cert_file: None,
+            client_key_file: None,
+        }));
+        let applied = security
+            .apply(
+                PgConnectOptions::from_str("postgres://u:pw@db/facepay?sslmode=disable").unwrap(),
+            )
+            .unwrap();
+
+        assert!(security.tls_enforced());
+        assert!(matches!(applied.get_ssl_mode(), PgSslMode::VerifyFull));
+    }
+
+    #[test]
+    fn qdrant_security_requires_https_for_tls_or_api_key_and_redacts_debug() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let tls_only = QdrantSecurity::new().require_tls(true);
+
+        assert!(tls_only.check("http://qdrant:6334").is_err());
+        assert!(tls_only.check("https://qdrant:6334").is_ok());
+
+        let with_key = QdrantSecurity::new().api_key(Some(Secret::new("qdrant-secret-token")));
+
+        assert!(with_key.check("http://qdrant:6334").is_err());
+        assert!(with_key.check("https://qdrant:6334").is_ok());
+        assert_eq!(
+            with_key.api_key_value().as_deref(),
+            Some("qdrant-secret-token")
+        );
+
+        let debug = format!("{with_key:?}");
+
+        assert!(!debug.contains("qdrant-secret-token"), "{debug}");
+
+        let plain = QdrantSecurity::new();
+
+        assert!(plain.check("http://qdrant:6334").is_ok());
+    }
+}

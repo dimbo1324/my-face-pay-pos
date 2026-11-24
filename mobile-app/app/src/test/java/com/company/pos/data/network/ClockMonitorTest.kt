@@ -7,6 +7,7 @@ import io.mockk.mockk
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -64,11 +65,17 @@ class ClockMonitorTest {
     @Test
     fun `the limit is thirty seconds either way`() =
         runTest {
-            val just = GatewayClockMonitor(gatewayAt("2026-11-16T12:00:30Z"), SteppingClock(start, Duration.ZERO))
-            val over = GatewayClockMonitor(gatewayAt("2026-11-16T12:00:31Z"), SteppingClock(start, Duration.ZERO))
+            val plusExact = GatewayClockMonitor(gatewayAt("2026-11-16T12:00:30Z"), SteppingClock(start, Duration.ZERO))
+            val plusOver =
+                GatewayClockMonitor(gatewayAt("2026-11-16T12:00:30.001Z"), SteppingClock(start, Duration.ZERO))
+            val minusExact = GatewayClockMonitor(gatewayAt("2026-11-16T11:59:30Z"), SteppingClock(start, Duration.ZERO))
+            val minusOver =
+                GatewayClockMonitor(gatewayAt("2026-11-16T11:59:29.999Z"), SteppingClock(start, Duration.ZERO))
 
-            assertTrue(just.refresh() is ClockStatus.InSync)
-            assertTrue(over.refresh() is ClockStatus.Skewed)
+            assertEquals(ClockStatus.InSync(30), plusExact.refresh())
+            assertTrue(plusOver.refresh() is ClockStatus.Skewed)
+            assertEquals(ClockStatus.InSync(-30), minusExact.refresh())
+            assertTrue(minusOver.refresh() is ClockStatus.Skewed)
         }
 
     @Test
@@ -126,5 +133,28 @@ class ClockMonitorTest {
             monitor.refresh()
 
             assertTrue(monitor.status.value is ClockStatus.InSync)
+        }
+
+    @Test
+    fun `a runtime exception leaves the clock unknown while cancellation is rethrown`() =
+        runTest {
+            val broken = mockk<TerminalApi>()
+
+            coEvery { broken.health() } throws IllegalStateException("corrupt")
+
+            assertEquals(
+                ClockStatus.Unknown,
+                GatewayClockMonitor(broken, SteppingClock(start, Duration.ZERO)).refresh(),
+            )
+        }
+
+    @Test(expected = CancellationException::class)
+    fun `cancellation during clock check is never swallowed`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+
+            coEvery { api.health() } throws CancellationException("stop")
+
+            GatewayClockMonitor(api, SteppingClock(start, Duration.ZERO)).refresh()
         }
 }

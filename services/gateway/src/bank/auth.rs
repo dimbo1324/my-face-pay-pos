@@ -145,3 +145,149 @@ impl FailureThrottle {
         self.refused_while_locked.fetch_add(1, Ordering::Relaxed) + 1
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+    use std::net::Ipv4Addr;
+    use std::net::Ipv6Addr;
+
+    const BASE64URL_43: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM-_01";
+    const HEX_64: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn api_key_auth_enforces_length_alphabet_and_distinct_character_requirements() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(BASE64URL_43.len(), MIN_BASE64URL_CHARS);
+        assert_eq!(HEX_64.len(), MIN_HEX_CHARS);
+        assert!(ApiKeyAuth::new(&Secret::new(BASE64URL_43)).is_ok());
+        assert!(ApiKeyAuth::new(&Secret::new(HEX_64)).is_ok());
+
+        let too_short = &BASE64URL_43[..MIN_BASE64URL_CHARS - 1];
+        let low_entropy = "0123456789a".repeat(6);
+        let with_plus = format!("{BASE64URL_43}+");
+        let with_slash = format!("{BASE64URL_43}/");
+        let with_padding = format!("{BASE64URL_43}=");
+        let with_space = format!("{BASE64URL_43} ");
+
+        for weak in [
+            "",
+            too_short,
+            &low_entropy,
+            &with_plus,
+            &with_slash,
+            &with_padding,
+            &with_space,
+        ] {
+            assert_eq!(
+                ApiKeyAuth::new(&Secret::new(weak)).unwrap_err(),
+                ApiKeyError::TooWeak,
+                "{weak:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn api_key_auth_accepts_only_an_exact_match() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let auth = ApiKeyAuth::new(&Secret::new(BASE64URL_43)).unwrap();
+        let prefix = &BASE64URL_43[..BASE64URL_43.len() - 1];
+        let extended = format!("{BASE64URL_43}x");
+        let flipped_start = format!("A{}", &BASE64URL_43[1..]);
+        let flipped_end = format!("{prefix}2");
+        let short = "wrong";
+
+        assert!(auth.accepts(BASE64URL_43));
+
+        for candidate in [
+            "",
+            short,
+            prefix,
+            &extended,
+            &flipped_start,
+            &flipped_end,
+            HEX_64,
+        ] {
+            assert!(!auth.accepts(candidate), "{candidate:?}");
+        }
+    }
+
+    #[test]
+    fn api_key_auth_debug_output_redacts_the_secret() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let auth = ApiKeyAuth::new(&Secret::new(BASE64URL_43)).unwrap();
+
+        assert_eq!(format!("{auth:?}"), "ApiKeyAuth(<redacted>)");
+    }
+
+    #[test]
+    fn failure_throttle_locks_out_after_budget_and_resets_at_window_boundary() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let window = Duration::from_secs(60);
+        let throttle = FailureThrottle::new(3, window);
+        let peer = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let start = Instant::now();
+
+        assert_eq!(throttle.locked_for(peer, start), None);
+        assert_eq!(throttle.record_failure(peer, start), Failure::Counted);
+        assert_eq!(throttle.locked_for(peer, start), None);
+        assert_eq!(throttle.record_failure(peer, start), Failure::Counted);
+        assert_eq!(throttle.locked_for(peer, start), None);
+        assert_eq!(
+            throttle.record_failure(peer, start),
+            Failure::LockoutStarted
+        );
+        assert_eq!(
+            throttle.locked_for(peer, start + Duration::from_secs(10)),
+            Some(50)
+        );
+        assert_eq!(
+            throttle.locked_for(
+                peer,
+                (start + window)
+                    .checked_sub(Duration::from_millis(1))
+                    .unwrap(),
+            ),
+            Some(1)
+        );
+        assert_eq!(throttle.note_refused(), 1);
+        assert_eq!(throttle.note_refused(), 2);
+        assert_eq!(throttle.locked_for(peer, start + window), None);
+        assert_eq!(
+            throttle.record_failure(peer, start + window),
+            Failure::Counted
+        );
+    }
+
+    #[test]
+    fn failure_throttle_isolates_peers_by_ip_address() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let throttle = FailureThrottle::new(1, Duration::from_secs(60));
+        let first = Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)));
+        let second = Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)));
+        let ipv6 = Some(IpAddr::V6(Ipv6Addr::LOCALHOST));
+        let start = Instant::now();
+
+        assert_eq!(
+            throttle.record_failure(first, start),
+            Failure::LockoutStarted
+        );
+        assert_eq!(throttle.locked_for(first, start), Some(60));
+        assert_eq!(throttle.locked_for(second, start), None);
+        assert_eq!(throttle.locked_for(ipv6, start), None);
+        assert_eq!(throttle.locked_for(None, start), None);
+
+        assert_eq!(
+            throttle.record_failure(None, start),
+            Failure::LockoutStarted
+        );
+        assert_eq!(throttle.locked_for(None, start), Some(60));
+        assert_eq!(throttle.locked_for(second, start), None);
+    }
+}

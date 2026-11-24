@@ -50,12 +50,14 @@ class ExchangeHintLineTest {
         minor: Long,
         rates: ExchangeRateTable?,
         language: AppLanguage = AppLanguage.ENGLISH,
+        currency: Currency = Currency.UYU,
+        at: Instant = now,
     ) {
         compose.setContent {
             TerminalTestHost(language, RecordingFeedbackPlayer()) {
                 val state =
                     TerminalUiState(
-                        settings = TerminalSettings(language = language, currency = Currency.UYU),
+                        settings = TerminalSettings(language = language, currency = currency),
                         input = AmountInput(minor),
                     )
 
@@ -65,7 +67,7 @@ class ExchangeHintLineTest {
                     onCurrencySelected = {},
                     onSettingsRequested = {},
                     onCharge = {},
-                    belowAmount = { ExchangeHintLine(rates, state.amount, language, now = { now }) },
+                    belowAmount = { ExchangeHintLine(rates, state.amount, language, now = { at }) },
                 )
             }
         }
@@ -102,6 +104,24 @@ class ExchangeHintLineTest {
     @Test
     fun `a zero amount shows no line`() {
         showAmountScreen(0, table)
+        compose.onNodeWithTag("exchange-hint").assertDoesNotExist()
+    }
+
+    @Test
+    fun `an expired table never renders stale rates`() {
+        showAmountScreen(100_000, table, at = table.validUntil.plusNanos(1))
+        compose.onNodeWithTag("exchange-hint").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the exact validUntil instant still renders the hint`() {
+        showAmountScreen(100_000, table, at = table.validUntil)
+        compose.onNodeWithTag("exchange-hint").assertExists()
+    }
+
+    @Test
+    fun `a currency without a rate in the table renders no line`() {
+        showAmountScreen(100_000, table, currency = Currency.RUB)
         compose.onNodeWithTag("exchange-hint").assertDoesNotExist()
     }
 

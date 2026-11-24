@@ -332,4 +332,158 @@ mod tests {
 
         assert!(!enrollment(b"photo").matches_digest(&key(1), &stored.request_digest));
     }
+
+    fn request_json(
+        customer_ref: &str,
+        granted: bool,
+        granted_at: &str,
+        format: &str,
+        data_base64: &str,
+    ) -> EnrollmentRequestJson {
+        serde_json::from_value(serde_json::json!({
+            "customerRef": customer_ref,
+            "consent": {
+                "granted": granted,
+                "version": "v1",
+                "grantedAt": granted_at,
+            },
+            "photo": {
+                "format": format,
+                "dataBase64": data_base64,
+            },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn customer_ref_enforces_token_charset_and_length_bounds() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let max_len = "a".repeat(MAX_CUSTOMER_REF);
+        let too_long = "a".repeat(MAX_CUSTOMER_REF + 1);
+
+        for good in ["a", "cust_01:branch-2.ref", max_len.as_str()] {
+            assert!(valid_customer_ref(good), "{good}");
+        }
+
+        for bad in [
+            "",
+            too_long.as_str(),
+            "has space",
+            "bad\nline",
+            "bad\rline",
+            "bad\0null",
+            "bad\x07bell",
+            "a/b",
+            "a=b",
+            "a@b",
+            "café",
+        ] {
+            assert!(!valid_customer_ref(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn enrollment_validation_enforces_consent_skew_format_and_unknown_fields() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        // 2027-01-15T08:00:00Z
+        let now = 1_800_000_000;
+        let at_limit = "2027-01-15T08:05:00Z";
+        let past_limit = "2027-01-15T08:05:01Z";
+        let photo = STANDARD.encode([1_u8, 2, 3, 4]);
+
+        assert!(
+            request_json("cust-1", true, at_limit, "jpeg", &photo)
+                .validate(64, now)
+                .is_ok()
+        );
+        assert!(
+            request_json("cust-1", true, at_limit, "png", &photo)
+                .validate(64, now)
+                .is_ok()
+        );
+        assert_eq!(
+            request_json("cust-1", false, at_limit, "png", &photo)
+                .validate(64, now)
+                .unwrap_err(),
+            BankErrorKind::ConsentRequired
+        );
+        assert_eq!(
+            request_json("cust-1", true, past_limit, "png", &photo)
+                .validate(64, now)
+                .unwrap_err(),
+            BankErrorKind::InvalidRequest
+        );
+        assert_eq!(
+            request_json("cust-1", true, "not-a-date", "png", &photo)
+                .validate(64, now)
+                .unwrap_err(),
+            BankErrorKind::InvalidRequest
+        );
+        assert_eq!(
+            request_json("bad ref", true, at_limit, "png", &photo)
+                .validate(64, now)
+                .unwrap_err(),
+            BankErrorKind::InvalidRequest
+        );
+
+        for bad_format in ["webp", "JPEG", "PNG", ""] {
+            assert_eq!(
+                request_json("cust-1", true, at_limit, bad_format, &photo)
+                    .validate(64, now)
+                    .unwrap_err(),
+                BankErrorKind::InvalidRequest
+            );
+        }
+
+        for bad_photo in ["", "not base64!"] {
+            assert_eq!(
+                request_json("cust-1", true, at_limit, "png", bad_photo)
+                    .validate(64, now)
+                    .unwrap_err(),
+                BankErrorKind::InvalidRequest
+            );
+        }
+
+        let extra_field = serde_json::json!({
+            "customerRef": "cust-1",
+            "consent": { "granted": true, "version": "v1", "grantedAt": at_limit },
+            "photo": { "format": "png", "dataBase64": photo },
+            "extra": true,
+        });
+
+        assert!(serde_json::from_value::<EnrollmentRequestJson>(extra_field).is_err());
+    }
+
+    #[test]
+    fn enrollment_validation_enforces_exact_photo_byte_limit() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let now = 1_800_000_000;
+        let granted_at = "2027-01-15T08:00:00Z";
+        let max_bytes = 10;
+        let exact = STANDARD.encode(vec![0xab_u8; max_bytes]);
+        let one_over = STANDARD.encode(vec![0xab_u8; max_bytes + 1]);
+        let huge = STANDARD.encode(vec![0xab_u8; max_bytes + 100]);
+
+        let valid = request_json("cust-1", true, granted_at, "jpeg", &exact)
+            .validate(max_bytes, now)
+            .unwrap();
+
+        assert_eq!(valid.photo.len(), max_bytes);
+        assert!(!format!("{valid:?}").contains("171"));
+        assert_eq!(
+            request_json("cust-1", true, granted_at, "jpeg", &one_over)
+                .validate(max_bytes, now)
+                .unwrap_err(),
+            BankErrorKind::PayloadTooLarge
+        );
+        assert_eq!(
+            request_json("cust-1", true, granted_at, "jpeg", &huge)
+                .validate(max_bytes, now)
+                .unwrap_err(),
+            BankErrorKind::PayloadTooLarge
+        );
+    }
 }

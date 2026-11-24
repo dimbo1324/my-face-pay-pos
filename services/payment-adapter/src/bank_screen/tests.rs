@@ -256,16 +256,27 @@ fn only_loopback_names_are_accepted_as_the_host() {
     for host in [
         "",
         "screen.example",
+        "evil.com",
+        "evil.com:8085",
         "attacker.example:8085",
         "127.0.0.1.attacker.example",
         "localhost.attacker.example",
+        "localhost.:8085",
+        "localhost:8085:8085",
         "localhostx",
+        "127.0.0.1 ",
+        " 127.0.0.1",
         "127.0.0.2:8085",
+        "192.168.1.1",
+        "192.168.1.1:8085",
         "10.0.0.5:8085",
         "localhost:",
         "localhost:80a",
         "::1",
+        "[::1]:",
+        "[::1]:abc",
         "[::2]:8085",
+        "[::ffff:127.0.0.1]:8085",
         "0.0.0.0:8085",
     ] {
         assert!(!BankScreen::is_loopback_host(host), "{host}");
@@ -317,4 +328,215 @@ async fn request(
         .unwrap();
 
     response
+}
+
+async fn raw_request(
+    address: SocketAddr,
+    raw: &str,
+) -> String {
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+
+    tokio::io::AsyncWriteExt::write_all(&mut stream, raw.as_bytes())
+        .await
+        .unwrap();
+
+    let mut response = String::new();
+
+    tokio::io::AsyncReadExt::read_to_string(&mut stream, &mut response)
+        .await
+        .unwrap();
+
+    response
+}
+
+fn assert_security_headers(response: &str) {
+    for expected in [
+        "cache-control: no-store",
+        "content-security-policy: default-src 'none'",
+        "x-content-type-options: nosniff",
+        "referrer-policy: no-referrer",
+        "x-frame-options: DENY",
+    ] {
+        assert!(
+            response.contains(expected),
+            "missing header `{expected}` in {response}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn non_loopback_lan_and_missing_host_headers_are_refused_with_421() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let bank = bank();
+
+    bank.sale(&sale(10, 1_500, Currency::Uyu)).await;
+
+    let screen = BankScreen::bind("127.0.0.1:0".parse().unwrap(), bank).unwrap();
+    let address = screen.local_address().unwrap();
+    let (trigger, shutdown) = ShutdownSignal::manual();
+    let task = tokio::spawn(screen.serve(shutdown));
+
+    for ok_host in ["localhost:8085", "127.0.0.1:8085", "[::1]:8085"] {
+        let response = request(address, ok_host, "GET", "/api/ledger").await;
+
+        assert!(
+            response.starts_with("HTTP/1.1 200"),
+            "{ok_host}: {response}"
+        );
+    }
+
+    for bad_host in [
+        "evil.com",
+        "evil.com:8085",
+        "192.168.1.1",
+        "192.168.1.1:8085",
+    ] {
+        let response = request(address, bad_host, "GET", "/api/ledger").await;
+
+        assert!(
+            response.starts_with("HTTP/1.1 421"),
+            "{bad_host}: {response}"
+        );
+        assert!(!response.contains("operations"), "{bad_host}: {response}");
+    }
+
+    let missing_host_api = raw_request(
+        address,
+        "GET /api/ledger HTTP/1.0\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let missing_host_page =
+        raw_request(address, "GET / HTTP/1.0\r\nConnection: close\r\n\r\n").await;
+
+    assert!(
+        missing_host_api.starts_with("HTTP/1.0 421")
+            || missing_host_api.starts_with("HTTP/1.1 421"),
+        "{missing_host_api}"
+    );
+    assert!(
+        !missing_host_api.contains("operations"),
+        "{missing_host_api}"
+    );
+    assert!(
+        missing_host_page.starts_with("HTTP/1.0 421")
+            || missing_host_page.starts_with("HTTP/1.1 421"),
+        "{missing_host_page}"
+    );
+    assert!(!missing_host_page.contains("<html"), "{missing_host_page}");
+
+    trigger.fire();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn security_headers_privacy_and_method_guards_hold_over_http() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let bank = bank();
+    let payment = Uuid::from_u128(0xdead_beef_1234_5678_90ab_cdef_1234_5678);
+    let tenant = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
+    let terminal = Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000);
+
+    bank.sale(&SaleOrder {
+        payment_id: payment,
+        tenant_id: tenant,
+        terminal_id: terminal,
+        merchant_reference: Some("SECRET-ORDER-999".to_owned()),
+        ..sale(0, 2_500, Currency::Uyu)
+    })
+    .await;
+
+    let screen = BankScreen::bind("127.0.0.1:0".parse().unwrap(), bank).unwrap();
+    let address = screen.local_address().unwrap();
+    let (trigger, shutdown) = ShutdownSignal::manual();
+    let task = tokio::spawn(screen.serve(shutdown));
+
+    let page = request(address, "127.0.0.1:8085", "GET", "/").await;
+    let ledger = request(address, "localhost:8085", "GET", "/api/ledger").await;
+
+    assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+    assert!(ledger.starts_with("HTTP/1.1 200"), "{ledger}");
+    assert_security_headers(&page);
+    assert_security_headers(&ledger);
+
+    for secret in [
+        PAYER.to_string(),
+        PAYER.simple().to_string(),
+        payment.to_string(),
+        payment.simple().to_string(),
+        tenant.to_string(),
+        terminal.to_string(),
+        "SECRET-ORDER-999".to_owned(),
+    ] {
+        assert!(!ledger.contains(&secret), "leaked `{secret}` in {ledger}");
+    }
+
+    for method in ["PUT", "DELETE", "PATCH"] {
+        let refused = request(address, "127.0.0.1:8085", method, "/api/ledger").await;
+
+        assert!(refused.starts_with("HTTP/1.1 405"), "{method}: {refused}");
+    }
+
+    trigger.fire();
+    task.await.unwrap();
+}
+
+#[derive(Debug)]
+struct BrokenLedger;
+
+impl LedgerView for BrokenLedger {
+    fn snapshot(
+        &self,
+        _operations: usize,
+        _accounts: usize,
+    ) -> Option<LedgerSnapshot> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn an_unusable_ledger_answers_503_on_api_and_still_serves_the_page() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let screen = BankScreen::bind("127.0.0.1:0".parse().unwrap(), Arc::new(BrokenLedger)).unwrap();
+    let address = screen.local_address().unwrap();
+    let (trigger, shutdown) = ShutdownSignal::manual();
+    let task = tokio::spawn(screen.serve(shutdown));
+
+    let ledger = request(address, "127.0.0.1:8085", "GET", "/api/ledger").await;
+    let page = request(address, "127.0.0.1:8085", "GET", "/").await;
+
+    assert!(ledger.starts_with("HTTP/1.1 503"), "{ledger}");
+    assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+
+    trigger.fire();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn accounts_in_ledger_view_are_capped_at_ten_most_recently_active() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let bank = bank();
+
+    for index in 1_u128..=15 {
+        let mut order = sale(index, 100, Currency::Uyu);
+
+        order.user_id = Uuid::from_u128(index << 96);
+        bank.sale(&order).await;
+    }
+
+    let view = view(&bank);
+    let accounts = view["accounts"].as_array().unwrap();
+
+    assert_eq!(accounts.len(), ACCOUNTS);
+    assert_eq!(
+        accounts[0]["payer"],
+        ScreenView::prefix(Uuid::from_u128(15_u128 << 96))
+    );
+    assert_eq!(
+        accounts[9]["payer"],
+        ScreenView::prefix(Uuid::from_u128(6_u128 << 96))
+    );
 }

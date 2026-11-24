@@ -89,6 +89,54 @@ class YuNetDecoderTest {
     }
 
     @Test
+    fun `exact score threshold keeps a cell and just below drops it`() {
+        val heads = emptyHeads()
+        val box = floatArrayOf(0.5f, 0.5f, 0f, 0f)
+
+        heads.place(32, cell = 1 * 20 + 1, score = 0.6f, box = box)
+        heads.place(32, cell = 10 * 20 + 10, score = 0.599f, box = box)
+
+        val faces = decoder.decode(heads)
+
+        assertEquals(1, faces.size)
+        assertEquals(0.6f, faces.single().score, 1e-5f)
+    }
+
+    @Test
+    fun `overlapping boxes at the exact NMS threshold are both kept, while above is suppressed`() {
+        // Stride 32 box [64, 64, 96, 96] (area 1024) contains stride 16 box [72, 72, 88, 88] (area 256): IoU = 0.25.
+        val heads = emptyHeads()
+
+        heads.place(32, cell = 2 * 20 + 2, score = 0.9f, box = floatArrayOf(0.5f, 0.5f, 0f, 0f))
+        heads.place(16, cell = 4 * 40 + 4, score = 0.8f, box = floatArrayOf(1.0f, 1.0f, 0f, 0f))
+
+        val exactBoundary = YuNetDecoder(scoreThreshold = 0.6f, nmsThreshold = 0.25f).decode(heads)
+        val strictlyAbove = YuNetDecoder(scoreThreshold = 0.6f, nmsThreshold = 0.249f).decode(heads)
+
+        assertEquals(2, exactBoundary.size)
+        assertEquals(0.9f, exactBoundary[0].score, 1e-5f)
+        assertEquals(0.8f, exactBoundary[1].score, 1e-5f)
+        assertEquals(1, strictlyAbove.size)
+        assertEquals(0.9f, strictlyAbove.single().score, 1e-5f)
+    }
+
+    @Test
+    fun `out-of-range scores are clamped and detections are sorted highest score first across strides`() {
+        val heads = emptyHeads()
+        val box = floatArrayOf(0.5f, 0.5f, 0f, 0f)
+
+        heads.place(8, cell = 1 * 80 + 1, score = 0.7f, box = box)
+        heads.place(16, cell = 20 * 40 + 20, score = 2.5f, box = box)
+        heads.place(32, cell = 18 * 20 + 18, score = -0.9f, box = box)
+
+        val faces = decoder.decode(heads)
+
+        assertEquals(2, faces.size)
+        assertEquals(1.0f, faces[0].score, 1e-5f)
+        assertEquals(0.7f, faces[1].score, 1e-5f)
+    }
+
+    @Test
     fun `a missing head is an error, not an empty result`() {
         val heads = emptyHeads().also { it.remove("kps_16") }
 
@@ -110,5 +158,17 @@ class YuNetDecoderTest {
         assertEquals(640, letterbox.scaledWidth)
         assertEquals(360, letterbox.scaledHeight)
         assertEquals(640f, letterbox.toSource(320f), 1e-4f)
+    }
+
+    @Test
+    fun `the letterbox scales a portrait frame by its height and keeps minimum dimensions`() {
+        val portrait = Letterbox(sourceWidth = 720, sourceHeight = 1280)
+        val thin = Letterbox(sourceWidth = 1, sourceHeight = 10_000)
+
+        assertEquals(0.5f, portrait.scale, 1e-6f)
+        assertEquals(360, portrait.scaledWidth)
+        assertEquals(640, portrait.scaledHeight)
+        assertEquals(1, thin.scaledWidth)
+        assertEquals(640, thin.scaledHeight)
     }
 }

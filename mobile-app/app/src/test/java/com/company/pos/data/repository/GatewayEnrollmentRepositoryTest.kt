@@ -3,6 +3,8 @@ package com.company.pos.data.repository
 import com.company.pos.data.api.EnrollmentRequestDto
 import com.company.pos.data.api.EnrollmentResponseDto
 import com.company.pos.data.api.TerminalApi
+import com.company.pos.data.network.ApiClient
+import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.NonceGenerator
 import com.company.pos.data.network.WallClock
 import com.company.pos.domain.EnrollmentConsent
@@ -10,15 +12,19 @@ import com.company.pos.domain.EnrollmentOutcome
 import com.company.pos.domain.EnrollmentRefusal
 import com.company.pos.testing.testCapture
 import com.google.gson.Gson
+import com.google.gson.JsonSyntaxException
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,9 +147,13 @@ class GatewayEnrollmentRepositoryTest {
             val unclear =
                 listOf(
                     null,
+                    accepted.copy(requestId = null),
+                    accepted.copy(requestId = ""),
                     accepted.copy(requestId = "another request"),
                     accepted.copy(accepted = null),
                     accepted.copy(userId = null),
+                    accepted.copy(userId = ""),
+                    accepted.copy(userId = "   "),
                     accepted.copy(userId = "not a uuid"),
                 )
 
@@ -155,6 +165,68 @@ class GatewayEnrollmentRepositoryTest {
             coEvery { api.enroll(any(), any(), any(), any(), any()) } throws IOException("reset")
 
             assertEquals(EnrollmentOutcome.Unconfirmed, repository.enroll(testCapture(), consent, attempt))
+
+            coEvery { api.enroll(any(), any(), any(), any(), any()) } throws SocketTimeoutException("timeout")
+
+            assertEquals(EnrollmentOutcome.Unconfirmed, repository.enroll(testCapture(), consent, attempt))
+
+            coEvery { api.enroll(any(), any(), any(), any(), any()) } throws JsonSyntaxException("bad json")
+
+            assertEquals(EnrollmentOutcome.Unconfirmed, repository.enroll(testCapture(), consent, attempt))
+        }
+
+    @Test
+    fun `malformed JSON or empty HTTP 200 body over the wire stays unconfirmed`() =
+        runTest {
+            val server = MockWebServer()
+
+            server.start()
+            try {
+                val wireApi =
+                    ApiClient(
+                        ApiConfig(
+                            baseUrl = server.url("/").toString(),
+                            userAgent = "FacePay-POS/test",
+                            connectTimeoutMs = 1_000,
+                            callTimeoutMs = 2_000,
+                            certificatePins = emptyList(),
+                            requireClientCertificate = false,
+                        ),
+                    ).terminalApi
+                val wireRepo =
+                    GatewayEnrollmentRepository(
+                        api = wireApi,
+                        clock =
+                            object : WallClock {
+                                override fun now(): Instant = Instant.parse("2026-11-16T12:00:01Z")
+                            },
+                        nonces =
+                            object : NonceGenerator {
+                                override fun next(): String = "nonce-wire"
+                            },
+                        dispatcher = StandardTestDispatcher(testScheduler),
+                    )
+
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("{corrupt")
+                        .build(),
+                )
+                assertEquals(EnrollmentOutcome.Unconfirmed, wireRepo.enroll(testCapture(), consent, attempt))
+
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("")
+                        .build(),
+                )
+                assertEquals(EnrollmentOutcome.Unconfirmed, wireRepo.enroll(testCapture(), consent, attempt))
+            } finally {
+                server.close()
+            }
         }
 
     @Test(expected = CancellationException::class)

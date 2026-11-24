@@ -110,4 +110,48 @@ class ExchangeRateFeedTest {
 
             assertNull(feed.table.value)
         }
+
+    @Test
+    fun `a table expiring right now waits at least one second before dropping without spinning`() =
+        runTest {
+            val source = ScriptedSource(listOf(table(Duration.ZERO), null))
+            val feed = ExchangeRateFeed(source, clock(), refresh = 15.minutes, retry = 1.minutes)
+
+            backgroundScope.launch { feed.run() }
+            runCurrent()
+
+            assertNotNull(feed.table.value)
+            assertEquals(1, source.asked)
+
+            advanceTimeBy(999)
+            runCurrent()
+            assertEquals(1, source.asked)
+
+            advanceTimeBy(1)
+            runCurrent()
+
+            assertEquals(2, source.asked)
+            assertNull(feed.table.value)
+        }
+
+    @Test
+    fun `an expired fetch does not replace a still-valid table until the held table expires`() =
+        runTest {
+            val fresh = table(Duration.ofMinutes(20))
+            val stale = table(Duration.ofSeconds(-5))
+            val source = ScriptedSource(listOf(fresh, stale))
+            val feed = ExchangeRateFeed(source, clock(), refresh = 15.minutes, retry = 1.minutes)
+
+            backgroundScope.launch { feed.run() }
+            runCurrent()
+            assertEquals(fresh, feed.table.value)
+
+            advanceTimeBy(15.minutes.inWholeMilliseconds)
+            runCurrent()
+            assertEquals(fresh, feed.table.value)
+
+            advanceTimeBy(5.minutes.inWholeMilliseconds + 1_001)
+            runCurrent()
+            assertNull(feed.table.value)
+        }
 }

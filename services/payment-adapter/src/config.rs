@@ -312,3 +312,288 @@ impl BankConfig {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use facepay_platform::testing::TestLogging;
+
+    fn valid_bank() -> BankConfig {
+        BankConfig {
+            sale_subject: "bank.payments.sale".to_owned(),
+            void_subject: "bank.payments.void".to_owned(),
+            status_subject: "bank.payments.status".to_owned(),
+            sale_timeout_ms: 4_000,
+            void_timeout_ms: 4_000,
+            status_timeout_ms: 3_000,
+        }
+    }
+
+    #[test]
+    fn bank_config_accepts_plain_distinct_subjects_and_boundary_lengths() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(valid_bank().validate(), Ok(()));
+
+        let max_len = "a".repeat(255);
+        let boundary = BankConfig {
+            sale_subject: max_len,
+            void_subject: "facepay2.void".to_owned(),
+            status_subject: "s_1-2.status".to_owned(),
+            sale_timeout_ms: 1,
+            void_timeout_ms: 120_000,
+            status_timeout_ms: 1,
+        };
+
+        assert_eq!(boundary.validate(), Ok(()));
+    }
+
+    #[test]
+    fn bank_config_refuses_wildcards_malformed_and_oversized_subjects() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let too_long = "a".repeat(256);
+
+        for bad in [
+            "",
+            ".bank.sale",
+            "bank.sale.",
+            "bank..sale",
+            "bank.*",
+            "bank.>",
+            "bank.sale 1",
+            "bank/sale",
+            "bank.café",
+            too_long.as_str(),
+        ] {
+            let config = BankConfig {
+                sale_subject: bad.to_owned(),
+                ..valid_bank()
+            };
+
+            assert_eq!(
+                config.validate(),
+                Err(ConfigError::BadSubject(bad.to_owned())),
+                "subject={bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bank_config_refuses_facepay_subjects_in_every_slot() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for own in ["facepay", "facepay.payments.sale", "facepay.audit"] {
+            let in_sale = BankConfig {
+                sale_subject: own.to_owned(),
+                ..valid_bank()
+            };
+            let in_void = BankConfig {
+                void_subject: own.to_owned(),
+                ..valid_bank()
+            };
+            let in_status = BankConfig {
+                status_subject: own.to_owned(),
+                ..valid_bank()
+            };
+
+            for config in [in_sale, in_void, in_status] {
+                assert_eq!(
+                    config.validate(),
+                    Err(ConfigError::OwnSubject(own.to_owned())),
+                    "own={own:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bank_config_refuses_duplicate_subjects() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let duplicate_sale_void = BankConfig {
+            void_subject: valid_bank().sale_subject,
+            ..valid_bank()
+        };
+        let duplicate_sale_status = BankConfig {
+            status_subject: valid_bank().sale_subject,
+            ..valid_bank()
+        };
+        let duplicate_void_status = BankConfig {
+            status_subject: valid_bank().void_subject,
+            ..valid_bank()
+        };
+
+        for config in [
+            duplicate_sale_void,
+            duplicate_sale_status,
+            duplicate_void_status,
+        ] {
+            assert_eq!(config.validate(), Err(ConfigError::SubjectsNotDistinct));
+        }
+    }
+
+    #[test]
+    fn bank_config_refuses_out_of_range_timeouts_for_every_operation() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for (field, config) in [
+            (
+                "sale_timeout_ms",
+                BankConfig {
+                    sale_timeout_ms: 0,
+                    ..valid_bank()
+                },
+            ),
+            (
+                "sale_timeout_ms",
+                BankConfig {
+                    sale_timeout_ms: 120_001,
+                    ..valid_bank()
+                },
+            ),
+            (
+                "void_timeout_ms",
+                BankConfig {
+                    void_timeout_ms: 0,
+                    ..valid_bank()
+                },
+            ),
+            (
+                "void_timeout_ms",
+                BankConfig {
+                    void_timeout_ms: 120_001,
+                    ..valid_bank()
+                },
+            ),
+            (
+                "status_timeout_ms",
+                BankConfig {
+                    status_timeout_ms: 0,
+                    ..valid_bank()
+                },
+            ),
+            (
+                "status_timeout_ms",
+                BankConfig {
+                    status_timeout_ms: 120_001,
+                    ..valid_bank()
+                },
+            ),
+        ] {
+            assert_eq!(config.validate(), Err(ConfigError::BadTimeout(field)));
+        }
+    }
+
+    #[test]
+    fn bank_longest_timeout_picks_the_maximum_across_all_three_operations() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let sale_max = BankConfig {
+            sale_timeout_ms: 9_000,
+            void_timeout_ms: 2_000,
+            status_timeout_ms: 3_000,
+            ..valid_bank()
+        };
+        let void_max = BankConfig {
+            sale_timeout_ms: 2_000,
+            void_timeout_ms: 8_500,
+            status_timeout_ms: 3_000,
+            ..valid_bank()
+        };
+        let status_max = BankConfig {
+            sale_timeout_ms: 2_000,
+            void_timeout_ms: 3_000,
+            status_timeout_ms: 7_250,
+            ..valid_bank()
+        };
+
+        assert_eq!(sale_max.longest_timeout(), Duration::from_millis(9_000));
+        assert_eq!(void_max.longest_timeout(), Duration::from_millis(8_500));
+        assert_eq!(status_max.longest_timeout(), Duration::from_millis(7_250));
+    }
+
+    type ReconcilerMutator = fn(&mut ReconcilerConfig);
+
+    #[test]
+    fn reconciler_config_enforces_exact_lower_and_upper_bounds_per_field() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let max_valid = ReconcilerConfig {
+            enabled: true,
+            interval_secs: ReconcilerConfig::MAX_SECS,
+            grace_secs: ReconcilerConfig::MAX_SECS - 1,
+            retry_after_secs: ReconcilerConfig::MAX_SECS,
+            batch_size: 1_000,
+            max_attempts: 10_000,
+            max_age_secs: ReconcilerConfig::MAX_SECS,
+            gateway_payment_timeout_ms: ReconcilerConfig::MAX_SECS * 1_000,
+        };
+
+        assert_eq!(max_valid.validate(), Ok(()));
+
+        let bad_cases: [(&str, ReconcilerMutator); 13] = [
+            ("interval_secs", |c| c.interval_secs = 0),
+            ("interval_secs", |c| {
+                c.interval_secs = ReconcilerConfig::MAX_SECS + 1;
+            }),
+            ("grace_secs", |c| c.grace_secs = 0),
+            ("grace_secs", |c| {
+                c.grace_secs = ReconcilerConfig::MAX_SECS + 1;
+            }),
+            ("retry_after_secs", |c| c.retry_after_secs = 0),
+            ("retry_after_secs", |c| {
+                c.retry_after_secs = ReconcilerConfig::MAX_SECS + 1;
+            }),
+            ("batch_size", |c| c.batch_size = 0),
+            ("batch_size", |c| c.batch_size = 1_001),
+            ("max_attempts", |c| c.max_attempts = 0),
+            ("max_attempts", |c| c.max_attempts = 10_001),
+            ("gateway_payment_timeout_ms", |c| {
+                c.gateway_payment_timeout_ms = 0;
+            }),
+            ("gateway_payment_timeout_ms", |c| {
+                c.gateway_payment_timeout_ms = ReconcilerConfig::MAX_SECS * 1_000 + 1;
+            }),
+            ("max_age_secs", |c| c.max_age_secs = c.grace_secs - 1),
+        ];
+
+        for (field, mutate) in bad_cases {
+            let mut config = ReconcilerConfig::default();
+
+            mutate(&mut config);
+
+            assert_eq!(
+                config.validate(),
+                Err(ConfigError::BadReconciler(field)),
+                "field={field}"
+            );
+        }
+    }
+
+    #[test]
+    fn simulator_config_accepts_zero_and_i64_max_and_refuses_negative_or_unknown() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let valid = SimulatorConfig {
+            opening_balances_minor: BTreeMap::from([
+                ("uyu".to_owned(), 0),
+                ("Usd".to_owned(), i64::MAX),
+            ]),
+            screen_bind_address: None,
+        };
+
+        assert_eq!(valid.validate(), Ok(()));
+        assert_eq!(valid.opening_balance_minor(Currency::Uyu), 0);
+        assert_eq!(valid.opening_balance_minor(Currency::Usd), i64::MAX);
+
+        for (code, balance) in [("UYU", -1), ("USD", i64::MIN), ("", 10), ("EUR", 100)] {
+            let bad = SimulatorConfig {
+                opening_balances_minor: BTreeMap::from([(code.to_owned(), balance)]),
+                screen_bind_address: None,
+            };
+
+            assert_eq!(bad.validate(), Err(ConfigError::BadSimulator));
+        }
+    }
+}

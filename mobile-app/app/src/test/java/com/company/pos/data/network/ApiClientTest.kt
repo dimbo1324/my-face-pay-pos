@@ -4,14 +4,19 @@ import com.company.pos.data.api.FaceCropDto
 import com.company.pos.data.api.IdentificationRequestDto
 import com.company.pos.data.api.LivenessDto
 import com.company.pos.data.api.QualityDto
+import com.company.pos.testing.RecordingTree
+import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 
 class ApiClientTest {
     private val server = MockWebServer()
@@ -88,4 +93,55 @@ class ApiClientTest {
             assertEquals(409, call().code())
             assertEquals(1, server.requestCount)
         }
+
+    @Test
+    fun `http client disables connection retries and honours configured timeouts`() {
+        val okHttp = client().httpClient()
+
+        assertFalse(okHttp.retryOnConnectionFailure)
+        assertEquals(1_000, okHttp.connectTimeoutMillis)
+        assertEquals(2_000, okHttp.readTimeoutMillis)
+        assertEquals(2_000, okHttp.writeTimeoutMillis)
+        assertEquals(2_000, okHttp.callTimeoutMillis)
+    }
+
+    @Test
+    fun `timing logs record method, path and status without leaking headers or biometric payloads`() =
+        runTest {
+            val tree = RecordingTree()
+
+            Timber.plant(tree)
+            try {
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("""{"requestId":"req-1","decision":"not_found"}""")
+                        .build(),
+                )
+
+                call()
+
+                val logged = tree.messages().joinToString("\n")
+
+                assertTrue(logged.contains("http POST /api/v1/identifications -> 200"))
+                assertFalse(logged.contains("nonce-1"))
+                assertFalse(logged.contains("AAAA"))
+                assertFalse(logged.contains("not_found"))
+            } finally {
+                Timber.uproot(tree)
+            }
+        }
+
+    @Test
+    fun `secure nonces are unpadded base64url strings of contract length and timestamps drop subseconds`() {
+        val generator = SecureNonceGenerator()
+        val first = generator.next()
+        val second = generator.next()
+
+        assertEquals(32, first.length)
+        assertTrue(first.matches(Regex("^[A-Za-z0-9_-]{22,64}$")))
+        assertNotEquals(first, second)
+        assertEquals("2026-11-06T10:00:00Z", Rfc3339.format(Instant.parse("2026-11-06T10:00:00.999999999Z")))
+    }
 }

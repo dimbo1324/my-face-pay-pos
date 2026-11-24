@@ -235,9 +235,32 @@ mod tests {
 
     #[test]
     fn the_default_file_lives_in_the_log_directory() {
+        crate::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         assert_eq!(
             LogLevel::default_file(Path::new("out/logs")),
             Path::new("out/logs").join("log-level")
         );
+    }
+
+    #[test]
+    fn unreadable_level_file_falls_back_to_all_and_long_invalid_text_is_truncated() {
+        crate::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (directory, _) = temporary(None);
+        let resolved = LogLevel::resolve(None, &directory);
+
+        assert_eq!(resolved.level, LogLevel::All);
+        assert!(resolved.problem.is_some());
+        std::fs::remove_dir_all(directory).unwrap();
+
+        let huge = "x".repeat(100);
+        let error = huge.parse::<LogLevel>().unwrap_err();
+
+        assert!(error.contains(&"x".repeat(40)), "{error}");
+        assert!(!error.contains(&"x".repeat(41)), "{error}");
+        assert_eq!(LogLevel::Off.name(), "off");
+        assert_eq!(LogLevel::Important.name(), "important");
+        assert_eq!(LogLevel::All.name(), "all");
     }
 }

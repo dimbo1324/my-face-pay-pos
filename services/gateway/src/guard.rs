@@ -217,9 +217,30 @@ impl<K: Eq + Hash> RateLimiter<K> {
 mod tests {
     use super::*;
     use facepay_messaging::InMemoryNonceStore;
+    use facepay_messaging::MessagingError;
+    use facepay_platform::testing::TestLogging;
+    use std::pin::Pin;
+
+    struct FailingNonceStore;
+
+    impl NonceStore for FailingNonceStore {
+        fn claim<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _key: &'life1 str,
+        ) -> Pin<Box<dyn Future<Output = Result<bool, MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Err(MessagingError::JetStream("nonce store offline".to_owned())) })
+        }
+    }
 
     #[tokio::test]
     async fn a_fresh_nonce_passes_once_and_a_replay_does_not() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 60);
         let terminal = Uuid::new_v4();
 
@@ -233,6 +254,8 @@ mod tests {
 
     #[tokio::test]
     async fn timestamps_outside_the_window_are_refused_in_both_directions() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 60);
         let terminal = Uuid::new_v4();
 
@@ -247,29 +270,161 @@ mod tests {
         assert_eq!(guard.check(terminal, "c", 1_000, 1_060).await, Ok(()));
     }
 
+    #[tokio::test]
+    async fn exact_sixty_second_skew_boundaries_are_honoured_without_consuming_rejected_nonces() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 60);
+        let terminal = Uuid::new_v4();
+        let now = 10_000;
+
+        assert_eq!(
+            guard.check(terminal, "past-out", now - 61, now).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+        assert_eq!(
+            guard.check(terminal, "future-out", now + 61, now).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+        // Timestamp failures happen before claiming, so those nonces remain usable at valid times.
+        assert_eq!(
+            guard.check(terminal, "past-out", now - 60, now).await,
+            Ok(())
+        );
+        assert_eq!(
+            guard.check(terminal, "future-out", now + 60, now).await,
+            Ok(())
+        );
+        assert_eq!(
+            guard.check(terminal, "future-out", now + 60, now).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+    }
+
+    #[tokio::test]
+    async fn nonces_are_scoped_independently_per_terminal() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 60);
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+
+        assert_eq!(
+            guard.check(first, "shared-nonce", 1_000, 1_000).await,
+            Ok(())
+        );
+        assert_eq!(
+            guard.check(second, "shared-nonce", 1_000, 1_000).await,
+            Ok(())
+        );
+        assert_eq!(
+            guard.check(first, "shared-nonce", 1_000, 1_005).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+        assert_eq!(
+            guard.check(second, "shared-nonce", 1_000, 1_005).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+    }
+
+    #[tokio::test]
+    async fn nonce_store_outage_fails_closed_as_temporarily_unavailable() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let guard = ReplayGuard::new(Arc::new(FailingNonceStore), 60);
+
+        assert_eq!(
+            guard.check(Uuid::new_v4(), "fresh", 1_000, 1_000).await,
+            Err(ApiErrorKind::TemporarilyUnavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn zero_window_accepts_only_an_exact_timestamp_match() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 0);
+        let terminal = Uuid::new_v4();
+
+        assert_eq!(
+            guard.check(terminal, "early", 999, 1_000).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+        assert_eq!(
+            guard.check(terminal, "late", 1_001, 1_000).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
+        assert_eq!(guard.check(terminal, "exact", 1_000, 1_000).await, Ok(()));
+    }
+
     #[test]
     fn the_limiter_blocks_after_the_limit_and_resets_with_the_window() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let limiter = RateLimiter::new(2, Duration::from_secs(10));
         let terminal = Uuid::new_v4();
         let start = Instant::now();
 
-        assert!(limiter.check(terminal, start).is_ok());
-        assert!(limiter.check(terminal, start).is_ok());
-
+        assert_eq!(limiter.check(terminal, start), Ok(()));
+        assert_eq!(limiter.check(terminal, start), Ok(()));
         assert_eq!(
             limiter.check(terminal, start + Duration::from_secs(1)),
             Err(9)
         );
-        assert!(limiter.check(Uuid::new_v4(), start).is_ok());
-        assert!(
-            limiter
-                .check(terminal, start + Duration::from_secs(11))
-                .is_ok()
+        assert_eq!(limiter.check(Uuid::new_v4(), start), Ok(()));
+        assert_eq!(
+            limiter.check(terminal, start + Duration::from_secs(11)),
+            Ok(())
         );
     }
 
     #[test]
+    fn the_limiter_resets_at_the_exact_window_boundary_and_isolates_terminals() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let window = Duration::from_secs(10);
+        let limiter = RateLimiter::new(1, window);
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let start = Instant::now();
+
+        assert_eq!(limiter.check(first, start), Ok(()));
+        assert_eq!(
+            limiter.check(second, start + Duration::from_secs(5)),
+            Ok(())
+        );
+        assert_eq!(
+            limiter.check(
+                first,
+                (start + window)
+                    .checked_sub(Duration::from_millis(1))
+                    .unwrap(),
+            ),
+            Err(1),
+            "sub-second remainder clamps Retry-After to 1 second"
+        );
+        assert_eq!(limiter.check(first, start + window), Ok(()));
+        assert_eq!(
+            limiter.check(second, start + window),
+            Err(5),
+            "the second terminal's own window is still running"
+        );
+    }
+
+    #[test]
+    fn a_zero_limit_blocks_every_request_for_the_full_window() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let limiter = RateLimiter::new(0, Duration::from_secs(10));
+        let start = Instant::now();
+
+        assert_eq!(limiter.check(Uuid::new_v4(), start), Err(10));
+    }
+
+    #[test]
     fn the_limiter_counts_any_key_type_apart() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let limiter = RateLimiter::new(1, Duration::from_secs(60));
         let start = Instant::now();
 
@@ -280,6 +435,8 @@ mod tests {
 
     #[test]
     fn keys_whose_window_has_passed_are_dropped_once_the_table_is_large() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let counts = WindowCounts::new(Duration::from_secs(10));
         let start = Instant::now();
 

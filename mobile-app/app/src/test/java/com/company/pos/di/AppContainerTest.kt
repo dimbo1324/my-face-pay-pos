@@ -3,6 +3,7 @@ package com.company.pos.di
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.pending.SharedPreferencesPendingPaymentStore
 import com.company.pos.data.repository.GatewayIdentificationRepository
 import com.company.pos.data.repository.GatewayPaymentRepository
@@ -11,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,10 +21,22 @@ import org.junit.runner.RunWith
 class AppContainerTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
+    private val validPin = "sha256/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/abcdA="
+
     private fun config(
+        backendUrl: String = "https://gateway.test/",
         isDebug: Boolean = true,
         pins: List<String> = emptyList(),
-    ) = AppConfig("https://gateway.test/", pins, 3_000L, 8_000L, isDebug = isDebug, versionName = "1.0")
+        gatewayCaPem: String = "",
+    ) = AppConfig(
+        backendUrl = backendUrl,
+        certificatePins = pins,
+        connectTimeoutMs = 3_000L,
+        callTimeoutMs = 8_000L,
+        isDebug = isDebug,
+        versionName = "1.0",
+        gatewayCaPem = gatewayCaPem,
+    )
 
     @Test
     fun `the gateway repository is wired and shared`() {
@@ -81,6 +95,60 @@ class AppContainerTest {
     @Test(expected = IllegalArgumentException::class)
     fun `a release build refuses to start without certificate pins`() {
         config(isDebug = false, pins = emptyList())
+    }
+
+    @Test
+    fun `a release build refuses non-HTTPS URLs, malformed pins and malformed gateway CA PEM`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            config(backendUrl = "http://gateway.test/", isDebug = false, pins = listOf(validPin))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            config(backendUrl = "ftp://gateway.test/", isDebug = false, pins = listOf(validPin))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            config(backendUrl = "", isDebug = false, pins = listOf(validPin))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            config(isDebug = false, pins = listOf("md5/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/abcdA="))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            config(isDebug = false, pins = listOf("sha256/not-valid-base64!"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            config(isDebug = false, pins = listOf(validPin), gatewayCaPem = "not a pem")
+        }
+
+        // Valid release configuration succeeds, and debug builds still allow http:// and empty pins.
+        val release = config(backendUrl = "https://gateway.test/", isDebug = false, pins = listOf(validPin))
+        val debugHttp = config(backendUrl = "http://10.0.2.2:8080/", isDebug = true, pins = emptyList())
+
+        assertFalse(release.isDebug)
+        assertTrue(debugHttp.isDebug)
+    }
+
+    @Test
+    fun `api config enforces pin and gateway CA validation independently`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ApiConfig(
+                baseUrl = "https://gateway.test/",
+                userAgent = "FacePay-POS/1.0",
+                connectTimeoutMs = 1_000L,
+                callTimeoutMs = 2_000L,
+                certificatePins = listOf("md5/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/abcdA="),
+                requireClientCertificate = false,
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ApiConfig(
+                baseUrl = "https://gateway.test/",
+                userAgent = "FacePay-POS/1.0",
+                connectTimeoutMs = 1_000L,
+                callTimeoutMs = 2_000L,
+                certificatePins = listOf(validPin),
+                requireClientCertificate = false,
+                gatewayCaPem = "-----BEGIN CERTIFICATE-----\nbroken\n-----END CERTIFICATE-----",
+            )
+        }
     }
 
     @Test

@@ -258,11 +258,69 @@ impl EnrollmentLedger {
 mod tests {
     use super::*;
     use facepay_messaging::InMemoryIdempotencyStore;
+    use facepay_messaging::MessagingError;
     use facepay_platform::testing::TestLogging;
+    use std::pin::Pin;
 
     const SCOPE: &str = "terminal-enrollment.tenant.terminal.key";
 
     const NOW: i64 = 1_800_000_000;
+
+    struct FailingIdempotencyStore;
+
+    impl IdempotencyStore for FailingIdempotencyStore {
+        fn recall<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _key: &'life1 str,
+        ) -> Pin<
+            Box<dyn Future<Output = Result<Option<Vec<u8>>, MessagingError>> + Send + 'async_trait>,
+        >
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Err(MessagingError::JetStream("store down".to_owned())) })
+        }
+
+        fn remember<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _key: &'life1 str,
+            _value: Vec<u8>,
+        ) -> Pin<Box<dyn Future<Output = Result<bool, MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Err(MessagingError::JetStream("store down".to_owned())) })
+        }
+
+        fn replace<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _key: &'life1 str,
+            _value: Vec<u8>,
+        ) -> Pin<Box<dyn Future<Output = Result<(), MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Err(MessagingError::JetStream("store down".to_owned())) })
+        }
+
+        fn forget<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _key: &'life1 str,
+        ) -> Pin<Box<dyn Future<Output = Result<(), MessagingError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Err(MessagingError::JetStream("store down".to_owned())) })
+        }
+    }
 
     fn ledger(key_byte: u8) -> (EnrollmentLedger, Arc<InMemoryIdempotencyStore>) {
         let store = Arc::new(InMemoryIdempotencyStore::new());
@@ -530,5 +588,108 @@ mod tests {
         use sha2::Digest as _;
 
         base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(body))
+    }
+
+    #[test]
+    fn scopes_isolate_tenants_terminals_and_keys() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let key_a = Uuid::from_u128(1);
+        let key_b = Uuid::from_u128(2);
+        let first = TerminalRecord {
+            id: Uuid::from_u128(10),
+            tenant_id: Uuid::from_u128(100),
+            can_enroll: true,
+        };
+        let other_terminal = TerminalRecord {
+            id: Uuid::from_u128(11),
+            tenant_id: Uuid::from_u128(100),
+            can_enroll: true,
+        };
+        let other_tenant = TerminalRecord {
+            id: Uuid::from_u128(10),
+            tenant_id: Uuid::from_u128(200),
+            can_enroll: true,
+        };
+        let scope = EnrollmentLedger::scope(&first, key_a);
+
+        assert!(scope.starts_with("terminal-enrollment."));
+        assert_ne!(scope, EnrollmentLedger::scope(&other_terminal, key_a));
+        assert_ne!(scope, EnrollmentLedger::scope(&other_tenant, key_a));
+        assert_ne!(scope, EnrollmentLedger::scope(&first, key_b));
+    }
+
+    #[tokio::test]
+    async fn a_legacy_pending_reservation_without_timestamp_is_taken_over() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, store) = ledger(1);
+        let digest = ledger.digest(b"enrollment body").unwrap();
+        let pending = serde_json::json!({
+            "requestDigest": digest,
+        });
+
+        store
+            .remember(SCOPE, serde_json::to_vec(&pending).unwrap())
+            .await
+            .unwrap();
+
+        let claimed = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+            .await
+            .unwrap();
+
+        assert!(matches!(claimed, Claim::Owned(_)));
+    }
+
+    #[tokio::test]
+    async fn clock_rollback_does_not_take_over_an_active_reservation() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, _) = ledger(1);
+        let _active = owned(&ledger, b"enrollment body", NOW).await;
+        let rolled_back = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW - 60)
+            .await
+            .unwrap();
+
+        assert!(matches!(rolled_back, Claim::InProgress));
+    }
+
+    #[tokio::test]
+    async fn a_corrupted_store_entry_fails_closed_as_temporarily_unavailable() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let (ledger, store) = ledger(1);
+
+        store.remember(SCOPE, b"not json".to_vec()).await.unwrap();
+
+        let outcome = ledger
+            .claim(SCOPE.to_owned(), b"enrollment body", NOW)
+            .await;
+
+        assert!(matches!(outcome, Err(ApiErrorKind::TemporarilyUnavailable)));
+    }
+
+    #[tokio::test]
+    async fn an_idempotency_store_outage_fails_closed_on_claim_and_take_over() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let key = DigestKey::from_bytes((0_u8..32).collect()).unwrap();
+        let digest = key.digest(b"body").unwrap();
+        let ledger = EnrollmentLedger::new(Arc::new(FailingIdempotencyStore), key);
+        let claimed = ledger.claim(SCOPE.to_owned(), b"body", NOW).await;
+        let taken = ledger
+            .take_over(
+                &Reservation {
+                    scope: SCOPE.to_owned(),
+                    digest,
+                },
+                NOW,
+            )
+            .await;
+
+        assert!(matches!(claimed, Err(ApiErrorKind::TemporarilyUnavailable)));
+        assert_eq!(taken, Err(ApiErrorKind::TemporarilyUnavailable));
     }
 }

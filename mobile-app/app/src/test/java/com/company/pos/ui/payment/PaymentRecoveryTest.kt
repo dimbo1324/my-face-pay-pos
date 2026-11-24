@@ -307,9 +307,45 @@ class PaymentRecoveryTest {
 
             model.resume(earlier, mirrored = true)
             model.resume(earlier, mirrored = true)
+            model.begin(amount, mirrored = true)
+            model.retry()
             runCurrent()
 
             assertEquals(1, payments.sales.size)
+            assertEquals(earlier.request, payments.sales.single())
+        }
+
+    @Test
+    fun `a resume while a normal checkout is already active is ignored`() =
+        runTest(main.dispatcher) {
+            val busy = InMemoryPendingPaymentStore(earlier)
+            val model = checkout(pending = busy)
+
+            model.begin(amount, mirrored = true)
+            model.resume(earlier, mirrored = true)
+            runCurrent()
+
+            assertEquals(Phase.WaitingForFace, model.state.value.phase)
+            assertEquals(amount, model.state.value.amount)
+            assertTrue(payments.sales.isEmpty())
+        }
+
+    @Test
+    fun `a resumed approval can be voided at most once and an unconfirmed void never approves`() =
+        runTest(main.dispatcher) {
+            payments.voidOutcome = VoidOutcome.NotConfirmed
+            val busy = InMemoryPendingPaymentStore(earlier)
+            val model = checkout(pending = busy)
+
+            model.resume(earlier, mirrored = true)
+            runCurrent()
+            model.voidPayment()
+            model.voidPayment()
+            runCurrent()
+            advanceTimeBy(timing.failureTimeoutMs * 2)
+
+            assertEquals(Phase.Failure(FailureReason.VOID_NOT_CONFIRMED), model.state.value.phase)
+            assertEquals(1, payments.voids.size)
         }
 
     @Test

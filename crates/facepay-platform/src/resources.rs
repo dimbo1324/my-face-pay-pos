@@ -658,4 +658,51 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn fractional_quotas_round_down_and_cgroup2_beats_cgroup1() {
+        let rounded = detect(&FakeProbe::with_cpus(8).file(CGROUP2_CPU_MAX, "290000 100000\n"));
+
+        assert_eq!(rounded.cpus().get(), 2);
+        assert_eq!(
+            rounded.cpu_quota().map(f64::to_bits),
+            Some(2.9_f64.to_bits())
+        );
+
+        let both = detect(
+            &FakeProbe::with_cpus(8)
+                .file(CGROUP2_CPU_MAX, "200000 100000\n")
+                .file(CGROUP1_CPU_QUOTA, "600000\n")
+                .file(CGROUP1_CPU_PERIOD, "100000\n"),
+        );
+
+        assert_eq!(both.cpus().get(), 2);
+        assert_eq!(both.source(), BudgetSource::Cgroup2);
+    }
+
+    #[test]
+    fn memory_override_keeps_detected_cpus_and_zero_cgroup_memory_is_ignored() {
+        let mem_only = detect(
+            &FakeProbe::with_cpus(8)
+                .file(CGROUP2_CPU_MAX, "250000 100000\n")
+                .env(MEMORY_OVERRIDE, " 2048 \n"),
+        );
+
+        assert_eq!(mem_only.cpus().get(), 2);
+        assert_eq!(
+            mem_only.cpu_quota().map(f64::to_bits),
+            Some(2.5_f64.to_bits())
+        );
+        assert_eq!(mem_only.memory_bytes(), Some(2048));
+        assert_eq!(mem_only.source(), BudgetSource::Override);
+
+        let zero_mem = detect(
+            &FakeProbe::with_cpus(4)
+                .file(CGROUP2_MEMORY_MAX, "0\n")
+                .file(MEMINFO, "MemTotal: 1024 kB\n"),
+        );
+
+        assert_eq!(zero_mem.memory_bytes(), Some(1024 * 1024));
+        assert_eq!(zero_mem.source(), BudgetSource::Host);
+    }
 }

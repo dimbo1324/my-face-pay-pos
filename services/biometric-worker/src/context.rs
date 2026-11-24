@@ -92,6 +92,7 @@ impl ContextImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
 
     fn rgb(
         width: u32,
@@ -126,6 +127,8 @@ mod tests {
 
     #[test]
     fn rgb24_and_jpeg_decode_to_their_declared_size() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let raw = ContextImage::decode(rgb(4, 3)).unwrap();
         let compressed = ContextImage::decode(jpeg(32, 24)).unwrap();
 
@@ -135,7 +138,35 @@ mod tests {
     }
 
     #[test]
+    fn exact_min_and_max_side_boundaries_decode_cleanly() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(
+            ContextImage::decode(rgb(1, 1)).unwrap().dimensions(),
+            (1, 1)
+        );
+        assert_eq!(
+            ContextImage::decode(rgb(MAX_SIDE, MAX_SIDE))
+                .unwrap()
+                .dimensions(),
+            (MAX_SIDE, MAX_SIDE)
+        );
+        assert_eq!(
+            ContextImage::decode(jpeg(1, 1)).unwrap().dimensions(),
+            (1, 1)
+        );
+        assert_eq!(
+            ContextImage::decode(jpeg(MAX_SIDE, MAX_SIDE))
+                .unwrap()
+                .dimensions(),
+            (MAX_SIDE, MAX_SIDE)
+        );
+    }
+
+    #[test]
     fn a_size_outside_the_limits_is_refused() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         for (width, height) in [(0, 10), (10, 0), (513, 10), (10, 513)] {
             let image = EncodedImage {
                 width,
@@ -149,6 +180,8 @@ mod tests {
 
     #[test]
     fn bytes_that_do_not_match_the_size_are_refused() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let mut short = rgb(4, 3);
 
         short.data.pop();
@@ -157,27 +190,94 @@ mod tests {
 
         long.data.push(0);
 
-        let mut misdeclared = jpeg(32, 24);
+        let mut empty_rgb = rgb(4, 3);
 
-        misdeclared.width = 31;
+        empty_rgb.data.clear();
 
-        assert_eq!(ContextImage::decode(short), Err(ContextError::Length));
-        assert_eq!(ContextImage::decode(long), Err(ContextError::Length));
-        assert_eq!(ContextImage::decode(misdeclared), Err(ContextError::Length));
+        let mut misdeclared_width = jpeg(32, 24);
+
+        misdeclared_width.width = 31;
+
+        let mut misdeclared_height = jpeg(32, 24);
+
+        misdeclared_height.height = 23;
+
+        for bad in [
+            short,
+            long,
+            empty_rgb,
+            misdeclared_width,
+            misdeclared_height,
+        ] {
+            assert_eq!(ContextImage::decode(bad), Err(ContextError::Length));
+        }
     }
 
     #[test]
     fn an_unknown_encoding_or_broken_jpeg_is_refused() {
-        let mut unknown = rgb(2, 2);
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        unknown.encoding = 0;
+        for code in [0, -1, 99] {
+            let mut unknown = rgb(2, 2);
+
+            unknown.encoding = code;
+
+            assert_eq!(ContextImage::decode(unknown), Err(ContextError::Encoding));
+        }
 
         let broken = EncodedImage {
             data: vec![0xFF, 0xD8, 0x00, 0x01],
             ..jpeg(8, 8)
         };
 
-        assert_eq!(ContextImage::decode(unknown), Err(ContextError::Encoding));
         assert_eq!(ContextImage::decode(broken), Err(ContextError::Undecodable));
+    }
+
+    #[test]
+    fn truncated_empty_and_wrong_format_jpegs_are_undecodable() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let mut truncated = jpeg(32, 24);
+
+        truncated.data.truncate(truncated.data.len() / 2);
+
+        let empty = EncodedImage {
+            data: Vec::new(),
+            ..jpeg(8, 8)
+        };
+        let mut png_bytes = Vec::new();
+
+        RgbImage::from_pixel(8, 8, image::Rgb([10, 20, 30]))
+            .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
+            .unwrap();
+
+        let png_as_jpeg = EncodedImage {
+            encoding: Encoding::Jpeg as i32,
+            width: 8,
+            height: 8,
+            data: png_bytes,
+        };
+
+        for bad in [truncated, empty, png_as_jpeg] {
+            assert_eq!(ContextImage::decode(bad), Err(ContextError::Undecodable));
+        }
+    }
+
+    #[test]
+    fn oversized_jpeg_header_is_stopped_before_decoding_pixels() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let oversized = jpeg(MAX_SIDE + 1, 16);
+        let spoofed = EncodedImage {
+            encoding: Encoding::Jpeg as i32,
+            width: MAX_SIDE,
+            height: 16,
+            data: oversized.data,
+        };
+
+        assert!(matches!(
+            ContextImage::decode(spoofed),
+            Err(ContextError::Undecodable | ContextError::Length)
+        ));
     }
 }

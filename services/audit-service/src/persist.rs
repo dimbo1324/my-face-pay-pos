@@ -97,6 +97,7 @@ fn without_references(record: &AuditRecord) -> Option<AuditRecord> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
     use std::sync::Mutex;
     use uuid::Uuid;
 
@@ -118,6 +119,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_row_the_table_takes_is_stored() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let persisted = persist(record(), |_| async { Ok(AuditWrite::Stored) }).await;
 
         assert_eq!(persisted, Persisted::Stored);
@@ -125,6 +128,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_event_stored_before_is_a_duplicate() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let persisted = persist(record(), |_| async { Ok(AuditWrite::Duplicate) }).await;
 
         assert_eq!(persisted, Persisted::Duplicate);
@@ -132,6 +137,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_passing_failure_is_retried_not_stripped() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let attempts = Mutex::new(0_u32);
         let counted = &attempts;
         let persisted = persist(record(), |_| async move {
@@ -147,7 +154,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_event_that_names_unknown_ids_is_stored_without_them_and_keeps_them_in_its_reason() {
-        let original = record();
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let user = Uuid::new_v4();
+        let template = Uuid::new_v4();
+        let original = AuditRecord {
+            user_id: Some(user),
+            template_id: Some(template),
+            ..record()
+        };
         let tenant = original.tenant_id.unwrap();
         let terminal = original.terminal_id.unwrap();
         let written = Mutex::new(Vec::new());
@@ -155,7 +170,11 @@ mod tests {
         let persisted = persist(original, |attempt: AuditRecord| async move {
             log.lock().unwrap().push(attempt.clone());
 
-            if attempt.tenant_id.is_some() || attempt.terminal_id.is_some() {
+            if attempt.tenant_id.is_some()
+                || attempt.terminal_id.is_some()
+                || attempt.user_id.is_some()
+                || attempt.template_id.is_some()
+            {
                 Err(violation())
             } else {
                 Ok(AuditWrite::Stored)
@@ -167,25 +186,91 @@ mod tests {
 
         assert_eq!(persisted, Persisted::StoredUnreferenced);
         assert_eq!(written.len(), 2);
-        assert!(stored.tenant_id.is_none() && stored.terminal_id.is_none());
+        assert!(stored.tenant_id.is_none());
+        assert!(stored.terminal_id.is_none());
+        assert!(stored.user_id.is_none());
+        assert!(stored.template_id.is_none());
 
         let reason = stored.reason.as_deref().unwrap();
 
         assert!(reason.starts_with("ADMIN_TERMINAL_NOT_FOUND UNCONFIRMED_REFS"));
         assert!(reason.contains(&format!("tenant={tenant}")));
         assert!(reason.contains(&format!("terminal={terminal}")));
+        assert!(reason.contains(&format!("user={user}")));
+        assert!(reason.contains(&format!("template={template}")));
         assert_eq!(stored.event_id, "e1", "the event id decides deduplication");
     }
 
     #[tokio::test]
+    async fn stripping_references_without_a_prior_reason_starts_with_unconfirmed_refs() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        for prior in [None, Some(String::new())] {
+            let original = AuditRecord {
+                reason: prior,
+                ..record()
+            };
+            let tenant = original.tenant_id.unwrap();
+            let written = Mutex::new(Vec::new());
+            let log = &written;
+            let persisted = persist(original, |attempt: AuditRecord| async move {
+                log.lock().unwrap().push(attempt.clone());
+
+                if attempt.tenant_id.is_some() {
+                    Err(violation())
+                } else {
+                    Ok(AuditWrite::Stored)
+                }
+            })
+            .await;
+
+            assert_eq!(persisted, Persisted::StoredUnreferenced);
+
+            let binding = written.lock().unwrap();
+            let reason = binding.last().unwrap().reason.as_deref().unwrap();
+
+            assert!(reason.starts_with("UNCONFIRMED_REFS "), "{reason:?}");
+            assert!(reason.contains(&format!("tenant={tenant}")), "{reason:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_duplicate_on_the_stripped_write_counts_as_stored_unreferenced() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let persisted = persist(record(), |attempt: AuditRecord| async move {
+            if attempt.tenant_id.is_some() {
+                Err(violation())
+            } else {
+                Ok(AuditWrite::Duplicate)
+            }
+        })
+        .await;
+
+        assert_eq!(persisted, Persisted::StoredUnreferenced);
+    }
+
+    #[tokio::test]
     async fn a_row_refused_without_references_is_refused_for_good() {
-        let persisted = persist(record(), |_| async { Err(violation()) }).await;
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let attempts = Mutex::new(0_u32);
+        let counted = &attempts;
+        let persisted = persist(record(), |_| async move {
+            *counted.lock().unwrap() += 1;
+
+            Err(violation())
+        })
+        .await;
 
         assert!(matches!(persisted, Persisted::Refused(_)), "{persisted:?}");
+        assert_eq!(*attempts.lock().unwrap(), 2);
     }
 
     #[tokio::test]
     async fn an_event_with_no_references_that_is_refused_is_not_retried_in_a_loop() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let attempts = Mutex::new(0_u32);
         let bare = AuditRecord {
             tenant_id: None,
@@ -206,6 +291,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_passing_failure_while_storing_the_stripped_row_is_retried() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let persisted = persist(record(), |attempt: AuditRecord| async move {
             if attempt.tenant_id.is_some() {
                 Err(violation())

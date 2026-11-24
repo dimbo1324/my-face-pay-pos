@@ -304,3 +304,99 @@ async fn an_engine_without_a_gate_setting_holds_nothing_back() {
         assert_eq!(task.await.unwrap().outcome, Outcome::Ok as i32);
     }
 }
+
+struct PanicOnceEmbedder {
+    inner: DeterministicEmbedder,
+    panicked: std::sync::atomic::AtomicBool,
+}
+
+impl PanicOnceEmbedder {
+    fn new() -> Self {
+        Self {
+            inner: DeterministicEmbedder::new(),
+            panicked: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+impl Embedder for PanicOnceEmbedder {
+    fn model(&self) -> ModelRef {
+        self.inner.model()
+    }
+
+    fn embed(
+        &self,
+        crop: &FaceCrop,
+    ) -> Result<Vec<f32>, ModelError> {
+        if !self
+            .panicked
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            panic!("embedder crashed on first run");
+        }
+
+        self.inner.embed(crop)
+    }
+}
+
+#[tokio::test]
+async fn a_panicking_embedder_releases_the_gate_slot_without_polluting_latency_window() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let gate = gate(1, 0, Duration::from_secs(5));
+    let engine = WorkerEngine::new(
+        Arc::new(PanicOnceEmbedder::new()),
+        Arc::new(ScriptedLiveness::new(LivenessVerdict::Live)),
+        QualityLimits {
+            min_face_confidence: 0.5,
+            min_sharpness: 20.0,
+        },
+    )
+    .with_inference_gate(Arc::clone(&gate));
+    let crashed = engine.extract(request()).await;
+
+    assert_eq!(crashed.outcome, Outcome::InternalError as i32);
+    assert_eq!(crashed.embedding, Vec::<f32>::new());
+    assert_eq!(
+        gate.drain_latencies().samples,
+        1,
+        "only the liveness run was recorded, not the panicked embedder"
+    );
+
+    let recovered = engine.extract(request()).await;
+
+    assert_eq!(recovered.outcome, Outcome::Ok as i32);
+    assert_eq!(gate.drain_latencies().samples, 2);
+}
+
+#[tokio::test]
+async fn dynamic_limit_changes_work_under_active_engine_load() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let embedder = HeldEmbedder::new(false);
+    let gate = Arc::new(InferenceGate::new(2, 1, 3, 4, Duration::from_secs(30)));
+    let engine = engine(&embedder, &gate);
+    let first = spawn_extract(&engine);
+    let second = spawn_extract(&engine);
+
+    until_inside(&embedder, 2).await;
+
+    let lowering = {
+        let gate = Arc::clone(&gate);
+
+        tokio::spawn(async move { gate.set_limit(1).await })
+    };
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!lowering.is_finished());
+
+    let third = spawn_extract(&engine);
+
+    embedder.open();
+
+    assert_eq!(first.await.unwrap().outcome, Outcome::Ok as i32);
+    assert_eq!(second.await.unwrap().outcome, Outcome::Ok as i32);
+    assert_eq!(third.await.unwrap().outcome, Outcome::Ok as i32);
+    assert_eq!(lowering.await.unwrap(), 1);
+    assert_eq!(gate.set_limit(3).await, 3);
+}

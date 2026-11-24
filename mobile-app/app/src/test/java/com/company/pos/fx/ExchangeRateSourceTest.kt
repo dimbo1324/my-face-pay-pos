@@ -8,10 +8,12 @@ import io.mockk.mockk
 import java.io.IOException
 import java.math.BigDecimal
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import retrofit2.Response
@@ -56,6 +58,14 @@ class ExchangeRateSourceTest {
                 "no time" to dto(asOf = null),
                 "not a time" to dto(asOf = "today"),
                 "valid before it was issued" to dto(validUntil = "2026-11-24T14:00:00Z"),
+                "valid at the exact issue instant" to dto(validUntil = "2026-11-24T15:00:00Z"),
+                "source too long" to dto(source = "B".repeat(65)),
+                "too many rates" to
+                    dto(
+                        rates = (1..17).map { ExchangeRateDto("C${'A' + (it / 26)}${'A' + (it % 26)}", "1") },
+                    ),
+                "too many fraction digits" to dto(rates = listOf(ExchangeRateDto("USD", "1.12345678901"))),
+                "too many integer digits" to dto(rates = listOf(ExchangeRateDto("USD", "1".repeat(16)))),
                 "no rates" to dto(rates = emptyList()),
                 "a rate without a currency" to dto(rates = listOf(ExchangeRateDto(null, "1"))),
                 "a zero rate" to dto(rates = listOf(ExchangeRateDto("USD", "0.00"))),
@@ -68,6 +78,14 @@ class ExchangeRateSourceTest {
             )
 
         broken.forEach { (name, answer) -> assertNull(name, answer.toTable()) }
+
+        val maxValid =
+            dto(
+                source = "B".repeat(64),
+                rates = (1..16).map { ExchangeRateDto("C${'A' + (it / 26)}${'A' + (it % 26)}", "1.1234567890") },
+            )
+
+        assertNotNull(maxValid.toTable())
     }
 
     private val nonces =
@@ -103,5 +121,21 @@ class ExchangeRateSourceTest {
             assertNull(source(unavailable).fetch())
             assertNull(source(offline).fetch())
             assertNull(source(broken).fetch())
+
+            val crashing = mockk<ExchangeRatesApi>()
+
+            coEvery { crashing.exchangeRates(any(), any(), any()) } throws IllegalStateException("parse failed")
+
+            assertNull(source(crashing).fetch())
+        }
+
+    @Test(expected = CancellationException::class)
+    fun `cancellation during exchange rate fetch is never swallowed`() =
+        runTest {
+            val api = mockk<ExchangeRatesApi>()
+
+            coEvery { api.exchangeRates(any(), any(), any()) } throws CancellationException("stop")
+
+            source(api).fetch()
         }
 }

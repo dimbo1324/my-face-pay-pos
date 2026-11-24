@@ -530,4 +530,123 @@ mod tests {
         assert_eq!(gate.take_peak_demand(), 1);
         assert_eq!(gate.take_peak_demand(), 0);
     }
+
+    #[tokio::test]
+    async fn panicking_run_clears_in_flight_and_leaves_latency_window_empty() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let metrics = GateMetrics::new(&MetricsRegistry::new());
+        let gate = Arc::new(
+            InferenceGate::new(1, 1, 1, 0, Duration::from_millis(10)).with_metrics(metrics.clone()),
+        );
+        let permit = gate.admit().await.unwrap();
+
+        assert_eq!(metrics.in_flight().get(), 1);
+
+        let outcome = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+
+            panic!("model panicked");
+        })
+        .await;
+
+        assert!(outcome.is_err());
+        assert_eq!(metrics.in_flight().get(), 0);
+        assert_eq!(
+            gate.drain_latencies().samples,
+            0,
+            "panicked run must not pollute latency window"
+        );
+        assert!(gate.admit().await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn aborting_a_pending_limit_decrease_keeps_limit_and_permits_consistent() {
+        let gate = gate(3, 3, 0, Duration::from_millis(10));
+        let first = gate.admit().await.unwrap();
+        let second = gate.admit().await.unwrap();
+        let third = gate.admit().await.unwrap();
+        let lowering = {
+            let gate = Arc::clone(&gate);
+
+            tokio::spawn(async move { gate.set_limit(1).await })
+        };
+
+        settle().await;
+        drop(first);
+        settle().await;
+
+        lowering.abort();
+        let _ = lowering.await;
+
+        assert_eq!(gate.limit(), 2);
+
+        drop(second);
+        drop(third);
+
+        assert_eq!(gate.set_limit(3).await, 3);
+
+        let _a = gate.admit().await.unwrap();
+        let _b = gate.admit().await.unwrap();
+        let _c = gate.admit().await.unwrap();
+
+        assert_eq!(gate.admit().await.map(drop), Err(GateRefusal::Full));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dynamic_decrease_and_increase_under_load_clamps_to_bounds() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let metrics = GateMetrics::new(&MetricsRegistry::new());
+        let gate = Arc::new(
+            InferenceGate::new(4, 2, 4, 4, Duration::from_secs(30)).with_metrics(metrics.clone()),
+        );
+        let p1 = gate.admit().await.unwrap();
+        let p2 = gate.admit().await.unwrap();
+        let p3 = gate.admit().await.unwrap();
+        let lowering = {
+            let gate = Arc::clone(&gate);
+
+            tokio::spawn(async move { gate.set_limit(1).await })
+        };
+
+        settle().await;
+        assert!(!lowering.is_finished());
+
+        drop(p1);
+
+        assert_eq!(lowering.await.unwrap(), 2, "clamped to min_limit");
+        assert_eq!(metrics.limit_changes("down"), 1);
+
+        let waiter = {
+            let gate = Arc::clone(&gate);
+
+            tokio::spawn(async move { gate.admit().await })
+        };
+
+        settle().await;
+        assert_eq!(gate.queue_depth(), 1);
+        assert_eq!(gate.set_limit(99).await, 4, "clamped to max_limit");
+        assert_eq!(metrics.limit_changes("up"), 1);
+        assert!(waiter.await.unwrap().is_ok());
+
+        drop(p2);
+        drop(p3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn zero_max_and_inverted_bounds_are_clamped_safely() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let zero_max = InferenceGate::new(0, 0, 0, 0, Duration::from_millis(10));
+
+        assert_eq!(zero_max.limit(), 1);
+        assert!(zero_max.admit().await.is_ok());
+
+        let inverted = InferenceGate::new(5, 10, 3, 0, Duration::from_millis(10));
+
+        assert_eq!(inverted.limit(), 3);
+        assert_eq!(inverted.set_limit(1).await, 3);
+        assert_eq!(inverted.set_limit(99).await, 3);
+    }
 }

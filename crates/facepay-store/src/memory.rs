@@ -524,6 +524,7 @@ impl VectorIndex for InMemoryIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
 
     fn point(
         tenant_id: Uuid,
@@ -539,6 +540,8 @@ mod tests {
 
     #[tokio::test]
     async fn search_ranks_by_cosine_and_stays_inside_the_tenant() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let index = InMemoryIndex::new();
         let (mine, other) = (Uuid::new_v4(), Uuid::new_v4());
         let near = point(mine, vec![1.0, 0.1]);
@@ -563,7 +566,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn zero_vector_search_stays_finite_and_upsert_replaces_existing_point() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let index = InMemoryIndex::new();
+        let tenant = Uuid::new_v4();
+        let mut stored = point(tenant, vec![1.0, 0.0]);
+
+        index.upsert("c", &stored).await.unwrap();
+        stored.vector = vec![0.0, 1.0];
+        index.upsert("c", &stored).await.unwrap();
+
+        assert_eq!(index.len("c"), 1);
+
+        let hits = index.search("c", tenant, &[0.0, 0.0], 5).await.unwrap();
+
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].score.to_bits(), 0.0_f32.to_bits());
+    }
+
+    #[tokio::test]
     async fn removed_points_are_no_longer_found() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let index = InMemoryIndex::new();
         let tenant = Uuid::new_v4();
         let stored = point(tenant, vec![1.0, 0.0]);
@@ -576,6 +601,8 @@ mod tests {
 
     #[tokio::test]
     async fn erasing_a_user_clears_the_name_and_revokes_templates() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let directory = InMemoryDirectory::new();
         let tenant = directory.add_tenant(true);
         let user = directory
@@ -607,5 +634,62 @@ mod tests {
         assert_eq!(directory.display_name(tenant, user).await.unwrap(), None);
         assert!(!directory.user_exists(tenant, user).await.unwrap());
         assert_eq!(directory.active_templates(), 0);
+    }
+
+    #[tokio::test]
+    async fn blocking_a_user_excludes_their_templates_and_audit_deduplicates_event_ids() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let directory = InMemoryDirectory::new();
+        let tenant = directory.add_tenant(true);
+        let user = directory.create_user(tenant, Some("Ana")).await.unwrap();
+        let template_id = Uuid::new_v4();
+
+        directory
+            .create_template(&NewTemplate {
+                id: template_id,
+                user_id: user,
+                tenant_id: tenant,
+                model_id: "m".to_owned(),
+                model_version: "1".to_owned(),
+                dimension: 2,
+                collection: "c".to_owned(),
+                quality_score: None,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            Directory::active_templates(&directory, tenant, &[template_id])
+                .await
+                .unwrap(),
+            vec![template_id]
+        );
+        assert!(directory.block_user(tenant, user));
+        assert!(!directory.block_user(tenant, user));
+        assert!(!directory.user_exists(tenant, user).await.unwrap());
+        assert_eq!(
+            Directory::active_templates(&directory, tenant, &[template_id])
+                .await
+                .unwrap(),
+            Vec::<Uuid>::new()
+        );
+
+        let audit = AuditRecord {
+            event_id: "evt-1".to_owned(),
+            request_id: Uuid::new_v4(),
+            kind: "identification".to_owned(),
+            ..AuditRecord::default()
+        };
+
+        assert_eq!(
+            directory.record_audit(&audit).await.unwrap(),
+            AuditWrite::Stored
+        );
+        assert_eq!(
+            directory.record_audit(&audit).await.unwrap(),
+            AuditWrite::Duplicate
+        );
+        assert_eq!(directory.audit().len(), 1);
     }
 }

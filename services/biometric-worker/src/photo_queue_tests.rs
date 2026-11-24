@@ -169,3 +169,134 @@ async fn a_photo_that_waits_longer_than_the_queue_timeout_is_refused() {
 
     assert_eq!(processing.await.unwrap().outcome, Outcome::Ok as i32);
 }
+
+#[tokio::test]
+async fn photo_queue_full_and_timeout_refusals_are_counted_in_metrics_and_depth_resets() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let registry = facepay_platform::MetricsRegistry::new();
+    let metrics = crate::WorkerMetrics::new(&registry);
+    let normalizer = GatedNormalizer::new(false);
+    let full_engine = Arc::new(
+        WorkerEngine::new(
+            Arc::new(DeterministicEmbedder::new()),
+            Arc::new(ScriptedLiveness::new(LivenessVerdict::Live)),
+            QualityLimits {
+                min_face_confidence: 0.5,
+                min_sharpness: 20.0,
+            },
+        )
+        .with_normalizer(Arc::clone(&normalizer) as Arc<dyn FaceNormalizer>, 1)
+        .with_photo_queue(0, Duration::from_secs(5))
+        .with_metrics(metrics.clone()),
+    );
+    let active = spawn_photo(&full_engine);
+
+    settle().await;
+
+    let full_refused = full_engine.extract_photo(photo()).await;
+
+    assert_eq!(full_refused.outcome, Outcome::Unavailable as i32);
+
+    normalizer.open();
+    assert_eq!(active.await.unwrap().outcome, Outcome::Ok as i32);
+
+    let slow_normalizer = GatedNormalizer::new(false);
+    let timeout_engine = Arc::new(
+        WorkerEngine::new(
+            Arc::new(DeterministicEmbedder::new()),
+            Arc::new(ScriptedLiveness::new(LivenessVerdict::Live)),
+            QualityLimits {
+                min_face_confidence: 0.5,
+                min_sharpness: 20.0,
+            },
+        )
+        .with_normalizer(Arc::clone(&slow_normalizer) as Arc<dyn FaceNormalizer>, 1)
+        .with_photo_queue(1, Duration::from_millis(50))
+        .with_metrics(metrics),
+    );
+    let holding = spawn_photo(&timeout_engine);
+
+    settle().await;
+
+    let timed_out = timeout_engine.extract_photo(photo()).await;
+
+    assert_eq!(timed_out.outcome, Outcome::Unavailable as i32);
+
+    slow_normalizer.open();
+    assert_eq!(holding.await.unwrap().outcome, Outcome::Ok as i32);
+
+    let rendered = registry.render().unwrap();
+
+    assert!(rendered.contains(r#"facepay_worker_photo_queue_refusals_total{reason="full"} 1"#));
+    assert!(rendered.contains(r#"facepay_worker_photo_queue_refusals_total{reason="timeout"} 1"#));
+    assert!(rendered.contains("facepay_worker_photo_queue_depth 0"));
+}
+
+struct PanicOnceNormalizer {
+    panicked: std::sync::atomic::AtomicBool,
+}
+
+impl FaceNormalizer for PanicOnceNormalizer {
+    fn normalize(
+        &self,
+        _photo: &[u8],
+        _format: PhotoFormat,
+        _selection: FaceSelection,
+    ) -> Result<NormalizedFace, NormalizeError> {
+        if !self
+            .panicked
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            panic!("normalizer panicked");
+        }
+
+        Ok(NormalizedFace {
+            crop: crop(1),
+            quality: QualityReport {
+                face_confidence: 0.9,
+                sharpness: 100.0,
+                ..QualityReport::default()
+            },
+            faces_found: 1,
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_panicking_normalizer_releases_both_photo_and_inference_slots() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let gate = Arc::new(crate::inference_gate::InferenceGate::new(
+        1,
+        1,
+        1,
+        0,
+        Duration::from_secs(5),
+    ));
+    let engine = WorkerEngine::new(
+        Arc::new(DeterministicEmbedder::new()),
+        Arc::new(ScriptedLiveness::new(LivenessVerdict::Live)),
+        QualityLimits {
+            min_face_confidence: 0.5,
+            min_sharpness: 20.0,
+        },
+    )
+    .with_normalizer(
+        Arc::new(PanicOnceNormalizer {
+            panicked: std::sync::atomic::AtomicBool::new(false),
+        }),
+        1,
+    )
+    .with_photo_queue(0, Duration::from_secs(5))
+    .with_inference_gate(gate);
+    let failed = engine.extract_photo(photo()).await;
+
+    assert_eq!(failed.outcome, Outcome::InternalError as i32);
+    assert!(failed.extraction.is_none());
+
+    let recovered = engine.extract_photo(photo()).await;
+
+    assert_eq!(recovered.outcome, Outcome::Ok as i32);
+    assert_eq!(recovered.extraction.unwrap().outcome, Outcome::Ok as i32);
+}

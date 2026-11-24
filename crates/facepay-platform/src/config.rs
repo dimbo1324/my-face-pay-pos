@@ -275,4 +275,34 @@ mod tests {
             Ok(())
         });
     }
+
+    #[derive(Debug, serde::Deserialize)]
+    struct RequiredOnly {
+        required_endpoint: String,
+    }
+
+    #[test]
+    #[expect(
+        clippy::result_large_err,
+        reason = "figment::Jail fixes the closure error type"
+    )]
+    fn missing_required_service_setting_fails_without_defaults() {
+        crate::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        figment::Jail::expect_with(|_jail| {
+            let outcome: Result<RequiredOnly, PlatformError> =
+                load_service_config("payment-adapter");
+
+            match outcome {
+                Err(PlatformError::Config(_)) => {}
+                Ok(loaded) => panic!(
+                    "expected configuration error, got {}",
+                    loaded.required_endpoint
+                ),
+                Err(other) => panic!("expected configuration error, got {other:?}"),
+            }
+
+            Ok(())
+        });
+    }
 }
