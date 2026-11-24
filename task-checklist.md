@@ -29,4 +29,4 @@ into `main`, push, every other branch deleted. `+` done, `-` not done.
 ## Verification and completion
 
 [+] Documents: overview, D-48, ideas and ROADMAP status, `docs/architecture/exchange-rates.md` with the removal list, compose example
-[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
+[+] `cargo xtask gate` green (2026-11-24T16:53:20Z UTC, ten stages, 685 Rust tests, 1 skipped as before); merge into `main`, push, branches deleted (right after this commit)
