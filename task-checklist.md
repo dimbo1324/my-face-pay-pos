@@ -1,23 +1,32 @@
-# Task: the load test and the self-calibration on the real models
+# Task: exchange-rate hint on the terminal, sources register, customer meeting notes
 
-Owner instruction 2026-11-22: download SFace and MiniFASNet (go-ahead given), run the load test
-and the worker's measurement at start on the real models, fix what the run shows. Then all
-checks, merge into `main`, push, every other branch deleted. `+` done, `-` not done.
+Owner instruction 2026-11-24: (1) a Markdown register of the third-party sources the project
+uses (repositories, libraries, models) with links and what each holds; (2) an uncommitted
+Markdown file in the repository root to prepare the meeting with the customer (question, why it
+matters, recommendation, state in the project with files, practice elsewhere); (3) idea 1 of
+`docs/__arch__/ideas.md`: the approximate amount in other currencies on the terminal, built so it
+is easy to remove or replace, with a settings checkbox, on by default. Then all checks, merge
+into `main`, push, every other branch deleted. `+` done, `-` not done.
 
-## Run
+## Sources and meeting notes
 
-[+] Models fetched and converted (`fetch_models.py`; PyTorch 2.15.0 CPU in `out/venv-models`); every SHA-256 matches `models.json`, the ONNX conversion byte for byte
-[+] In-process benchmark (release): one liveness run about 300 ms, one embedding about 140 ms on this laptop
-[+] Worker in Docker limited to 2 CPUs: `machine budget` reads cpus 2 from cgroup v2; the measurement at start chose a 155 ms target
-[+] Load test with the gate and without (`--limit 1000`), 1 to 32 clients, 15 s each
+[ ] `docs/__arch__/sources.md`: every external source with its link and what it holds
+[ ] Meeting notes in the repository root, not committed
 
-## Fixes from the run
+## Exchange-rate hint: server
 
-[+] Load generator: a refused client asked again at once, so 8 clients made about 1000 requests a second, which no terminal fleet does; it starved the 2 CPUs and served fell from 24 to 6 a second. Now it waits `--retry-after-ms` (1 s by default, 0 for the old behaviour) like a terminal's customer
-[+] Measurement at start: under load at the regulator's ceiling (the maximum, at most the CPUs), not at the starting limit, so the target holds once the regulator gets there
-[+] Tests for both; loadtest and worker unit tests green
+[ ] Gateway module `exchange_rates`: a rate table (base, source, time, rates) read from a file the operator or a feed keeps, validated, cached, refused when stale; off unless configured
+[ ] `GET /api/v1/exchange-rates` for an authenticated terminal; contract `terminal-v1.yaml`
+[ ] Tests: table validation, staleness, cache and failed reloads, the route on and off
+
+## Exchange-rate hint: terminal
+
+[ ] Package `fx`: client of the route, periodic refresh, conversion of the entered amount (never a float), hidden when stale, absent or not convertible
+[ ] A line under the amount, "approximately", source and time; strings in es, en, ru
+[ ] Settings checkbox, on by default, saved
+[ ] Tests: conversion and rounding, staleness, the line on and off, settings round trip
 
 ## Verification and completion
 
-[+] ROADMAP: the measurements under S8
-[+] `cargo xtask gate` green (2026-11-22T18:51:21Z UTC, ten stages, 673 Rust tests, 1 skipped as before); merge into `main`, push, branches deleted (right after this commit)
+[ ] Documents: overview, D-48, ideas status, how to remove the feature
+[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
