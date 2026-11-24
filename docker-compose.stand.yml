@@ -74,6 +74,11 @@ services:
     <<: *stand-service
     environment:
       FACEPAY_LOG__FILTER: info
+      # Exchange-rate hint (D-48): live rates from a free API, a daily history of 30 days next to
+      # the logs, the average or the built-in reference values when the API cannot be reached.
+      # Another URL of the same format with FACEPAY_EXCHANGE_RATES_URL in out/stand/stand.env.
+      FACEPAY_GATEWAY__EXCHANGE_RATES__URL: ${FACEPAY_EXCHANGE_RATES_URL:-https://open.er-api.com/v6/latest/UYU}
+      FACEPAY_GATEWAY__EXCHANGE_RATES__HISTORY_FILE: /var/log/facepay/exchange-rates/history.json
 
   identity-service:
     <<: *stand-service
