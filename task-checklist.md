@@ -25,4 +25,4 @@ push, every other branch deleted. `+` done, `-` not done.
 [+] Documents: exchange-rates.md, D-48, overview, sources
 [+] Owner addition 2026-11-24: `docs/__arch__/sources.md` rewritten as a register of the whole stack (languages, tools, models, images, crates, Android libraries, external APIs, standards: name, version, site, source code); the duty to keep it current is in `.ai/project/13-progress-tracking.md` for every assistant (changelog, `AGENTS.md` regenerated within its budget)
 [+] The first gate run found one clippy lint (a missing semicolon after formatting), fixed
-[ ] `cargo xtask gate` green; merge into `main`, push, branches deleted
+[+] `cargo xtask gate` green (2026-11-24T17:30:10Z UTC, ten stages, 701 Rust tests, 1 skipped as before); merge into `main`, push, branches deleted (right after this commit)
