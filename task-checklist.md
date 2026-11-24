@@ -1,22 +1,33 @@
-# Task: exchange rates on the demo stand, the full chain checked on the emulator
+# Task: strengthen and modernize unit, integration, and adversarial tests across all services
 
-Owner instruction 2026-11-24: the approximate amount in other currencies did not show in the app;
-bring the stack up as on the server with the rates on and point the emulator at it, so the whole
-way from the internet API to the screen is checked. Then all checks, merge into `main`, push,
-every other branch deleted. `+` done, `-` not done.
+Owner instruction 2026-11-24: build a multi-agent engineering workflow (Tech Lead + specialized
+domain agents) to audit existing tests, modernize weak assertions, and add rigorous unit,
+edge-case, and adversarial tests across all microservices, shared crates, and the Android POS app
+in preparation for real bank/money workloads and subsequent business-logic modernization.
+`+` done, `-` not done.
 
-## Stand
+## Preparation
 
-[+] `docker-compose.stand.yml`: the gateway asks the free API (URL overridable) and keeps its history next to the logs
-[-] `facepay-stand up --host 10.0.2.2`: started, then stopped at the owner's request before the images were built; Docker cleaned; the owner runs it himself with the commands given
-[-] Terminal certificate, stand APK, import on the emulator: left to the owner
+[ ] Create branch `test/strengthen-service-tests` from `main` and record baseline test counts
+[ ] Commit this task checklist before writing test code
 
-## Check
+## Multi-agent test hardening
 
-[-] The gateway log line: not seen, the stand was not brought up
-[-] The line on the emulator from the stand: not seen. The API itself answered a request of the same URL on 2026-11-24
+[ ] `gateway-test-engineer`: strengthen tests for terminal API, bank channel, admin API, replay/rate guards, decision & idempotency ledgers, audit outbox, exchange rates
+[ ] `payments-test-engineer`: strengthen tests for `payment-adapter` state machine, idempotency, void_unknown (D-40), bank wire protocol, reconciler, simulator, bank screen, currency/amount boundaries
+[ ] `biometrics-identity-test-engineer`: strengthen tests for `identity-service` (1:N ambiguity, same-user multi-template, blocked/erased filtering, rollback, concurrency) and `biometric-worker` (liveness, SFace, YuNet photo limits, inference gate, adaptive tuner)
+[ ] `platform-audit-store-test-engineer`: strengthen tests for `audit-service` (hash chain tamper detection, event_id spoofing, SQL error routing), `facepay-messaging`, `facepay-store`, `facepay-platform`, and new adversarial E2E scenarios in `facepay-e2e`
+[ ] `android-test-engineer`: strengthen tests for Android POS edge cases (smile spoofing/geometry, payment recovery & double-charge prevention, YuNet/aligner/BestShot, mTLS/pinning/clock skew, exchange-rate arithmetic)
+
+## Tech Lead review and verification
+
+[ ] Review every agent's diff against project invariants, style, logging (`TestLogging::install`), and clippy/ktlint; run review iteration rounds via `send_message` where needed
+[ ] Run `cargo xtask fmt` and verify formatting across Rust, Kotlin, Protobuf, Markdown, JSON/YAML
+[ ] Run Rust tests (`cargo test` / `cargo nextest`), clippy (`-D warnings`), and `cargo deny`
+[ ] Run Android unit tests, Kover coverage (>= 95%), ktlint, and Android lint
+[ ] Collect any suspected business-logic edge-case findings for the follow-up modernization phase
 
 ## Completion
 
-[+] Documents: demo-stand.md (exchange rates section); exchange-rates.md already covered the settings
-[-] Full gate skipped at the owner's explicit request (2026-11-24): only `docker-compose.stand.yml` and documents changed since the last green gate; the pre-push hook ran the quick gate. Merged into `main`, pushed, branch deleted
+[ ] Fill `task-checklist.md` honestly (`+`/`-`) and commit completed test suite on branch
+[ ] Deliver final Russian report to the owner (baseline vs new counts, verified checks, uncovered logic risks)
