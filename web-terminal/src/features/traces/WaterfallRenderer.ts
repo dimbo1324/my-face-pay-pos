@@ -1,23 +1,16 @@
 import { escapeAttr, escapeHtml } from "../../core/Dom.ts";
 import type { ProcessTrace, TraceEdge, TraceHop } from "../../domain/types.ts";
 import type { I18nService } from "../../i18n/I18nService.ts";
+import { classifyStatusTone } from "../ui/icons.ts";
+
+const DEFAULT_HOP_DURATION_MS = 12;
+const MIN_TOTAL_SPAN_MS = 1;
+const MAX_BAR_LEFT_PCT = 92;
+const MIN_BAR_WIDTH_PCT = 4;
 
 function barToneForHop(status: string): "ok" | "warn" | "error" {
-  const normalized = status.trim().toLowerCase();
-  if (
-    normalized.includes("error") ||
-    normalized.includes("fail") ||
-    normalized.includes("spoof") ||
-    normalized.includes("decline") ||
-    normalized.includes("reject") ||
-    normalized.includes("blocked")
-  ) {
-    return "error";
-  }
-  if (normalized.includes("warn") || normalized.includes("ambiguous")) {
-    return "warn";
-  }
-  return "ok";
+  const tone = classifyStatusTone(status);
+  return tone === "info" ? "ok" : tone;
 }
 
 function protocolForHop(
@@ -66,16 +59,16 @@ export class WaterfallRenderer {
     const hopDurations = trace.hops.map((hop) =>
       hop.duration_ms !== null && Number.isFinite(hop.duration_ms) && hop.duration_ms > 0
         ? hop.duration_ms
-        : 12,
+        : DEFAULT_HOP_DURATION_MS,
     );
     const summedDuration = hopDurations.reduce((acc, value) => acc + value, 0);
-    const totalSpanMs = Math.max(trace.total_duration_ms, summedDuration, 1);
+    const totalSpanMs = Math.max(trace.total_duration_ms, summedDuration, MIN_TOTAL_SPAN_MS);
 
     let cumulativeOffsetMs = 0;
 
     const rows = trace.hops.map((hop, index) => {
       const prevHop = index > 0 ? trace.hops[index - 1] : undefined;
-      const durationMs = hopDurations[index] ?? 12;
+      const durationMs = hopDurations[index] ?? DEFAULT_HOP_DURATION_MS;
 
       let offsetMs = cumulativeOffsetMs;
       const hopStartMs = parseMillis(hop.started_at);
@@ -88,9 +81,9 @@ export class WaterfallRenderer {
 
       cumulativeOffsetMs = Math.max(cumulativeOffsetMs + durationMs, offsetMs + durationMs);
 
-      const leftPct = Math.max(0, Math.min(92, (offsetMs / totalSpanMs) * 100));
+      const leftPct = Math.max(0, Math.min(MAX_BAR_LEFT_PCT, (offsetMs / totalSpanMs) * 100));
       const rawWidthPct = (durationMs / totalSpanMs) * 100;
-      const widthPct = Math.max(4, Math.min(100 - leftPct, rawWidthPct));
+      const widthPct = Math.max(MIN_BAR_WIDTH_PCT, Math.min(100 - leftPct, rawWidthPct));
 
       const tone = barToneForHop(hop.status);
       const protocol = protocolForHop(hop, prevHop, trace.edges);

@@ -81,4 +81,12 @@ describe("i18n dictionaries & I18nService", () => {
     assert.equal(esUY["drawer.copyJson"], "Copiá el JSON");
     assert.equal(esUY["terminal.clearSimulated"], "Limpiá los simulados");
   });
+
+  it("references out/logs/log-level without a leading dot across all locales", () => {
+    for (const dict of [en, ru, esUY]) {
+      assert.ok(dict["settings.logLevelDesc"].includes("out/logs/log-level"));
+      assert.ok(!dict["settings.logLevelDesc"].includes("out/logs/.log-level"));
+      assert.ok(dict["category.admin"].trim().length > 0);
+    }
+  });
 });

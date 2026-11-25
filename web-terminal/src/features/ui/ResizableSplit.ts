@@ -1,18 +1,14 @@
+import {
+  clampSplitPct,
+  MAX_SPLIT_PCT,
+  MIN_SPLIT_PCT,
+} from "../../services/LayoutPreferences.ts";
 import type { LayoutPreferences } from "../../services/LayoutPreferences.ts";
 
-const MIN_PCT = 22;
-const MAX_PCT = 78;
 const KEYBOARD_STEP_PCT = 2;
 
-function clampPct(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 50;
-  }
-  return Math.round(Math.min(MAX_PCT, Math.max(MIN_PCT, value)) * 10) / 10;
-}
-
 function applyRatio(container: HTMLElement, gutter: HTMLElement | null, pct: number): void {
-  const clamped = clampPct(pct);
+  const clamped = clampSplitPct(pct);
   container.style.setProperty("--split-left", `${clamped}%`);
   if (gutter !== null) {
     gutter.setAttribute("aria-valuenow", String(Math.round(clamped)));
@@ -37,8 +33,8 @@ export class ResizableSplit {
 
     gutter.setAttribute("role", "separator");
     gutter.setAttribute("aria-orientation", "vertical");
-    gutter.setAttribute("aria-valuemin", String(MIN_PCT));
-    gutter.setAttribute("aria-valuemax", String(MAX_PCT));
+    gutter.setAttribute("aria-valuemin", String(MIN_SPLIT_PCT));
+    gutter.setAttribute("aria-valuemax", String(MAX_SPLIT_PCT));
 
     let dragAbort: AbortController | null = null;
 
@@ -84,7 +80,7 @@ export class ResizableSplit {
           }
 
           const rawPct = ((moveEvent.clientX - rect.left) / rect.width) * 100;
-          currentPct = clampPct(rawPct);
+          currentPct = clampSplitPct(rawPct);
           applyRatio(container, gutter, currentPct);
         };
 
@@ -112,7 +108,7 @@ export class ResizableSplit {
       "dblclick",
       (event) => {
         event.preventDefault();
-        const resetPct = clampPct(fallbackPct);
+        const resetPct = clampSplitPct(fallbackPct);
         applyRatio(container, gutter, resetPct);
         layout.setSplitRatio(splitId, resetPct);
       },
@@ -125,17 +121,17 @@ export class ResizableSplit {
         const current = layout.getSplitRatio(splitId, fallbackPct);
         if (event.key === "ArrowLeft") {
           event.preventDefault();
-          const next = clampPct(current - KEYBOARD_STEP_PCT);
+          const next = clampSplitPct(current - KEYBOARD_STEP_PCT);
           applyRatio(container, gutter, next);
           layout.setSplitRatio(splitId, next);
         } else if (event.key === "ArrowRight") {
           event.preventDefault();
-          const next = clampPct(current + KEYBOARD_STEP_PCT);
+          const next = clampSplitPct(current + KEYBOARD_STEP_PCT);
           applyRatio(container, gutter, next);
           layout.setSplitRatio(splitId, next);
         } else if (event.key === "Home") {
           event.preventDefault();
-          const resetPct = clampPct(fallbackPct);
+          const resetPct = clampSplitPct(fallbackPct);
           applyRatio(container, gutter, resetPct);
           layout.setSplitRatio(splitId, resetPct);
         }

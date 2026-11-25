@@ -1,6 +1,6 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
-import { escapeAttr, escapeHtml, qs } from "../../core/Dom.ts";
+import { escapeAttr, escapeHtml, qs, triggerDownload } from "../../core/Dom.ts";
 import { LogFilterEngine } from "../../domain/logFilter.ts";
 import { PIPELINE_NODES } from "../../domain/pipelineModel.ts";
 import { LOG_CATEGORIES, SEVERITY_LEVELS } from "../../domain/types.ts";
@@ -13,6 +13,7 @@ import type {
   TerminalTabState,
 } from "../../domain/types.ts";
 import type { TranslationKey } from "../../i18n/TranslationDictionary.ts";
+import { handleLogRowAction } from "../ui/actions.ts";
 import { renderLogRowHtml, spriteIcon } from "../ui/icons.ts";
 
 const MAX_RENDERED_ROWS = 500;
@@ -27,6 +28,8 @@ function categoryTranslationKey(category: CategoryFilter): TranslationKey {
       return "category.docker";
     case "android":
       return "category.android";
+    case "admin":
+      return "category.admin";
     case "xtask":
       return "category.xtask";
     case "stand":
@@ -130,6 +133,10 @@ export class LogPane extends Component<HTMLElement> {
         return;
       }
 
+      if (handleLogRowAction(actionEl, event, this.#ctx.store)) {
+        return;
+      }
+
       const action = actionEl.dataset["action"];
       const tab = this.#getTab();
       if (tab === null) {
@@ -170,31 +177,6 @@ export class LogPane extends Component<HTMLElement> {
             bookmarksOnly: false,
           });
           break;
-        case "toggle-bookmark": {
-          event.stopPropagation();
-          const rawId = actionEl.dataset["logId"];
-          const id = rawId !== undefined ? Number(rawId) : Number.NaN;
-          if (Number.isFinite(id)) {
-            this.#ctx.store.toggleBookmark(id);
-          }
-          break;
-        }
-        case "open-trace": {
-          event.stopPropagation();
-          const reqId = actionEl.dataset["requestId"];
-          if (reqId !== undefined && reqId.length > 0) {
-            this.#ctx.store.openTrace(reqId);
-          }
-          break;
-        }
-        case "inspect-log": {
-          const rawId = actionEl.dataset["logId"];
-          const id = rawId !== undefined ? Number(rawId) : Number.NaN;
-          if (Number.isFinite(id)) {
-            this.#ctx.store.openLogInspector(id);
-          }
-          break;
-        }
         default:
           break;
       }
@@ -565,12 +547,6 @@ export class LogPane extends Component<HTMLElement> {
     }
 
     const url = this.#ctx.api.buildExportUrl(format, tab);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `facepay-logs.${format}`;
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    triggerDownload(url, `facepay-logs.${format}`);
   }
 }

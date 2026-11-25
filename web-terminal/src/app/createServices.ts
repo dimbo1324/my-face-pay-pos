@@ -35,6 +35,9 @@ export function createServices(baseUrl = ""): AppContext {
         toast.show(i18n.t("toast.streamFallbackPolling"), "warn");
       }
     },
+    onCleared: () => {
+      bus.emit("simulation:cleared", undefined);
+    },
   });
 
   const use = <T extends Disposable>(disposable: T): T => {

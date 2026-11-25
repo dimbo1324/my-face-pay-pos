@@ -1,6 +1,49 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import type { SimulationScenario } from "../../domain/types.ts";
+import type { TerminalStore } from "../../services/TerminalStore.ts";
 import { extractErrorMessage, scenarioLabelKey } from "./icons.ts";
+
+export function handleLogRowAction(
+  actionEl: HTMLElement,
+  event: Event,
+  store: TerminalStore,
+  onOpenTrace?: (requestId: string) => void,
+): boolean {
+  const action = actionEl.dataset["action"];
+  switch (action) {
+    case "toggle-bookmark": {
+      event.stopPropagation();
+      const rawId = actionEl.dataset["logId"];
+      const id = rawId !== undefined ? Number(rawId) : Number.NaN;
+      if (Number.isFinite(id)) {
+        store.toggleBookmark(id);
+      }
+      return true;
+    }
+    case "open-trace": {
+      event.stopPropagation();
+      const reqId = actionEl.dataset["requestId"];
+      if (reqId !== undefined && reqId.length > 0) {
+        if (onOpenTrace !== undefined) {
+          onOpenTrace(reqId);
+        } else {
+          store.openTrace(reqId);
+        }
+      }
+      return true;
+    }
+    case "inspect-log": {
+      const rawId = actionEl.dataset["logId"];
+      const id = rawId !== undefined ? Number(rawId) : Number.NaN;
+      if (Number.isFinite(id)) {
+        store.openLogInspector(id);
+      }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
 
 export async function runSimulationScenario(
   ctx: AppContext,
@@ -10,6 +53,7 @@ export async function runSimulationScenario(
     if (scenario === "clear") {
       await ctx.api.clearSimulation(ctx.signal);
       ctx.store.clearSimulatedEntries();
+      ctx.bus.emit("simulation:cleared", undefined);
       await ctx.stream.refreshAll();
       ctx.toast.show(ctx.i18n.t("toast.simulationCleared"), "info");
       return null;

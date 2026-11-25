@@ -14,6 +14,8 @@ const ATTR_ESCAPE_MAP: Readonly<Record<string, string>> = {
 };
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+const BYTES_PER_UNIT = 1024;
+const COMPACT_BYTES_THRESHOLD = 100;
 
 export function qs<T extends HTMLElement = HTMLElement>(
   selector: string,
@@ -64,8 +66,8 @@ export function formatBytes(bytes: number): string {
   let value = bytes;
   let unitIndex = 0;
 
-  while (value >= 1024 && unitIndex < BYTE_UNITS.length - 1) {
-    value /= 1024;
+  while (value >= BYTES_PER_UNIT && unitIndex < BYTE_UNITS.length - 1) {
+    value /= BYTES_PER_UNIT;
     unitIndex += 1;
   }
 
@@ -74,10 +76,15 @@ export function formatBytes(bytes: number): string {
     return `${Math.round(value)} ${unit}`;
   }
 
-  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${unit}`;
+  return `${value >= COMPACT_BYTES_THRESHOLD ? value.toFixed(0) : value.toFixed(1)} ${unit}`;
 }
 
-export function iconSvg(iconId: string, sizeClass: IconSizeClass = "icon--md"): string {
-  const normalizedId = iconId.startsWith("icon-") ? iconId : `icon-${iconId}`;
-  return `<svg class="icon ${sizeClass}" aria-hidden="true" focusable="false"><use href="#${escapeAttr(normalizedId)}"></use></svg>`;
+export function triggerDownload(url: string, filename: string): void {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }

@@ -224,6 +224,7 @@ export interface TranslationDictionary {
   readonly "category.services": string;
   readonly "category.docker": string;
   readonly "category.android": string;
+  readonly "category.admin": string;
   readonly "category.xtask": string;
   readonly "category.stand": string;
   readonly "category.tests": string;

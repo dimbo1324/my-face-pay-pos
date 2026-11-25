@@ -2,6 +2,14 @@ import type { LogEntry, TerminalTabState } from "./types.ts";
 
 export type SeverityCssModifier = "error" | "warn" | "info" | "debug" | "trace";
 
+export const SEVERITY_RANK = {
+  TRACE: 0,
+  DEBUG: 1,
+  INFO: 2,
+  WARN: 3,
+  ERROR: 4,
+} as const;
+
 const REGEX_LITERAL_PATTERN = /^\/(.+)\/([gimsuy]*)$/;
 
 type SearchMatcher = (haystack: string) => boolean;
@@ -82,39 +90,39 @@ export class LogFilterEngine {
       case "TRACE":
       case "VERBOSE":
       case "V":
-        return 0;
+        return SEVERITY_RANK.TRACE;
       case "DEBUG":
       case "DBG":
       case "D":
-        return 1;
+        return SEVERITY_RANK.DEBUG;
       case "WARN":
       case "WARNING":
       case "W":
-        return 3;
+        return SEVERITY_RANK.WARN;
       case "ERROR":
       case "ERR":
       case "FATAL":
       case "FAIL":
       case "FAILED":
       case "E":
-        return 4;
+        return SEVERITY_RANK.ERROR;
       default:
-        return 2;
+        return SEVERITY_RANK.INFO;
     }
   }
 
   public static severityCssModifier(level: string): SeverityCssModifier {
     const rank = LogFilterEngine.severityRank(level);
-    if (rank >= 4) {
+    if (rank >= SEVERITY_RANK.ERROR) {
       return "error";
     }
-    if (rank === 3) {
+    if (rank === SEVERITY_RANK.WARN) {
       return "warn";
     }
-    if (rank === 1) {
+    if (rank === SEVERITY_RANK.DEBUG) {
       return "debug";
     }
-    if (rank === 0) {
+    if (rank === SEVERITY_RANK.TRACE) {
       return "trace";
     }
     return "info";

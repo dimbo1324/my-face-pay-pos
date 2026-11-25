@@ -1,8 +1,9 @@
 import type { SafeStorage } from "../core/SafeStorage.ts";
 
 const STORAGE_KEY = "facepay.terminal.layout.v1";
-const MIN_SPLIT_PCT = 22;
-const MAX_SPLIT_PCT = 78;
+export const MIN_SPLIT_PCT = 22;
+export const MAX_SPLIT_PCT = 78;
+export const DEFAULT_SPLIT_PCT = 50;
 
 interface PersistedLayout {
   readonly dismissed?: unknown;
@@ -10,7 +11,7 @@ interface PersistedLayout {
   readonly splits?: unknown;
 }
 
-function clampSplitPct(pct: number, fallback = 50): number {
+export function clampSplitPct(pct: number, fallback = DEFAULT_SPLIT_PCT): number {
   const source = Number.isFinite(pct) ? pct : fallback;
   const clamped = Math.min(MAX_SPLIT_PCT, Math.max(MIN_SPLIT_PCT, source));
   return Math.round(clamped * 10) / 10;

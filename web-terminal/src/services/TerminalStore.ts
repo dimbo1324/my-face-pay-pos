@@ -1,5 +1,5 @@
 import { Store } from "../core/Store.ts";
-import { LogFilterEngine } from "../domain/logFilter.ts";
+import { LogFilterEngine, SEVERITY_RANK } from "../domain/logFilter.ts";
 import { PIPELINE_NODES, resolvePipelineNode } from "../domain/pipelineModel.ts";
 import type {
   CategoryCountView,
@@ -49,8 +49,8 @@ export interface TerminalState extends Record<string, unknown> {
 }
 
 const DEFAULT_LOG_LEVEL: LogLevelView = {
-  local: "important",
-  docker: "important",
+  local: "all",
+  docker: "all",
   local_source: "default",
   docker_source: "default",
 };
@@ -157,9 +157,9 @@ function buildNodeMetrics(
 
     acc.count += 1;
     const rank = LogFilterEngine.severityRank(entry.level);
-    if (rank >= 4) {
+    if (rank >= SEVERITY_RANK.ERROR) {
       acc.errorCount += 1;
-    } else if (rank === 3) {
+    } else if (rank === SEVERITY_RANK.WARN) {
       acc.warnCount += 1;
     }
 
@@ -244,9 +244,9 @@ function countSeverity(entries: readonly LogEntry[]): {
 
   for (const entry of entries) {
     const rank = LogFilterEngine.severityRank(entry.level);
-    if (rank >= 4) {
+    if (rank >= SEVERITY_RANK.ERROR) {
       errorCount += 1;
-    } else if (rank === 3) {
+    } else if (rank === SEVERITY_RANK.WARN) {
       warnCount += 1;
     }
   }
@@ -427,8 +427,8 @@ export class TerminalStore extends Store<TerminalState> {
       categories: status.categories,
       services: status.services,
       parsers: status.parsers,
-      errorCount: Math.max(status.error_count, countSeverity(this.get("entries")).errorCount),
-      warnCount: Math.max(status.warn_count, countSeverity(this.get("entries")).warnCount),
+      errorCount: status.error_count,
+      warnCount: status.warn_count,
     });
   }
 
@@ -492,13 +492,7 @@ export class TerminalStore extends Store<TerminalState> {
     let nextSecondary = this.get("secondaryTabId");
     let nextSplit = this.get("splitView");
 
-    if (nextSecondary === id) {
-      const replacement = nextTabs.find((tab) => tab.id !== nextActive) ?? null;
-      nextSecondary = replacement?.id ?? null;
-      if (nextSecondary === null) {
-        nextSplit = false;
-      }
-    } else if (nextSecondary === nextActive) {
+    if (nextSecondary === id || nextSecondary === nextActive) {
       const replacement = nextTabs.find((tab) => tab.id !== nextActive) ?? null;
       nextSecondary = replacement?.id ?? null;
       if (nextSecondary === null) {

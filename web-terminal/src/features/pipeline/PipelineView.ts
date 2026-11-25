@@ -9,6 +9,7 @@ import {
 import type { PipelineNodeId, ProcessTrace, SimulationScenario } from "../../domain/types.ts";
 import { runSimulationScenario } from "../ui/actions.ts";
 import {
+  classifyStatusTone,
   formatLatencyMs,
   healthDotClass,
   pipelineNodeIcon,
@@ -25,6 +26,8 @@ import { PipelineCanvas } from "./PipelineCanvas.ts";
 
 const PIPELINE_PREFIX = "pipeline:";
 const RECENT_FLOWS_TILE_ID = "pipeline:recent-flows";
+const MIN_TRACE_HOPS_FOR_SEQUENCE = 2;
+const MAX_PIPELINE_RECENT_FLOWS = 12;
 
 const SCENARIO_OPTIONS: readonly Exclude<SimulationScenario, "clear">[] = [
   "happy_payment",
@@ -46,7 +49,7 @@ function extractNodeSequence(trace: ProcessTrace | null): readonly PipelineNodeI
     }
   }
 
-  if (visited.length >= 2) {
+  if (visited.length >= MIN_TRACE_HOPS_FOR_SEQUENCE) {
     return visited;
   }
 
@@ -58,20 +61,8 @@ function resolveTraceOutcomeStatus(trace: ProcessTrace | null): "ok" | "warn" | 
     return "ok";
   }
 
-  const combined = `${trace.status} ${trace.outcome ?? ""}`.toLowerCase();
-  if (
-    combined.includes("error") ||
-    combined.includes("fail") ||
-    combined.includes("spoof") ||
-    combined.includes("decline") ||
-    combined.includes("blocked")
-  ) {
-    return "error";
-  }
-  if (combined.includes("warn") || combined.includes("ambiguous")) {
-    return "warn";
-  }
-  return "ok";
+  const tone = classifyStatusTone(trace.status, trace.outcome);
+  return tone === "info" ? "ok" : tone;
 }
 
 function protocolForNode(nodeId: PipelineNodeId): string {
@@ -481,7 +472,7 @@ export class PipelineView extends Component<HTMLElement> {
     container.innerHTML = `
       <div class="recent-flows-grid">
         ${traces
-          .slice(0, 12)
+          .slice(0, MAX_PIPELINE_RECENT_FLOWS)
           .map((trace) => {
             const isSelected = trace.request_id === selectedId;
             const badgeClass = traceStatusBadgeClass(trace.status, trace.outcome);

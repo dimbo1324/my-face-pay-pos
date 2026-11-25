@@ -1,5 +1,5 @@
 import type { ConnectionState, StreamEventPayload } from "../domain/types.ts";
-import { ApiClient } from "./ApiClient.ts";
+import { API_ROUTES, ApiClient } from "./ApiClient.ts";
 import { TerminalStore } from "./TerminalStore.ts";
 
 export interface StreamServiceOptions {
@@ -8,12 +8,22 @@ export interface StreamServiceOptions {
   readonly streamUrl?: string;
   readonly initialLogLimit?: number;
   readonly onConnectionChange?: (state: ConnectionState) => void;
+  readonly onCleared?: () => void;
   readonly onError?: (error: unknown) => void;
 }
+
+export const SSE_EVENTS = {
+  entries: "entries",
+  simulation: "simulation",
+  cleared: "cleared",
+  log: "log",
+} as const;
 
 const DEFAULT_POLL_INTERVAL_MS = 2500;
 const DEFAULT_RECONNECT_DELAY_MS = 3000;
 const DEFAULT_INITIAL_LOG_LIMIT = 1000;
+const DEFAULT_POLL_LOG_LIMIT = 500;
+const METADATA_REFRESH_DEBOUNCE_MS = 250;
 
 export class StreamService {
   readonly #api: ApiClient;
@@ -23,6 +33,7 @@ export class StreamService {
   readonly #streamUrl: string;
   readonly #initialLogLimit: number;
   readonly #onConnectionChange: ((state: ConnectionState) => void) | undefined;
+  readonly #onCleared: (() => void) | undefined;
   readonly #onError: ((error: unknown) => void) | undefined;
 
   #eventSource: EventSource | null = null;
@@ -43,9 +54,10 @@ export class StreamService {
     this.#store = store;
     this.#pollIntervalMs = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     this.#reconnectDelayMs = options?.reconnectDelayMs ?? DEFAULT_RECONNECT_DELAY_MS;
-    this.#streamUrl = options?.streamUrl ?? "/api/v1/stream";
+    this.#streamUrl = options?.streamUrl ?? API_ROUTES.stream;
     this.#initialLogLimit = options?.initialLogLimit ?? DEFAULT_INITIAL_LOG_LIMIT;
     this.#onConnectionChange = options?.onConnectionChange;
+    this.#onCleared = options?.onCleared;
     this.#onError = options?.onError;
   }
 
@@ -120,7 +132,7 @@ export class StreamService {
   }
 
   public async pollIncremental(): Promise<void> {
-    if (!this.#started || this.#pollInFlight) {
+    if (!this.#started || this.#pollInFlight || this.#sseConnected) {
       return;
     }
 
@@ -131,7 +143,7 @@ export class StreamService {
       const afterId = this.#store.get("latestId");
       const [status, logs, tracesResponse] = await Promise.all([
         this.#api.getStatus(signal),
-        this.#api.getLogs({ afterId, limit: 500 }, signal),
+        this.#api.getLogs({ afterId, limit: DEFAULT_POLL_LOG_LIMIT }, signal),
         this.#api.getTraces(signal),
       ]);
 
@@ -188,10 +200,10 @@ export class StreamService {
     };
 
     source.onmessage = handleEvent;
-    source.addEventListener("entries", handleEvent as EventListener);
-    source.addEventListener("simulation", handleEvent as EventListener);
-    source.addEventListener("cleared", handleEvent as EventListener);
-    source.addEventListener("log", handleEvent as EventListener);
+    source.addEventListener(SSE_EVENTS.entries, handleEvent as EventListener);
+    source.addEventListener(SSE_EVENTS.simulation, handleEvent as EventListener);
+    source.addEventListener(SSE_EVENTS.cleared, handleEvent as EventListener);
+    source.addEventListener(SSE_EVENTS.log, handleEvent as EventListener);
   }
 
   #closeSse(): void {
@@ -213,8 +225,9 @@ export class StreamService {
       return;
     }
 
-    if (eventType === "cleared" || payload.kind === "cleared") {
+    if (eventType === SSE_EVENTS.cleared || payload.kind === SSE_EVENTS.cleared) {
       this.#store.clearSimulatedEntries();
+      this.#onCleared?.();
       this.#scheduleMetadataRefresh();
       return;
     }
@@ -233,7 +246,7 @@ export class StreamService {
     this.#traceRefreshTimer = setTimeout(() => {
       this.#traceRefreshTimer = null;
       void this.#refreshTracesAndStatus();
-    }, 250);
+    }, METADATA_REFRESH_DEBOUNCE_MS);
   }
 
   async #refreshTracesAndStatus(): Promise<void> {

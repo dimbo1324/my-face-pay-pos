@@ -76,7 +76,12 @@ export function healthDotClass(status: NodeHealthStatus): string {
   }
 }
 
-export function traceStatusBadgeClass(status: string, outcome: string | null): string {
+export type StatusTone = "ok" | "warn" | "error" | "info";
+
+const MIN_HIGHLIGHT_QUERY_LENGTH = 2;
+const MAX_LOG_ROW_FIELDS = 8;
+
+export function classifyStatusTone(status: string, outcome?: string | null): StatusTone {
   const combined = `${status} ${outcome ?? ""}`.toLowerCase();
   if (
     combined.includes("error") ||
@@ -86,10 +91,10 @@ export function traceStatusBadgeClass(status: string, outcome: string | null): s
     combined.includes("reject") ||
     combined.includes("blocked")
   ) {
-    return "badge badge--error";
+    return "error";
   }
   if (combined.includes("warn") || combined.includes("ambiguous") || combined.includes("pending")) {
-    return "badge badge--warn";
+    return "warn";
   }
   if (
     combined.includes("ok") ||
@@ -99,9 +104,13 @@ export function traceStatusBadgeClass(status: string, outcome: string | null): s
     combined.includes("complete") ||
     combined.includes("success")
   ) {
-    return "badge badge--ok";
+    return "ok";
   }
-  return "badge badge--info";
+  return "info";
+}
+
+export function traceStatusBadgeClass(status: string, outcome: string | null): string {
+  return `badge badge--${classifyStatusTone(status, outcome)}`;
 }
 
 export function scenarioLabelKey(scenario: SimulationScenario): TranslationKey {
@@ -142,7 +151,7 @@ export interface LogRowRenderOptions {
 
 function highlightMessage(rawMessage: string, query: string | undefined): string {
   const trimmed = query?.trim() ?? "";
-  if (trimmed.length < 2 || trimmed.startsWith("/")) {
+  if (trimmed.length < MIN_HIGHLIGHT_QUERY_LENGTH || trimmed.startsWith("/")) {
     return escapeHtml(rawMessage);
   }
 
@@ -207,7 +216,7 @@ export function renderLogRowHtml(entry: LogEntry, options: LogRowRenderOptions):
     );
   }
 
-  for (const [key, value] of fieldEntries.slice(0, 8)) {
+  for (const [key, value] of fieldEntries.slice(0, MAX_LOG_ROW_FIELDS)) {
     metaChips.push(
       `<span class="log-field-chip"><span class="log-field-chip__key">${escapeHtml(key)}=</span><span class="log-field-chip__val">${escapeHtml(value)}</span></span>`,
     );

@@ -6,6 +6,7 @@ import {
   formatBytes,
   formatShortTime,
   qs,
+  triggerDownload,
 } from "../../core/Dom.ts";
 import { LOG_CATEGORIES } from "../../domain/types.ts";
 import type {
@@ -31,6 +32,8 @@ function categoryLabelKey(category: CategoryFilter): TranslationKey {
       return "category.docker";
     case "android":
       return "category.android";
+    case "admin":
+      return "category.admin";
     case "xtask":
       return "category.xtask";
     case "stand":
@@ -334,12 +337,6 @@ export class FilesView extends Component<HTMLElement> {
 
     const safeName = filePath.replace(/[^a-zA-Z0-9._-]+/g, "_");
     const url = this.#ctx.api.buildExportUrl("jsonl", syntheticTab);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${safeName}.jsonl`;
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    triggerDownload(url, `${safeName}.jsonl`);
   }
 }

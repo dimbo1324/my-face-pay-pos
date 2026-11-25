@@ -3,6 +3,8 @@ import { qs } from "../../core/Dom.ts";
 import type { I18nService } from "../../i18n/I18nService.ts";
 import type { TerminalStore } from "../../services/TerminalStore.ts";
 
+const CLOCK_TICK_INTERVAL_MS = 1000;
+
 function formatUtcClock(date: Date): string {
   const hours = String(date.getUTCHours()).padStart(2, "0");
   const minutes = String(date.getUTCMinutes()).padStart(2, "0");
@@ -38,7 +40,7 @@ export class StatusBar extends Component<HTMLElement> {
 
     const clockTimer = setInterval(() => {
       this.#renderClock();
-    }, 1000);
+    }, CLOCK_TICK_INTERVAL_MS);
     this.own(() => clearInterval(clockTimer));
 
     this.#renderCounts();

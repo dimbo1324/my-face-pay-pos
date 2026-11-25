@@ -6,6 +6,22 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const HOP_DURATION_MS = 440;
 const PULSE_DURATION_MS = 850;
 const ELBOW_RADIUS = 10;
+const FALLBACK_PATH_LENGTH_PX = 120;
+const SAME_ROW_TOLERANCE_PX = 48;
+const SAME_COL_TOLERANCE_PX = 40;
+const EDGE_START_OFFSET_PX = 4;
+const EDGE_END_OFFSET_PX = 6;
+const VERTICAL_OVERLAP_TOLERANCE_PX = 8;
+const PILL_MIN_WIDTH_PX = 44;
+const PILL_CHAR_WIDTH_PX = 5.6;
+const PILL_HORIZONTAL_PADDING_PX = 10;
+const PILL_HEIGHT_PX = 18;
+const PILL_CORNER_RADIUS_PX = 9;
+const COMET_HALO_RADIUS_PX = 11;
+const DEFAULT_COMET_RADIUS_PX = 4;
+const COMET_TRAIL_OFFSETS = [0.1, 0.05, 0] as const;
+const COMET_RADII = [2.6, 3.8, 5.2] as const;
+const COMET_OPACITIES = [0.28, 0.55, 1] as const;
 
 export type EdgeVisualStatus = "idle" | "active" | "warn" | "error";
 
@@ -204,7 +220,7 @@ export class PipelineCanvas {
       try {
         length = pathEl.getTotalLength();
       } catch {
-        length = 120;
+        length = FALLBACK_PATH_LENGTH_PX;
       }
 
       this.#computedEdges.set(edge.id, {
@@ -497,12 +513,12 @@ export class PipelineCanvas {
     const tMidX = (tLeft + tRight) / 2;
     const tMidY = (tTop + tBottom) / 2;
 
-    const sameRow = Math.abs(fMidY - tMidY) < 48;
-    const sameCol = Math.abs(fMidX - tMidX) < 40;
+    const sameRow = Math.abs(fMidY - tMidY) < SAME_ROW_TOLERANCE_PX;
+    const sameCol = Math.abs(fMidX - tMidX) < SAME_COL_TOLERANCE_PX;
 
     if (sameRow && tLeft > fRight) {
-      const x1 = fRight + 4;
-      const x2 = tLeft - 6;
+      const x1 = fRight + EDGE_START_OFFSET_PX;
+      const x2 = tLeft - EDGE_END_OFFSET_PX;
       const y = (fMidY + tMidY) / 2;
       return {
         d: `M ${x1.toFixed(1)} ${y.toFixed(1)} L ${x2.toFixed(1)} ${y.toFixed(1)}`,
@@ -512,8 +528,8 @@ export class PipelineCanvas {
     }
 
     if (sameRow && fLeft > tRight) {
-      const x1 = fLeft - 4;
-      const x2 = tRight + 6;
+      const x1 = fLeft - EDGE_START_OFFSET_PX;
+      const x2 = tRight + EDGE_END_OFFSET_PX;
       const y = (fMidY + tMidY) / 2;
       return {
         d: `M ${x1.toFixed(1)} ${y.toFixed(1)} L ${x2.toFixed(1)} ${y.toFixed(1)}`,
@@ -524,8 +540,8 @@ export class PipelineCanvas {
 
     if (sameCol && tTop > fBottom) {
       const x = (fMidX + tMidX) / 2;
-      const y1 = fBottom + 4;
-      const y2 = tTop - 6;
+      const y1 = fBottom + EDGE_START_OFFSET_PX;
+      const y2 = tTop - EDGE_END_OFFSET_PX;
       return {
         d: `M ${x.toFixed(1)} ${y1.toFixed(1)} L ${x.toFixed(1)} ${y2.toFixed(1)}`,
         labelX: x,
@@ -535,8 +551,8 @@ export class PipelineCanvas {
 
     if (sameCol && fTop > tBottom) {
       const x = (fMidX + tMidX) / 2;
-      const y1 = fTop - 4;
-      const y2 = tBottom + 6;
+      const y1 = fTop - EDGE_START_OFFSET_PX;
+      const y2 = tBottom + EDGE_END_OFFSET_PX;
       return {
         d: `M ${x.toFixed(1)} ${y1.toFixed(1)} L ${x.toFixed(1)} ${y2.toFixed(1)}`,
         labelX: x,
@@ -544,11 +560,11 @@ export class PipelineCanvas {
       };
     }
 
-    const goingDown = tTop >= fBottom - 8;
+    const goingDown = tTop >= fBottom - VERTICAL_OVERLAP_TOLERANCE_PX;
     const x1 = fMidX;
-    const y1 = goingDown ? fBottom + 4 : fTop - 4;
+    const y1 = goingDown ? fBottom + EDGE_START_OFFSET_PX : fTop - EDGE_START_OFFSET_PX;
     const x2 = tMidX;
-    const y2 = goingDown ? tTop - 6 : tBottom + 6;
+    const y2 = goingDown ? tTop - EDGE_END_OFFSET_PX : tBottom + EDGE_END_OFFSET_PX;
     const midY = (y1 + y2) / 2;
     const dx = x2 - x1;
     const signX = dx >= 0 ? 1 : -1;
@@ -594,8 +610,11 @@ export class PipelineCanvas {
     groupEl.setAttribute("class", "pipeline-edge-label");
     groupEl.dataset["edgeId"] = edge.id;
 
-    const pillWidth = Math.max(44, Math.round(edge.protocol.length * 5.6 + 10));
-    const pillHeight = 18;
+    const pillWidth = Math.max(
+      PILL_MIN_WIDTH_PX,
+      Math.round(edge.protocol.length * PILL_CHAR_WIDTH_PX + PILL_HORIZONTAL_PADDING_PX),
+    );
+    const pillHeight = PILL_HEIGHT_PX;
 
     const rectEl = document.createElementNS(SVG_NS, "rect");
     rectEl.setAttribute("class", pillClass);
@@ -603,7 +622,7 @@ export class PipelineCanvas {
     rectEl.setAttribute("y", (cy - pillHeight / 2).toFixed(1));
     rectEl.setAttribute("width", String(pillWidth));
     rectEl.setAttribute("height", String(pillHeight));
-    rectEl.setAttribute("rx", "9");
+    rectEl.setAttribute("rx", String(PILL_CORNER_RADIUS_PX));
 
     const textEl = document.createElementNS(SVG_NS, "text");
     textEl.setAttribute("class", textClass);
@@ -643,20 +662,16 @@ export class PipelineCanvas {
       return;
     }
 
-    const trailOffsets = [0.1, 0.05, 0] as const;
-    const radii = [2.6, 3.8, 5.2] as const;
-    const opacities = [0.28, 0.55, 1] as const;
-
-    for (let index = 0; index < trailOffsets.length; index += 1) {
-      const offset = trailOffsets[index] ?? 0;
+    for (let index = 0; index < COMET_TRAIL_OFFSETS.length; index += 1) {
+      const offset = COMET_TRAIL_OFFSETS[index] ?? 0;
       const sampleT = Math.max(0, Math.min(1, progress - offset));
       const point = pathEl.getPointAtLength(sampleT * totalLength);
 
-      if (index === trailOffsets.length - 1) {
+      if (index === COMET_TRAIL_OFFSETS.length - 1) {
         const halo = document.createElementNS(SVG_NS, "circle");
         halo.setAttribute("cx", point.x.toFixed(1));
         halo.setAttribute("cy", point.y.toFixed(1));
-        halo.setAttribute("r", "11");
+        halo.setAttribute("r", String(COMET_HALO_RADIUS_PX));
         halo.setAttribute("class", "pipeline-particle-halo");
         this.#particlesLayer.appendChild(halo);
       }
@@ -664,8 +679,8 @@ export class PipelineCanvas {
       const dot = document.createElementNS(SVG_NS, "circle");
       dot.setAttribute("cx", point.x.toFixed(1));
       dot.setAttribute("cy", point.y.toFixed(1));
-      dot.setAttribute("r", String(radii[index] ?? 4));
-      dot.setAttribute("opacity", String(opacities[index] ?? 1));
+      dot.setAttribute("r", String(COMET_RADII[index] ?? DEFAULT_COMET_RADIUS_PX));
+      dot.setAttribute("opacity", String(COMET_OPACITIES[index] ?? 1));
       dot.setAttribute("class", "pipeline-particle");
       this.#particlesLayer.appendChild(dot);
     }

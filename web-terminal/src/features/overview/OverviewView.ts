@@ -1,8 +1,9 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
 import { escapeAttr, escapeHtml, formatShortTime, qs } from "../../core/Dom.ts";
-import { LogFilterEngine } from "../../domain/logFilter.ts";
+import { LogFilterEngine, SEVERITY_RANK } from "../../domain/logFilter.ts";
 import type { LogEntry } from "../../domain/types.ts";
+import { DEFAULT_SPLIT_PCT } from "../../services/LayoutPreferences.ts";
 import { runSimulationScenario } from "../ui/actions.ts";
 import type { SpriteIconId } from "../ui/icons.ts";
 import { spriteIcon, traceStatusBadgeClass } from "../ui/icons.ts";
@@ -66,9 +67,6 @@ export class OverviewView extends Component<HTMLElement> {
           break;
         case "open-traces":
           this.#ctx.store.setActiveView("traces");
-          break;
-        case "open-services":
-          this.#ctx.store.setActiveView("services");
           break;
         case "inspect-log": {
           const rawId = actionEl.dataset["logId"];
@@ -146,7 +144,7 @@ export class OverviewView extends Component<HTMLElement> {
     const alerts: LogEntry[] = [];
     for (let index = entries.length - 1; index >= 0 && alerts.length < MAX_RECENT_ALERTS; index -= 1) {
       const entry = entries[index];
-      if (entry !== undefined && LogFilterEngine.severityRank(entry.level) >= 3) {
+      if (entry !== undefined && LogFilterEngine.severityRank(entry.level) >= SEVERITY_RANK.WARN) {
         alerts.push(entry);
       }
     }
@@ -248,7 +246,7 @@ export class OverviewView extends Component<HTMLElement> {
           <div class="alert-list">
             ${alerts
               .map((entry) => {
-                const isError = LogFilterEngine.severityRank(entry.level) >= 4;
+                const isError = LogFilterEngine.severityRank(entry.level) >= SEVERITY_RANK.ERROR;
                 const rowClass = isError ? "alert-row--error" : "alert-row--warn";
                 const badgeClass = isError ? "badge--error" : "badge--warn";
                 return `
@@ -408,7 +406,13 @@ export class OverviewView extends Component<HTMLElement> {
     const splitEl = qs<HTMLElement>("[data-role='overview-split']", this.root);
     if (splitEl !== null) {
       this.#splitAbort = new AbortController();
-      ResizableSplit.attach(splitEl, OVERVIEW_SPLIT_ID, layout, 50, this.#splitAbort.signal);
+      ResizableSplit.attach(
+        splitEl,
+        OVERVIEW_SPLIT_ID,
+        layout,
+        DEFAULT_SPLIT_PCT,
+        this.#splitAbort.signal,
+      );
     }
   }
 }

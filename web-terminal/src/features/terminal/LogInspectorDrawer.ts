@@ -5,27 +5,27 @@ import { LogFilterEngine } from "../../domain/logFilter.ts";
 import type { LogEntry } from "../../domain/types.ts";
 import { spriteIcon } from "../ui/icons.ts";
 
-function formatHighlightedJson(entry: LogEntry): string {
+const JSON_TOKEN_PATTERN =
+  /"(?:\\u[0-9a-fA-F]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?/g;
+
+export function formatHighlightedJson(entry: LogEntry): string {
   const raw = JSON.stringify(entry, null, 2);
-  const escaped = escapeHtml(raw);
-  return escaped.replace(
-    /(&quot;(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\&])*&quot;(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g,
-    (match) => {
-      if (match.startsWith("&quot;")) {
-        if (match.endsWith(":")) {
-          return `<span class="json-key">${match}</span>`;
-        }
-        return `<span class="json-str">${match}</span>`;
+  return raw.replace(JSON_TOKEN_PATTERN, (match) => {
+    if (match.startsWith('"')) {
+      const escaped = escapeHtml(match);
+      if (match.endsWith(":")) {
+        return `<span class="json-key">${escaped}</span>`;
       }
-      if (match === "true" || match === "false") {
-        return `<span class="json-bool">${match}</span>`;
-      }
-      if (match === "null") {
-        return `<span class="json-null">${match}</span>`;
-      }
-      return `<span class="json-num">${match}</span>`;
-    },
-  );
+      return `<span class="json-str">${escaped}</span>`;
+    }
+    if (match === "true" || match === "false") {
+      return `<span class="json-bool">${match}</span>`;
+    }
+    if (match === "null") {
+      return `<span class="json-null">${match}</span>`;
+    }
+    return `<span class="json-num">${match}</span>`;
+  });
 }
 
 export class LogInspectorDrawer extends Component<HTMLElement> {

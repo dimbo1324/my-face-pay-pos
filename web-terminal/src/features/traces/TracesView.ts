@@ -1,7 +1,8 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
-import { escapeAttr, escapeHtml, formatShortTime, qs } from "../../core/Dom.ts";
+import { escapeAttr, escapeHtml, formatShortTime, qs, triggerDownload } from "../../core/Dom.ts";
 import type { LogEntry, ProcessTrace, TerminalTabState } from "../../domain/types.ts";
+import { handleLogRowAction } from "../ui/actions.ts";
 import { renderLogRowHtml, spriteIcon, traceStatusBadgeClass } from "../ui/icons.ts";
 import { ResizableSplit } from "../ui/ResizableSplit.ts";
 import {
@@ -17,6 +18,8 @@ const SUMMARY_TILE_ID = "traces:summary";
 const RELATED_LOGS_TILE_ID = "traces:related-logs";
 const TRACES_SPLIT_ID = "traces-split";
 const TRACES_SPLIT_FALLBACK_PCT = 34;
+const MAX_TRACE_DETAIL_CACHE = 64;
+const MAX_TRACE_SERVICE_CHIPS = 4;
 
 export class TracesView extends Component<HTMLElement> {
   readonly #ctx: AppContext;
@@ -52,6 +55,14 @@ export class TracesView extends Component<HTMLElement> {
       }
 
       if (handleTileControlAction(actionEl, event, this.#ctx.layout)) {
+        return;
+      }
+
+      if (
+        handleLogRowAction(actionEl, event, this.#ctx.store, (reqId) => {
+          this.#ctx.store.set("selectedTraceId", reqId);
+        })
+      ) {
         return;
       }
 
@@ -91,31 +102,6 @@ export class TracesView extends Component<HTMLElement> {
           const service = actionEl.dataset["service"];
           if (service !== undefined && service.length > 0) {
             this.#ctx.store.openServiceInTerminal(service);
-          }
-          break;
-        }
-        case "toggle-bookmark": {
-          event.stopPropagation();
-          const rawId = actionEl.dataset["logId"];
-          const id = rawId !== undefined ? Number(rawId) : Number.NaN;
-          if (Number.isFinite(id)) {
-            this.#ctx.store.toggleBookmark(id);
-          }
-          break;
-        }
-        case "open-trace": {
-          event.stopPropagation();
-          const reqId = actionEl.dataset["requestId"];
-          if (reqId !== undefined && reqId.length > 0) {
-            this.#ctx.store.set("selectedTraceId", reqId);
-          }
-          break;
-        }
-        case "inspect-log": {
-          const rawId = actionEl.dataset["logId"];
-          const id = rawId !== undefined ? Number(rawId) : Number.NaN;
-          if (Number.isFinite(id)) {
-            this.#ctx.store.openLogInspector(id);
           }
           break;
         }
@@ -183,6 +169,16 @@ export class TracesView extends Component<HTMLElement> {
     );
 
     this.own(
+      this.#ctx.bus.on("simulation:cleared", () => {
+        this.#detailCache.clear();
+        if (this.#ctx.store.get("activeView") === "traces") {
+          this.#renderListOnly();
+          this.#renderDetailOnly();
+        }
+      }),
+    );
+
+    this.own(
       this.#ctx.layout.subscribe(() => {
         const nextSig = this.#computeDismissedSignature();
         if (nextSig !== this.#dismissedSignature) {
@@ -201,6 +197,7 @@ export class TracesView extends Component<HTMLElement> {
   }
 
   protected override onDestroy(): void {
+    this.#detailCache.clear();
     this.#splitAbort?.abort();
     this.#splitAbort = null;
   }
@@ -307,7 +304,7 @@ export class TracesView extends Component<HTMLElement> {
         const outcomeLabel = trace.outcome ?? trace.status;
 
         const serviceChips = Array.from(new Set(trace.hops.map((hop) => hop.service)))
-          .slice(0, 4)
+          .slice(0, MAX_TRACE_SERVICE_CHIPS)
           .map((svc) => `<span class="badge badge--neutral">${escapeHtml(svc)}</span>`)
           .join("");
 
@@ -497,7 +494,27 @@ export class TracesView extends Component<HTMLElement> {
     if (fromStore.length > 0) {
       return fromStore;
     }
-    return this.#detailCache.get(trace.request_id) ?? [];
+
+    const cached = this.#detailCache.get(trace.request_id);
+    if (cached !== undefined) {
+      this.#detailCache.delete(trace.request_id);
+      this.#detailCache.set(trace.request_id, cached);
+      return cached;
+    }
+
+    return [];
+  }
+
+  #cacheTraceDetail(requestId: string, entries: readonly LogEntry[]): void {
+    this.#detailCache.delete(requestId);
+    while (this.#detailCache.size >= MAX_TRACE_DETAIL_CACHE) {
+      const oldestKey = this.#detailCache.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.#detailCache.delete(oldestKey);
+    }
+    this.#detailCache.set(requestId, entries);
   }
 
   async #ensureTraceEntries(requestId: string): Promise<void> {
@@ -511,7 +528,7 @@ export class TracesView extends Component<HTMLElement> {
     this.#fetchingTraceId = requestId;
     try {
       const detail = await this.#ctx.api.getTraceDetail(requestId, this.#ctx.signal);
-      this.#detailCache.set(requestId, detail.entries);
+      this.#cacheTraceDetail(requestId, detail.entries);
       if (this.#ctx.store.get("selectedTraceId") === requestId) {
         this.#renderDetailOnly();
       }
@@ -541,12 +558,6 @@ export class TracesView extends Component<HTMLElement> {
     };
 
     const url = this.#ctx.api.buildExportUrl("jsonl", syntheticTab);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `trace-${requestId}.jsonl`;
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    triggerDownload(url, `trace-${requestId}.jsonl`);
   }
 }

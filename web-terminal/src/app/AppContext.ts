@@ -16,6 +16,7 @@ export interface AppEventMap extends Record<string, unknown> {
     readonly scenario: SimulationScenario;
     readonly requestId: string;
   };
+  readonly "simulation:cleared": undefined;
 }
 
 export type Disposable = (() => void) | { destroy(): void };

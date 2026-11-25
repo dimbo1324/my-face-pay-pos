@@ -2,6 +2,7 @@ export type LogCategory =
   | "services"
   | "docker"
   | "android"
+  | "admin"
   | "xtask"
   | "stand"
   | "tests"
@@ -11,6 +12,7 @@ export const LOG_CATEGORIES: readonly LogCategory[] = [
   "services",
   "docker",
   "android",
+  "admin",
   "xtask",
   "stand",
   "tests",

@@ -33,6 +33,64 @@ interface ErrorEnvelope {
   readonly error?: unknown;
 }
 
+export const API_ROUTES = {
+  status: "/api/v1/status",
+  logs: "/api/v1/logs",
+  traces: "/api/v1/traces",
+  files: "/api/v1/files",
+  logLevel: "/api/v1/log-level",
+  toggle: "/api/v1/toggle",
+  simulate: "/api/v1/simulate",
+  simulateClear: "/api/v1/simulate/clear",
+  export: "/api/v1/export",
+  stream: "/api/v1/stream",
+} as const;
+
+const JSON_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Type": "application/json",
+};
+
+const MAX_ERROR_BODY_LENGTH = 200;
+
+interface FilterQueryInput {
+  readonly category?: LogQueryParams["category"];
+  readonly service?: string;
+  readonly level?: LogQueryParams["level"];
+  readonly requestId?: string;
+  readonly search?: string;
+  readonly file?: string;
+}
+
+function appendLogFilterParams(query: URLSearchParams, params: FilterQueryInput): void {
+  if (params.category !== undefined && params.category !== "all") {
+    query.set("category", params.category);
+  }
+
+  const trimmedService = params.service?.trim() ?? "";
+  if (trimmedService.length > 0 && trimmedService.toLowerCase() !== "all") {
+    query.set("service", trimmedService);
+  }
+
+  if (params.level !== undefined && params.level !== "ALL") {
+    query.set("level", params.level);
+  }
+
+  const trimmedRequestId = params.requestId?.trim() ?? "";
+  if (trimmedRequestId.length > 0) {
+    query.set("request_id", trimmedRequestId);
+  }
+
+  const trimmedSearch = params.search?.trim() ?? "";
+  if (trimmedSearch.length > 0) {
+    query.set("search", trimmedSearch);
+  }
+
+  const trimmedFile = params.file?.trim() ?? "";
+  if (trimmedFile.length > 0) {
+    query.set("file", trimmedFile);
+  }
+}
+
 export class ApiClient {
   readonly #baseUrl: string;
   readonly #fetch: FetchLike;
@@ -43,31 +101,14 @@ export class ApiClient {
   }
 
   public getStatus(signal?: AbortSignal): Promise<StatusResponse> {
-    return this.#requestJson<StatusResponse>("/api/v1/status", { method: "GET" }, signal);
+    return this.#requestJson<StatusResponse>(API_ROUTES.status, { method: "GET" }, signal);
   }
 
   public getLogs(params?: LogQueryParams, signal?: AbortSignal): Promise<LogQueryResponse> {
     const query = new URLSearchParams();
 
     if (params !== undefined) {
-      if (params.category !== undefined && params.category !== "all") {
-        query.set("category", params.category);
-      }
-      if (params.service !== undefined && params.service.trim().length > 0) {
-        query.set("service", params.service.trim());
-      }
-      if (params.level !== undefined && params.level !== "ALL") {
-        query.set("level", params.level);
-      }
-      if (params.requestId !== undefined && params.requestId.trim().length > 0) {
-        query.set("request_id", params.requestId.trim());
-      }
-      if (params.search !== undefined && params.search.trim().length > 0) {
-        query.set("search", params.search.trim());
-      }
-      if (params.file !== undefined && params.file.trim().length > 0) {
-        query.set("file", params.file.trim());
-      }
+      appendLogFilterParams(query, params);
       if (params.limit !== undefined && params.limit > 0) {
         query.set("limit", String(Math.floor(params.limit)));
       }
@@ -77,29 +118,29 @@ export class ApiClient {
     }
 
     const suffix = query.toString();
-    const path = suffix.length > 0 ? `/api/v1/logs?${suffix}` : "/api/v1/logs";
+    const path = suffix.length > 0 ? `${API_ROUTES.logs}?${suffix}` : API_ROUTES.logs;
     return this.#requestJson<LogQueryResponse>(path, { method: "GET" }, signal);
   }
 
   public getTraces(signal?: AbortSignal): Promise<TracesResponse> {
-    return this.#requestJson<TracesResponse>("/api/v1/traces", { method: "GET" }, signal);
+    return this.#requestJson<TracesResponse>(API_ROUTES.traces, { method: "GET" }, signal);
   }
 
   public getTraceDetail(requestId: string, signal?: AbortSignal): Promise<TraceDetailResponse> {
     const encoded = encodeURIComponent(requestId);
     return this.#requestJson<TraceDetailResponse>(
-      `/api/v1/traces/${encoded}`,
+      `${API_ROUTES.traces}/${encoded}`,
       { method: "GET" },
       signal,
     );
   }
 
   public getFiles(signal?: AbortSignal): Promise<FilesResponse> {
-    return this.#requestJson<FilesResponse>("/api/v1/files", { method: "GET" }, signal);
+    return this.#requestJson<FilesResponse>(API_ROUTES.files, { method: "GET" }, signal);
   }
 
   public getLogLevel(signal?: AbortSignal): Promise<LogLevelView> {
-    return this.#requestJson<LogLevelView>("/api/v1/log-level", { method: "GET" }, signal);
+    return this.#requestJson<LogLevelView>(API_ROUTES.logLevel, { method: "GET" }, signal);
   }
 
   public setLogLevel(
@@ -108,10 +149,10 @@ export class ApiClient {
     signal?: AbortSignal,
   ): Promise<LogLevelView> {
     return this.#requestJson<LogLevelView>(
-      "/api/v1/log-level",
+      API_ROUTES.logLevel,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ level, scope }),
       },
       signal,
@@ -120,10 +161,10 @@ export class ApiClient {
 
   public setRuntimeEnabled(enabled: boolean, signal?: AbortSignal): Promise<ToggleResponse> {
     return this.#requestJson<ToggleResponse>(
-      "/api/v1/toggle",
+      API_ROUTES.toggle,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ enabled }),
       },
       signal,
@@ -132,10 +173,10 @@ export class ApiClient {
 
   public simulate(scenario: SimulationScenario, signal?: AbortSignal): Promise<SimulateResponse> {
     return this.#requestJson<SimulateResponse>(
-      "/api/v1/simulate",
+      API_ROUTES.simulate,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ scenario }),
       },
       signal,
@@ -144,10 +185,10 @@ export class ApiClient {
 
   public clearSimulation(signal?: AbortSignal): Promise<SimulateResponse> {
     return this.#requestJson<SimulateResponse>(
-      "/api/v1/simulate/clear",
+      API_ROUTES.simulateClear,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
       },
       signal,
     );
@@ -156,27 +197,9 @@ export class ApiClient {
   public buildExportUrl(format: ExportFormat, tab: TerminalTabState): string {
     const query = new URLSearchParams();
     query.set("format", format);
+    appendLogFilterParams(query, tab);
 
-    if (tab.category !== "all") {
-      query.set("category", tab.category);
-    }
-    if (tab.service.trim().length > 0 && tab.service.trim().toLowerCase() !== "all") {
-      query.set("service", tab.service.trim());
-    }
-    if (tab.level !== "ALL") {
-      query.set("level", tab.level);
-    }
-    if (tab.requestId.trim().length > 0) {
-      query.set("request_id", tab.requestId.trim());
-    }
-    if (tab.search.trim().length > 0) {
-      query.set("search", tab.search.trim());
-    }
-    if (tab.file.trim().length > 0) {
-      query.set("file", tab.file.trim());
-    }
-
-    return `${this.#baseUrl}/api/v1/export?${query.toString()}`;
+    return `${this.#baseUrl}${API_ROUTES.export}?${query.toString()}`;
   }
 
   async #requestJson<TResponse>(
@@ -214,7 +237,7 @@ export class ApiClient {
         // Not JSON; return plain body snippet
       }
 
-      return text.slice(0, 200);
+      return text.slice(0, MAX_ERROR_BODY_LENGTH);
     } catch {
       return `HTTP ${response.status}`;
     }

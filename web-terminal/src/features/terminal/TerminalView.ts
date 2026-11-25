@@ -1,6 +1,7 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
 import { qs } from "../../core/Dom.ts";
+import { DEFAULT_SPLIT_PCT } from "../../services/LayoutPreferences.ts";
 import { ResizableSplit } from "../ui/ResizableSplit.ts";
 import { LogPane } from "./LogPane.ts";
 import { TerminalTabBar } from "./TerminalTabBar.ts";
@@ -106,7 +107,7 @@ export class TerminalView extends Component<HTMLElement> {
           this.#panesEl,
           TERMINAL_SPLIT_ID,
           this.#ctx.layout,
-          50,
+          DEFAULT_SPLIT_PCT,
           this.#splitAbort.signal,
         );
       }

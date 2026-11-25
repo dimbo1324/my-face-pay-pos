@@ -1,7 +1,7 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
 import { escapeAttr, escapeHtml } from "../../core/Dom.ts";
-import type { LogLevelName, LogLevelScope } from "../../domain/types.ts";
+import type { LogLevelName, LogLevelScope, LogLevelView } from "../../domain/types.ts";
 import type { TranslationKey } from "../../i18n/TranslationDictionary.ts";
 import { toggleRuntimeCapture } from "../ui/actions.ts";
 import { extractErrorMessage, spriteIcon } from "../ui/icons.ts";
@@ -40,6 +40,21 @@ function isLogLevelName(value: string): value is LogLevelName {
 
 function isLogLevelScope(value: string): value is LogLevelScope {
   return value === "both" || value === "local" || value === "docker";
+}
+
+export function resolveActiveLevelForScope(
+  logLevel: LogLevelView,
+  scope: LogLevelScope,
+): string | null {
+  const localLower = logLevel.local.toLowerCase();
+  const dockerLower = logLevel.docker.toLowerCase();
+  if (scope === "docker") {
+    return dockerLower;
+  }
+  if (scope === "local") {
+    return localLower;
+  }
+  return localLower === dockerLower ? localLower : null;
 }
 
 export class SettingsView extends Component<HTMLElement> {
@@ -158,10 +173,7 @@ export class SettingsView extends Component<HTMLElement> {
     const logLevel = store.get("logLevel");
     const parsers = store.get("parsers");
 
-    const activeLevelForScope =
-      this.#scope === "docker"
-        ? logLevel.docker.toLowerCase()
-        : logLevel.local.toLowerCase();
+    const activeLevelForScope = resolveActiveLevelForScope(logLevel, this.#scope);
 
     const scopeButtonsHtml = SCOPES.map(({ scope, labelKey }) => {
       const isActive = this.#scope === scope;
