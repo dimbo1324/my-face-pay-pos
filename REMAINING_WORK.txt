@@ -1,0 +1,156 @@
+================================================================================
+FacePay POS — ОСТАВШИЕСЯ ЗАДАЧИ ПО АУДИТУ, РЕФАКТОРИНГУ И ЛОГИРОВАНИЮ
+================================================================================
+Дата фиксации : 2026-11-25
+Ветка         : refactor/audit-cleanup-and-logging (уже запушена в origin)
+Статус        : Весь текущий код на ветке компилируется, проходит `cargo xtask gate --quick`
+                (clippy -D warnings, форматирование, entry points, buf lint, admin cli docs).
+                Сделано 11 промежуточных коммитов.
+
+================================================================================
+1. ЧТО УЖЕ СДЕЛАНО И ЗАПУШЕНО В ВЕТКУ `refactor/audit-cleanup-and-logging`
+================================================================================
+- Документация: удалён `docs/__arch__/customer-questions-mvp.md`, оформлены идеи 3 и 4 в `docs/__arch__/ideas.md`.
+- `crates/facepay-platform`: исправлен баг EnvFilter (`facepay=` -> `facepay_platform`, `facepay_messaging`, `facepay_store` + сервис), добавлены `LogReloadHandle` (живое переключение `off`/`important`/`all`), `Telemetry::install_cli` (запись в `out/logs/admin/`), `LogLevel::Off` без создания пустых файлов, общие `hex_lower`, `CertFingerprint`, `loopback::LoopbackSecurity`, устранены магические значения.
+- `crates/facepay-messaging`: RAII-гард `InFlightGuard` в `bounded.rs` (нет утечки метрики при панике/отмене), атомарный CAS `recall_with_revision` / `replace_if_revision` в `IdempotencyStore`, устранены магические значения.
+- `proto/facepay/payments/v1/payments.proto`: в `StatusResponse` добавлены `amount_minor` и `currency`.
+- `crates/facepay-store` и `crates/facepay-e2e`: убран лишний RPC `collection_exists` в `qdrant.rs::search`, устранены магические значения, разбиты `memory_payments.rs`, `postgres_payments.rs` и `secure_postgres.rs`.
+- `mobile-app` (Android POS): `PaymentViewModel` переведён с `SharedFlow` на `Channel.BUFFERED` (исключена потеря `Closed(paid = true)` при пересоздании Activity), запрещены редиректы OkHttp поверх cert pinning, `CameraPreview` обёрнут в `runCatching`, `BestShotSelector` хранит 1 лучший битмап вместо списка, добавлены лимиты в `JsonFileLogTree`, убраны дубли/мёртвый код/магические значения, разбит `PaymentViewModelTest.kt` (ktlint + тесты + Kover >= 95% зелёные).
+- `web-terminal`: отключён лишний поллинг при активном SSE, ограничен `#detailCache` (LRU 64), исправлена подсветка JSON с HTML-сущностями и проверка `scope === "both"` в `SettingsView`, добавлена категория `admin`, исправлена опечатка `out/logs/.log-level` -> `out/logs/log-level`, удалён мёртвый код и магические значения, пересобран бандл `services/log-terminal/src/ui/dist/` (27/27 тестов PASS).
+- `services/audit-service`: переиспользован `hex_lower`, устранены магические значения, дополнено структурированное логирование `settle` (`elapsed_ms`, `outcome`, `decision`).
+- `xtask`: дедуплицированы `pki` (`ClientCertKind`) и `stand`, устранены магические значения, разбиты `pki.rs`, `demo_timing.rs`, `calibration.rs` (127/127 тестов PASS).
+- `services/log-terminal`: закрыт многострочный обход редактера и fail-open в `validate_safe_path`, файловый I/O вынесен в `spawn_blocking` с инкрементальным чтением по смещению (byte offset), подключены `LogReloadHandle` и `LoopbackSecurity`, добавлена категория `LogCategory::Admin` (`out/logs/admin/`) и фикс вложенных Docker-путей `out/logs/docker/services/<svc>/`, исправлен парсер `time.busy`, защищены CSV (формулы) и `simulate/clear` (CSRF), разбит `tests.rs` (23/23 тестов PASS).
+- `services/gateway`: заполнены реальные `amount_minor`/`currency` в `admin/operations.rs`, подключён CAS в `EnrollmentLedger::take_over` и резервирование идемпотентности в `bank`, убран блокирующий диск под мьютексами в `exchange_rates.rs`, добавлен жёсткий лимит `MAX_ENTRIES` в `WindowCounts`, вынесен `shared.rs`, дополнено логирование `admin`/`payments`/`bank`/`exchange_rates`, разбиты `bank/service.rs`, `service.rs`, `audit_outbox.rs`, `admin/tests.rs` (все файлы `gateway` <= 650 строк).
+- `services/payment-adapter`: заполнены `amount_minor`/`currency` в `StatusResponse`, добавлен мониторинг `JoinHandle` в `lib.rs`, переиспользованы `LoopbackSecurity` и `hex_lower`, устранены магические значения, дополнено логирование `engine.rs`/`reconciler.rs`, разбиты `simulator.rs`, `reconciler_tests.rs`, `engine_tests.rs`.
+- `crates/facepay-admin` (частично): удалён неиспользуемый `time` из `Cargo.toml` и неиспользуемый `HttpMethod::Delete`, переиспользован `CertFingerprint`, добавлен флаг `--log-level` и `Telemetry::install_cli("facepay-admin", "admin", ...)`, обновлены `docs/architecture/facepay-admin-cli.md`.
+
+================================================================================
+2. ЧТО ОСТАЛОСЬ ДОДЕЛАТЬ (ПОШАГОВЫЙ ПЛАН)
+================================================================================
+
+--------------------------------------------------------------------------------
+ШАГ 1. `services/identity-service` (производительность, надёжность, логи, разбиение)
+--------------------------------------------------------------------------------
+1.1. Убрать лишний Qdrant RPC `ensure_collection` на каждый `enroll` (High #7):
+   - Файл: `services/identity-service/src/engine.rs` (метод `enroll_checked`).
+   - Сделать флаг `collection_ready: AtomicBool` в `IdentityEngine`: выставлять `true` в `prepare()` и после первого успешного `ensure_collection`, чтобы при регистрации под `self.enrollments.lock().await` не гонять лишний сетевой запрос на каждый вызов (при этом unit-тесты без `prepare()` продолжат работать).
+1.2. Мониторинг NATS `serve()` задач (High #9):
+   - Файл: `services/identity-service/src/lib.rs` (строки ~87-94).
+   - Сохранить `JoinHandle` от `transport.serve(...)` и отслеживать их через `tokio::select!` вместе с `runtime.wait_for_shutdown()`: при неожиданном падении обработчика залогировать `tracing::error!`, перевести health в not-ready и корректно завершить сервис.
+1.3. Устранить магические значения (`services/identity-service/src/engine.rs`):
+   - Вынести `MAX_AMBIGUITY_MARGIN = 0.5` (строка ~75) и `SEARCH_LIMIT_RANGE = 2..=100` (строка ~80).
+1.4. Дополнить структурированное логирование (`services/identity-service/src/engine.rs`):
+   - `identify`: добавить `elapsed_ms`, `tenant_id`, `outcome` (`"ok"|"rejected"|"unavailable"`), `decision` в нижнем регистре + `tracing::warn!` при отказе/невалидном tenant.
+   - `enroll`: добавить `elapsed_ms`, `tenant_id`, `outcome = "enrolled"` + `info!`/`warn!` при дубликате, отказе liveness/модели.
+   - `revoke` и `erase`: добавить `tracing::info!` с `tenant_id`, `revoked_templates`/`erased_templates`, `outcome`, `elapsed_ms` и `warn!` при невалидном вводе.
+1.5. Разбить крупный файл `services/identity-service/src/tests.rs` (1651 строка > 750):
+   - Разделить на 4 файла (без изменения `lib.rs`):
+     1) `services/identity-service/src/tests.rs` (~520 строк): общие `Fixture`, фейки (`YieldingIndex`, `HitIndex`, `FaultyIndex`, `FaultyDirectory`), хелперы + `mod core; mod scoring; mod faults;`
+     2) `services/identity-service/src/tests/core.rs` (~550 строк): базовые тесты identify/enroll/validation/concurrency/revoke/erase/handlers (`use super::*;`)
+     3) `services/identity-service/src/tests/scoring.rs` (~400 строк): границы конфига, NaN, границы margin, фильтрация blocked/revoked/erased
+     4) `services/identity-service/src/tests/faults.rs` (~510 строк): откаты upsert, частичный retry, сбои хранилищ, метрики, `prepare`
+1.6. Проверка и промежуточный коммит:
+   - `cargo +nightly-2026-11-05 fmt -p identity-service`
+   - `cargo clippy -p identity-service --all-targets --all-features --locked -- -D warnings`
+   - `cargo test -p identity-service --locked`
+   - `git add services/identity-service && git commit -m "refactor: harden identity-service, add logging and split tests"`
+
+--------------------------------------------------------------------------------
+ШАГ 2. `services/biometric-worker` (дедупликация, надёжность, магия, логи, разбиение)
+--------------------------------------------------------------------------------
+2.1. Мониторинг NATS `serve()` задач (High #9):
+   - Файл: `services/biometric-worker/src/lib.rs` (строки ~638-647).
+   - Отслеживать `JoinHandle` через `tokio::select!` с `runtime.wait_for_shutdown()` аналогично `identity-service`.
+2.2. Дедупликация:
+   - `services/biometric-worker/src/onnx.rs`: заменить локальную `fn hex` на `facepay_platform::hex_lower`.
+   - Вынести общую загрузку ONNX-модели `onnx::load_verified_nchw_model(path, sha256, side)` и переиспользовать в `onnx.rs`, `detector.rs`, `antispoof.rs`.
+   - Вынести общее ограниченное декодирование изображения + EXIF orientation (`decode_bounded_rgb`) и переиспользовать в `context.rs` и `photo.rs`.
+2.3. Устранить магические значения:
+   - `antispoof.rs`: `V2_PATCH_SCALE = 2.7`, `V1SE_PATCH_SCALE = 4.0`, `PROBE_PIXEL_VALUE = 128.0`, `FALLBACK_CANVAS_SCALE = 2`.
+   - `detector.rs`: `BBOX_COORDS = 4`, `LANDMARK_COORDS = 10`, `HEAD_CLS`, `HEAD_OBJ`, `HEAD_BBOX`, `HEAD_KPS`.
+   - `lib.rs`: `DEFAULT_ADAPTIVE_INTERVAL_MS`, `DEFAULT_INFERENCE_QUEUE_TIMEOUT_MS`, `QUEUE_TIMEOUT_RANGE_MS`, `ADAPTIVE_INTERVAL_RANGE_MS`, `DEFAULT_PHOTO_CPU_DIVISOR`, `DEFAULT_WAITING_INFERENCES_MULTIPLIER`, `FRAME_INFERENCE_STAGES`, `PHOTO_INFERENCE_STAGES`.
+   - `liveness.rs`: `UNDECIDED_MODEL_ID = "none"`, `UNDECIDED_MODEL_VERSION = "0"`.
+   - `align.rs`: `LANDMARK_COUNT`, `PIXEL_CENTER_OFFSET`, `MAX_PIXEL_VALUE`.
+   - `photo.rs`: `LUMA_WEIGHT_R`, `LUMA_WEIGHT_G`, `LUMA_WEIGHT_B`, `LAPLACIAN_CENTER_WEIGHT`.
+   - `context.rs`: `RGB_CHANNELS`, `DECODER_MAX_BYTES_PER_PIXEL`.
+   - `latency_window.rs`: `P90_NUMERATOR = 9`, `P90_DENOMINATOR = 10`.
+   - `inference_gate.rs`: `UNCONFIGURED_TIMEOUT`, константы меток метрик (`"up"`, `"down"`, `"full"`, `"timeout"`, `"closed"`).
+2.4. Дополнить структурированное логирование (`services/biometric-worker/src/engine.rs`):
+   - `extract`: добавить `elapsed_ms`, `liveness_ms`, `embed_ms`, `outcome` (`"ok"|"rejected"|"overloaded"|"error"`), `model_id`, `model_version`; в `overloaded()` добавить `tracing::warn!(reason = ?refusal, outcome = "overloaded", ...)`.
+   - `extract_photo`: добавить `elapsed_ms`, `tracing::info!` при `NormalizeError::Refused` (`outcome = "rejected"`) и `tracing::warn!` при переполнении/таймауте `admit_photo` (`outcome = "overloaded"`).
+2.5. Разбить 2 крупных файла (> 750 строк):
+   - `services/biometric-worker/src/engine.rs` (1010 строк) -> вынести встроенный `mod tests`:
+     1) `engine.rs` (~540 строк, добавить `#[cfg(test)] #[path = "engine_tests.rs"] mod tests;`)
+     2) `engine_tests.rs` (~355 строк, добавить `#[path = "engine_photo_tests.rs"] mod photo;`)
+     3) `engine_photo_tests.rs` (~295 строк)
+   - `services/biometric-worker/src/antispoof.rs` (807 строк) -> вынести встроенный `mod tests`:
+     1) `antispoof.rs` (~495 строк, добавить `#[cfg(test)] #[path = "antispoof_tests.rs"] mod tests;`)
+     2) `antispoof_tests.rs` (~440 строк)
+2.6. Проверка и промежуточный коммит:
+   - `cargo +nightly-2026-11-05 fmt -p biometric-worker`
+   - `cargo clippy -p biometric-worker --all-targets --all-features --locked -- -D warnings`
+   - `cargo test -p biometric-worker --all-features --locked`
+   - `git add services/biometric-worker && git commit -m "refactor: deduplicate biometric-worker, add logging and split files"`
+
+--------------------------------------------------------------------------------
+ШАГ 3. Доделать оставшуюся часть `crates/facepay-admin` (команды, логи, тесты)
+--------------------------------------------------------------------------------
+(Базовая часть в `Cargo.toml`, `cli.rs`, `client.rs`, `config.rs`, `error.rs`, `launch.rs`, `safety.rs`, `app.rs` уже сделана и закоммичена.)
+Осталось:
+3.1. Магические значения и структурированное логирование в `crates/facepay-admin/src/commands/*`:
+   - Вынести общие `ADMIN_API_PREFIX = "/admin/v1"` и `EMPTY_CELL_PLACEHOLDER = "—"` в `commands/mod.rs` и переиспользовать в `audit.rs`, `payments.rs`, `system.rs`, `terminals.rs`, `users.rs`.
+   - `commands/system.rs`: `HEALTH_LIVE_PATH = "/health/live"`, `HEALTH_READY_PATH = "/health/ready"`; логировать `info!` с `action = "system.health"`, `targets`, `unhealthy`, `elapsed_ms`, `outcome`, а также `info!` для локального `log-level get/set`.
+   - `commands/terminals.rs`: `FINGERPRINT_DISPLAY_PREFIX_LEN = 12`.
+   - `commands/mod.rs`: в `send_read` и `execute_mutation` логировать `info!`/`warn!` с `action`, `target`, `request_id`, `status`, `elapsed_ms`, `outcome` (для `dry_run`, `cancelled`, `ok`, `error`; НИКОГДА не логировать `body_preview` или секреты).
+   - `commands/audit.rs`: добавить `info!` для `audit.verify` и `audit.export`.
+3.2. Разбить крупный файл `crates/facepay-admin/src/tests.rs` (1015 строк > 750):
+   - Разделить на 3 файла:
+     1) `crates/facepay-admin/src/tests.rs` (~230 строк): фейки `FakeTransport`/`FakePrompt`/`FakeHealthProbe`, хелперы + `#[path = "tests_safety.rs"] mod safety; #[path = "tests_commands.rs"] mod commands;`
+     2) `crates/facepay-admin/src/tests_safety.rs` (~390 строк): валидация, конфиг, dry-run, подтверждения + добавить тест на `--log-level` и `Telemetry::install_cli` (`important`/`all` пишет JSONL в `admin/`, `off` не создаёт файлов).
+     3) `crates/facepay-admin/src/tests_commands.rs` (~555 строк): тесты команд terminals/users/payments/audit/health/thresholds/log-level/docs.
+3.3. Проверка и промежуточный коммит:
+   - `cargo xtask sync-admin-docs`
+   - `cargo +nightly-2026-11-05 fmt -p facepay-admin`
+   - `cargo clippy -p facepay-admin --all-targets --locked -- -D warnings`
+   - `cargo test -p facepay-admin --locked`
+   - `git add crates/facepay-admin docs/architecture/facepay-admin-cli.md && git commit -m "refactor: finish facepay-admin command logging and split tests"`
+
+--------------------------------------------------------------------------------
+ШАГ 4. Проверить тесты `gateway` и `payment-adapter` (были скомпилированы, но тесты после остановки агентов не прогонялись)
+--------------------------------------------------------------------------------
+Запустить:
+   - `cargo test -p gateway --all-features --locked`
+   - `cargo test -p payment-adapter --all-features --locked`
+Если какой-то тест потребует мелкой правки (например, после изменений в `router.rs` или `StatusResponse`), исправить и закоммитить.
+Также проверить, что в `gateway/src/admin/operations.rs` и `payment-adapter/src/engine.rs` поведение `payment_status` / `void_payment` при опущенном `terminalId` соответствует ожиданиям тестов и OpenAPI (`contracts/openapi/admin-v1.yaml`).
+
+--------------------------------------------------------------------------------
+ШАГ 5. Проверить, что в репозитории не осталось файлов > 750 строк
+--------------------------------------------------------------------------------
+В PowerShell:
+   `git ls-files '*.rs' '*.kt' '*.ts' '*.css' '*.sh' '*.py' | ForEach-Object { $c = (Get-Content -LiteralPath $_ | Measure-Object -Line).Lines; if ($c -gt 750) { [PSCustomObject]@{ Lines = $c; Path = $_ } } } | Sort-Object -Property Lines -Descending`
+Список должен быть пустым (0 файлов > 750 строк).
+
+--------------------------------------------------------------------------------
+ШАГ 6. Финальная синхронизация, чеклист, полный gate, слияние в `main` и push
+--------------------------------------------------------------------------------
+1. Обновить `docs/architecture/overview.md` (если нужно отразить `LogReloadHandle`, `out/logs/admin/`, категорию `admin` в `log-terminal`) и отметить все пункты `[+]` в `task-checklist.md`.
+2. Проверить синхронность и форматирование:
+   - `cargo xtask sync-agents`
+   - `cargo xtask sync-admin-docs`
+   - `npm --prefix web-terminal run check`
+   - `cargo xtask fmt`
+3. Закоммитить финальные правки на ветке `refactor/audit-cleanup-and-logging` (не забыть удалить или не коммитить этот временный `REMAINING_WORK.txt` перед финальным слиянием!).
+4. Запустить ПОЛНЫЙ quality gate (должны пройти ВСЕ 11 этапов, включая все Rust/Docker testcontainers тесты, cargo-deny, Android unit tests + Kover >= 95%, Android lint):
+   - `cargo xtask gate`
+5. (Опционально) проверить живой Docker-стенд через Git Bash:
+   - `& 'C:\Program Files\Git\bin\bash.exe' deploy/stand/facepay-stand up --host 127.0.0.1`
+   - `cargo run --locked -p facepay-admin -- health`
+   - `& 'C:\Program Files\Git\bin\bash.exe' deploy/stand/facepay-stand down`
+6. После 100% зелёного `cargo xtask gate` выполнить fast-forward merge в `main` и push:
+   - `git checkout main`
+   - `git merge --ff-only refactor/audit-cleanup-and-logging`
+   - `git branch -d refactor/audit-cleanup-and-logging`
+   - `git push origin main`
+   - (при желании удалить удалённую ветку: `git push origin --delete refactor/audit-cleanup-and-logging`)
+================================================================================
