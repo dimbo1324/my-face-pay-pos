@@ -80,6 +80,7 @@ pub use simulator::SimulatedProcessor;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 pub const SERVICE: &str = "payment-adapter";
 
@@ -289,27 +290,76 @@ pub async fn run(
         config.reconciler.grace_secs,
     );
 
+    let mut handler_tasks = JoinSet::new();
+
     for (subject, handler) in handlers(&engine) {
-        transport.serve(subject.name(), handler).await?;
+        let subject_name = subject.name();
+        let handle = transport.serve(subject_name, handler).await?;
+
+        handler_tasks.spawn(async move { (subject_name, handle.await) });
     }
 
-    let screen = processing.start_screen(shutdown.clone())?;
+    let (stop_trigger, local_shutdown) = ShutdownSignal::manual();
+    let screen = processing.start_screen(local_shutdown.clone())?;
 
     let reconciling = reconciler.map(|reconciler| {
-        let shutdown = shutdown.clone();
+        let shutdown = local_shutdown.clone();
 
         tokio::spawn(async move { reconciler.run(shutdown).await })
     });
 
     let monitoring = {
-        let shutdown = shutdown.clone();
+        let shutdown = local_shutdown.clone();
 
         tokio::spawn(async move { monitor.run(shutdown).await })
     };
 
     tracing::info!(mode = ?config.processor_mode, "payment-adapter is serving");
-    shutdown.wait().await;
 
+    let handler_exit_error = await_shutdown_or_handler_exit(shutdown, &mut handler_tasks).await;
+
+    stop_trigger.fire();
+    handler_tasks.abort_all();
+
+    await_background_tasks(monitoring, reconciling, screen).await;
+
+    if let Some(detail) = handler_exit_error {
+        return Err(detail.into());
+    }
+
+    Ok(())
+}
+
+async fn await_shutdown_or_handler_exit(
+    shutdown: ShutdownSignal,
+    handler_tasks: &mut JoinSet<(&'static str, Result<(), tokio::task::JoinError>)>,
+) -> Option<String> {
+    tokio::select! {
+        () = shutdown.wait() => None,
+        exited = handler_tasks.join_next() => {
+            let detail = match exited {
+                Some(Ok((subject, Ok(())))) => {
+                    format!("NATS handler for `{subject}` exited unexpectedly")
+                }
+                Some(Ok((subject, Err(error)))) => {
+                    format!("NATS handler for `{subject}` failed: {error}")
+                }
+                Some(Err(error)) => format!("NATS handler supervisor failed: {error}"),
+                None => "all NATS handlers exited unexpectedly".to_owned(),
+            };
+
+            tracing::error!(detail = %detail, "stopping payment-adapter after unexpected handler exit");
+
+            Some(detail)
+        }
+    }
+}
+
+async fn await_background_tasks(
+    monitoring: JoinHandle<()>,
+    reconciling: Option<JoinHandle<()>>,
+    screen: Option<JoinHandle<()>>,
+) {
     if let Err(error) = monitoring.await {
         tracing::error!(%error, "stuck payment monitor task failed");
     }
@@ -325,8 +375,6 @@ pub async fn run(
     {
         tracing::error!(%error, "bank screen task failed");
     }
-
-    Ok(())
 }
 
 /// The subjects this service answers, with their handlers. A request that is not valid

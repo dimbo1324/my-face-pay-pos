@@ -132,19 +132,39 @@ impl Default for ReconcilerConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            interval_secs: 30,
-            grace_secs: 120,
-            retry_after_secs: 300,
-            batch_size: 20,
-            max_attempts: 48,
-            max_age_secs: 86_400,
-            gateway_payment_timeout_ms: 30_000,
+            interval_secs: Self::DEFAULT_INTERVAL_SECS,
+            grace_secs: Self::DEFAULT_GRACE_SECS,
+            retry_after_secs: Self::DEFAULT_RETRY_AFTER_SECS,
+            batch_size: Self::DEFAULT_BATCH_SIZE,
+            max_attempts: Self::DEFAULT_MAX_ATTEMPTS,
+            max_age_secs: Self::DEFAULT_MAX_AGE_SECS,
+            gateway_payment_timeout_ms: Self::DEFAULT_GATEWAY_PAYMENT_TIMEOUT_MS,
         }
     }
 }
 
 impl ReconcilerConfig {
+    const DEFAULT_INTERVAL_SECS: u64 = 30;
+
+    const DEFAULT_GRACE_SECS: u64 = 120;
+
+    const DEFAULT_RETRY_AFTER_SECS: u64 = 300;
+
+    const DEFAULT_BATCH_SIZE: u32 = 20;
+
+    const DEFAULT_MAX_ATTEMPTS: u32 = 48;
+
+    const DEFAULT_MAX_AGE_SECS: u64 = 86_400;
+
+    const DEFAULT_GATEWAY_PAYMENT_TIMEOUT_MS: u64 = 30_000;
+
     const MAX_SECS: u64 = 31_536_000;
+
+    const MAX_BATCH_SIZE: u32 = 1_000;
+
+    const MAX_ATTEMPTS: u32 = 10_000;
+
+    const MILLIS_PER_SEC: u64 = 1_000;
 
     /// Refuses values that would make the reconciler spin, never look, or look forever.
     pub fn validate(&self) -> Result<(), ConfigError> {
@@ -159,15 +179,15 @@ impl ReconcilerConfig {
             }
         }
 
-        if !(1..=1_000).contains(&self.batch_size) {
+        if !(1..=Self::MAX_BATCH_SIZE).contains(&self.batch_size) {
             return Err(ConfigError::BadReconciler("batch_size"));
         }
 
-        if !(1..=10_000).contains(&self.max_attempts) {
+        if !(1..=Self::MAX_ATTEMPTS).contains(&self.max_attempts) {
             return Err(ConfigError::BadReconciler("max_attempts"));
         }
 
-        if !(1..=Self::MAX_SECS * 1_000).contains(&self.gateway_payment_timeout_ms) {
+        if !(1..=Self::MAX_SECS * Self::MILLIS_PER_SEC).contains(&self.gateway_payment_timeout_ms) {
             return Err(ConfigError::BadReconciler("gateway_payment_timeout_ms"));
         }
 
@@ -193,7 +213,7 @@ impl ReconcilerConfig {
         let in_flight_ms =
             u128::from(self.gateway_payment_timeout_ms) + bank.longest_timeout().as_millis();
 
-        if u128::from(self.grace_secs) * 1_000 <= in_flight_ms {
+        if u128::from(self.grace_secs) * u128::from(Self::MILLIS_PER_SEC) <= in_flight_ms {
             return Err(ConfigError::GraceTooShort {
                 grace_secs: self.grace_secs,
                 required_ms: in_flight_ms,

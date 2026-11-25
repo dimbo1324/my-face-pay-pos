@@ -250,7 +250,7 @@ fn only_loopback_names_are_accepted_as_the_host() {
         "[::1]",
         "[::1]:8085",
     ] {
-        assert!(BankScreen::is_loopback_host(host), "{host}");
+        assert!(facepay_platform::loopback::is_loopback_host(host), "{host}");
     }
 
     for host in [
@@ -279,7 +279,10 @@ fn only_loopback_names_are_accepted_as_the_host() {
         "[::ffff:127.0.0.1]:8085",
         "0.0.0.0:8085",
     ] {
-        assert!(!BankScreen::is_loopback_host(host), "{host}");
+        assert!(
+            !facepay_platform::loopback::is_loopback_host(host),
+            "{host}"
+        );
     }
 }
 

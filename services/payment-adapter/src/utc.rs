@@ -7,6 +7,10 @@ use time::macros::format_description;
 const READABLE: &[BorrowedFormatItem<'static>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second] UTC");
 
+const EPOCH_RFC3339: &str = "1970-01-01T00:00:00Z";
+
+const EPOCH_READABLE: &str = "1970-01-01 00:00:00 UTC";
+
 /// An instant rendered in UTC: RFC 3339 at full precision for machines, and to the second
 /// with the zone spelled out for people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,14 +33,14 @@ impl UtcInstant {
     pub(crate) fn rfc3339(self) -> String {
         self.0
             .format(&Rfc3339)
-            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_owned())
+            .unwrap_or_else(|_| EPOCH_RFC3339.to_owned())
     }
 
     /// `2026-11-21 14:03:12 UTC`.
     pub(crate) fn readable(self) -> String {
         self.0
             .format(READABLE)
-            .unwrap_or_else(|_| "1970-01-01 00:00:00 UTC".to_owned())
+            .unwrap_or_else(|_| EPOCH_READABLE.to_owned())
     }
 }
 

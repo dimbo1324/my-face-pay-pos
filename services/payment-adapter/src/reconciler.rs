@@ -7,6 +7,7 @@ use facepay_store::PaymentStore;
 use facepay_store::ReconcileItem;
 use facepay_store::ReconcileWindow;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// What one pass of the reconciler did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +142,7 @@ impl PaymentReconciler {
         given_up = tracing::field::Empty,
     ))]
     pub async fn tick(&self) -> ReconcileReport {
+        let started = Instant::now();
         let window = self.window();
         let mut report = ReconcileReport::default();
 
@@ -178,7 +180,7 @@ impl PaymentReconciler {
             }
         }
 
-        self.record(&report);
+        self.record(&report, started.elapsed().as_millis());
 
         report
     }
@@ -220,13 +222,16 @@ impl PaymentReconciler {
         &self,
         item: ReconcileItem,
     ) -> bool {
+        let started = Instant::now();
         let from = item.record.status;
         let after = self.engine.resolve(item.record).await;
+        let elapsed_ms = started.elapsed().as_millis();
 
         if after.status.is_unresolved() {
             tracing::warn!(
                 status = after.status.as_str(),
                 attempt = item.attempts,
+                elapsed_ms,
                 "processor did not settle the payment; it stays as it is"
             );
 
@@ -235,6 +240,7 @@ impl PaymentReconciler {
             tracing::info!(
                 from = from.as_str(),
                 to = after.status.as_str(),
+                elapsed_ms,
                 "payment settled by the processor's answer"
             );
 
@@ -245,6 +251,7 @@ impl PaymentReconciler {
     fn record(
         &self,
         report: &ReconcileReport,
+        elapsed_ms: u128,
     ) {
         self.metrics
             .reconciled(report.resolved, report.unresolved, report.given_up);
@@ -265,6 +272,7 @@ impl PaymentReconciler {
                 unresolved = report.unresolved,
                 given_up = report.given_up,
                 given_up_total = totals.given_up,
+                elapsed_ms,
                 "reconciler pass finished"
             );
         }

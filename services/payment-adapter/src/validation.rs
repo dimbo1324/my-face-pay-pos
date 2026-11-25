@@ -1,9 +1,9 @@
+use facepay_platform::hex_lower;
 use facepay_proto::facepay::payments::v1::SaleRequest;
 use facepay_store::Currency;
 use facepay_store::NewPayment;
 use sha2::Digest;
 use sha2::Sha256;
-use std::fmt::Write;
 use uuid::Uuid;
 
 /// A sale request that passed every check. The terminal's amount and currency are taken as
@@ -70,14 +70,7 @@ impl ValidSale {
             hasher.update(field.as_bytes());
         }
 
-        hasher
-            .finalize()
-            .iter()
-            .fold(String::with_capacity(64), |mut hex, byte| {
-                let _ = write!(hex, "{byte:02x}");
-
-                hex
-            })
+        hex_lower(&hasher.finalize())
     }
 
     pub(crate) fn into_new_payment(

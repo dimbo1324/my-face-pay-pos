@@ -32,6 +32,7 @@ use facepay_store::PaymentUpdate;
 use facepay_store::StoreError;
 use facepay_store::TraceAllocator;
 use std::sync::Arc;
+use std::time::Instant;
 use uuid::Uuid;
 
 /// Sales, voids and status checks over a [`PaymentStore`] and a [`PaymentProcessor`].
@@ -68,6 +69,35 @@ impl std::fmt::Debug for PaymentEngine {
 
 fn request_id(envelope: Option<&Envelope>) -> String {
     envelope.map_or_else(String::new, |e| e.request_id.clone())
+}
+
+fn log_rejected(
+    operation: &str,
+    reason: &str,
+    started: Instant,
+) {
+    tracing::warn!(
+        operation,
+        outcome = "rejected",
+        reason,
+        elapsed_ms = started.elapsed().as_millis(),
+        "payment request rejected"
+    );
+}
+
+fn log_answered(
+    operation: &str,
+    record: &PaymentRecord,
+    started: Instant,
+) {
+    tracing::info!(
+        operation,
+        status = record.status.as_str(),
+        outcome = "ok",
+        reason = record.reason.map(PaymentReason::as_str),
+        elapsed_ms = started.elapsed().as_millis(),
+        "payment operation answered"
+    );
 }
 
 /// Number of decimal digits of an amount: a size class that is safe to log.
@@ -173,6 +203,8 @@ impl PaymentEngine {
 
     #[tracing::instrument(skip_all, fields(
         request_id = request_id(request.envelope.as_ref()),
+        tenant_id = tracing::field::Empty,
+        terminal_id = tracing::field::Empty,
         payment_id = tracing::field::Empty,
         currency = tracing::field::Empty,
         amount_digits = tracing::field::Empty,
@@ -181,6 +213,7 @@ impl PaymentEngine {
         &self,
         request: SaleRequest,
     ) -> SaleResponse {
+        let started = Instant::now();
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let refusal = |outcome: Outcome, reason: DeclineReason| SaleResponse {
             envelope: Some(envelope.clone()),
@@ -190,7 +223,7 @@ impl PaymentEngine {
         };
 
         let Some(sale) = ValidSale::parse(&request) else {
-            tracing::warn!("sale request is invalid");
+            log_rejected("sale", "invalid_request", started);
 
             return refusal(Outcome::Rejected, DeclineReason::InvalidRequest);
         };
@@ -204,6 +237,11 @@ impl PaymentEngine {
 
         let span = tracing::Span::current();
 
+        span.record("tenant_id", tracing::field::display(new_payment.tenant_id));
+        span.record(
+            "terminal_id",
+            tracing::field::display(new_payment.terminal_id),
+        );
         span.record("currency", new_payment.currency.code());
         span.record("amount_digits", amount_digits(new_payment.amount_minor));
 
@@ -220,18 +258,18 @@ impl PaymentEngine {
 
         let record = match self.store.admit(&new_payment).await {
             Ok(Admission::Conflict) => {
-                tracing::warn!("idempotency key reused for a different request");
+                log_rejected("sale", "idempotency_conflict", started);
 
                 return refusal(Outcome::Rejected, DeclineReason::IdempotencyConflict);
             }
             Ok(Admission::Existing(record)) => {
-                tracing::Span::current().record("payment_id", tracing::field::display(record.id));
+                span.record("payment_id", tracing::field::display(record.id));
                 tracing::info!(status = record.status.as_str(), "stored result found");
 
                 self.resolve(record).await
             }
             Ok(Admission::Created(record)) => {
-                tracing::Span::current().record("payment_id", tracing::field::display(record.id));
+                span.record("payment_id", tracing::field::display(record.id));
                 self.metrics.admitted();
 
                 let verdict = self.processor.sale(&order).await;
@@ -239,13 +277,13 @@ impl PaymentEngine {
                 self.settle(record, Self::sale_update(verdict)).await
             }
             Err(error) => {
-                tracing::error!(%error, "payment could not be stored; nothing was sent");
+                tracing::error!(%error, elapsed_ms = started.elapsed().as_millis(), "payment could not be stored; nothing was sent");
 
                 return refusal(Outcome::Unavailable, DeclineReason::Unspecified);
             }
         };
 
-        tracing::info!(status = record.status.as_str(), "sale answered");
+        log_answered("sale", &record, started);
 
         SaleResponse {
             envelope: Some(envelope),
@@ -259,12 +297,15 @@ impl PaymentEngine {
 
     #[tracing::instrument(skip_all, fields(
         request_id = request_id(request.envelope.as_ref()),
+        tenant_id = tracing::field::Empty,
+        terminal_id = tracing::field::Empty,
         payment_id = tracing::field::Empty,
     ))]
     pub async fn void(
         &self,
         request: VoidRequest,
     ) -> VoidResponse {
+        let started = Instant::now();
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let failure = |outcome: Outcome| VoidResponse {
             envelope: Some(envelope.clone()),
@@ -278,14 +319,24 @@ impl PaymentEngine {
             &request.terminal_id,
             &request.payment_id,
         ) else {
+            log_rejected("void", "invalid_request", started);
+
             return failure(Outcome::Rejected);
         };
 
-        tracing::Span::current().record("payment_id", tracing::field::display(target.payment));
+        let span = tracing::Span::current();
+
+        span.record("tenant_id", tracing::field::display(target.tenant));
+        span.record("terminal_id", tracing::field::display(target.terminal));
+        span.record("payment_id", tracing::field::display(target.payment));
 
         let record = match self.find(&target).await {
             Ok(Some(record)) => record,
-            Ok(None) => return failure(Outcome::Rejected),
+            Ok(None) => {
+                log_rejected("void", "not_found", started);
+
+                return failure(Outcome::Rejected);
+            }
             Err(()) => return failure(Outcome::Unavailable),
         };
 
@@ -306,7 +357,7 @@ impl PaymentEngine {
             _ => VoidResult::Unknown,
         };
 
-        tracing::info!(status = record.status.as_str(), "void answered");
+        log_answered("void", &record, started);
 
         VoidResponse {
             envelope: Some(envelope),
@@ -319,12 +370,15 @@ impl PaymentEngine {
 
     #[tracing::instrument(skip_all, fields(
         request_id = request_id(request.envelope.as_ref()),
+        tenant_id = tracing::field::Empty,
+        terminal_id = tracing::field::Empty,
         payment_id = tracing::field::Empty,
     ))]
     pub async fn status(
         &self,
         request: StatusRequest,
     ) -> StatusResponse {
+        let started = Instant::now();
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let failure = |outcome: Outcome| StatusResponse {
             envelope: Some(envelope.clone()),
@@ -333,13 +387,19 @@ impl PaymentEngine {
             ..StatusResponse::default()
         };
 
+        let span = tracing::Span::current();
         let found = if request.payment_id.is_empty() && !request.idempotency_key.is_empty() {
             let (Ok(tenant), Ok(terminal)) = (
                 Uuid::parse_str(&request.tenant_id),
                 Uuid::parse_str(&request.terminal_id),
             ) else {
+                log_rejected("status", "invalid_request", started);
+
                 return failure(Outcome::Rejected);
             };
+
+            span.record("tenant_id", tracing::field::display(tenant));
+            span.record("terminal_id", tracing::field::display(terminal));
 
             self.find_by_key(tenant, terminal, &request.idempotency_key)
                 .await
@@ -349,21 +409,29 @@ impl PaymentEngine {
                 &request.terminal_id,
                 &request.payment_id,
             ) else {
+                log_rejected("status", "invalid_request", started);
+
                 return failure(Outcome::Rejected);
             };
 
-            tracing::Span::current().record("payment_id", tracing::field::display(target.payment));
+            span.record("tenant_id", tracing::field::display(target.tenant));
+            span.record("terminal_id", tracing::field::display(target.terminal));
+            span.record("payment_id", tracing::field::display(target.payment));
 
             self.find(&target).await
         };
 
         let record = match found {
             Ok(Some(record)) => self.resolve(record).await,
-            Ok(None) => return failure(Outcome::Rejected),
+            Ok(None) => {
+                log_rejected("status", "not_found", started);
+
+                return failure(Outcome::Rejected);
+            }
             Err(()) => return failure(Outcome::Unavailable),
         };
 
-        tracing::info!(status = record.status.as_str(), "status answered");
+        log_answered("status", &record, started);
 
         StatusResponse {
             envelope: Some(envelope),
@@ -372,6 +440,8 @@ impl PaymentEngine {
             status: wire::status(record.status) as i32,
             reason: wire::reason(record.reason) as i32,
             processor_reference: record.processor_reference.unwrap_or_default(),
+            amount_minor: record.amount_minor,
+            currency: record.currency.code().to_owned(),
         }
     }
 

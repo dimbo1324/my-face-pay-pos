@@ -18,16 +18,15 @@ use crate::simulator::LedgerSnapshot;
 use crate::simulator::LedgerView;
 use crate::utc::UtcInstant;
 use axum::Router;
-use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
-use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use facepay_platform::ShutdownSignal;
+use facepay_platform::loopback::LoopbackSecurity;
 use facepay_store::Currency;
 use facepay_store::PaymentReason;
 use serde::Serialize;
@@ -53,8 +52,11 @@ const PAGE_ROUTE: &str = "/";
 
 const LEDGER_ROUTE: &str = "/api/ledger";
 
-/// The names the screen answers to, compared without the port and the letter case.
-const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
+const CONTENT_TYPE_HTML: &str = "text/html; charset=utf-8";
+
+const CONTENT_TYPE_JSON: &str = "application/json";
+
+const DECIMAL_BASE: u64 = 10;
 
 /// The page needs its own inline style and script and its own origin for the poll; nothing
 /// else is allowed, so the page cannot reach any other host.
@@ -117,10 +119,14 @@ impl BankScreen {
         listener.set_nonblocking(true)?;
 
         let listener = TcpListener::from_std(listener)?;
+        let security = LoopbackSecurity::new(CONTENT_SECURITY_POLICY);
         let router = Router::new()
             .route(PAGE_ROUTE, get(Self::page))
             .route(LEDGER_ROUTE, get(Self::ledger))
-            .layer(axum::middleware::from_fn(Self::guard))
+            .layer(axum::middleware::from_fn_with_state(
+                security,
+                LoopbackSecurity::guard_request,
+            ))
             .with_state(ledger);
 
         Ok(Self { listener, router })
@@ -152,60 +158,13 @@ impl BankScreen {
         }
     }
 
-    /// Refuses a request not addressed to a loopback name before any route sees it.
-    async fn guard(
-        request: Request,
-        next: Next,
-    ) -> Response {
-        let host = request
-            .headers()
-            .get(header::HOST)
-            .and_then(|value| value.to_str().ok())
-            .or_else(|| {
-                request
-                    .uri()
-                    .authority()
-                    .map(axum::http::uri::Authority::as_str)
-            });
-
-        if host.is_some_and(Self::is_loopback_host) {
-            return next.run(request).await;
-        }
-
-        tracing::warn!(
-            route = request.uri().path(),
-            "bank screen refused a request not addressed to a loopback name"
-        );
-
-        StatusCode::MISDIRECTED_REQUEST.into_response()
-    }
-
-    /// `127.0.0.1`, `localhost` or `[::1]`, optionally followed by `:<port>`.
-    fn is_loopback_host(host: &str) -> bool {
-        let name = match host.rsplit_once(':') {
-            Some((name, port))
-                if !name.is_empty()
-                    && (!name.contains(':') || name.ends_with(']'))
-                    && !port.is_empty()
-                    && port.bytes().all(|byte| byte.is_ascii_digit()) =>
-            {
-                name
-            }
-            _ => host,
-        };
-
-        LOOPBACK_HOSTS
-            .iter()
-            .any(|loopback| name.eq_ignore_ascii_case(loopback))
-    }
-
     #[tracing::instrument(skip_all, fields(route = PAGE_ROUTE))]
     fn page() -> Ready<Response> {
         tracing::debug!(bytes = PAGE.len(), "bank screen page served");
 
         std::future::ready(Self::respond(
             StatusCode::OK,
-            "text/html; charset=utf-8",
+            CONTENT_TYPE_HTML,
             PAGE.to_owned(),
         ))
     }
@@ -226,7 +185,7 @@ impl BankScreen {
                     "bank screen ledger served"
                 );
 
-                Self::respond(StatusCode::OK, "application/json", body)
+                Self::respond(StatusCode::OK, CONTENT_TYPE_JSON, body)
             }
             Err(error) => {
                 tracing::error!(%error, "the bank screen ledger could not be rendered");
@@ -244,18 +203,10 @@ impl BankScreen {
         body: String,
     ) -> Response {
         let mut response = (status, body).into_response();
-        let headers = response.headers_mut();
 
-        for (name, value) in [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "no-store"),
-            (header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::REFERRER_POLICY, "no-referrer"),
-            (header::X_FRAME_OPTIONS, "DENY"),
-        ] {
-            headers.insert(name, HeaderValue::from_static(value));
-        }
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
 
         response
     }
@@ -300,7 +251,7 @@ impl ScreenView {
             return format!("{sign}{magnitude}");
         }
 
-        let scale = 10_u64.pow(u32::from(currency.minor_digits()));
+        let scale = DECIMAL_BASE.pow(u32::from(currency.minor_digits()));
 
         format!("{sign}{}.{:0digits$}", magnitude / scale, magnitude % scale)
     }

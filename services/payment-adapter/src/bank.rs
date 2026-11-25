@@ -35,7 +35,28 @@ use std::time::Duration;
 use uuid::Uuid;
 
 const WIRE_VERSION: u32 = 1;
+
 const MAX_REPLY_BYTES: usize = 16 * 1024;
+
+const MIN_REFERENCE_LEN: usize = 1;
+
+const MAX_REFERENCE_LEN: usize = 128;
+
+const OP_SALE: &str = "sale";
+
+const OP_VOID: &str = "void";
+
+const OP_STATUS: &str = "status";
+
+const RES_APPROVED: &str = "approved";
+
+const RES_DECLINED: &str = "declined";
+
+const RES_VOIDED: &str = "voided";
+
+const RES_VOID_REFUSED: &str = "void_refused";
+
+const RES_NOT_FOUND: &str = "not_found";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -180,7 +201,7 @@ impl NatsBankProcessor {
             .processor_reference
             .as_deref()
             .filter(|reference| {
-                (1..=128).contains(&reference.len())
+                (MIN_REFERENCE_LEN..=MAX_REFERENCE_LEN).contains(&reference.len())
                     && reference
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'))
@@ -207,7 +228,7 @@ impl PaymentProcessor for NatsBankProcessor {
     ) -> SaleVerdict {
         let request = WireSale {
             version: WIRE_VERSION,
-            operation: "sale",
+            operation: OP_SALE,
             payment_id: order.payment_id.to_string(),
             tenant_id: order.tenant_id.to_string(),
             terminal_id: order.terminal_id.to_string(),
@@ -229,14 +250,14 @@ impl PaymentProcessor for NatsBankProcessor {
             Exchange::Unreached => SaleVerdict::Unavailable,
             Exchange::Unclear => SaleVerdict::Unknown,
             Exchange::Reply(reply) => match reply.result.as_str() {
-                "approved" => {
+                RES_APPROVED => {
                     Self::reference(&reply).map_or(SaleVerdict::Unknown, |processor_reference| {
                         SaleVerdict::Approved {
                             processor_reference,
                         }
                     })
                 }
-                "declined" => SaleVerdict::Declined {
+                RES_DECLINED => SaleVerdict::Declined {
                     reason: Self::reason(&reply),
                     processor_reference: Self::reference(&reply),
                 },
@@ -252,7 +273,7 @@ impl PaymentProcessor for NatsBankProcessor {
     ) -> VoidVerdict {
         let request = WireLookup {
             version: WIRE_VERSION,
-            operation: "void",
+            operation: OP_VOID,
             payment_id: order.payment_id.to_string(),
             processor_reference: order.processor_reference.as_deref(),
         };
@@ -267,8 +288,8 @@ impl PaymentProcessor for NatsBankProcessor {
 
         match exchange {
             Exchange::Reply(reply) => match reply.result.as_str() {
-                "voided" => VoidVerdict::Voided,
-                "void_refused" => VoidVerdict::Refused,
+                RES_VOIDED => VoidVerdict::Voided,
+                RES_VOID_REFUSED => VoidVerdict::Refused,
                 _ => VoidVerdict::Unknown,
             },
             Exchange::Unreached | Exchange::Unclear => VoidVerdict::Unknown,
@@ -282,7 +303,7 @@ impl PaymentProcessor for NatsBankProcessor {
     ) -> StatusVerdict {
         let request = WireLookup {
             version: WIRE_VERSION,
-            operation: "status",
+            operation: OP_STATUS,
             payment_id: query.payment_id.to_string(),
             processor_reference: query.processor_reference.as_deref(),
         };
@@ -297,18 +318,18 @@ impl PaymentProcessor for NatsBankProcessor {
 
         match exchange {
             Exchange::Reply(reply) => match reply.result.as_str() {
-                "approved" => {
+                RES_APPROVED => {
                     Self::reference(&reply).map_or(StatusVerdict::Unknown, |processor_reference| {
                         StatusVerdict::Approved {
                             processor_reference,
                         }
                     })
                 }
-                "declined" => StatusVerdict::Declined {
+                RES_DECLINED => StatusVerdict::Declined {
                     reason: Self::reason(&reply),
                 },
-                "voided" => StatusVerdict::Voided,
-                "not_found" => StatusVerdict::NotFound,
+                RES_VOIDED => StatusVerdict::Voided,
+                RES_NOT_FOUND => StatusVerdict::NotFound,
                 _ => StatusVerdict::Unknown,
             },
             Exchange::Unreached | Exchange::Unclear => StatusVerdict::Unknown,
