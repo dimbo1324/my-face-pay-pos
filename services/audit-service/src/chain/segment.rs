@@ -3,9 +3,9 @@
 //! carries all stored fields, so its hash can be recomputed without the database.
 
 use crate::chain::ChainError;
-use crate::chain::hex;
 use crate::chain::rfc3339_micros;
 use crate::chain::verify::check_link;
+use facepay_platform::hex_lower;
 use facepay_store::ChainedAuditRow;
 use serde::Deserialize;
 use serde::Serialize;
@@ -21,6 +21,17 @@ const SEGMENT_TAG: &[u8] = b"facepay.audit.segment.v1";
 const PREFIX: &str = "audit-chain-";
 
 const SUFFIX: &str = ".jsonl";
+
+const LINE_TYPE_ROW: &str = "row";
+
+const LINE_TYPE_SEGMENT: &str = "segment";
+
+const MAX_SEGMENT_NAME_ATTEMPTS: u32 = 100;
+
+const SEQ_FILENAME_WIDTH: usize = 20;
+
+#[cfg(unix)]
+const SEGMENT_FILE_MODE: u32 = 0o600;
 
 /// One row line. The `*_micros` fields are what the hash covers; the RFC 3339 renderings
 /// are for people.
@@ -120,13 +131,13 @@ fn segment_hash(
         field(hash);
     }
 
-    hex(&hasher.finalize())
+    hex_lower(&hasher.finalize())
 }
 
 impl RowLine {
     fn from_row(row: &ChainedAuditRow) -> Self {
         Self {
-            line: "row".to_owned(),
+            line: LINE_TYPE_ROW.to_owned(),
             seq: row.chain_seq.unwrap_or(0),
             format: row.chain_format.unwrap_or(0),
             id: row.id,
@@ -148,8 +159,8 @@ impl RowLine {
             score: row.score,
             liveness: row.liveness.clone(),
             latency_ms: row.latency_ms,
-            prev_hash: row.prev_hash.as_deref().map(hex).unwrap_or_default(),
-            row_hash: row.row_hash.as_deref().map(hex).unwrap_or_default(),
+            prev_hash: row.prev_hash.as_deref().map(hex_lower).unwrap_or_default(),
+            row_hash: row.row_hash.as_deref().map(hex_lower).unwrap_or_default(),
         }
     }
 
@@ -234,7 +245,7 @@ impl SegmentDirectory {
             return Ok(SegmentState::Incomplete(name.to_owned()));
         };
 
-        if info.line != "segment" {
+        if info.line != LINE_TYPE_SEGMENT {
             return Ok(SegmentState::Incomplete(name.to_owned()));
         }
 
@@ -276,7 +287,7 @@ impl SegmentDirectory {
         count == info.rows
             && count > 0
             && info.last_seq == info.first_seq + count - 1
-            && hex(&prev) == info.last_hash
+            && hex_lower(&prev) == info.last_hash
             && segment_hash(info.first_seq, info.last_seq, &first_prev, &hashes)
                 == info.segment_hash
     }
@@ -303,13 +314,13 @@ impl SegmentDirectory {
             .collect();
         let mut info = SegmentInfo {
             file: String::new(),
-            line: "segment".to_owned(),
+            line: LINE_TYPE_SEGMENT.to_owned(),
             format: facepay_store::CHAIN_FORMAT,
             first_seq,
             last_seq,
             rows: i64::try_from(rows.len()).unwrap_or(i64::MAX),
-            first_prev_hash: hex(&first_prev),
-            last_hash: hex(hashes.last().map_or(&[][..], Vec::as_slice)),
+            first_prev_hash: hex_lower(&first_prev),
+            last_hash: hex_lower(hashes.last().map_or(&[][..], Vec::as_slice)),
             segment_hash: segment_hash(first_seq, last_seq, &first_prev, &hashes),
             exported_at: rfc3339_micros(exported_at_micros),
         };
@@ -351,11 +362,15 @@ impl SegmentDirectory {
             ));
         }
 
-        for attempt in 0..100 {
+        for attempt in 0..MAX_SEGMENT_NAME_ATTEMPTS {
             let name = if attempt == 0 {
-                format!("{PREFIX}{first_seq:020}-{last_seq:020}{SUFFIX}")
+                format!(
+                    "{PREFIX}{first_seq:0SEQ_FILENAME_WIDTH$}-{last_seq:0SEQ_FILENAME_WIDTH$}{SUFFIX}"
+                )
             } else {
-                format!("{PREFIX}{first_seq:020}-{last_seq:020}.{attempt}{SUFFIX}")
+                format!(
+                    "{PREFIX}{first_seq:0SEQ_FILENAME_WIDTH$}-{last_seq:0SEQ_FILENAME_WIDTH$}.{attempt}{SUFFIX}"
+                )
             };
             let path = self.path.join(&name);
 
@@ -364,7 +379,7 @@ impl SegmentDirectory {
             options.write(true).create_new(true);
 
             #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, SEGMENT_FILE_MODE);
 
             match options.open(&path) {
                 Ok(file) => return Ok((name, file)),

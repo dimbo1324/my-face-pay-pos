@@ -1,5 +1,6 @@
 use super::*;
 use async_trait::async_trait;
+use facepay_platform::hex_lower;
 use facepay_platform::testing::TestLogging;
 use facepay_store::AuditChainSource;
 use facepay_store::ChainHead;
@@ -301,9 +302,9 @@ async fn a_segment_carries_every_row_and_its_hashes() {
     assert_eq!(lines[0]["type"], "row");
     assert_eq!(lines[0]["seq"], 1);
     assert_eq!(lines[0]["occurred_at"], "2027-01-15T08:00:01Z");
-    assert_eq!(lines[0]["prev_hash"], hex(&head.genesis_hash));
+    assert_eq!(lines[0]["prev_hash"], hex_lower(&head.genesis_hash));
     assert_eq!(lines[2]["type"], "segment");
-    assert_eq!(lines[2]["last_hash"], hex(&head.row_hash));
+    assert_eq!(lines[2]["last_hash"], hex_lower(&head.row_hash));
     assert_eq!(lines[2]["exported_at"], "2027-01-15T09:00:00Z");
     assert_eq!(lines[2]["segment_hash"].as_str().unwrap().len(), 64);
 }
@@ -452,7 +453,7 @@ fn times_are_rendered_in_utc_with_microseconds() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
     assert_eq!(rfc3339_micros(START + 1), "2027-01-15T08:00:00.000001Z");
-    assert_eq!(hex(&[0, 15, 255]), "000fff");
+    assert_eq!(hex_lower(&[0, 15, 255]), "000fff");
 }
 
 struct TamperedHead {

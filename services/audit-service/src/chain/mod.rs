@@ -37,6 +37,12 @@ const DEFAULT_SEGMENT_ROWS: i64 = 10_000;
 
 const SEGMENT_ROWS_RANGE: std::ops::RangeInclusive<i64> = 1..=100_000;
 
+const NANOS_PER_MICRO: i128 = 1_000;
+
+const EXIT_CHAIN_BROKEN: u8 = 1;
+
+const EXIT_TOOL_ERROR: u8 = 2;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ChainError {
     #[error(transparent)]
@@ -75,18 +81,9 @@ impl ChainError {
     }
 }
 
-/// Lower-case hex of `bytes`.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .flat_map(|byte| [byte >> 4, byte & 0x0f])
-        .map(|nibble| char::from_digit(u32::from(nibble), 16).unwrap_or('0'))
-        .collect()
-}
-
 /// RFC 3339 in UTC with the microseconds kept.
 pub(crate) fn rfc3339_micros(micros: i64) -> String {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros) * 1_000)
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros) * NANOS_PER_MICRO)
         .ok()
         .and_then(|moment| moment.format(&Rfc3339).ok())
         .unwrap_or_else(|| format!("{micros} microseconds since the Unix epoch (UTC)"))
@@ -148,7 +145,7 @@ impl ChainTool {
             None => {
                 tracing::error!("usage: audit-chain verify | audit-chain export");
 
-                ExitCode::from(2)
+                ExitCode::from(EXIT_TOOL_ERROR)
             }
             Some(command) => Self::run(command).await,
         };
@@ -198,17 +195,17 @@ impl ChainTool {
             Err(ChainError::Broken(broken)) => {
                 Self::report_break(&broken);
 
-                ExitCode::from(1)
+                ExitCode::from(EXIT_CHAIN_BROKEN)
             }
             Err(error @ (ChainError::DivergesFromExport(_) | ChainError::DamagedSegment(_))) => {
                 tracing::error!(%error, "audit chain export refused");
 
-                ExitCode::from(1)
+                ExitCode::from(EXIT_CHAIN_BROKEN)
             }
             Err(error) => {
                 tracing::error!(%error, "audit-chain failed");
 
-                ExitCode::from(2)
+                ExitCode::from(EXIT_TOOL_ERROR)
             }
         }
     }
@@ -249,7 +246,8 @@ impl ChainTool {
         segment_rows: i64,
     ) -> Result<ExitCode, ChainError> {
         let clock: MicrosClock = Arc::new(|| {
-            i64::try_from(OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000).unwrap_or(0)
+            i64::try_from(OffsetDateTime::now_utc().unix_timestamp_nanos() / NANOS_PER_MICRO)
+                .unwrap_or(0)
         });
         let report = ChainExporter::new(source, directory, segment_rows, clock)
             .export()

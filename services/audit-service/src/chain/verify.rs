@@ -1,12 +1,14 @@
 use crate::chain::ChainError;
-use crate::chain::hex;
 use crate::chain::rfc3339_micros;
 use crate::chain::segment::SegmentDirectory;
+use facepay_platform::hex_lower;
 use facepay_store::AuditChainSource;
 use facepay_store::CHAIN_FORMAT;
 use facepay_store::ChainedAuditRow;
 use facepay_store::GENESIS_SEED;
 use uuid::Uuid;
+
+const DEFAULT_VERIFY_PAGE_SIZE: i64 = 1_000;
 
 /// What is wrong at the first broken link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,7 +150,7 @@ impl<'a> ChainVerifier<'a> {
     pub fn new(source: &'a dyn AuditChainSource) -> Self {
         Self {
             source,
-            page_size: 1_000,
+            page_size: DEFAULT_VERIFY_PAGE_SIZE,
         }
     }
 
@@ -218,7 +220,7 @@ impl<'a> ChainVerifier<'a> {
         Ok(Verdict::Intact(ChainSummary {
             legacy_rows,
             chained_rows: last_seq,
-            head_hash: hex(&prev),
+            head_hash: hex_lower(&prev),
             segments_checked,
         }))
     }
@@ -260,10 +262,10 @@ impl<'a> ChainVerifier<'a> {
             let first = self.source.row_at(segment.first_seq).await?;
             let last = self.source.row_at(segment.last_seq).await?;
             let first_matches = first.is_some_and(|row| {
-                row.prev_hash.as_deref().map(hex).as_deref() == Some(&segment.first_prev_hash)
+                row.prev_hash.as_deref().map(hex_lower).as_deref() == Some(&segment.first_prev_hash)
             });
             let last_matches = last.is_some_and(|row| {
-                row.row_hash.as_deref().map(hex).as_deref() == Some(&segment.last_hash)
+                row.row_hash.as_deref().map(hex_lower).as_deref() == Some(&segment.last_hash)
             });
 
             if !first_matches || !last_matches {

@@ -11,6 +11,8 @@ use facepay_store::AuditWrite;
 use facepay_store::StoreError;
 use std::future::Future;
 
+const UNCONFIRMED_REFS_MARKER: &str = "UNCONFIRMED_REFS";
+
 /// How the consumer answers the stream message after the write was tried.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Persisted {
@@ -80,8 +82,10 @@ fn without_references(record: &AuditRecord) -> Option<AuditRecord> {
         .collect::<Vec<_>>()
         .join(" ");
     let reason = match record.reason.as_deref() {
-        Some(reason) if !reason.is_empty() => format!("{reason} UNCONFIRMED_REFS {unconfirmed}"),
-        _ => format!("UNCONFIRMED_REFS {unconfirmed}"),
+        Some(reason) if !reason.is_empty() => {
+            format!("{reason} {UNCONFIRMED_REFS_MARKER} {unconfirmed}")
+        }
+        _ => format!("{UNCONFIRMED_REFS_MARKER} {unconfirmed}"),
     };
 
     Some(AuditRecord {

@@ -13,6 +13,7 @@ use async_nats::jetstream::AckKind;
 use async_nats::jetstream::consumer::pull;
 use facepay_messaging::MessagingError;
 use facepay_platform::ShutdownSignal;
+use facepay_platform::hex_lower;
 use facepay_proto::JetStreamStream;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
@@ -29,11 +30,20 @@ use sha2::Digest;
 use sha2::Sha256;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 use uuid::Uuid;
 
 pub const SERVICE: &str = "audit-service";
 
 const CONSUMER: &str = "audit-writer";
+
+const DERIVED_EVENT_ID_PREFIX: &str = "sha256:";
+
+const CONSUMER_ACK_WAIT: Duration = Duration::from_secs(30);
+
+const MAX_RETRY_DOUBLINGS: u32 = 6;
+
+const MAX_RETRY_DELAY: Duration = Duration::from_mins(1);
 
 /// Everything the service needs from its environment (`FACEPAY_AUDIT_SERVICE__*`).
 #[derive(Debug, serde::Deserialize)]
@@ -108,7 +118,7 @@ pub async fn serve(
 pub fn event_id_of(event: &AuditEvent) -> String {
     let given = &event.event_id;
     let usable = !given.is_empty()
-        && !given.starts_with("sha256:")
+        && !given.starts_with(DERIVED_EVENT_ID_PREFIX)
         && given.len() <= AuditRecord::MAX_EVENT_ID_LENGTH
         && given.bytes().all(|byte| byte.is_ascii_graphic());
 
@@ -124,8 +134,8 @@ pub fn event_id_of(event: &AuditEvent) -> String {
     }
 
     format!(
-        "sha256:{}",
-        chain::hex(&Sha256::digest(event.encode_to_vec()))
+        "{DERIVED_EVENT_ID_PREFIX}{}",
+        hex_lower(&Sha256::digest(event.encode_to_vec()))
     )
 }
 
@@ -215,7 +225,7 @@ pub async fn run_metered(
             CONSUMER,
             pull::Config {
                 durable_name: Some(CONSUMER.to_owned()),
-                ack_wait: Duration::from_secs(30),
+                ack_wait: CONSUMER_ACK_WAIT,
                 ..pull::Config::default()
             },
         )
@@ -263,49 +273,80 @@ async fn settle(
     directory: &Arc<dyn Directory>,
     metrics: &AuditMetrics,
 ) -> AckKind {
+    let started = Instant::now();
     let Some(record) = AuditEvent::decode(message.payload.clone())
         .ok()
         .as_ref()
         .and_then(to_record)
     else {
         metrics.dropped();
-        tracing::warn!("unusable audit event dropped");
+        tracing::warn!(
+            elapsed_ms = elapsed_ms(started),
+            outcome = "dropped",
+            "unusable audit event dropped"
+        );
 
         return AckKind::Ack;
     };
-    let (request_id, event_id, kind) = (
-        record.request_id,
-        record.event_id.clone(),
-        record.kind.clone(),
-    );
+    let meta = EventMeta {
+        request_id: record.request_id,
+        event_id: record.event_id.clone(),
+        kind: record.kind.clone(),
+        decision: record.decision.clone().unwrap_or_default(),
+    };
     let store = |row: AuditRecord| {
         let directory = Arc::clone(directory);
 
         async move { directory.record_audit(&row).await }
     };
+    let persisted = persist(record, store).await;
 
-    match persist(record, store).await {
+    record_settlement(message, &meta, persisted, metrics, elapsed_ms(started))
+}
+
+struct EventMeta {
+    request_id: Uuid,
+    event_id: String,
+    kind: String,
+    decision: String,
+}
+
+fn record_settlement(
+    message: &jetstream::Message,
+    meta: &EventMeta,
+    persisted: Persisted,
+    metrics: &AuditMetrics,
+    elapsed_ms: u64,
+) -> AckKind {
+    let (request_id, event_id, kind, decision) = (
+        meta.request_id,
+        meta.event_id.as_str(),
+        meta.kind.as_str(),
+        meta.decision.as_str(),
+    );
+
+    match persisted {
         Persisted::Stored => {
-            metrics.stored(&kind);
-            tracing::info!(%request_id, event_id, kind, "audit event stored");
+            metrics.stored(kind);
+            tracing::info!(%request_id, event_id, kind, decision, outcome = "stored", elapsed_ms, "audit event stored");
 
             AckKind::Ack
         }
         Persisted::Duplicate => {
             metrics.duplicate();
-            tracing::info!(%request_id, event_id, kind, "audit event already stored; acknowledged without a second row");
+            tracing::info!(%request_id, event_id, kind, decision, outcome = "duplicate", elapsed_ms, "audit event already stored; acknowledged without a second row");
 
             AckKind::Ack
         }
         Persisted::StoredUnreferenced => {
             metrics.unreferenced();
-            tracing::error!(%request_id, event_id, kind, "audit event named ids the database does not know; stored without them, with the ids in its reason");
+            tracing::error!(%request_id, event_id, kind, decision, outcome = "unreferenced", elapsed_ms, "audit event named ids the database does not know; stored without them, with the ids in its reason");
 
             AckKind::Ack
         }
         Persisted::Refused(error) => {
             metrics.refused();
-            tracing::error!(%request_id, event_id, kind, error, "audit event refused for good; terminated, not redelivered");
+            tracing::error!(%request_id, event_id, kind, decision, outcome = "refused", elapsed_ms, error, "audit event refused for good; terminated, not redelivered");
 
             AckKind::Term
         }
@@ -314,11 +355,15 @@ async fn settle(
 
             let delay = retry_delay(message.info().map_or(1, |info| info.delivered));
 
-            tracing::error!(%request_id, event_id, kind, error, ?delay, "audit event not stored; it will be redelivered");
+            tracing::error!(%request_id, event_id, kind, decision, outcome = "retry", elapsed_ms, error, ?delay, "audit event not stored; it will be redelivered");
 
             AckKind::Nak(Some(delay))
         }
     }
+}
+
+fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Answers the stream for one message. A lost answer only means the message may come again, and
@@ -336,9 +381,11 @@ async fn answer(
 /// one second, doubling with each attempt, never more than a minute. A message the table cannot
 /// take today must not be offered again at once and hold up the messages behind it.
 fn retry_delay(delivered: i64) -> Duration {
-    let doublings = u32::try_from(delivered.saturating_sub(1).clamp(0, 6)).unwrap_or(6);
+    let max = i64::from(MAX_RETRY_DOUBLINGS);
+    let doublings =
+        u32::try_from(delivered.saturating_sub(1).clamp(0, max)).unwrap_or(MAX_RETRY_DOUBLINGS);
 
-    Duration::from_secs(1 << doublings).min(Duration::from_mins(1))
+    Duration::from_secs(1 << doublings).min(MAX_RETRY_DELAY)
 }
 
 #[cfg(test)]

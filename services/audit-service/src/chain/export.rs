@@ -2,6 +2,7 @@ use crate::chain::ChainError;
 use crate::chain::segment::SegmentDirectory;
 use crate::chain::segment::SegmentInfo;
 use crate::chain::verify::check_link;
+use facepay_platform::hex_lower;
 use facepay_store::AuditChainSource;
 use std::sync::Arc;
 
@@ -107,7 +108,7 @@ impl<'a> ChainExporter<'a> {
         let continues = stored
             .as_ref()
             .and_then(|row| row.row_hash.as_deref())
-            .is_some_and(|hash| crate::chain::hex(hash) == last.last_hash);
+            .is_some_and(|hash| hex_lower(hash) == last.last_hash);
 
         if !continues {
             return Err(ChainError::DivergesFromExport(last.file.clone()));
