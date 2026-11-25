@@ -3,9 +3,11 @@ use crate::QdrantSecurity;
 use crate::StoreError;
 use crate::VectorHit;
 use crate::VectorIndex;
+use crate::security::HTTPS_SCHEME_PREFIX;
 use async_trait::async_trait;
 use qdrant_client::Payload;
 use qdrant_client::Qdrant;
+use qdrant_client::QdrantError;
 use qdrant_client::qdrant::Condition;
 use qdrant_client::qdrant::CreateCollectionBuilder;
 use qdrant_client::qdrant::DeletePointsBuilder;
@@ -18,8 +20,20 @@ use qdrant_client::qdrant::UpsertPointsBuilder;
 use qdrant_client::qdrant::VectorParamsBuilder;
 use uuid::Uuid;
 
+const PAYLOAD_TENANT_ID: &str = "tenant_id";
+const PAYLOAD_USER_ID: &str = "user_id";
+const PAYLOAD_TEMPLATE_ID: &str = "template_id";
+const GRPC_CODE_NOT_FOUND: i32 = 5;
+
 fn failure(error: impl std::fmt::Display) -> StoreError {
     StoreError::Index(error.to_string())
+}
+
+fn is_not_found(error: &QdrantError) -> bool {
+    matches!(
+        error,
+        QdrantError::ResponseError { status } if i32::from(status.code()) == GRPC_CODE_NOT_FOUND
+    )
 }
 
 /// [`VectorIndex`] on Qdrant, cosine distance. The payload carries only ids.
@@ -45,7 +59,7 @@ impl QdrantIndex {
 
     /// Connects with an API key and TLS requirement, see [`QdrantSecurity`]. The key is
     /// never logged.
-    #[tracing::instrument(skip_all, fields(https = url.starts_with("https://")))]
+    #[tracing::instrument(skip_all, fields(https = url.starts_with(HTTPS_SCHEME_PREFIX)))]
     pub fn connect_with(
         url: &str,
         security: &QdrantSecurity,
@@ -96,9 +110,9 @@ impl VectorIndex for QdrantIndex {
     ) -> Result<(), StoreError> {
         let mut payload = Payload::new();
 
-        payload.insert("tenant_id", point.tenant_id.to_string());
-        payload.insert("user_id", point.user_id.to_string());
-        payload.insert("template_id", point.template_id.to_string());
+        payload.insert(PAYLOAD_TENANT_ID, point.tenant_id.to_string());
+        payload.insert(PAYLOAD_USER_ID, point.user_id.to_string());
+        payload.insert(PAYLOAD_TEMPLATE_ID, point.template_id.to_string());
 
         let qdrant_point =
             PointStruct::new(point.template_id.to_string(), point.vector.clone(), payload);
@@ -119,19 +133,10 @@ impl VectorIndex for QdrantIndex {
         vector: &[f32],
         limit: u64,
     ) -> Result<Vec<VectorHit>, StoreError> {
-        if !self
-            .client
-            .collection_exists(collection)
-            .await
-            .map_err(failure)?
-        {
-            return Ok(Vec::new());
-        }
-
         // Only the tenant is filtered here: whether a template's user is active is decided by
         // PostgreSQL afterwards, so a status in the payload would only go stale.
-        let filter = Filter::must([Condition::matches("tenant_id", tenant_id.to_string())]);
-        let response = self
+        let filter = Filter::must([Condition::matches(PAYLOAD_TENANT_ID, tenant_id.to_string())]);
+        let response = match self
             .client
             .search_points(
                 SearchPointsBuilder::new(collection, vector.to_vec(), limit)
@@ -139,7 +144,11 @@ impl VectorIndex for QdrantIndex {
                     .with_payload(true),
             )
             .await
-            .map_err(failure)?;
+        {
+            Ok(response) => response,
+            Err(error) if is_not_found(&error) => return Ok(Vec::new()),
+            Err(error) => return Err(failure(error)),
+        };
 
         response
             .result
@@ -154,8 +163,8 @@ impl VectorIndex for QdrantIndex {
                 };
 
                 Ok(VectorHit {
-                    template_id: text("template_id")?,
-                    user_id: text("user_id")?,
+                    template_id: text(PAYLOAD_TEMPLATE_ID)?,
+                    user_id: text(PAYLOAD_USER_ID)?,
                     score: hit.score,
                 })
             })
@@ -191,5 +200,25 @@ impl VectorIndex for QdrantIndex {
             .map_err(failure)?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    #[test]
+    fn non_response_qdrant_errors_are_not_treated_as_missing_collection() {
+        assert!(!is_not_found(&QdrantError::ConversionError(
+            "bad vector".to_owned()
+        )));
+        assert!(!is_not_found(&QdrantError::NoSnapshotFound(
+            "face_templates".to_owned()
+        )));
+        assert!(!is_not_found(&QdrantError::Io(io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            "refused"
+        ))));
     }
 }

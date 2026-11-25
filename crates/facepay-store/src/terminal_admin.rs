@@ -97,6 +97,8 @@ pub struct NewTerminal {
 impl NewTerminal {
     pub const MAX_NAME_CHARACTERS: usize = 120;
 
+    pub const FINGERPRINT_HEX_LEN: usize = 64;
+
     /// Refuses a name outside 1 to 120 characters and a fingerprint that is not 64 lower-case
     /// hex characters (the form `cargo xtask pki terminal` prints).
     pub fn new(
@@ -116,7 +118,7 @@ impl NewTerminal {
             ));
         }
 
-        if certificate_fingerprint.len() != 64
+        if certificate_fingerprint.len() != Self::FINGERPRINT_HEX_LEN
             || !certificate_fingerprint
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))

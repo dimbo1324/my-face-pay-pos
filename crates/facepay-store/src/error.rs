@@ -1,3 +1,5 @@
+const SQLSTATE_INTEGRITY_CONSTRAINT_CLASS: &str = "23";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -35,7 +37,7 @@ impl StoreError {
         sqlstate: Option<&str>,
         message: String,
     ) -> Self {
-        if sqlstate.is_some_and(|code| code.starts_with("23")) {
+        if sqlstate.is_some_and(|code| code.starts_with(SQLSTATE_INTEGRITY_CONSTRAINT_CLASS)) {
             Self::Constraint(message)
         } else {
             Self::Database(message)

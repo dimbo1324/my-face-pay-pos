@@ -7,6 +7,8 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgSslMode;
 use std::str::FromStr;
 
+pub(crate) const HTTPS_SCHEME_PREFIX: &str = "https://";
+
 fn invalid(reason: impl Into<String>) -> StoreError {
     StoreError::Configuration(reason.into())
 }
@@ -134,7 +136,7 @@ impl QdrantSecurity {
         &self,
         url: &str,
     ) -> Result<(), StoreError> {
-        let https = url.starts_with("https://");
+        let https = url.starts_with(HTTPS_SCHEME_PREFIX);
 
         if self.require_tls && !https {
             return Err(invalid("TLS is required: the Qdrant url must be https://"));

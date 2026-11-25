@@ -110,4 +110,8 @@ message StatusResponse {
   PaymentStatus status = 4;
   DeclineReason reason = 5;
   string processor_reference = 6;
+  // Amount in minor units (cents); zero when no payment is returned.
+  int64 amount_minor = 7;
+  // ISO 4217 alphabetic code; empty when no payment is returned.
+  string currency = 8;
 }

@@ -3,6 +3,8 @@ use crate::StoreError;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 
+const MIGRATOR_MAX_CONNECTIONS: u32 = 1;
+
 static MIGRATIONS: Migrator = sqlx::migrate!("../../db/migrations");
 
 /// Applies the schema of `db/migrations`, which is compiled into the binary, so a host needs
@@ -21,7 +23,7 @@ impl SchemaMigrator {
         url: &str,
         security: &PostgresSecurity,
     ) -> Result<Self, StoreError> {
-        let pool = security.connect(url, 1).await?;
+        let pool = security.connect(url, MIGRATOR_MAX_CONNECTIONS).await?;
 
         tracing::info!("connected to PostgreSQL");
 

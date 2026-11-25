@@ -50,6 +50,8 @@ pub trait VectorIndex: Send + Sync + 'static {
     ) -> Result<(), StoreError>;
 }
 
+const COLLECTION_PREFIX: &str = "face_templates";
+
 /// `face_templates__<model_id>__<model_version>`, lower-case, `[a-z0-9_]` only.
 pub fn collection_name(
     model_id: &str,
@@ -68,7 +70,7 @@ pub fn collection_name(
     };
 
     format!(
-        "face_templates__{}__{}",
+        "{COLLECTION_PREFIX}__{}__{}",
         slug(model_id),
         slug(model_version)
     )

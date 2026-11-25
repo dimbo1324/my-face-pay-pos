@@ -9,6 +9,8 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+const AUDIT_CHAIN_MAX_CONNECTIONS: u32 = 2;
+
 /// Every column of a chain row; times as microseconds since the Unix epoch, enums as labels.
 const COLUMNS: &str = "id, chain_seq, chain_format, event_id, \
      (extract(epoch FROM occurred_at) * 1000000)::bigint AS occurred_at_micros, \
@@ -33,7 +35,7 @@ impl PostgresAuditChain {
         security: &PostgresSecurity,
     ) -> Result<Self, StoreError> {
         Ok(Self {
-            pool: security.connect(url, 2).await?,
+            pool: security.connect(url, AUDIT_CHAIN_MAX_CONNECTIONS).await?,
         })
     }
 

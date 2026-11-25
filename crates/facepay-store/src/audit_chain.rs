@@ -18,8 +18,12 @@ use sha2::Digest;
 use sha2::Sha256;
 use uuid::Uuid;
 
+const SHA256_BYTES: usize = 32;
+const FIELD_ABSENT_TAG: u8 = 0x00;
+const FIELD_PRESENT_TAG: u8 = 0x01;
+
 /// A SHA-256 value of the chain.
-pub type ChainHash = [u8; 32];
+pub type ChainHash = [u8; SHA256_BYTES];
 
 /// The encoding format the database writes today.
 pub const CHAIN_FORMAT: i16 = 1;
@@ -27,7 +31,7 @@ pub const CHAIN_FORMAT: i16 = 1;
 const ROW_TAG: &[u8] = b"facepay.audit.row.v1";
 
 /// Where the fold over legacy rows starts.
-pub const GENESIS_SEED: ChainHash = [0; 32];
+pub const GENESIS_SEED: ChainHash = [0; SHA256_BYTES];
 
 /// One `audit_events` row exactly as stored, chain columns included. No image, crop or
 /// embedding exists in this type.
@@ -79,11 +83,11 @@ impl Encoder {
         value: Option<&[u8]>,
     ) -> &mut Self {
         match value {
-            None => self.bytes.push(0),
+            None => self.bytes.push(FIELD_ABSENT_TAG),
             Some(value) => {
                 let length = u32::try_from(value.len()).unwrap_or(u32::MAX);
 
-                self.bytes.push(1);
+                self.bytes.push(FIELD_PRESENT_TAG);
                 self.bytes.extend_from_slice(&length.to_be_bytes());
                 self.bytes.extend_from_slice(value);
             }

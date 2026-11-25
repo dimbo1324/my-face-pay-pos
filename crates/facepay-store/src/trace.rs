@@ -4,6 +4,8 @@ use async_trait::async_trait;
 use sqlx::Row;
 use std::sync::Mutex;
 
+const STAN_WIRE_DIGITS: usize = 6;
+
 /// The systems trace audit number of an ISO 8583 message (field 11): six digits, never zero.
 /// The processor and the adapter name a transaction by it, so a reversal can be built for a
 /// sale whose answer was lost.
@@ -31,7 +33,7 @@ impl Stan {
     /// The field as it goes on the wire: six digits, zero-padded.
     #[must_use]
     pub fn field(self) -> String {
-        format!("{:06}", self.0)
+        format!("{:0width$}", self.0, width = STAN_WIRE_DIGITS)
     }
 }
 

@@ -13,6 +13,8 @@ use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+const DIRECTORY_MAX_CONNECTIONS: u32 = 10;
+
 /// [`Directory`] on PostgreSQL. The schema comes from `db/migrations`.
 #[derive(Debug, Clone)]
 pub struct PostgresDirectory {
@@ -28,7 +30,7 @@ impl PostgresDirectory {
         url: &str,
         security: &PostgresSecurity,
     ) -> Result<Self, StoreError> {
-        let pool = security.connect(url, 10).await?;
+        let pool = security.connect(url, DIRECTORY_MAX_CONNECTIONS).await?;
 
         tracing::info!("connected to PostgreSQL");
 
