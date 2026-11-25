@@ -1,34 +1,34 @@
-# Task: operations administration CLI (`facepay-admin`)
+# Task: multi-agent codebase audit, cleanup, decomposition, and logging
 
-Owner instruction 2026-11-25: implement idea #2 from `docs/__arch__/ideas.md` — a standalone
-operational CLI (`facepay-admin`, separate from `xtask`) operating over the gateway's
-mTLS-protected `/admin/v1` API with operator certificates, mandatory reasons, interactive
-confirmation, `--dry-run`, audit trail recording, auto-generated Markdown documentation verified
-by `cargo xtask gate`, plus shared AI-assistant rules keeping CLI commands and libraries current,
-followed by full gate + Docker stand verification, fast-forward merge to `main`, and push.
+Owner instruction 2026-11-25: act as tech lead with a team of helper agents to audit and
+remediate the repository across six areas (zero new business features):
+1. Deduplicate business logic and shared helpers into cohesive types/modules.
+2. Find and fix unsafe/insecure patterns, bugs, collisions, race conditions, and slow paths.
+3. Decompose large code files (> 750 lines) into 2+ focused files without changing behavior.
+4. Remove dead / unused code left over from previous iterations.
+5. Eliminate magic values (magic numbers, strings, limits, headers, literals) into clear named constants for self-documenting code.
+6. Audit and complete structured controllable logging (`off` / `important` / `all`) for all important processes (including new business logic), persisted under `out/` and wired into `services/log-terminal` + `web-terminal/`.
+Then pass the full `cargo xtask gate`, fast-forward merge into `main`, and push `origin/main`.
 `+` done, `-` not done.
 
 ## Preparation
 
-[+] Orient on git state, `docs/__arch__/ideas.md`, `contracts/openapi/admin-v1.yaml`, and `services/gateway/src/admin/`
-[+] Create branch `feat/facepay-admin-cli` from `main` and commit this checklist before main work
+[ ] Orient on git state, branch from `main` (`refactor/audit-cleanup-and-logging`), and commit this checklist before main work
+[ ] Run 5 parallel read-only audit agents (dedup/dead-code, security/concurrency/perf, >750-line decomposition, magic values, logging & web-terminal) and synthesize a non-overlapping execution plan
 
-## Implementation
+## Remediation
 
-[+] Extend `services/gateway/src/admin/` and `contracts/openapi/admin-v1.yaml` with optional validated operator `reason` recorded in audit events, plus `/admin/v1` endpoints for pseudonymous user lookup/erasure and payment status/void (audited before and after, zero direct DB bypasses)
-[+] Add `clap` workspace dependency (MIT/Apache-2.0, checked by `cargo deny`) and create standalone `crates/facepay-admin/` with thin `main.rs` (`D-45`), TLS 1.3 mTLS client (`ureq` + `rustls`), safety guards (`--reason`, interactive confirmation / `--yes`, `--dry-run`), table/JSON output, and command groups: `terminals`, `users`, `payments`, `audit`, `health`, `thresholds`, `log-level`, and `docs`
-[+] Implement deterministic `clap` -> Markdown generator (`facepay-admin docs`) matching `dprint` byte-for-byte and generate `docs/architecture/facepay-admin-cli.md`
-[+] Wire `cargo xtask sync-admin-docs [--check]` and `"admin cli docs"` gate stage into `xtask`
-[+] Add `/health/live` and `/health/ready` to `services/log-terminal` so `facepay-admin health` passes cleanly across all 6 stand services
-[+] Update shared AI assistant rules in `.ai/` and `.claude/agents/facepay-quality-reviewer.md` and run `cargo xtask sync-agents` so Claude Code, Codex, Gemini, and other assistants keep `facepay-admin` commands, generated docs, and `docs/__arch__/sources.md` updated as the project grows
-[+] Update `docs/architecture/overview.md`, `docs/__arch__/ideas.md`, `docs/__arch__/ROADMAP.md`, `docs/__arch__/sources.md`, and `README.md`
+[ ] Deduplicate repeated business logic/helpers and remove verified dead/unused code
+[ ] Eliminate magic numbers, magic strings, and unexplained literals across services, crates, xtask, Android, and web-terminal into clear named constants
+[ ] Fix audited security, fail-closed, concurrency/collision, and performance issues
+[ ] Split every code file over 750 lines into 2+ clean cohesive modules while preserving public APIs and behavior
+[ ] Complete structured controllable logging (`off` / `important` / `all`, `out/logs/`, `facepay-admin` operational logs, gateway `/admin/v1` events) and verify ingestion/visualization in `services/log-terminal` + `web-terminal/`
 
 ## Verification
 
-[+] Add unit and TLS 1.3 mTLS integration tests for `crates/facepay-admin` (17 unit + 2 mTLS integration) and `services/gateway` admin extensions (227 gateway unit tests)
-[+] Bring up full Docker demo stand (`deploy/stand/facepay-stand up --host 127.0.0.1`), verify all 9 containers (`db-migrator` + 6 services + NATS/PostgreSQL/Qdrant) and live `facepay-admin health` (6/6 UP/UP), then cleanly stop stand
-[+] Run full `cargo xtask gate` on the final committed tree (all 11 stages including `agents in sync`, `admin cli docs`, `formatting`, `entry points`, `survives git clean`, `clippy`, `buf lint`, all Rust + Docker testcontainers tests, `cargo deny`, Android unit tests + Kover, Android lint)
+[ ] Keep `facepay-admin` CLI docs (`cargo xtask sync-admin-docs`), assistant rules (`cargo xtask sync-agents`), `web-terminal` checks (`npm --prefix web-terminal run check`), and architecture docs in sync
+[ ] Run `cargo xtask fmt` and full `cargo xtask gate` until 100% green with zero errors
 
 ## Completion
 
-[+] Fill `task-checklist.md` honestly (`+`/`-`), commit completed work on `feat/facepay-admin-cli`, fast-forward merge into `main`, push `origin/main`, and deliver Russian final report to the owner
+[ ] Fill `task-checklist.md` honestly (`+`/`-`), commit on `refactor/audit-cleanup-and-logging`, fast-forward merge into `main`, push `origin/main`, and deliver Russian final report
