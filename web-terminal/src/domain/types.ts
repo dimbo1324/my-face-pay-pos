@@ -56,7 +56,14 @@ export type ExportFormat = "jsonl" | "json" | "csv" | "log";
 
 export type ThemeMode = "dark" | "light";
 
-export type ViewId = "overview" | "pipeline" | "terminal" | "traces" | "settings";
+export type ViewId =
+  | "overview"
+  | "services"
+  | "pipeline"
+  | "terminal"
+  | "traces"
+  | "files"
+  | "settings";
 
 export type ConnectionState = "live" | "polling" | "paused" | "offline";
 

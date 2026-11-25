@@ -2,6 +2,7 @@ import { EventBus } from "../core/EventBus.ts";
 import { SafeStorage } from "../core/SafeStorage.ts";
 import { I18nService } from "../i18n/I18nService.ts";
 import { ApiClient } from "../services/ApiClient.ts";
+import { LayoutPreferences } from "../services/LayoutPreferences.ts";
 import { StreamService } from "../services/StreamService.ts";
 import { TerminalStore } from "../services/TerminalStore.ts";
 import { ThemeService } from "../services/ThemeService.ts";
@@ -13,6 +14,7 @@ export function createServices(baseUrl = ""): AppContext {
   const storage = new SafeStorage();
   const theme = new ThemeService(storage, "dark");
   const i18n = new I18nService(storage);
+  const layout = new LayoutPreferences(storage);
   const api = new ApiClient(baseUrl);
   const store = new TerminalStore();
   const toast = new ToastService();
@@ -66,6 +68,7 @@ export function createServices(baseUrl = ""): AppContext {
     storage,
     theme,
     i18n,
+    layout,
     api,
     store,
     stream,

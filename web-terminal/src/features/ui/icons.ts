@@ -38,7 +38,11 @@ export type SpriteIconId =
   | "i-check-circle"
   | "i-arrow-right"
   | "i-trash"
-  | "i-folder";
+  | "i-folder"
+  | "i-maximize"
+  | "i-minimize"
+  | "i-grip-vertical"
+  | "i-rotate-ccw";
 
 const PIPELINE_ICON_MAP: Readonly<Record<string, SpriteIconId>> = {
   smartphone: "i-smartphone",

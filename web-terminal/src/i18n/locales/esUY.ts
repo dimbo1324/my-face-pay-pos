@@ -5,10 +5,12 @@ export const esUY = {
   "nav.sectionWorkspace": "Espacio de trabajo",
   "nav.sectionActions": "Simulación",
   "nav.overview": "Resumen",
+  "nav.services": "Servicios",
   "nav.pipeline": "Flujo en vivo",
   "nav.terminal": "Terminal de logs",
   "nav.traces": "Trazas",
-  "nav.settings": "Ajustes y archivos",
+  "nav.files": "Archivos",
+  "nav.settings": "Ajustes",
   "nav.quickSimulate": "Simulación rápida",
 
   "topbar.runtimeOn": "Captura ACTIVA",
@@ -130,8 +132,8 @@ export const esUY = {
   "traces.flowKind": "Tipo de flujo",
   "traces.noRelatedLogs": "No se encontraron logs para esta traza.",
 
-  "settings.title": "Ajustes y archivos",
-  "settings.subtitle": "Controlá la captura en tiempo real, el nivel de detalle, los archivos detectados y los parsers.",
+  "settings.title": "Ajustes",
+  "settings.subtitle": "Controlá la captura en vivo, el nivel de detalle y los parsers registrados.",
   "settings.captureTitle": "Captura en tiempo real",
   "settings.captureDesc": "Activá o pausá el seguimiento de archivos y la transmisión SSE.",
   "settings.captureEnabled": "Captura activa",
@@ -241,4 +243,19 @@ export const esUY = {
   "level.importantDesc": "Telemetría operativa balanceada INFO/WARN/ERROR.",
   "level.all": "Todo (Debug/Trace)",
   "level.allDesc": "Trazabilidad diagnóstica completa en cada servicio y span.",
+
+  "services.title": "Salud de microservicios",
+  "services.subtitle": "Mirá el estado en vivo, la latencia y el volumen en las 8 etapas de FacePay POS.",
+
+  "files.title": "Archivos detectados",
+  "files.subtitle": "Buscá, abrí y exportá cada archivo de log o reporte monitoreado dentro de out/.",
+  "files.searchPlaceholder": "Filtrá archivos por ruta, servicio o categoría...",
+  "files.allCategories": "Todas las categorías",
+
+  "layout.closeTile": "Ocultá el bloque",
+  "layout.restoreTiles": "Restaurá los ocultos",
+  "layout.hiddenCount": "{count} ocultos",
+  "layout.widenTile": "Ensanchá el bloque",
+  "layout.shrinkTile": "Volvé al ancho normal",
+  "layout.dragToResize": "Arrastrá para ajustar el ancho (doble clic para restablecer)",
 } as const satisfies TranslationDictionary;

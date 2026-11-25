@@ -18,37 +18,37 @@
 
   .badge--live {
     background: var(--accent-soft);
-    border-color: rgba(36, 184, 155, 0.38);
+    border-color: var(--accent-border);
     color: var(--accent-bright);
   }
 
   .badge--ok {
     background: var(--accent-soft);
-    border-color: rgba(36, 184, 155, 0.34);
+    border-color: var(--accent-border);
     color: var(--accent-bright);
   }
 
   .badge--warn {
     background: var(--amber-soft);
-    border-color: rgba(242, 153, 74, 0.42);
+    border-color: var(--amber-border);
     color: var(--amber);
   }
 
   .badge--error {
     background: var(--rose-soft);
-    border-color: rgba(242, 95, 110, 0.44);
+    border-color: var(--rose-border);
     color: var(--rose);
   }
 
   .badge--info {
     background: var(--sky-soft);
-    border-color: rgba(86, 194, 246, 0.36);
+    border-color: var(--sky-border);
     color: var(--sky);
   }
 
   .badge--gold {
     background: var(--amber-soft);
-    border-color: rgba(242, 153, 74, 0.45);
+    border-color: var(--amber-border);
     color: var(--amber);
   }
 

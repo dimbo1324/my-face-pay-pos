@@ -2,17 +2,30 @@ import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
 import { qs, qsa } from "../../core/Dom.ts";
 import type { ViewId } from "../../domain/types.ts";
+import type { TranslationKey } from "../../i18n/TranslationDictionary.ts";
 
-const VIEW_IDS: ReadonlySet<string> = new Set<ViewId>([
+const VALID_VIEWS: ReadonlySet<string> = new Set<ViewId>([
   "overview",
+  "services",
   "pipeline",
   "terminal",
   "traces",
+  "files",
   "settings",
 ]);
 
+const VIEW_LABEL_KEYS: Readonly<Record<ViewId, TranslationKey>> = {
+  overview: "nav.overview",
+  services: "nav.services",
+  pipeline: "nav.pipeline",
+  terminal: "nav.terminal",
+  traces: "nav.traces",
+  files: "nav.files",
+  settings: "nav.settings",
+};
+
 function isViewId(value: string): value is ViewId {
-  return VIEW_IDS.has(value);
+  return VALID_VIEWS.has(value);
 }
 
 export class SidebarNav extends Component<HTMLElement> {
@@ -95,16 +108,7 @@ export class SidebarNav extends Component<HTMLElement> {
         continue;
       }
 
-      const key =
-        view === "overview"
-          ? "nav.overview"
-          : view === "pipeline"
-            ? "nav.pipeline"
-            : view === "terminal"
-              ? "nav.terminal"
-              : view === "traces"
-                ? "nav.traces"
-                : "nav.settings";
+      const key = VIEW_LABEL_KEYS[view];
       button.setAttribute("title", this.#ctx.i18n.t(key));
     }
   }

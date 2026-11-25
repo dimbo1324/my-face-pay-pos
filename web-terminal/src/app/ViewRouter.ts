@@ -4,9 +4,11 @@ import type { TerminalStore } from "../services/TerminalStore.ts";
 
 const VALID_VIEWS: ReadonlySet<string> = new Set<ViewId>([
   "overview",
+  "services",
   "pipeline",
   "terminal",
   "traces",
+  "files",
   "settings",
 ]);
 

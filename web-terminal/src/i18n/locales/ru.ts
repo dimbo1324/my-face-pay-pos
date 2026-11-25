@@ -5,10 +5,12 @@ export const ru = {
   "nav.sectionWorkspace": "Рабочая область",
   "nav.sectionActions": "Симуляция",
   "nav.overview": "Обзор",
+  "nav.services": "Сервисы",
   "nav.pipeline": "Поток процесса",
   "nav.terminal": "Терминал логов",
   "nav.traces": "Трейсы",
-  "nav.settings": "Настройки и файлы",
+  "nav.files": "Файлы логов",
+  "nav.settings": "Настройки",
   "nav.quickSimulate": "Быстрая симуляция",
 
   "topbar.runtimeOn": "Сбор ВКЛ",
@@ -130,8 +132,8 @@ export const ru = {
   "traces.flowKind": "Сценарий",
   "traces.noRelatedLogs": "Для этого трейса записи логов не найдены.",
 
-  "settings.title": "Настройки и файлы",
-  "settings.subtitle": "Управление сбором логов, уровнем детализации, отслеживаемыми файлами и парсерами.",
+  "settings.title": "Настройки",
+  "settings.subtitle": "Управление сбором логов, уровнем детализации и зарегистрированными парсерами.",
   "settings.captureTitle": "Сбор логов в реальном времени",
   "settings.captureDesc": "Включение и приостановка чтения файлов из out/ и трансляции SSE.",
   "settings.captureEnabled": "Сбор активен",
@@ -241,4 +243,19 @@ export const ru = {
   "level.importantDesc": "Сбалансированная телеметрия INFO/WARN/ERROR.",
   "level.all": "Все (Debug/Trace)",
   "level.allDesc": "Полная диагностическая трассировка всех сервисов и спанов.",
+
+  "services.title": "Состояние микросервисов",
+  "services.subtitle": "Статус, задержки и объём событий по всем 8 этапам конвейера FacePay POS.",
+
+  "files.title": "Обнаруженные файлы",
+  "files.subtitle": "Поиск, просмотр и экспорт всех файлов логов и отчётов в каталоге out/.",
+  "files.searchPlaceholder": "Фильтр файлов по пути, сервису или категории...",
+  "files.allCategories": "Все категории",
+
+  "layout.closeTile": "Скрыть плитку",
+  "layout.restoreTiles": "Восстановить скрытые",
+  "layout.hiddenCount": "Скрыто: {count}",
+  "layout.widenTile": "Расширить плитку",
+  "layout.shrinkTile": "Обычная ширина",
+  "layout.dragToResize": "Потяните для изменения ширины (двойной клик — сброс)",
 } as const satisfies TranslationDictionary;

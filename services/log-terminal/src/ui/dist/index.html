@@ -172,6 +172,30 @@
         <symbol id="i-folder" viewBox="0 0 24 24">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
         </symbol>
+        <symbol id="i-maximize" viewBox="0 0 24 24">
+          <polyline points="15 3 21 3 21 9" />
+          <polyline points="9 21 3 21 3 15" />
+          <line x1="21" y1="3" x2="14" y2="10" />
+          <line x1="3" y1="21" x2="10" y2="14" />
+        </symbol>
+        <symbol id="i-minimize" viewBox="0 0 24 24">
+          <polyline points="4 14 10 14 10 20" />
+          <polyline points="20 10 14 10 14 4" />
+          <line x1="14" y1="10" x2="21" y2="3" />
+          <line x1="3" y1="21" x2="10" y2="14" />
+        </symbol>
+        <symbol id="i-grip-vertical" viewBox="0 0 24 24">
+          <circle cx="9" cy="5" r="1" />
+          <circle cx="9" cy="12" r="1" />
+          <circle cx="9" cy="19" r="1" />
+          <circle cx="15" cy="5" r="1" />
+          <circle cx="15" cy="12" r="1" />
+          <circle cx="15" cy="19" r="1" />
+        </symbol>
+        <symbol id="i-rotate-ccw" viewBox="0 0 24 24">
+          <polyline points="1 4 1 10 7 10" />
+          <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+        </symbol>
       </defs>
     </svg>
 
@@ -246,6 +270,18 @@
             <button
               type="button"
               class="nav-btn"
+              data-nav-view="services"
+              title="Services"
+            >
+              <span class="nav-btn__icon" aria-hidden="true">
+                <svg class="icon icon--md"><use href="#i-layers"></use></svg>
+              </span>
+              <span class="nav-btn__label" data-i18n="nav.services">Services</span>
+            </button>
+
+            <button
+              type="button"
+              class="nav-btn"
               data-nav-view="pipeline"
               title="Live Pipeline"
             >
@@ -284,14 +320,26 @@
             <button
               type="button"
               class="nav-btn"
+              data-nav-view="files"
+              title="Files"
+            >
+              <span class="nav-btn__icon" aria-hidden="true">
+                <svg class="icon icon--md"><use href="#i-folder"></use></svg>
+              </span>
+              <span class="nav-btn__label" data-i18n="nav.files">Files</span>
+              <span id="nav-badge-files" class="nav-btn__badge"></span>
+            </button>
+
+            <button
+              type="button"
+              class="nav-btn"
               data-nav-view="settings"
-              title="Files &amp; Settings"
+              title="Settings"
             >
               <span class="nav-btn__icon" aria-hidden="true">
                 <svg class="icon icon--md"><use href="#i-sliders"></use></svg>
               </span>
-              <span class="nav-btn__label" data-i18n="nav.settings">Files &amp; Settings</span>
-              <span id="nav-badge-files" class="nav-btn__badge"></span>
+              <span class="nav-btn__label" data-i18n="nav.settings">Settings</span>
             </button>
           </nav>
         </div>
@@ -314,9 +362,11 @@
 
       <main id="stage" class="stage" tabindex="-1">
         <section id="view-overview" class="view is-active" data-view="overview"></section>
+        <section id="view-services" class="view is-hidden" data-view="services"></section>
         <section id="view-pipeline" class="view is-hidden" data-view="pipeline"></section>
         <section id="view-terminal" class="view is-hidden" data-view="terminal"></section>
         <section id="view-traces" class="view is-hidden" data-view="traces"></section>
+        <section id="view-files" class="view is-hidden" data-view="files"></section>
         <section id="view-settings" class="view is-hidden" data-view="settings"></section>
       </main>
 

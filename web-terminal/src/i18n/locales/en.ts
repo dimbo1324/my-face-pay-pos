@@ -5,10 +5,12 @@ export const en = {
   "nav.sectionWorkspace": "Workspace",
   "nav.sectionActions": "Simulation",
   "nav.overview": "Overview",
+  "nav.services": "Services",
   "nav.pipeline": "Live Pipeline",
   "nav.terminal": "Log Terminal",
   "nav.traces": "Traces",
-  "nav.settings": "Settings & Files",
+  "nav.files": "Log Files",
+  "nav.settings": "Settings",
   "nav.quickSimulate": "Quick Simulate",
 
   "topbar.runtimeOn": "Capture ON",
@@ -130,8 +132,8 @@ export const en = {
   "traces.flowKind": "Flow",
   "traces.noRelatedLogs": "No log entries found for this trace.",
 
-  "settings.title": "Settings & Files",
-  "settings.subtitle": "Control runtime log capture, verbosity levels, discovered files, and registered parsers.",
+  "settings.title": "Settings",
+  "settings.subtitle": "Control runtime log capture, verbosity levels, and registered Rust parsers.",
   "settings.captureTitle": "Runtime Capture",
   "settings.captureDesc": "Enable or pause real-time file tailing and SSE broadcasting.",
   "settings.captureEnabled": "Capture active",
@@ -241,4 +243,19 @@ export const en = {
   "level.importantDesc": "Balanced INFO/WARN/ERROR operational telemetry.",
   "level.all": "All (Debug/Trace)",
   "level.allDesc": "Full diagnostic trace across every service and span.",
+
+  "services.title": "Microservice Health",
+  "services.subtitle": "Live status, latency, and throughput across all 8 FacePay POS pipeline stages.",
+
+  "files.title": "Discovered Files",
+  "files.subtitle": "Browse, filter, open, and export every log and report file monitored under out/.",
+  "files.searchPlaceholder": "Filter files by path, service, or category...",
+  "files.allCategories": "All categories",
+
+  "layout.closeTile": "Hide tile",
+  "layout.restoreTiles": "Restore hidden tiles",
+  "layout.hiddenCount": "{count} hidden",
+  "layout.widenTile": "Widen tile",
+  "layout.shrinkTile": "Shrink tile",
+  "layout.dragToResize": "Drag to resize panes (double-click to reset)",
 } as const satisfies TranslationDictionary;

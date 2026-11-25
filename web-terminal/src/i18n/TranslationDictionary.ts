@@ -3,9 +3,11 @@ export interface TranslationDictionary {
   readonly "nav.sectionWorkspace": string;
   readonly "nav.sectionActions": string;
   readonly "nav.overview": string;
+  readonly "nav.services": string;
   readonly "nav.pipeline": string;
   readonly "nav.terminal": string;
   readonly "nav.traces": string;
+  readonly "nav.files": string;
   readonly "nav.settings": string;
   readonly "nav.quickSimulate": string;
 
@@ -239,6 +241,21 @@ export interface TranslationDictionary {
   readonly "level.importantDesc": string;
   readonly "level.all": string;
   readonly "level.allDesc": string;
+
+  readonly "services.title": string;
+  readonly "services.subtitle": string;
+
+  readonly "files.title": string;
+  readonly "files.subtitle": string;
+  readonly "files.searchPlaceholder": string;
+  readonly "files.allCategories": string;
+
+  readonly "layout.closeTile": string;
+  readonly "layout.restoreTiles": string;
+  readonly "layout.hiddenCount": string;
+  readonly "layout.widenTile": string;
+  readonly "layout.shrinkTile": string;
+  readonly "layout.dragToResize": string;
 }
 
 export type TranslationKey = keyof TranslationDictionary;

@@ -24,6 +24,7 @@
 @import "./components/waterfall.css";
 @import "./components/drawer.css";
 @import "./components/toast.css";
+@import url("components/resizable.css") layer(components);
 
 @import "./views/overview.css";
 @import "./views/pipeline.css";

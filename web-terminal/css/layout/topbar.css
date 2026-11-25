@@ -98,17 +98,17 @@
   }
 
   .conn-pill.is-live {
-    border-color: rgba(36, 184, 155, 0.35);
+    border-color: var(--accent-border);
     color: var(--accent-bright);
   }
 
   .conn-pill.is-paused {
-    border-color: rgba(242, 153, 74, 0.38);
+    border-color: var(--amber-border);
     color: var(--amber);
   }
 
   .conn-pill.is-error {
-    border-color: rgba(242, 95, 110, 0.42);
+    border-color: var(--rose-border);
     color: var(--rose);
   }
 
@@ -139,13 +139,13 @@
   }
 
   .runtime-pill.is-enabled {
-    border-color: rgba(36, 184, 155, 0.42);
+    border-color: var(--accent-border);
     background: var(--accent-soft);
     color: var(--accent-bright);
   }
 
   .runtime-pill.is-disabled {
-    border-color: rgba(242, 95, 110, 0.38);
+    border-color: var(--rose-border);
     background: var(--rose-soft);
     color: var(--rose);
   }

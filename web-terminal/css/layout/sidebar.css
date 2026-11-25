@@ -76,7 +76,7 @@
 
   .nav-btn.is-active {
     background: var(--accent-soft);
-    border-color: rgba(36, 184, 155, 0.28);
+    border-color: var(--accent-border);
     color: var(--text-primary);
   }
 
@@ -135,13 +135,13 @@
 
   .nav-btn__badge--error {
     background: var(--rose-soft);
-    border-color: rgba(242, 95, 110, 0.35);
+    border-color: var(--rose-border);
     color: var(--rose);
   }
 
   .nav-btn__badge--info {
     background: var(--accent-soft);
-    border-color: rgba(36, 184, 155, 0.32);
+    border-color: var(--accent-border);
     color: var(--accent-bright);
   }
 

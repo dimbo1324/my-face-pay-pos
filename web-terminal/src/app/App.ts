@@ -1,9 +1,11 @@
 import { qs } from "../core/Dom.ts";
 import { DomTranslator } from "../i18n/DomTranslator.ts";
+import { FilesView } from "../features/files/FilesView.ts";
 import { SidebarNav } from "../features/navigation/SidebarNav.ts";
 import { TopBar } from "../features/navigation/TopBar.ts";
 import { OverviewView } from "../features/overview/OverviewView.ts";
 import { PipelineView } from "../features/pipeline/PipelineView.ts";
+import { ServicesView } from "../features/services/ServicesView.ts";
 import { SettingsView } from "../features/settings/SettingsView.ts";
 import { LogInspectorDrawer } from "../features/terminal/LogInspectorDrawer.ts";
 import { TerminalView } from "../features/terminal/TerminalView.ts";
@@ -71,6 +73,11 @@ export class App {
       this.ctx.use(new OverviewView(overviewEl, this.ctx).mount());
     }
 
+    const servicesEl = qs<HTMLElement>("#view-services");
+    if (servicesEl !== null) {
+      this.ctx.use(new ServicesView(servicesEl, this.ctx).mount());
+    }
+
     const pipelineEl = qs<HTMLElement>("#view-pipeline");
     if (pipelineEl !== null) {
       this.ctx.use(new PipelineView(pipelineEl, this.ctx).mount());
@@ -84,6 +91,11 @@ export class App {
     const tracesEl = qs<HTMLElement>("#view-traces");
     if (tracesEl !== null) {
       this.ctx.use(new TracesView(tracesEl, this.ctx).mount());
+    }
+
+    const filesEl = qs<HTMLElement>("#view-files");
+    if (filesEl !== null) {
+      this.ctx.use(new FilesView(filesEl, this.ctx).mount());
     }
 
     const settingsEl = qs<HTMLElement>("#view-settings");

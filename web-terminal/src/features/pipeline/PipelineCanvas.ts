@@ -3,16 +3,25 @@ import type { PipelineEdgeSpec } from "../../domain/pipelineModel.ts";
 import type { PipelineNodeId } from "../../domain/types.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const HOP_DURATION_MS = 460;
+const HOP_DURATION_MS = 440;
 const PULSE_DURATION_MS = 850;
+const ELBOW_RADIUS = 10;
 
 export type EdgeVisualStatus = "idle" | "active" | "warn" | "error";
+
+interface EdgeGeometry {
+  readonly d: string;
+  readonly labelX: number;
+  readonly labelY: number;
+}
 
 interface ComputedEdge {
   readonly id: string;
   readonly from: PipelineNodeId;
   readonly to: PipelineNodeId;
   readonly pathEl: SVGPathElement;
+  readonly pillRectEl: SVGRectElement;
+  readonly pillTextEl: SVGTextElement;
   readonly length: number;
 }
 
@@ -25,16 +34,82 @@ interface HopSegment {
   readonly isFailure: boolean;
 }
 
+const NODE_INDEX_BY_ID: ReadonlyMap<PipelineNodeId, number> = new Map(
+  PIPELINE_NODES.map((node, index) => [node.id, index]),
+);
+
+function expandToSerpentineEdges(
+  nodeSequence: readonly PipelineNodeId[],
+): readonly PipelineEdgeSpec[] {
+  const indices: number[] = [];
+  for (const nodeId of nodeSequence) {
+    const idx = NODE_INDEX_BY_ID.get(nodeId);
+    if (idx !== undefined && indices[indices.length - 1] !== idx) {
+      indices.push(idx);
+    }
+  }
+
+  if (indices.length < 2) {
+    return PIPELINE_EDGES;
+  }
+
+  const visitedEdgeIndices = new Set<number>();
+  const orderedEdges: PipelineEdgeSpec[] = [];
+
+  for (let i = 0; i < indices.length - 1; i += 1) {
+    const fromIdx = indices[i];
+    const toIdx = indices[i + 1];
+    if (fromIdx === undefined || toIdx === undefined || toIdx <= fromIdx) {
+      continue;
+    }
+
+    for (let step = fromIdx; step < toIdx; step += 1) {
+      if (visitedEdgeIndices.has(step)) {
+        continue;
+      }
+      const edge = PIPELINE_EDGES[step];
+      if (edge !== undefined) {
+        visitedEdgeIndices.add(step);
+        orderedEdges.push(edge);
+      }
+    }
+  }
+
+  if (orderedEdges.length > 0) {
+    return orderedEdges;
+  }
+
+  const maxIdx = Math.max(...indices);
+  if (maxIdx > 0) {
+    return PIPELINE_EDGES.slice(0, maxIdx);
+  }
+
+  return PIPELINE_EDGES;
+}
+
+function markerUrlForStatus(status: EdgeVisualStatus): string {
+  switch (status) {
+    case "error":
+      return "url(#pipeline-arrow-error)";
+    case "warn":
+      return "url(#pipeline-arrow-warn)";
+    case "active":
+      return "url(#pipeline-arrow-active)";
+    case "idle":
+      return "url(#pipeline-arrow)";
+  }
+}
+
 export class PipelineCanvas {
   readonly #canvasEl: HTMLElement;
   readonly #svgEl: SVGSVGElement;
   readonly #onStateChange: ((animating: boolean) => void) | undefined;
 
   #edgesLayer: SVGGElement | null = null;
+  #labelsLayer: SVGGElement | null = null;
   #particlesLayer: SVGGElement | null = null;
   #resizeObserver: ResizeObserver | null = null;
   #computedEdges = new Map<string, ComputedEdge>();
-  #extraEdges: PipelineEdgeSpec[] = [];
   #rafId: number | null = null;
   #pulseTimers = new Map<PipelineNodeId, ReturnType<typeof setTimeout>>();
   #animating = false;
@@ -59,7 +134,7 @@ export class PipelineCanvas {
   }
 
   public recompute(): void {
-    if (this.#destroyed || this.#edgesLayer === null) {
+    if (this.#destroyed || this.#edgesLayer === null || this.#labelsLayer === null) {
       return;
     }
 
@@ -72,35 +147,58 @@ export class PipelineCanvas {
     this.#svgEl.setAttribute("width", String(canvasRect.width));
     this.#svgEl.setAttribute("height", String(canvasRect.height));
 
-    const prevClasses = new Map<string, string>();
+    const prevEdgeState = new Map<
+      string,
+      {
+        readonly pathClass: string;
+        readonly markerEnd: string;
+        readonly pillClass: string;
+        readonly textClass: string;
+      }
+    >();
     for (const [id, edge] of this.#computedEdges) {
-      prevClasses.set(id, edge.pathEl.getAttribute("class") ?? "pipeline-edge");
+      prevEdgeState.set(id, {
+        pathClass: edge.pathEl.getAttribute("class") ?? "pipeline-edge",
+        markerEnd: edge.pathEl.getAttribute("marker-end") ?? "url(#pipeline-arrow)",
+        pillClass: edge.pillRectEl.getAttribute("class") ?? "pipeline-edge-pill",
+        textClass: edge.pillTextEl.getAttribute("class") ?? "pipeline-edge-text",
+      });
     }
 
     this.#edgesLayer.innerHTML = "";
+    this.#labelsLayer.innerHTML = "";
     this.#computedEdges.clear();
 
-    const allEdges = this.#getAllEdges();
-    for (const edge of allEdges) {
+    for (const edge of PIPELINE_EDGES) {
       const fromCard = this.#findCard(edge.from);
       const toCard = this.#findCard(edge.to);
       if (fromCard === null || toCard === null) {
         continue;
       }
 
-      const d = this.#buildEdgePath(
+      const geometry = this.#buildEdgeGeometry(
         fromCard.getBoundingClientRect(),
         toCard.getBoundingClientRect(),
         canvasRect,
-        edge,
       );
 
+      const prev = prevEdgeState.get(edge.id);
+
       const pathEl = document.createElementNS(SVG_NS, "path");
-      pathEl.setAttribute("d", d);
-      pathEl.setAttribute("class", prevClasses.get(edge.id) ?? "pipeline-edge");
-      pathEl.setAttribute("marker-end", "url(#pipeline-arrow)");
+      pathEl.setAttribute("d", geometry.d);
+      pathEl.setAttribute("class", prev?.pathClass ?? "pipeline-edge");
+      pathEl.setAttribute("marker-end", prev?.markerEnd ?? "url(#pipeline-arrow)");
       pathEl.dataset["edgeId"] = edge.id;
       this.#edgesLayer.appendChild(pathEl);
+
+      const pill = this.#createProtocolPill(
+        edge,
+        geometry.labelX,
+        geometry.labelY,
+        prev?.pillClass ?? "pipeline-edge-pill",
+        prev?.textClass ?? "pipeline-edge-text",
+      );
+      this.#labelsLayer.appendChild(pill.groupEl);
 
       let length = 0;
       try {
@@ -114,6 +212,8 @@ export class PipelineCanvas {
         from: edge.from,
         to: edge.to,
         pathEl,
+        pillRectEl: pill.rectEl,
+        pillTextEl: pill.textEl,
         length,
       });
     }
@@ -125,8 +225,14 @@ export class PipelineCanvas {
   ): void {
     this.#clearVisualStates();
 
+    const edges = expandToSerpentineEdges(visitedNodes);
     const visitedSet = new Set<PipelineNodeId>(visitedNodes);
-    const lastNode = visitedNodes[visitedNodes.length - 1];
+    for (const edge of edges) {
+      visitedSet.add(edge.from);
+      visitedSet.add(edge.to);
+    }
+
+    const lastNode = edges[edges.length - 1]?.to ?? visitedNodes[visitedNodes.length - 1];
 
     for (const node of PIPELINE_NODES) {
       const card = this.#findCard(node.id);
@@ -144,25 +250,26 @@ export class PipelineCanvas {
       }
     }
 
-    for (let index = 0; index < visitedNodes.length - 1; index += 1) {
-      const from = visitedNodes[index];
-      const to = visitedNodes[index + 1];
-      if (from === undefined || to === undefined) {
+    for (let index = 0; index < edges.length; index += 1) {
+      const spec = edges[index];
+      if (spec === undefined) {
         continue;
       }
 
-      const edge = this.#computedEdges.get(`${from}->${to}`);
-      if (edge !== undefined) {
-        const isLastEdge = index === visitedNodes.length - 2;
-        const cls =
-          isLastEdge && status === "error"
-            ? "is-error"
-            : isLastEdge && status === "warn"
-              ? "is-warn"
-              : "is-active";
-        edge.pathEl.classList.add(cls);
-        edge.pathEl.setAttribute("marker-end", "url(#pipeline-arrow-active)");
+      const computed = this.#computedEdges.get(spec.id);
+      if (computed === undefined) {
+        continue;
       }
+
+      const isLastEdge = index === edges.length - 1;
+      const edgeStatus: EdgeVisualStatus =
+        isLastEdge && status === "error"
+          ? "error"
+          : isLastEdge && status === "warn"
+            ? "warn"
+            : "active";
+
+      this.#applyEdgeStatus(computed, edgeStatus);
     }
   }
 
@@ -175,45 +282,31 @@ export class PipelineCanvas {
     }
 
     this.stopAnimation();
-
-    const sequence: readonly PipelineNodeId[] =
-      nodeSequence.length >= 2 ? nodeSequence : PIPELINE_NODES.map((n) => n.id);
-
-    this.#ensureExtraEdges(sequence);
     this.recompute();
     this.#clearVisualStates();
 
-    const now = performance.now();
-    const segments: HopSegment[] = [];
-
-    for (let index = 0; index < sequence.length - 1; index += 1) {
-      const from = sequence[index];
-      const to = sequence[index + 1];
-      if (from === undefined || to === undefined || from === to) {
-        continue;
-      }
-
-      const edgeId = `${from}->${to}`;
-      const startTime = now + segments.length * HOP_DURATION_MS;
-      const isLast = index === sequence.length - 2;
-
-      segments.push({
-        from,
-        to,
-        edgeId,
-        startTime,
-        endTime: startTime + HOP_DURATION_MS,
-        isFailure: isLast && (outcomeStatus === "error" || outcomeStatus === "warn"),
-      });
-    }
-
-    if (segments.length === 0) {
+    const edgesToAnimate = expandToSerpentineEdges(nodeSequence);
+    if (edgesToAnimate.length === 0) {
       return;
     }
 
-    const firstNode = sequence[0];
-    if (firstNode !== undefined) {
-      this.#pulseNode(firstNode, "active");
+    const now = performance.now();
+    const segments: HopSegment[] = edgesToAnimate.map((edge, index) => {
+      const startTime = now + index * HOP_DURATION_MS;
+      const isLast = index === edgesToAnimate.length - 1;
+      return {
+        from: edge.from,
+        to: edge.to,
+        edgeId: edge.id,
+        startTime,
+        endTime: startTime + HOP_DURATION_MS,
+        isFailure: isLast && (outcomeStatus === "error" || outcomeStatus === "warn"),
+      };
+    });
+
+    const firstSegment = segments[0];
+    if (firstSegment !== undefined) {
+      this.#pulseNode(firstSegment.from, "active");
     }
 
     this.#setAnimating(true);
@@ -239,37 +332,22 @@ export class PipelineCanvas {
         }
 
         const progress = Math.min(1, (timestamp - segment.startTime) / HOP_DURATION_MS);
+        const edgeStatus: EdgeVisualStatus = segment.isFailure
+          ? outcomeStatus === "error"
+            ? "error"
+            : "warn"
+          : "active";
+
+        this.#applyEdgeStatus(edge, edgeStatus);
 
         if (progress < 1) {
           allFinished = false;
-          edge.pathEl.classList.add(
-            segment.isFailure
-              ? outcomeStatus === "error"
-                ? "is-error"
-                : "is-warn"
-              : "is-active",
-          );
-          edge.pathEl.setAttribute("marker-end", "url(#pipeline-arrow-active)");
           this.#renderCometOnPath(edge.pathEl, edge.length, progress);
         } else {
-          edge.pathEl.classList.add(
-            segment.isFailure
-              ? outcomeStatus === "error"
-                ? "is-error"
-                : "is-warn"
-              : "is-active",
-          );
-          edge.pathEl.setAttribute("marker-end", "url(#pipeline-arrow-active)");
-
           const pulseKey = `${segment.startTime}:${segment.to}`;
           if (!pulsedTargets.has(pulseKey)) {
             pulsedTargets.add(pulseKey);
-            const nodeTone: EdgeVisualStatus = segment.isFailure
-              ? outcomeStatus === "error"
-                ? "error"
-                : "warn"
-              : "active";
-            this.#pulseNode(segment.to, nodeTone);
+            this.#pulseNode(segment.to, edgeStatus);
           }
         }
       }
@@ -345,15 +423,40 @@ export class PipelineCanvas {
         >
           <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--pipeline-connector-active)"></path>
         </marker>
+        <marker
+          id="pipeline-arrow-warn"
+          viewBox="0 0 10 10"
+          refX="8"
+          refY="5"
+          markerWidth="6.5"
+          markerHeight="6.5"
+          orient="auto-start-reverse"
+        >
+          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--amber)"></path>
+        </marker>
+        <marker
+          id="pipeline-arrow-error"
+          viewBox="0 0 10 10"
+          refX="8"
+          refY="5"
+          markerWidth="6.5"
+          markerHeight="6.5"
+          orient="auto-start-reverse"
+        >
+          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--rose)"></path>
+        </marker>
       </defs>
     `;
 
     this.#edgesLayer = document.createElementNS(SVG_NS, "g");
     this.#edgesLayer.setAttribute("class", "pipeline-edges-layer");
+    this.#labelsLayer = document.createElementNS(SVG_NS, "g");
+    this.#labelsLayer.setAttribute("class", "pipeline-labels-layer");
     this.#particlesLayer = document.createElementNS(SVG_NS, "g");
     this.#particlesLayer.setAttribute("class", "pipeline-particles-layer");
 
     this.#svgEl.appendChild(this.#edgesLayer);
+    this.#svgEl.appendChild(this.#labelsLayer);
     this.#svgEl.appendChild(this.#particlesLayer);
   }
 
@@ -371,44 +474,15 @@ export class PipelineCanvas {
     window.addEventListener("resize", this.#windowResizeHandler);
   }
 
-  #getAllEdges(): readonly PipelineEdgeSpec[] {
-    if (this.#extraEdges.length === 0) {
-      return PIPELINE_EDGES;
-    }
-    return [...PIPELINE_EDGES, ...this.#extraEdges];
-  }
-
-  #ensureExtraEdges(sequence: readonly PipelineNodeId[]): void {
-    const known = new Set<string>(PIPELINE_EDGES.map((edge) => edge.id));
-    const extras: PipelineEdgeSpec[] = [];
-
-    for (let index = 0; index < sequence.length - 1; index += 1) {
-      const from = sequence[index];
-      const to = sequence[index + 1];
-      if (from === undefined || to === undefined || from === to) {
-        continue;
-      }
-
-      const id = `${from}->${to}`;
-      if (!known.has(id)) {
-        known.add(id);
-        extras.push({ id, from, to, protocol: "NATS" });
-      }
-    }
-
-    this.#extraEdges = extras;
-  }
-
   #findCard(nodeId: PipelineNodeId): HTMLElement | null {
     return this.#canvasEl.querySelector<HTMLElement>(`.pipeline-card[data-node-id="${nodeId}"]`);
   }
 
-  #buildEdgePath(
+  #buildEdgeGeometry(
     fromRect: DOMRect,
     toRect: DOMRect,
     canvasRect: DOMRect,
-    edge: PipelineEdgeSpec,
-  ): string {
+  ): EdgeGeometry {
     const fLeft = fromRect.left - canvasRect.left;
     const fRight = fromRect.right - canvasRect.left;
     const fTop = fromRect.top - canvasRect.top;
@@ -424,58 +498,144 @@ export class PipelineCanvas {
     const tMidY = (tTop + tBottom) / 2;
 
     const sameRow = Math.abs(fMidY - tMidY) < 48;
-    const horizontalGap = tLeft - fRight;
+    const sameCol = Math.abs(fMidX - tMidX) < 40;
 
-    if (sameRow && horizontalGap > 4 && horizontalGap < fromRect.width * 0.75) {
-      const x1 = fRight;
-      const y1 = fMidY;
-      const x2 = tLeft - 2;
-      const y2 = tMidY;
-      const ctrl = Math.max(16, (x2 - x1) * 0.48);
-      return `M ${x1} ${y1} C ${x1 + ctrl} ${y1}, ${x2 - ctrl} ${y2}, ${x2} ${y2}`;
-    }
-
-    if (sameRow && Math.abs(tMidX - fMidX) >= fromRect.width * 1.2) {
-      const x1 = fMidX;
-      const x2 = tMidX;
-      const archAbove = edge.from === "identity-service" && edge.to === "payment-adapter";
-      if (archAbove) {
-        const y1 = fTop;
-        const y2 = tTop - 2;
-        const lift = 28;
-        return `M ${x1} ${y1} C ${x1} ${y1 - lift}, ${x2} ${y2 - lift}, ${x2} ${y2}`;
-      }
-
-      const y1 = fBottom;
-      const y2 = tBottom + 2;
-      const drop = 26;
-      return `M ${x1} ${y1} C ${x1} ${y1 + drop}, ${x2} ${y2 + drop}, ${x2} ${y2}`;
+    if (sameRow && tLeft > fRight) {
+      const x1 = fRight + 4;
+      const x2 = tLeft - 6;
+      const y = (fMidY + tMidY) / 2;
+      return {
+        d: `M ${x1.toFixed(1)} ${y.toFixed(1)} L ${x2.toFixed(1)} ${y.toFixed(1)}`,
+        labelX: (x1 + x2) / 2,
+        labelY: y,
+      };
     }
 
     if (sameRow && fLeft > tRight) {
-      const x1 = fLeft;
-      const y1 = fMidY;
-      const x2 = tRight + 2;
-      const y2 = tMidY;
-      const ctrl = Math.max(16, (x1 - x2) * 0.48);
-      return `M ${x1} ${y1} C ${x1 - ctrl} ${y1}, ${x2 + ctrl} ${y2}, ${x2} ${y2}`;
+      const x1 = fLeft - 4;
+      const x2 = tRight + 6;
+      const y = (fMidY + tMidY) / 2;
+      return {
+        d: `M ${x1.toFixed(1)} ${y.toFixed(1)} L ${x2.toFixed(1)} ${y.toFixed(1)}`,
+        labelX: (x1 + x2) / 2,
+        labelY: y,
+      };
     }
 
-    if (tTop >= fBottom - 8) {
-      const x1 = fMidX;
-      const y1 = fBottom;
-      const x2 = tMidX;
-      const y2 = tTop - 2;
-      const midY = (y1 + y2) / 2;
-      return `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+    if (sameCol && tTop > fBottom) {
+      const x = (fMidX + tMidX) / 2;
+      const y1 = fBottom + 4;
+      const y2 = tTop - 6;
+      return {
+        d: `M ${x.toFixed(1)} ${y1.toFixed(1)} L ${x.toFixed(1)} ${y2.toFixed(1)}`,
+        labelX: x,
+        labelY: (y1 + y2) / 2,
+      };
     }
 
+    if (sameCol && fTop > tBottom) {
+      const x = (fMidX + tMidX) / 2;
+      const y1 = fTop - 4;
+      const y2 = tBottom + 6;
+      return {
+        d: `M ${x.toFixed(1)} ${y1.toFixed(1)} L ${x.toFixed(1)} ${y2.toFixed(1)}`,
+        labelX: x,
+        labelY: (y1 + y2) / 2,
+      };
+    }
+
+    const goingDown = tTop >= fBottom - 8;
     const x1 = fMidX;
-    const y1 = fTop;
+    const y1 = goingDown ? fBottom + 4 : fTop - 4;
     const x2 = tMidX;
-    const y2 = tBottom + 2;
+    const y2 = goingDown ? tTop - 6 : tBottom + 6;
     const midY = (y1 + y2) / 2;
-    return `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+    const dx = x2 - x1;
+    const signX = dx >= 0 ? 1 : -1;
+    const signY = goingDown ? 1 : -1;
+    const r = Math.max(
+      0,
+      Math.min(
+        ELBOW_RADIUS,
+        Math.abs(dx) / 2,
+        Math.abs(midY - y1),
+        Math.abs(y2 - midY),
+      ),
+    );
+
+    const d = [
+      `M ${x1.toFixed(1)} ${y1.toFixed(1)}`,
+      `L ${x1.toFixed(1)} ${(midY - signY * r).toFixed(1)}`,
+      `Q ${x1.toFixed(1)} ${midY.toFixed(1)} ${(x1 + signX * r).toFixed(1)} ${midY.toFixed(1)}`,
+      `L ${(x2 - signX * r).toFixed(1)} ${midY.toFixed(1)}`,
+      `Q ${x2.toFixed(1)} ${midY.toFixed(1)} ${x2.toFixed(1)} ${(midY + signY * r).toFixed(1)}`,
+      `L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+    ].join(" ");
+
+    return {
+      d,
+      labelX: (x1 + x2) / 2,
+      labelY: midY,
+    };
+  }
+
+  #createProtocolPill(
+    edge: PipelineEdgeSpec,
+    cx: number,
+    cy: number,
+    pillClass: string,
+    textClass: string,
+  ): {
+    readonly groupEl: SVGGElement;
+    readonly rectEl: SVGRectElement;
+    readonly textEl: SVGTextElement;
+  } {
+    const groupEl = document.createElementNS(SVG_NS, "g");
+    groupEl.setAttribute("class", "pipeline-edge-label");
+    groupEl.dataset["edgeId"] = edge.id;
+
+    const pillWidth = Math.max(44, Math.round(edge.protocol.length * 5.6 + 10));
+    const pillHeight = 18;
+
+    const rectEl = document.createElementNS(SVG_NS, "rect");
+    rectEl.setAttribute("class", pillClass);
+    rectEl.setAttribute("x", (cx - pillWidth / 2).toFixed(1));
+    rectEl.setAttribute("y", (cy - pillHeight / 2).toFixed(1));
+    rectEl.setAttribute("width", String(pillWidth));
+    rectEl.setAttribute("height", String(pillHeight));
+    rectEl.setAttribute("rx", "9");
+
+    const textEl = document.createElementNS(SVG_NS, "text");
+    textEl.setAttribute("class", textClass);
+    textEl.setAttribute("x", cx.toFixed(1));
+    textEl.setAttribute("y", cy.toFixed(1));
+    textEl.textContent = edge.protocol;
+
+    groupEl.appendChild(rectEl);
+    groupEl.appendChild(textEl);
+    return { groupEl, rectEl, textEl };
+  }
+
+  #applyEdgeStatus(edge: ComputedEdge, status: EdgeVisualStatus): void {
+    edge.pathEl.classList.remove("is-active", "is-warn", "is-error");
+    edge.pillRectEl.classList.remove("is-active", "is-warn", "is-error");
+    edge.pillTextEl.classList.remove("is-active", "is-warn", "is-error");
+
+    if (status === "active") {
+      edge.pathEl.classList.add("is-active");
+      edge.pillRectEl.classList.add("is-active");
+      edge.pillTextEl.classList.add("is-active");
+    } else if (status === "warn") {
+      edge.pathEl.classList.add("is-warn");
+      edge.pillRectEl.classList.add("is-warn");
+      edge.pillTextEl.classList.add("is-warn");
+    } else if (status === "error") {
+      edge.pathEl.classList.add("is-error");
+      edge.pillRectEl.classList.add("is-error");
+      edge.pillTextEl.classList.add("is-error");
+    }
+
+    edge.pathEl.setAttribute("marker-end", markerUrlForStatus(status));
   }
 
   #renderCometOnPath(pathEl: SVGPathElement, totalLength: number, progress: number): void {
@@ -543,8 +703,7 @@ export class PipelineCanvas {
 
   #clearVisualStates(): void {
     for (const edge of this.#computedEdges.values()) {
-      edge.pathEl.classList.remove("is-active", "is-warn", "is-error");
-      edge.pathEl.setAttribute("marker-end", "url(#pipeline-arrow)");
+      this.#applyEdgeStatus(edge, "idle");
     }
 
     for (const node of PIPELINE_NODES) {

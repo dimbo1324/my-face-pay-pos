@@ -16,7 +16,15 @@ import {
   spriteIcon,
   traceStatusBadgeClass,
 } from "../ui/icons.ts";
+import {
+  handleTileControlAction,
+  renderRestoreBar,
+  renderTileDismissButton,
+} from "../ui/tileControls.ts";
 import { PipelineCanvas } from "./PipelineCanvas.ts";
+
+const PIPELINE_PREFIX = "pipeline:";
+const RECENT_FLOWS_TILE_ID = "pipeline:recent-flows";
 
 const SCENARIO_OPTIONS: readonly Exclude<SimulationScenario, "clear">[] = [
   "happy_payment",
@@ -104,6 +112,10 @@ export class PipelineView extends Component<HTMLElement> {
       const target = event.target instanceof Element ? event.target : null;
       const actionEl = target?.closest<HTMLElement>("[data-action]");
       if (actionEl === null || actionEl === undefined) {
+        return;
+      }
+
+      if (handleTileControlAction(actionEl, event, this.#ctx.layout)) {
         return;
       }
 
@@ -206,6 +218,12 @@ export class PipelineView extends Component<HTMLElement> {
       }),
     );
 
+    this.own(
+      this.#ctx.layout.subscribe(() => {
+        this.#syncLayoutPanels();
+      }),
+    );
+
     this.#renderFull();
   }
 
@@ -287,7 +305,7 @@ export class PipelineView extends Component<HTMLElement> {
       const proto = protocolForNode(node.id);
       return `
         <article
-          class="pipeline-card tile tile--interactive"
+          class="pipeline-card pipeline-card--r${node.row}-c${node.col} tile tile--interactive"
           data-node-id="${escapeAttr(node.id)}"
           data-action="open-service"
           data-service="${escapeAttr(node.filterService)}"
@@ -323,6 +341,8 @@ export class PipelineView extends Component<HTMLElement> {
           <p class="view-header__subtitle">${escapeHtml(i18n.t("pipeline.subtitle"))}</p>
         </div>
       </header>
+
+      <div data-role="pipeline-restore"></div>
 
       <div class="pipeline-toolbar">
         <div class="pipeline-toolbar__group">
@@ -368,11 +388,14 @@ export class PipelineView extends Component<HTMLElement> {
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-role="recent-flows-panel">
         <div class="panel__head">
           <div class="panel__head-copy">
             <span class="panel__eyebrow">${escapeHtml(i18n.t("traces.listTitle"))}</span>
             <h2 class="panel__title">${escapeHtml(i18n.t("overview.recentTracesTitle"))}</h2>
+          </div>
+          <div class="panel__actions">
+            ${renderTileDismissButton(RECENT_FLOWS_TILE_ID, i18n)}
           </div>
         </div>
         <div class="panel__body" data-role="recent-flows"></div>
@@ -389,8 +412,22 @@ export class PipelineView extends Component<HTMLElement> {
       });
     }
 
+    this.#syncLayoutPanels();
     this.#updateFlowsList();
     this.#syncToolbarButtons();
+  }
+
+  #syncLayoutPanels(): void {
+    const restoreHost = qs<HTMLElement>("[data-role='pipeline-restore']", this.root);
+    if (restoreHost !== null) {
+      restoreHost.innerHTML = renderRestoreBar(PIPELINE_PREFIX, this.#ctx.layout, this.#ctx.i18n);
+    }
+
+    const flowsPanel = qs<HTMLElement>("[data-role='recent-flows-panel']", this.root);
+    if (flowsPanel !== null) {
+      const hidden = this.#ctx.layout.isDismissed(RECENT_FLOWS_TILE_ID);
+      flowsPanel.classList.toggle("is-hidden", hidden);
+    }
   }
 
   #updateMetricsAndFlows(): void {

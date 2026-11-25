@@ -1,24 +1,40 @@
 import type { AppContext } from "../../app/AppContext.ts";
 import { Component } from "../../core/Component.ts";
-import { escapeAttr, escapeHtml, formatShortTime } from "../../core/Dom.ts";
+import { escapeAttr, escapeHtml, formatShortTime, qs } from "../../core/Dom.ts";
 import { LogFilterEngine } from "../../domain/logFilter.ts";
-import { PIPELINE_NODES } from "../../domain/pipelineModel.ts";
 import type { LogEntry } from "../../domain/types.ts";
 import { runSimulationScenario } from "../ui/actions.ts";
+import type { SpriteIconId } from "../ui/icons.ts";
+import { spriteIcon, traceStatusBadgeClass } from "../ui/icons.ts";
+import { ResizableSplit } from "../ui/ResizableSplit.ts";
 import {
-  formatLatencyMs,
-  healthDotClass,
-  pipelineNodeIcon,
-  spriteIcon,
-  traceStatusBadgeClass,
-} from "../ui/icons.ts";
+  handleTileControlAction,
+  renderRestoreBar,
+  renderSplitGutter,
+  renderTileControls,
+  renderTileDismissButton,
+} from "../ui/tileControls.ts";
 
 const MAX_RECENT_ALERTS = 10;
-const MAX_RECENT_TRACES = 4;
+const MAX_RECENT_TRACES = 6;
+const OVERVIEW_PREFIX = "overview:";
+const ALERTS_TILE_ID = "overview:panel-alerts";
+const FLOWS_TILE_ID = "overview:panel-flows";
+const OVERVIEW_SPLIT_ID = "overview-bottom";
+
+interface KpiCardSpec {
+  readonly id: string;
+  readonly tone: "teal" | "sky" | "rose" | "amber";
+  readonly label: string;
+  readonly icon: SpriteIconId;
+  readonly value: string;
+  readonly meta: string;
+}
 
 export class OverviewView extends Component<HTMLElement> {
   readonly #ctx: AppContext;
   #simulating = false;
+  #splitAbort: AbortController | null = null;
 
   public constructor(root: HTMLElement, ctx: AppContext) {
     super(root);
@@ -30,6 +46,10 @@ export class OverviewView extends Component<HTMLElement> {
       const target = event.target instanceof Element ? event.target : null;
       const actionEl = target?.closest<HTMLElement>("[data-action]");
       if (actionEl === null || actionEl === undefined) {
+        return;
+      }
+
+      if (handleTileControlAction(actionEl, event, this.#ctx.layout)) {
         return;
       }
 
@@ -47,13 +67,9 @@ export class OverviewView extends Component<HTMLElement> {
         case "open-traces":
           this.#ctx.store.setActiveView("traces");
           break;
-        case "open-service": {
-          const service = actionEl.dataset["service"];
-          if (service !== undefined && service.length > 0) {
-            this.#ctx.store.openServiceInTerminal(service);
-          }
+        case "open-services":
+          this.#ctx.store.setActiveView("services");
           break;
-        }
         case "inspect-log": {
           const rawId = actionEl.dataset["logId"];
           const id = rawId !== undefined ? Number(rawId) : Number.NaN;
@@ -85,12 +101,17 @@ export class OverviewView extends Component<HTMLElement> {
     this.own(this.#ctx.store.subscribe("traces", rerender));
     this.own(this.#ctx.store.subscribe("files", rerender));
     this.own(this.#ctx.store.subscribe("logLevel", rerender));
-    this.own(this.#ctx.store.subscribe("nodeMetrics", rerender));
     this.own(this.#ctx.store.subscribe("errorCount", rerender));
     this.own(this.#ctx.store.subscribe("warnCount", rerender));
+    this.own(this.#ctx.layout.subscribe(rerender));
     this.own(this.#ctx.i18n.subscribe(() => this.#render()));
 
     this.#render();
+  }
+
+  protected override onDestroy(): void {
+    this.#splitAbort?.abort();
+    this.#splitAbort = null;
   }
 
   async #handleSimulate(): Promise<void> {
@@ -110,14 +131,16 @@ export class OverviewView extends Component<HTMLElement> {
   }
 
   #render(): void {
-    const { store, i18n } = this.#ctx;
+    this.#splitAbort?.abort();
+    this.#splitAbort = null;
+
+    const { store, i18n, layout } = this.#ctx;
     const entries = store.get("entries");
     const traces = store.get("traces");
     const files = store.get("files");
     const logLevel = store.get("logLevel");
     const errorCount = store.get("errorCount");
     const warnCount = store.get("warnCount");
-    const nodeMetrics = store.get("nodeMetrics");
     const outDir = store.get("outDirectory");
 
     const alerts: LogEntry[] = [];
@@ -133,63 +156,85 @@ export class OverviewView extends Component<HTMLElement> {
         ? logLevel.local.toUpperCase()
         : `${logLevel.local.toUpperCase()} / ${logLevel.docker.toUpperCase()}`;
 
-    const serviceCardsHtml = PIPELINE_NODES.map((node) => {
-      const metrics = nodeMetrics[node.id];
-      const dotClass = healthDotClass(metrics.status);
-      const chips: string[] = [];
+    const kpiSpecs: readonly KpiCardSpec[] = [
+      {
+        id: "overview:kpi-entries",
+        tone: "teal",
+        label: i18n.t("overview.kpiTotalEntries"),
+        icon: "i-terminal",
+        value: String(entries.length),
+        meta: i18n.t("overview.entriesCount", { count: entries.length }),
+      },
+      {
+        id: "overview:kpi-traces",
+        tone: "sky",
+        label: i18n.t("overview.kpiActiveTraces"),
+        icon: "i-activity",
+        value: String(traces.length),
+        meta: i18n.t("overview.recentTracesTitle"),
+      },
+      {
+        id: "overview:kpi-errors",
+        tone: "rose",
+        label: i18n.t("overview.kpiErrors"),
+        icon: "i-alert-triangle",
+        value: String(errorCount),
+        meta: i18n.t("topbar.errors"),
+      },
+      {
+        id: "overview:kpi-warnings",
+        tone: "amber",
+        label: i18n.t("overview.kpiWarnings"),
+        icon: "i-alert-triangle",
+        value: String(warnCount),
+        meta: i18n.t("topbar.warnings"),
+      },
+      {
+        id: "overview:kpi-files",
+        tone: "teal",
+        label: i18n.t("overview.kpiFiles"),
+        icon: "i-folder",
+        value: String(files.length),
+        meta: i18n.t("overview.filesCount", { count: files.length }),
+      },
+      {
+        id: "overview:kpi-level",
+        tone: "sky",
+        label: i18n.t("overview.kpiLogLevel"),
+        icon: "i-sliders",
+        value: logLevel.local.toUpperCase(),
+        meta: `${i18n.t("settings.dockerLevel")}: ${logLevel.docker.toUpperCase()}`,
+      },
+    ];
 
-      if (metrics.errorCount > 0) {
-        chips.push(
-          `<span class="badge badge--error">${metrics.errorCount} ${escapeHtml(i18n.t("pipeline.errors"))}</span>`,
-        );
-      }
-      if (metrics.warnCount > 0) {
-        chips.push(
-          `<span class="badge badge--warn">${metrics.warnCount} ${escapeHtml(i18n.t("pipeline.warnings"))}</span>`,
-        );
-      }
-      if (chips.length === 0) {
-        const stateKey = metrics.status === "ok" ? "pipeline.legendOk" : "pipeline.legendIdle";
-        const badgeCls = metrics.status === "ok" ? "badge--ok" : "badge--neutral";
-        chips.push(`<span class="badge ${badgeCls}">${escapeHtml(i18n.t(stateKey))}</span>`);
-      }
-
-      return `
-        <button
-          type="button"
-          class="service-card tile tile--interactive"
-          data-action="open-service"
-          data-service="${escapeAttr(node.filterService)}"
-        >
-          <div class="service-card__head">
-            <div class="service-card__ident">
-              <span class="service-card__icon">${spriteIcon(pipelineNodeIcon(node.icon), "icon--md")}</span>
-              <div class="service-card__titles">
-                <span class="service-card__name">${escapeHtml(i18n.t(node.titleKey))}</span>
-                <span class="service-card__role">${escapeHtml(i18n.t(node.subtitleKey))}</span>
-              </div>
-            </div>
-            <span class="${dotClass}" aria-hidden="true"></span>
-          </div>
-
-          <div class="service-card__metrics">
-            <div class="service-card__stat">
-              <span class="service-card__stat-label">${escapeHtml(i18n.t("pipeline.requests"))}</span>
-              <span class="service-card__stat-val">${metrics.count}</span>
-            </div>
-            <div class="service-card__stat">
-              <span class="service-card__stat-label">${escapeHtml(i18n.t("pipeline.latency"))}</span>
-              <span class="service-card__stat-val">${escapeHtml(formatLatencyMs(metrics.lastLatencyMs))}</span>
-            </div>
-          </div>
-
-          <div class="service-card__foot">
-            <div class="service-card__chips">${chips.join("")}</div>
-            <span class="text-mono text-muted">${escapeHtml(i18n.t("pipeline.stepLabel", { step: node.step }))}</span>
-          </div>
-        </button>
-      `;
-    }).join("");
+    const visibleKpis = kpiSpecs.filter((spec) => !layout.isDismissed(spec.id));
+    const kpiSectionHtml =
+      visibleKpis.length === 0
+        ? ""
+        : `
+          <section class="grid-kpis" aria-label="KPI summary">
+            ${visibleKpis
+              .map((spec) => {
+                const wideClass = layout.isWideTile(spec.id) ? " tile-wide" : "";
+                return `
+                  <article class="kpi-card kpi-card--${spec.tone} tile${wideClass}" data-tile-id="${escapeAttr(spec.id)}">
+                    <div class="kpi-card__head">
+                      <span class="kpi-card__label">${escapeHtml(spec.label)}</span>
+                      <div class="flex-row gap-2">
+                        <span class="kpi-card__icon">${spriteIcon(spec.icon, "icon--sm")}</span>
+                        ${renderTileControls(spec.id, layout, i18n, { resizable: true })}
+                      </div>
+                    </div>
+                    <div class="kpi-card__value">${escapeHtml(spec.value)}</div>
+                    <div class="kpi-card__foot">
+                      <span class="kpi-card__meta">${escapeHtml(spec.meta)}</span>
+                    </div>
+                  </article>
+                `;
+              })
+              .join("")}
+          </section>
+        `;
 
     const alertsHtml =
       alerts.length === 0
@@ -273,6 +318,62 @@ export class OverviewView extends Component<HTMLElement> {
           </div>
         `;
 
+    const showAlerts = !layout.isDismissed(ALERTS_TILE_ID);
+    const showFlows = !layout.isDismissed(FLOWS_TILE_ID);
+
+    const alertsPanelHtml = `
+      <section class="panel" data-tile-id="${escapeAttr(ALERTS_TILE_ID)}">
+        <div class="panel__head">
+          <div class="panel__head-copy">
+            <span class="panel__eyebrow">${escapeHtml(i18n.t("topbar.warnings"))} / ${escapeHtml(i18n.t("topbar.errors"))}</span>
+            <h2 class="panel__title">${escapeHtml(i18n.t("topbar.warnings"))} &amp; ${escapeHtml(i18n.t("topbar.errors"))}</h2>
+          </div>
+          <div class="panel__actions">
+            <button type="button" class="btn btn--sm btn--ghost" data-action="open-terminal">
+              <span>${escapeHtml(i18n.t("overview.openInTerminal"))}</span>
+              ${spriteIcon("i-arrow-right", "icon--sm")}
+            </button>
+            ${renderTileDismissButton(ALERTS_TILE_ID, i18n)}
+          </div>
+        </div>
+        <div class="panel__body panel__body--flush">${alertsHtml}</div>
+      </section>
+    `;
+
+    const flowsPanelHtml = `
+      <section class="panel" data-tile-id="${escapeAttr(FLOWS_TILE_ID)}">
+        <div class="panel__head">
+          <div class="panel__head-copy">
+            <span class="panel__eyebrow">${escapeHtml(i18n.t("traces.listTitle"))}</span>
+            <h2 class="panel__title">${escapeHtml(i18n.t("overview.recentTracesTitle"))}</h2>
+          </div>
+          <div class="panel__actions">
+            <button type="button" class="btn btn--sm btn--ghost" data-action="open-traces">
+              <span>${escapeHtml(i18n.t("overview.viewAllTraces"))}</span>
+              ${spriteIcon("i-arrow-right", "icon--sm")}
+            </button>
+            ${renderTileDismissButton(FLOWS_TILE_ID, i18n)}
+          </div>
+        </div>
+        <div class="panel__body">${recentTracesHtml}</div>
+      </section>
+    `;
+
+    let bottomHtml = "";
+    if (showAlerts && showFlows) {
+      bottomHtml = `
+        <div class="split-resizable" data-role="overview-split">
+          ${alertsPanelHtml}
+          ${renderSplitGutter(i18n)}
+          ${flowsPanelHtml}
+        </div>
+      `;
+    } else if (showAlerts) {
+      bottomHtml = alertsPanelHtml;
+    } else if (showFlows) {
+      bottomHtml = flowsPanelHtml;
+    }
+
     this.root.innerHTML = `
       <header class="overview-hero">
         <div class="overview-hero__copy">
@@ -299,125 +400,15 @@ export class OverviewView extends Component<HTMLElement> {
         </div>
       </header>
 
-      <section class="grid-kpis" aria-label="KPI summary">
-        <article class="kpi-card kpi-card--teal tile">
-          <div class="kpi-card__head">
-            <span class="kpi-card__label">${escapeHtml(i18n.t("overview.kpiTotalEntries"))}</span>
-            <span class="kpi-card__icon">${spriteIcon("i-terminal", "icon--sm")}</span>
-          </div>
-          <div class="kpi-card__value">${entries.length}</div>
-          <div class="kpi-card__foot">
-            <span class="kpi-card__meta">${escapeHtml(i18n.t("overview.entriesCount", { count: entries.length }))}</span>
-          </div>
-        </article>
-
-        <article class="kpi-card kpi-card--sky tile">
-          <div class="kpi-card__head">
-            <span class="kpi-card__label">${escapeHtml(i18n.t("overview.kpiActiveTraces"))}</span>
-            <span class="kpi-card__icon">${spriteIcon("i-activity", "icon--sm")}</span>
-          </div>
-          <div class="kpi-card__value">${traces.length}</div>
-          <div class="kpi-card__foot">
-            <span class="kpi-card__meta">${escapeHtml(i18n.t("overview.recentTracesTitle"))}</span>
-          </div>
-        </article>
-
-        <article class="kpi-card kpi-card--rose tile">
-          <div class="kpi-card__head">
-            <span class="kpi-card__label">${escapeHtml(i18n.t("overview.kpiErrors"))}</span>
-            <span class="kpi-card__icon">${spriteIcon("i-alert-triangle", "icon--sm")}</span>
-          </div>
-          <div class="kpi-card__value">${errorCount}</div>
-          <div class="kpi-card__foot">
-            <span class="kpi-card__meta">${escapeHtml(i18n.t("topbar.errors"))}</span>
-          </div>
-        </article>
-
-        <article class="kpi-card kpi-card--amber tile">
-          <div class="kpi-card__head">
-            <span class="kpi-card__label">${escapeHtml(i18n.t("overview.kpiWarnings"))}</span>
-            <span class="kpi-card__icon">${spriteIcon("i-alert-triangle", "icon--sm")}</span>
-          </div>
-          <div class="kpi-card__value">${warnCount}</div>
-          <div class="kpi-card__foot">
-            <span class="kpi-card__meta">${escapeHtml(i18n.t("topbar.warnings"))}</span>
-          </div>
-        </article>
-
-        <article class="kpi-card kpi-card--teal tile">
-          <div class="kpi-card__head">
-            <span class="kpi-card__label">${escapeHtml(i18n.t("overview.kpiFiles"))}</span>
-            <span class="kpi-card__icon">${spriteIcon("i-folder", "icon--sm")}</span>
-          </div>
-          <div class="kpi-card__value">${files.length}</div>
-          <div class="kpi-card__foot">
-            <span class="kpi-card__meta">${escapeHtml(i18n.t("overview.filesCount", { count: files.length }))}</span>
-          </div>
-        </article>
-
-        <article class="kpi-card kpi-card--sky tile">
-          <div class="kpi-card__head">
-            <span class="kpi-card__label">${escapeHtml(i18n.t("overview.kpiLogLevel"))}</span>
-            <span class="kpi-card__icon">${spriteIcon("i-sliders", "icon--sm")}</span>
-          </div>
-          <div class="kpi-card__value">${escapeHtml(logLevel.local.toUpperCase())}</div>
-          <div class="kpi-card__foot">
-            <span class="kpi-card__meta">${escapeHtml(i18n.t("settings.dockerLevel"))}: ${escapeHtml(logLevel.docker.toUpperCase())}</span>
-          </div>
-        </article>
-      </section>
-
-      <section class="panel">
-        <div class="panel__head">
-          <div class="panel__head-copy">
-            <span class="panel__eyebrow">${escapeHtml(i18n.t("pipeline.liveFlow"))}</span>
-            <h2 class="panel__title">${escapeHtml(i18n.t("overview.servicesTitle"))}</h2>
-          </div>
-          <div class="panel__actions">
-            <button type="button" class="btn btn--sm btn--ghost" data-action="open-pipeline">
-              <span>${escapeHtml(i18n.t("overview.viewPipeline"))}</span>
-              ${spriteIcon("i-arrow-right", "icon--sm")}
-            </button>
-          </div>
-        </div>
-        <div class="panel__body">
-          <div class="grid-services">${serviceCardsHtml}</div>
-        </div>
-      </section>
-
-      <div class="grid-two-col">
-        <section class="panel">
-          <div class="panel__head">
-            <div class="panel__head-copy">
-              <span class="panel__eyebrow">${escapeHtml(i18n.t("topbar.warnings"))} / ${escapeHtml(i18n.t("topbar.errors"))}</span>
-              <h2 class="panel__title">${escapeHtml(i18n.t("topbar.warnings"))} &amp; ${escapeHtml(i18n.t("topbar.errors"))}</h2>
-            </div>
-            <div class="panel__actions">
-              <button type="button" class="btn btn--sm btn--ghost" data-action="open-terminal">
-                <span>${escapeHtml(i18n.t("overview.openInTerminal"))}</span>
-                ${spriteIcon("i-arrow-right", "icon--sm")}
-              </button>
-            </div>
-          </div>
-          <div class="panel__body panel__body--flush">${alertsHtml}</div>
-        </section>
-
-        <section class="panel">
-          <div class="panel__head">
-            <div class="panel__head-copy">
-              <span class="panel__eyebrow">${escapeHtml(i18n.t("traces.listTitle"))}</span>
-              <h2 class="panel__title">${escapeHtml(i18n.t("overview.recentTracesTitle"))}</h2>
-            </div>
-            <div class="panel__actions">
-              <button type="button" class="btn btn--sm btn--ghost" data-action="open-traces">
-                <span>${escapeHtml(i18n.t("overview.viewAllTraces"))}</span>
-                ${spriteIcon("i-arrow-right", "icon--sm")}
-              </button>
-            </div>
-          </div>
-          <div class="panel__body">${recentTracesHtml}</div>
-        </section>
-      </div>
+      ${renderRestoreBar(OVERVIEW_PREFIX, layout, i18n)}
+      ${kpiSectionHtml}
+      ${bottomHtml}
     `;
+
+    const splitEl = qs<HTMLElement>("[data-role='overview-split']", this.root);
+    if (splitEl !== null) {
+      this.#splitAbort = new AbortController();
+      ResizableSplit.attach(splitEl, OVERVIEW_SPLIT_ID, layout, 50, this.#splitAbort.signal);
+    }
   }
 }

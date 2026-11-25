@@ -3,6 +3,7 @@ import type { SafeStorage } from "../core/SafeStorage.ts";
 import type { SimulationScenario } from "../domain/types.ts";
 import type { I18nService } from "../i18n/I18nService.ts";
 import type { ApiClient } from "../services/ApiClient.ts";
+import type { LayoutPreferences } from "../services/LayoutPreferences.ts";
 import type { StreamService } from "../services/StreamService.ts";
 import type { TerminalStore } from "../services/TerminalStore.ts";
 import type { ThemeService } from "../services/ThemeService.ts";
@@ -23,6 +24,7 @@ export interface AppContext {
   readonly storage: SafeStorage;
   readonly theme: ThemeService;
   readonly i18n: I18nService;
+  readonly layout: LayoutPreferences;
   readonly api: ApiClient;
   readonly store: TerminalStore;
   readonly stream: StreamService;

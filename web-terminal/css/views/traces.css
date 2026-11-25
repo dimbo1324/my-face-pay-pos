@@ -7,9 +7,16 @@
     min-width: 0;
   }
 
+  .traces-layout.split-resizable {
+    grid-template-columns: minmax(240px, var(--split-left, 360px)) 12px minmax(280px, 1fr);
+    gap: 0;
+    align-items: stretch;
+  }
+
   .traces-list-panel {
     position: sticky;
     top: 0;
+    align-self: start;
     max-height: calc(100vh - var(--topbar-h) - var(--statusbar-h) - (var(--stage-pad) * 2) - 86px);
   }
 
@@ -134,9 +141,15 @@
     overflow-wrap: anywhere;
   }
 
-  @media (max-width: 1040px) {
-    .traces-layout {
+  @media (max-width: 980px) {
+    .traces-layout,
+    .traces-layout.split-resizable {
       grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+
+    .traces-layout.split-resizable .split-gutter {
+      display: none;
     }
 
     .traces-list-panel {

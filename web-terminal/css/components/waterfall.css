@@ -112,6 +112,6 @@
   }
 
   .wf-bar--error {
-    background: linear-gradient(90deg, #b91c34, var(--rose));
+    background: linear-gradient(90deg, var(--rose-deep), var(--rose));
   }
 }

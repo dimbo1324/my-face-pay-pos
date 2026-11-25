@@ -69,12 +69,12 @@
 
   .btn--danger {
     background: var(--rose-soft);
-    border-color: rgba(242, 95, 110, 0.36);
+    border-color: var(--rose-border);
     color: var(--rose);
   }
 
   .btn--danger:hover:not(:disabled) {
-    background: rgba(242, 95, 110, 0.24);
+    background: var(--rose-soft-hover);
     border-color: var(--rose);
   }
 

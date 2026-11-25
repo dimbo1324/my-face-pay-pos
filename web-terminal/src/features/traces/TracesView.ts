@@ -3,7 +3,20 @@ import { Component } from "../../core/Component.ts";
 import { escapeAttr, escapeHtml, formatShortTime, qs } from "../../core/Dom.ts";
 import type { LogEntry, ProcessTrace, TerminalTabState } from "../../domain/types.ts";
 import { renderLogRowHtml, spriteIcon, traceStatusBadgeClass } from "../ui/icons.ts";
+import { ResizableSplit } from "../ui/ResizableSplit.ts";
+import {
+  handleTileControlAction,
+  renderRestoreBar,
+  renderSplitGutter,
+  renderTileDismissButton,
+} from "../ui/tileControls.ts";
 import { WaterfallRenderer } from "./WaterfallRenderer.ts";
+
+const TRACES_PREFIX = "traces:";
+const SUMMARY_TILE_ID = "traces:summary";
+const RELATED_LOGS_TILE_ID = "traces:related-logs";
+const TRACES_SPLIT_ID = "traces-split";
+const TRACES_SPLIT_FALLBACK_PCT = 34;
 
 export class TracesView extends Component<HTMLElement> {
   readonly #ctx: AppContext;
@@ -14,6 +27,8 @@ export class TracesView extends Component<HTMLElement> {
   #listEl: HTMLElement | null = null;
   #detailEl: HTMLElement | null = null;
   #searchInput: HTMLInputElement | null = null;
+  #splitAbort: AbortController | null = null;
+  #dismissedSignature = "";
 
   public constructor(root: HTMLElement, ctx: AppContext) {
     super(root);
@@ -33,6 +48,10 @@ export class TracesView extends Component<HTMLElement> {
       const target = event.target instanceof Element ? event.target : null;
       const actionEl = target?.closest<HTMLElement>("[data-action]");
       if (actionEl === null || actionEl === undefined) {
+        return;
+      }
+
+      if (handleTileControlAction(actionEl, event, this.#ctx.layout)) {
         return;
       }
 
@@ -163,13 +182,39 @@ export class TracesView extends Component<HTMLElement> {
       }),
     );
 
+    this.own(
+      this.#ctx.layout.subscribe(() => {
+        const nextSig = this.#computeDismissedSignature();
+        if (nextSig !== this.#dismissedSignature) {
+          this.#dismissedSignature = nextSig;
+          if (this.#ctx.store.get("activeView") === "traces") {
+            this.#renderDetailOnly();
+          }
+        }
+      }),
+    );
+
+    this.#dismissedSignature = this.#computeDismissedSignature();
     this.#renderShell();
     this.#renderListOnly();
     this.#renderDetailOnly();
   }
 
+  protected override onDestroy(): void {
+    this.#splitAbort?.abort();
+    this.#splitAbort = null;
+  }
+
+  #computeDismissedSignature(): string {
+    const { layout } = this.#ctx;
+    return `${layout.isDismissed(SUMMARY_TILE_ID) ? "1" : "0"}:${layout.isDismissed(RELATED_LOGS_TILE_ID) ? "1" : "0"}`;
+  }
+
   #renderShell(): void {
-    const { i18n } = this.#ctx;
+    this.#splitAbort?.abort();
+    this.#splitAbort = null;
+
+    const { i18n, layout } = this.#ctx;
 
     this.root.innerHTML = `
       <header class="view-header">
@@ -179,7 +224,7 @@ export class TracesView extends Component<HTMLElement> {
         </div>
       </header>
 
-      <div class="traces-layout">
+      <div class="traces-layout split-resizable" data-role="traces-split">
         <aside class="panel traces-list-panel">
           <div class="panel__head">
             <div class="panel__head-copy">
@@ -200,6 +245,8 @@ export class TracesView extends Component<HTMLElement> {
           <div class="traces-list" data-role="traces-list"></div>
         </aside>
 
+        ${renderSplitGutter(i18n)}
+
         <section class="traces-detail" data-role="traces-detail"></section>
       </div>
     `;
@@ -209,6 +256,18 @@ export class TracesView extends Component<HTMLElement> {
     this.#searchInput = qs<HTMLInputElement>("[data-role='trace-search']", this.root);
     if (this.#searchInput !== null) {
       this.#searchInput.value = this.#searchQuery;
+    }
+
+    const splitEl = qs<HTMLElement>("[data-role='traces-split']", this.root);
+    if (splitEl !== null) {
+      this.#splitAbort = new AbortController();
+      ResizableSplit.attach(
+        splitEl,
+        TRACES_SPLIT_ID,
+        layout,
+        TRACES_SPLIT_FALLBACK_PCT,
+        this.#splitAbort.signal,
+      );
     }
   }
 
@@ -323,64 +382,96 @@ export class TracesView extends Component<HTMLElement> {
             )
             .join("");
 
+    const { layout } = this.#ctx;
+    const showSummary = !layout.isDismissed(SUMMARY_TILE_ID);
+    const showRelatedLogs = !layout.isDismissed(RELATED_LOGS_TILE_ID);
+
+    const summaryPanelHtml = showSummary
+      ? `
+        <section class="panel" data-tile-id="${escapeAttr(SUMMARY_TILE_ID)}">
+          <div class="panel__head">
+            <div class="panel__head-copy">
+              <span class="panel__eyebrow">${escapeHtml(trace.flow_kind.toUpperCase())}</span>
+              <h2 class="panel__title">${escapeHtml(trace.request_id)}</h2>
+            </div>
+            <div class="panel__actions">
+              <button
+                type="button"
+                class="btn btn--sm btn--primary"
+                data-action="replay-pipeline"
+                data-request-id="${escapeAttr(trace.request_id)}"
+              >
+                ${spriteIcon("i-play", "icon--sm")}
+                <span>${escapeHtml(i18n.t("traces.replayInPipeline"))}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn--sm"
+                data-action="open-trace-logs"
+                data-request-id="${escapeAttr(trace.request_id)}"
+              >
+                ${spriteIcon("i-terminal", "icon--sm")}
+                <span>${escapeHtml(i18n.t("traces.openLogs"))}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn--sm"
+                data-action="export-trace"
+                data-request-id="${escapeAttr(trace.request_id)}"
+              >
+                ${spriteIcon("i-download", "icon--sm")}
+                <span>${escapeHtml(i18n.t("terminal.exportJsonl"))}</span>
+              </button>
+              ${renderTileDismissButton(SUMMARY_TILE_ID, i18n)}
+            </div>
+          </div>
+          <div class="panel__body">
+            <div class="trace-summary-grid">
+              <div class="trace-summary-cell">
+                <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.outcome"))}</span>
+                <span class="trace-summary-cell__value"><span class="${badgeClass}">${escapeHtml(trace.outcome ?? trace.status)}</span></span>
+              </div>
+              <div class="trace-summary-cell">
+                <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.duration"))}</span>
+                <span class="trace-summary-cell__value">${Math.round(trace.total_duration_ms)} ms</span>
+              </div>
+              <div class="trace-summary-cell">
+                <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.currentNode"))}</span>
+                <span class="trace-summary-cell__value">${escapeHtml(trace.current_node)}</span>
+              </div>
+              <div class="trace-summary-cell">
+                <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.startedAt"))}</span>
+                <span class="trace-summary-cell__value">${escapeHtml(formatShortTime(trace.started_at))}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      `
+      : "";
+
+    const relatedLogsPanelHtml = showRelatedLogs
+      ? `
+        <section class="panel" data-tile-id="${escapeAttr(RELATED_LOGS_TILE_ID)}">
+          <div class="panel__head">
+            <div class="panel__head-copy">
+              <span class="panel__eyebrow">${escapeHtml(i18n.t("traces.relatedLogsTitle"))}</span>
+              <h2 class="panel__title">${escapeHtml(i18n.t("traces.relatedLogsTitle"))}</h2>
+            </div>
+            <div class="panel__actions">
+              <span class="badge badge--neutral">${correlatedEntries.length}</span>
+              ${renderTileDismissButton(RELATED_LOGS_TILE_ID, i18n)}
+            </div>
+          </div>
+          <div class="panel__body panel__body--flush">
+            <div role="list">${logsHtml}</div>
+          </div>
+        </section>
+      `
+      : "";
+
     this.#detailEl.innerHTML = `
-      <section class="panel">
-        <div class="panel__head">
-          <div class="panel__head-copy">
-            <span class="panel__eyebrow">${escapeHtml(trace.flow_kind.toUpperCase())}</span>
-            <h2 class="panel__title">${escapeHtml(trace.request_id)}</h2>
-          </div>
-          <div class="panel__actions">
-            <button
-              type="button"
-              class="btn btn--sm btn--primary"
-              data-action="replay-pipeline"
-              data-request-id="${escapeAttr(trace.request_id)}"
-            >
-              ${spriteIcon("i-play", "icon--sm")}
-              <span>${escapeHtml(i18n.t("traces.replayInPipeline"))}</span>
-            </button>
-            <button
-              type="button"
-              class="btn btn--sm"
-              data-action="open-trace-logs"
-              data-request-id="${escapeAttr(trace.request_id)}"
-            >
-              ${spriteIcon("i-terminal", "icon--sm")}
-              <span>${escapeHtml(i18n.t("traces.openLogs"))}</span>
-            </button>
-            <button
-              type="button"
-              class="btn btn--sm"
-              data-action="export-trace"
-              data-request-id="${escapeAttr(trace.request_id)}"
-            >
-              ${spriteIcon("i-download", "icon--sm")}
-              <span>${escapeHtml(i18n.t("terminal.exportJsonl"))}</span>
-            </button>
-          </div>
-        </div>
-        <div class="panel__body">
-          <div class="trace-summary-grid">
-            <div class="trace-summary-cell">
-              <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.outcome"))}</span>
-              <span class="trace-summary-cell__value"><span class="${badgeClass}">${escapeHtml(trace.outcome ?? trace.status)}</span></span>
-            </div>
-            <div class="trace-summary-cell">
-              <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.duration"))}</span>
-              <span class="trace-summary-cell__value">${Math.round(trace.total_duration_ms)} ms</span>
-            </div>
-            <div class="trace-summary-cell">
-              <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.currentNode"))}</span>
-              <span class="trace-summary-cell__value">${escapeHtml(trace.current_node)}</span>
-            </div>
-            <div class="trace-summary-cell">
-              <span class="trace-summary-cell__label">${escapeHtml(i18n.t("traces.startedAt"))}</span>
-              <span class="trace-summary-cell__value">${escapeHtml(formatShortTime(trace.started_at))}</span>
-            </div>
-          </div>
-        </div>
-      </section>
+      ${renderRestoreBar(TRACES_PREFIX, layout, i18n)}
+      ${summaryPanelHtml}
 
       <section class="panel">
         <div class="panel__head">
@@ -395,18 +486,7 @@ export class TracesView extends Component<HTMLElement> {
         </div>
       </section>
 
-      <section class="panel">
-        <div class="panel__head">
-          <div class="panel__head-copy">
-            <span class="panel__eyebrow">${escapeHtml(i18n.t("traces.relatedLogsTitle"))}</span>
-            <h2 class="panel__title">${escapeHtml(i18n.t("traces.relatedLogsTitle"))}</h2>
-          </div>
-          <span class="badge badge--neutral">${correlatedEntries.length}</span>
-        </div>
-        <div class="panel__body panel__body--flush">
-          <div role="list">${logsHtml}</div>
-        </div>
-      </section>
+      ${relatedLogsPanelHtml}
     `;
   }
 

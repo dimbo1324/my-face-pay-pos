@@ -28,10 +28,10 @@ describe("pipelineModel", () => {
     assert.deepEqual(
       row2.map((node) => `${node.step}:${node.id}:${node.col}`),
       [
-        "05:identity-service:1",
-        "06:storage:2",
-        "07:payment-adapter:3",
-        "08:audit-service:4",
+        "05:identity-service:4",
+        "06:storage:3",
+        "07:payment-adapter:2",
+        "08:audit-service:1",
       ],
     );
 
@@ -56,15 +56,15 @@ describe("pipelineModel", () => {
     }
 
     assert.deepEqual(
-      PIPELINE_EDGES.map((edge) => `${edge.from}->${edge.to}`),
+      PIPELINE_EDGES.map((edge) => `${edge.from}->${edge.to}:${edge.protocol}`),
       [
-        "android-pos->gateway",
-        "gateway->nats",
-        "nats->biometric-worker",
-        "biometric-worker->identity-service",
-        "identity-service->storage",
-        "identity-service->payment-adapter",
-        "payment-adapter->audit-service",
+        "android-pos->gateway:HTTPS mTLS",
+        "gateway->nats:Protobuf",
+        "nats->biometric-worker:Extract",
+        "biometric-worker->identity-service:512-d Vec",
+        "identity-service->storage:1:N Match",
+        "storage->payment-adapter:Sale / Void",
+        "payment-adapter->audit-service:SHA-256",
       ],
     );
   });
