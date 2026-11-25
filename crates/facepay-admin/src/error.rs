@@ -3,6 +3,12 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+const MAX_ERROR_TITLE_CHARS: usize = 200;
+
+pub(crate) const EXIT_OPERATIONAL_ERROR: u8 = 1;
+
+pub(crate) const EXIT_USAGE_ERROR: u8 = 2;
+
 /// Failures produced by the operational administration CLI.
 #[derive(Debug, thiserror::Error)]
 pub enum AdminCliError {
@@ -80,7 +86,7 @@ impl AdminCliError {
         let title = if summary.is_empty() {
             format!("Admin API returned HTTP {status}")
         } else {
-            summary.chars().take(200).collect()
+            summary.chars().take(MAX_ERROR_TITLE_CHARS).collect()
         };
 
         Self::Api {
@@ -106,13 +112,15 @@ impl AdminCliError {
     /// transport, API, health, or documentation check failures.
     pub fn exit_code(&self) -> ExitCode {
         match self {
-            Self::Config(_) | Self::Validation(_) | Self::Cancelled => ExitCode::from(2),
+            Self::Config(_) | Self::Validation(_) | Self::Cancelled => {
+                ExitCode::from(EXIT_USAGE_ERROR)
+            }
             Self::Tls(_)
             | Self::Api { .. }
             | Self::Transport(_)
             | Self::HealthCheckFailed { .. }
             | Self::DocsDrift { .. }
-            | Self::Io { .. } => ExitCode::from(1),
+            | Self::Io { .. } => ExitCode::from(EXIT_OPERATIONAL_ERROR),
         }
     }
 }

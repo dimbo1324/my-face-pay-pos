@@ -34,17 +34,18 @@ Operational administration CLI for FacePay POS. All remote calls target the isol
 
 ## Global Options
 
-| Flag                        | Value     | Env                           | Default | Required | Description                                                                                              |
-| --------------------------- | --------- | ----------------------------- | ------- | -------- | -------------------------------------------------------------------------------------------------------- |
-| `--url`                     | `URL`     | `FACEPAY_ADMIN__URL`          | —       | no       | Base URL of the gateway admin listener (HTTPS with mTLS required)                                        |
-| `--ca`                      | `PATH`    | `FACEPAY_ADMIN__CA_FILE`      | —       | no       | Path to the PEM CA bundle that signed the admin gateway server certificate                               |
-| `--cert`                    | `PATH`    | `FACEPAY_ADMIN__CERT_FILE`    | —       | no       | Path to the operator client certificate chain in PEM format                                              |
-| `--key`                     | `PATH`    | `FACEPAY_ADMIN__KEY_FILE`     | —       | no       | Path to the operator client private key in PEM format                                                    |
-| `--tenant`                  | `UUID`    | `FACEPAY_ADMIN__TENANT_ID`    | —       | no       | Default tenant UUID for tenant-scoped commands                                                           |
-| `--config`                  | `PATH`    | `FACEPAY_ADMIN_CONFIG`        | —       | no       | Optional TOML configuration file (overridden by env vars and CLI flags)                                  |
-| `--timeout-secs`            | `SECONDS` | `FACEPAY_ADMIN__TIMEOUT_SECS` | —       | no       | HTTP request timeout in seconds (1..=600, default 15)                                                    |
-| `--format`                  | `FORMAT`  | —                             | `table` | no       | Output format for command results Values: `table`, `json`.                                               |
-| `--allow-insecure-loopback` | —         | —                             | —       | no       | Permit plain http:// connections to loopback hosts only (for local diagnostics) Values: `true`, `false`. |
+| Flag                        | Value       | Env                           | Default | Required | Description                                                                                              |
+| --------------------------- | ----------- | ----------------------------- | ------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `--url`                     | `URL`       | `FACEPAY_ADMIN__URL`          | —       | no       | Base URL of the gateway admin listener (HTTPS with mTLS required)                                        |
+| `--ca`                      | `PATH`      | `FACEPAY_ADMIN__CA_FILE`      | —       | no       | Path to the PEM CA bundle that signed the admin gateway server certificate                               |
+| `--cert`                    | `PATH`      | `FACEPAY_ADMIN__CERT_FILE`    | —       | no       | Path to the operator client certificate chain in PEM format                                              |
+| `--key`                     | `PATH`      | `FACEPAY_ADMIN__KEY_FILE`     | —       | no       | Path to the operator client private key in PEM format                                                    |
+| `--tenant`                  | `UUID`      | `FACEPAY_ADMIN__TENANT_ID`    | —       | no       | Default tenant UUID for tenant-scoped commands                                                           |
+| `--config`                  | `PATH`      | `FACEPAY_ADMIN_CONFIG`        | —       | no       | Optional TOML configuration file (overridden by env vars and CLI flags)                                  |
+| `--timeout-secs`            | `SECONDS`   | `FACEPAY_ADMIN__TIMEOUT_SECS` | —       | no       | HTTP request timeout in seconds (1..=600, default 15)                                                    |
+| `--format`                  | `FORMAT`    | —                             | `table` | no       | Output format for command results Values: `table`, `json`.                                               |
+| `--allow-insecure-loopback` | —           | —                             | —       | no       | Permit plain http:// connections to loopback hosts only (for local diagnostics) Values: `true`, `false`. |
+| `--log-level`               | `LOG_LEVEL` | `FACEPAY_LOG__LEVEL`          | —       | no       | Logging verbosity for the CLI (`off`, `important`, `all`) Values: `off`, `important`, `all`.             |
 
 ## Commands
 

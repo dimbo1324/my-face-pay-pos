@@ -99,6 +99,15 @@ pub struct GlobalArgs {
     /// Permit plain http:// connections to loopback hosts only (for local diagnostics).
     #[arg(long, action = ArgAction::SetTrue, global = true)]
     pub allow_insecure_loopback: bool,
+
+    /// Logging verbosity for the CLI (`off`, `important`, `all`).
+    #[arg(
+        long = "log-level",
+        env = "FACEPAY_LOG__LEVEL",
+        value_enum,
+        global = true
+    )]
+    pub log_level: Option<CliLogLevel>,
 }
 
 impl GlobalArgs {

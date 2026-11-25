@@ -8,13 +8,17 @@ use crate::client::ApiResponse;
 use crate::client::HttpAdminClient;
 use crate::config::ConnectionConfig;
 use crate::error::AdminCliError;
+use crate::error::EXIT_USAGE_ERROR;
 use crate::safety::InteractivePrompt;
 use clap::Parser as _;
-use facepay_platform::LogConfig;
-use facepay_platform::LogFormat;
+use facepay_platform::PlatformConfig;
 use facepay_platform::Telemetry;
 use std::io::Write as _;
 use std::process::ExitCode;
+
+const CLI_LOG_NAME: &str = "facepay-admin";
+
+const CLI_LOG_SUBDIR: &str = "admin";
 
 /// Defense-in-depth transport used for local-only commands and `--dry-run` previews: fails closed
 /// if any code path ever attempts to transmit an HTTP request.
@@ -49,12 +53,12 @@ pub fn run() -> ExitCode {
             return if error.exit_code() == 0 {
                 ExitCode::SUCCESS
             } else {
-                ExitCode::from(2)
+                ExitCode::from(EXIT_USAGE_ERROR)
             };
         }
     };
 
-    let _telemetry = install_telemetry(&cli.command);
+    let _telemetry = install_telemetry(&cli);
 
     match execute_cli(&cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -90,16 +94,18 @@ fn execute_cli(cli: &Cli) -> Result<(), AdminCliError> {
     }
 }
 
-fn install_telemetry(command: &Command) -> Option<Telemetry> {
-    if matches!(command, Command::Docs(_)) {
+fn install_telemetry(cli: &Cli) -> Option<Telemetry> {
+    if matches!(cli.command, Command::Docs(_)) {
         return None;
     }
 
-    let config = LogConfig {
-        console_format: LogFormat::Compact,
-        filter: "warn,facepay_admin=warn".to_owned(),
-        ..LogConfig::default()
-    };
+    let mut log_config = PlatformConfig::load()
+        .map(|cfg| cfg.log)
+        .unwrap_or_default();
 
-    Telemetry::install("facepay-admin", &config).ok()
+    if let Some(level) = cli.global.log_level {
+        log_config.level = Some(level.into_platform());
+    }
+
+    Telemetry::install_cli(CLI_LOG_NAME, CLI_LOG_SUBDIR, &log_config).ok()
 }

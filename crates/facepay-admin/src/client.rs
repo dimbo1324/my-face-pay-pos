@@ -10,9 +10,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::io::Read as _;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 use ureq::tls::Certificate;
 use ureq::tls::ClientCert;
 use ureq::tls::PemItem;
@@ -23,15 +25,27 @@ use ureq::tls::TlsProvider;
 
 /// Maximum response body size read from the admin API (16 MiB, ample for audit exports).
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Maximum response body size read from a service health endpoint.
 const MAX_HEALTH_BYTES: u64 = 16 * 1024;
+
+const HEADER_ACCEPT: &str = "Accept";
+
+const HEADER_CONTENT_TYPE: &str = "Content-Type";
+
+const HEADER_REQUEST_ID: &str = "x-request-id";
+
+const MIME_JSON: &str = "application/json";
+
+const HTTP_SUCCESS_RANGE: Range<u16> = 200..300;
+
+const HTTP_OK: u16 = 200;
 
 /// HTTP methods used by the operational admin CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HttpMethod {
     Get,
     Post,
-    Delete,
 }
 
 impl HttpMethod {
@@ -39,7 +53,6 @@ impl HttpMethod {
         match self {
             Self::Get => "GET",
             Self::Post => "POST",
-            Self::Delete => "DELETE",
         }
     }
 }
@@ -68,16 +81,6 @@ impl ApiRequest {
     pub fn post(path: impl Into<String>) -> Self {
         Self {
             method: HttpMethod::Post,
-            path: path.into(),
-            query: Vec::new(),
-            headers: Vec::new(),
-            body: None,
-        }
-    }
-
-    pub fn delete(path: impl Into<String>) -> Self {
-        Self {
-            method: HttpMethod::Delete,
             path: path.into(),
             query: Vec::new(),
             headers: Vec::new(),
@@ -125,7 +128,7 @@ pub struct ApiResponse {
 
 impl ApiResponse {
     pub fn is_success(&self) -> bool {
-        (200..300).contains(&self.status)
+        HTTP_SUCCESS_RANGE.contains(&self.status)
     }
 
     pub fn parse_json<T: DeserializeOwned>(&self) -> Result<T, AdminCliError> {
@@ -282,44 +285,12 @@ impl AdminTransport for HttpAdminClient {
         &self,
         request: ApiRequest,
     ) -> Result<ApiResponse, AdminCliError> {
+        let started = Instant::now();
         let url = self.full_url(&request.path);
         let response = match request.method {
-            HttpMethod::Get => {
-                let mut builder = self.agent.get(&url).header("Accept", "application/json");
-
-                for (key, value) in &request.query {
-                    builder = builder.query(key, value);
-                }
-
-                for (name, value) in &request.headers {
-                    builder = builder.header(name, value);
-                }
-
-                builder.call()
-            }
-            HttpMethod::Delete => {
-                let mut builder = self.agent.delete(&url).header("Accept", "application/json");
-
-                for (key, value) in &request.query {
-                    builder = builder.query(key, value);
-                }
-
-                for (name, value) in &request.headers {
-                    builder = builder.header(name, value);
-                }
-
-                builder.call()
-            }
+            HttpMethod::Get => apply_request_parts(self.agent.get(&url), &request).call(),
             HttpMethod::Post => {
-                let mut builder = self.agent.post(&url).header("Accept", "application/json");
-
-                for (key, value) in &request.query {
-                    builder = builder.query(key, value);
-                }
-
-                for (name, value) in &request.headers {
-                    builder = builder.header(name, value);
-                }
+                let builder = apply_request_parts(self.agent.post(&url), &request);
 
                 if let Some(body) = &request.body {
                     let payload = serde_json::to_vec(body).map_err(|error| {
@@ -327,19 +298,31 @@ impl AdminTransport for HttpAdminClient {
                     })?;
 
                     builder
-                        .header("Content-Type", "application/json")
+                        .header(HEADER_CONTENT_TYPE, MIME_JSON)
                         .send(&payload)
                 } else {
                     builder.send_empty()
                 }
             }
         }
-        .map_err(|error| AdminCliError::Transport(error.to_string()))?;
+        .map_err(|error| {
+            tracing::warn!(
+                action = "http.request",
+                method = request.method.as_str(),
+                path = %request.path,
+                elapsed_ms = started.elapsed().as_millis(),
+                outcome = "transport_error",
+                %error,
+                "admin HTTP request failed"
+            );
+
+            AdminCliError::Transport(error.to_string())
+        })?;
 
         let status = response.status().as_u16();
         let request_id = response
             .headers()
-            .get("x-request-id")
+            .get(HEADER_REQUEST_ID)
             .and_then(|value| value.to_str().ok())
             .map(ToOwned::to_owned);
         let mut body = String::new();
@@ -353,6 +336,23 @@ impl AdminTransport for HttpAdminClient {
                 AdminCliError::Transport(format!("failed reading response body: {error}"))
             })?;
 
+        let outcome = if HTTP_SUCCESS_RANGE.contains(&status) {
+            "ok"
+        } else {
+            "api_error"
+        };
+
+        tracing::debug!(
+            action = "http.request",
+            method = request.method.as_str(),
+            path = %request.path,
+            status,
+            request_id = request_id.as_deref().unwrap_or(""),
+            elapsed_ms = started.elapsed().as_millis(),
+            outcome,
+            "admin HTTP request completed"
+        );
+
         Ok(ApiResponse {
             status,
             request_id,
@@ -361,19 +361,40 @@ impl AdminTransport for HttpAdminClient {
     }
 }
 
+fn apply_request_parts<B>(
+    mut builder: ureq::RequestBuilder<B>,
+    request: &ApiRequest,
+) -> ureq::RequestBuilder<B> {
+    builder = builder.header(HEADER_ACCEPT, MIME_JSON);
+
+    for (key, value) in &request.query {
+        builder = builder.query(key, value);
+    }
+
+    for (name, value) in &request.headers {
+        builder = builder.header(name, value);
+    }
+
+    builder
+}
+
 impl HealthProbe for HttpAdminClient {
     fn probe(
         &self,
         url: &str,
     ) -> HealthProbeOutcome {
-        let response = match self
-            .agent
-            .get(url)
-            .header("Accept", "application/json")
-            .call()
-        {
+        let started = Instant::now();
+        let response = match self.agent.get(url).header(HEADER_ACCEPT, MIME_JSON).call() {
             Ok(response) => response,
             Err(error) => {
+                tracing::debug!(
+                    action = "health.probe",
+                    url,
+                    elapsed_ms = started.elapsed().as_millis(),
+                    outcome = "transport_error",
+                    "health probe failed"
+                );
+
                 return HealthProbeOutcome {
                     ok: false,
                     status_code: None,
@@ -403,12 +424,21 @@ impl HealthProbe for HttpAdminClient {
         }
 
         let parsed = serde_json::from_str::<HealthBody>(&body).ok();
-        let ok = status_code == 200;
+        let ok = status_code == HTTP_OK;
         let detail = if ok {
             parsed.as_ref().and_then(|item| item.status.clone())
         } else {
             Some(format!("HTTP {status_code}"))
         };
+
+        tracing::debug!(
+            action = "health.probe",
+            url,
+            status = status_code,
+            elapsed_ms = started.elapsed().as_millis(),
+            outcome = if ok { "ok" } else { "unhealthy" },
+            "health probe completed"
+        );
 
         HealthProbeOutcome {
             ok,

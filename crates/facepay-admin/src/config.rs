@@ -1,5 +1,6 @@
 use crate::error::AdminCliError;
 use facepay_platform::TlsClientConfig;
+use facepay_platform::loopback::is_loopback_host;
 use figment::Figment;
 use figment::providers::Env;
 use figment::providers::Format as _;
@@ -11,9 +12,16 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 pub const DEFAULT_ADMIN_URL: &str = "https://admin-gateway.facepay.example:8444";
+
 pub const DEFAULT_TIMEOUT_SECS: u64 = 15;
+
 const MIN_TIMEOUT_SECS: u64 = 1;
+
 const MAX_TIMEOUT_SECS: u64 = 600;
+
+const ADMIN_ENV_PREFIX: &str = "FACEPAY_ADMIN__";
+
+const ADMIN_CONFIG_ENV: &str = "FACEPAY_ADMIN_CONFIG";
 
 /// Connection and authentication settings for calling the gateway admin API.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +92,7 @@ impl ConnectionConfig {
             figment = figment.merge(Toml::file(path));
         }
 
-        figment = figment.merge(Env::prefixed("FACEPAY_ADMIN__"));
+        figment = figment.merge(Env::prefixed(ADMIN_ENV_PREFIX));
 
         let mut raw: RawConnectionConfig = figment
             .extract()
@@ -140,7 +148,7 @@ impl ConnectionConfig {
             )));
         }
 
-        let (scheme, host) = parse_scheme_and_host(&self.base_url)?;
+        let (scheme, authority) = parse_scheme_and_authority(&self.base_url)?;
 
         match scheme {
             "https" => self.validate_mtls_files(),
@@ -153,9 +161,9 @@ impl ConnectionConfig {
                     ));
                 }
 
-                if !is_loopback_host(host) {
+                if !is_loopback_host(authority) {
                     return Err(AdminCliError::Config(format!(
-                        "refusing --allow-insecure-loopback for non-loopback host `{host}`"
+                        "refusing --allow-insecure-loopback for non-loopback host `{authority}`"
                     )));
                 }
 
@@ -222,13 +230,13 @@ impl ConnectionConfig {
             return Some(path.clone());
         }
 
-        std::env::var_os("FACEPAY_ADMIN_CONFIG")
+        std::env::var_os(ADMIN_CONFIG_ENV)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     }
 }
 
-fn parse_scheme_and_host(url: &str) -> Result<(&str, &str), AdminCliError> {
+fn parse_scheme_and_authority(url: &str) -> Result<(&str, &str), AdminCliError> {
     let Some((scheme, rest)) = url.split_once("://") else {
         return Err(AdminCliError::Config(format!(
             "invalid admin URL `{url}`: missing scheme (expected https://...)"
@@ -266,9 +274,5 @@ fn parse_scheme_and_host(url: &str) -> Result<(&str, &str), AdminCliError> {
         )));
     }
 
-    Ok((scheme, host))
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+    Ok((scheme, authority))
 }

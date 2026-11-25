@@ -1,15 +1,21 @@
 use crate::error::AdminCliError;
+use facepay_platform::CertFingerprint;
 use serde::Serialize;
 use std::fmt;
 use std::io::BufRead;
 use std::io::Write;
 
 const REASON_MIN_CHARS: usize = 3;
+
 const REASON_MAX_CHARS: usize = 160;
+
 const TERMINAL_NAME_MIN_CHARS: usize = 1;
+
 const TERMINAL_NAME_MAX_CHARS: usize = 120;
-const FINGERPRINT_HEX_LEN: usize = 64;
+
 const DESTRUCTIVE_TOKEN_LEN: usize = 8;
+
+const REVERSIBLE_CONFIRM_TOKEN: &str = "confirm";
 
 /// Validated operational audit reason (`3..=160` printable non-control characters).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -65,19 +71,14 @@ pub struct Fingerprint(String);
 impl Fingerprint {
     pub fn parse(raw: &str) -> Result<Self, AdminCliError> {
         let trimmed = raw.trim();
-
-        if trimmed.len() != FINGERPRINT_HEX_LEN
-            || !trimmed
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        {
-            return Err(AdminCliError::Validation(
+        let parsed = CertFingerprint::parse(trimmed).map_err(|_| {
+            AdminCliError::Validation(
                 "certificate fingerprint must be exactly 64 lower-case hexadecimal characters"
                     .to_owned(),
-            ));
-        }
+            )
+        })?;
 
-        Ok(Self(trimmed.to_owned()))
+        Ok(Self(parsed.as_str().to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -137,12 +138,12 @@ impl MutationPlan {
             let short: String = self.target.chars().take(DESTRUCTIVE_TOKEN_LEN).collect();
 
             if short.is_empty() {
-                "confirm".to_owned()
+                REVERSIBLE_CONFIRM_TOKEN.to_owned()
             } else {
                 short
             }
         } else {
-            "confirm".to_owned()
+            REVERSIBLE_CONFIRM_TOKEN.to_owned()
         }
     }
 }
