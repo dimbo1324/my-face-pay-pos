@@ -6,6 +6,7 @@ mod auth;
 mod channel;
 #[cfg(feature = "demo")]
 mod demo;
+mod enrollment;
 mod error;
 mod json;
 mod limited;

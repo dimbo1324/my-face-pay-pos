@@ -1,4 +1,5 @@
 use crate::metrics::TlsMetrics;
+use crate::shared::ALPN_HTTP_1_1;
 use rustls::RootCertStore;
 use rustls::ServerConfig;
 use rustls::pki_types::CertificateDer;
@@ -164,7 +165,7 @@ impl TlsConfig {
             )
             .map_err(TlsError::Server)?;
 
-        server.alpn_protocols = vec![b"http/1.1".to_vec()];
+        server.alpn_protocols = vec![ALPN_HTTP_1_1.to_vec()];
         server.session_storage = Arc::new(NoServerSessionStorage {});
         server.send_tls13_tickets = 0;
 

@@ -1,10 +1,12 @@
 //! JSON shapes of the bank API (`contracts/openapi/bank-v1.yaml`) and their validation.
 
-use crate::api::CONSENT_SKEW_SECONDS;
-use crate::api::MAX_CONSENT_VERSION;
 use crate::api::is_token_byte;
 use crate::bank::error::BankErrorKind;
 use crate::digest_key::DigestKey;
+use crate::shared::ENCODING_JPEG;
+use crate::shared::ENCODING_PNG;
+use crate::shared::format_unix_rfc3339;
+use crate::shared::validate_consent;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use facepay_proto::facepay::biometrics::v1::PhotoFormat;
@@ -12,8 +14,6 @@ use facepay_store::Consent;
 use facepay_store::CustomerRecord;
 use serde::Deserialize;
 use serde::Serialize;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 const MAX_CUSTOMER_REF: usize = 128;
 
@@ -86,6 +86,7 @@ pub(crate) struct EnrollmentStatusJson {
 }
 
 /// What a successful enrollment leaves in the idempotency store.
+#[cfg(test)]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredEnrollment {
@@ -104,10 +105,7 @@ pub(crate) fn valid_customer_ref(reference: &str) -> bool {
 }
 
 fn rfc3339(unix: i64) -> Result<String, BankErrorKind> {
-    OffsetDateTime::from_unix_timestamp(unix)
-        .ok()
-        .and_then(|moment| moment.format(&Rfc3339).ok())
-        .ok_or(BankErrorKind::TemporarilyUnavailable)
+    format_unix_rfc3339(unix).ok_or(BankErrorKind::TemporarilyUnavailable)
 }
 
 impl ValidEnrollment {
@@ -155,29 +153,21 @@ impl EnrollmentRequestJson {
         max_photo_bytes: usize,
         now_unix: i64,
     ) -> Result<ValidEnrollment, BankErrorKind> {
-        if !valid_customer_ref(&self.customer_ref)
-            || self.consent.version.is_empty()
-            || self.consent.version.len() > MAX_CONSENT_VERSION
-            || !self.consent.version.bytes().all(is_token_byte)
-        {
+        if !valid_customer_ref(&self.customer_ref) {
             return Err(BankErrorKind::InvalidRequest);
         }
 
-        let granted_at = OffsetDateTime::parse(&self.consent.granted_at, &Rfc3339)
-            .map_err(|_| BankErrorKind::InvalidRequest)?
-            .unix_timestamp();
-
-        if granted_at > now_unix.saturating_add(CONSENT_SKEW_SECONDS) {
-            return Err(BankErrorKind::InvalidRequest);
-        }
+        let granted_at =
+            validate_consent(&self.consent.version, &self.consent.granted_at, now_unix)
+                .ok_or(BankErrorKind::InvalidRequest)?;
 
         if !self.consent.granted {
             return Err(BankErrorKind::ConsentRequired);
         }
 
         let format = match self.photo.format.as_str() {
-            "jpeg" => PhotoFormat::Jpeg,
-            "png" => PhotoFormat::Png,
+            ENCODING_JPEG => PhotoFormat::Jpeg,
+            ENCODING_PNG => PhotoFormat::Png,
             _ => return Err(BankErrorKind::InvalidRequest),
         };
 

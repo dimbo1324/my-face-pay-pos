@@ -1,5 +1,6 @@
 use crate::ClientCertFingerprint;
 use crate::operator_id::OperatorId;
+use facepay_platform::CertFingerprint;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -31,7 +32,7 @@ impl OperatorRegistry {
                 "an operator id must have 1 to 64 characters of [A-Za-z0-9._@-]".to_owned()
             })?;
 
-            if !Self::is_fingerprint(&entry.fingerprint) {
+            if !CertFingerprint::is_valid_hex(&entry.fingerprint) {
                 return Err(format!(
                     "the fingerprint of operator {id} is not 64 lower-case hex characters"
                 ));
@@ -47,13 +48,6 @@ impl OperatorRegistry {
         }
 
         Ok(Self { by_fingerprint })
-    }
-
-    fn is_fingerprint(text: &str) -> bool {
-        text.len() == 64
-            && text
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     }
 
     pub fn len(&self) -> usize {

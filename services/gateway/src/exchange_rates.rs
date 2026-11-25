@@ -18,13 +18,13 @@
 //! `docs/architecture/exchange-rates.md` lists every place to remove it.
 
 use crate::GatewayService;
+pub use crate::exchange_rates_config::ExchangeRatesConfig;
 use crate::exchange_rates_history::HISTORY_DAYS;
 use crate::exchange_rates_history::RateHistory;
-use crate::exchange_rates_history::reference_table;
-use crate::exchange_rates_live::HttpRateSource;
 use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use crate::service::ClientCertFingerprint;
+use crate::shared::elapsed_ms;
 use axum::Extension;
 use axum::Json;
 use axum::Router;
@@ -46,7 +46,7 @@ use tokio::time::Instant;
 pub(crate) const ROUTE: &str = "/api/v1/exchange-rates";
 
 /// How often a file is read again; between reads the table is served from memory.
-const FILE_RELOAD_EVERY: Duration = Duration::from_secs(60);
+pub(crate) const FILE_RELOAD_EVERY: Duration = Duration::from_secs(60);
 
 /// How long reference values may be shown after they were last served.
 const REFERENCE_VALIDITY: time::Duration = time::Duration::days(1);
@@ -55,7 +55,10 @@ const REFERENCE_VALIDITY: time::Duration = time::Duration::days(1);
 const FUTURE_SKEW: time::Duration = time::Duration::minutes(5);
 
 /// Rates in one table, at most.
-const MAX_RATES: usize = 16;
+pub(crate) const MAX_RATES: usize = 16;
+
+/// Length of an ISO 4217 currency code.
+const CURRENCY_CODE_LEN: usize = 3;
 
 /// Characters in the name of the source, at most.
 const MAX_SOURCE_CHARS: usize = 64;
@@ -63,148 +66,6 @@ const MAX_SOURCE_CHARS: usize = 64;
 /// Digits before and after the decimal point of a rate, at most.
 const MAX_INTEGER_DIGITS: usize = 15;
 const MAX_FRACTION_DIGITS: usize = 10;
-
-const fn default_max_age_hours() -> u64 {
-    26
-}
-
-const fn default_refresh_minutes() -> u64 {
-    60
-}
-
-const fn default_builtin_fallback() -> bool {
-    true
-}
-
-fn default_base() -> String {
-    "UYU".to_owned()
-}
-
-fn default_currencies() -> String {
-    "USD,EUR,ARS,BRL".to_owned()
-}
-
-/// Settings of the feature (`FACEPAY_GATEWAY__EXCHANGE_RATES__*`); absent means off. Exactly one
-/// of `url` and `file` names the source.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExchangeRatesConfig {
-    /// An HTTPS API in the format of ExchangeRate-API's open access endpoint (`..__URL`), for
-    /// example `https://open.er-api.com/v6/latest/UYU`.
-    #[serde(default)]
-    pub url: Option<String>,
-    /// A JSON rate table someone keeps current (`..__FILE`), read again every minute.
-    #[serde(default)]
-    pub file: Option<PathBuf>,
-    /// The currency every rate is quoted in (`..__BASE`, default `UYU`); the URL must ask for it.
-    #[serde(default = "default_base")]
-    pub base: String,
-    /// The currencies taken from the API, in the order the terminal shows them (`..__CURRENCIES`,
-    /// comma-separated, default `USD,EUR,ARS,BRL`).
-    #[serde(default = "default_currencies")]
-    pub currencies: String,
-    /// How often the API is asked, in minutes (`..__REFRESH_MINUTES`, 15 to 1440, default 60: the
-    /// API changes once a day and asks not to be called more often than hourly).
-    #[serde(default = "default_refresh_minutes")]
-    pub refresh_minutes: u64,
-    /// How old a live table may get before the average takes its place, in hours
-    /// (`..__MAX_AGE_HOURS`, 1 to 168, default 26: a daily rate plus some slack).
-    #[serde(default = "default_max_age_hours")]
-    pub max_age_hours: u64,
-    /// Where the daily values of the last 30 days are kept (`..__HISTORY_FILE`); without it the
-    /// history lives in memory and starts again with every start of the gateway.
-    #[serde(default)]
-    pub history_file: Option<PathBuf>,
-    /// Show the reference values built into the code when nothing else is known
-    /// (`..__BUILTIN_FALLBACK`, default true).
-    #[serde(default = "default_builtin_fallback")]
-    pub builtin_fallback: bool,
-}
-
-impl ExchangeRatesConfig {
-    /// The name of the setting that is out of range.
-    pub fn validate(&self) -> Result<(), &'static str> {
-        match (&self.url, &self.file) {
-            (Some(url), None) if !url.starts_with("https://") => {
-                return Err("exchange_rates.url");
-            }
-            (None, Some(file)) if file.as_os_str().is_empty() => {
-                return Err("exchange_rates.file");
-            }
-            (Some(_), None) | (None, Some(_)) => {}
-            _ => return Err("exchange_rates.url"),
-        }
-
-        if !is_currency_code(&self.base) {
-            return Err("exchange_rates.base");
-        }
-
-        let currencies = self.currency_list();
-
-        if currencies.is_empty()
-            || currencies.len() > MAX_RATES
-            || currencies
-                .iter()
-                .any(|code| !is_currency_code(code) || *code == self.base)
-            || (1..currencies.len()).any(|index| currencies[..index].contains(&currencies[index]))
-        {
-            return Err("exchange_rates.currencies");
-        }
-
-        if !(15..=1440).contains(&self.refresh_minutes) {
-            return Err("exchange_rates.refresh_minutes");
-        }
-
-        if !(1..=168).contains(&self.max_age_hours) {
-            return Err("exchange_rates.max_age_hours");
-        }
-
-        Ok(())
-    }
-
-    /// The currencies as a list, in order.
-    fn currency_list(&self) -> Vec<String> {
-        self.currencies
-            .split(',')
-            .map(|code| code.trim().to_owned())
-            .filter(|code| !code.is_empty())
-            .collect()
-    }
-
-    /// The book this configuration describes. Reads the history file, if any.
-    pub fn book(&self) -> ExchangeRateBook {
-        let hours = i64::try_from(self.max_age_hours).unwrap_or(i64::MAX);
-        let currencies = self.currency_list();
-        let (source, reload_every): (Arc<dyn RateSource>, Duration) = match (&self.url, &self.file)
-        {
-            (Some(url), _) => (
-                Arc::new(HttpRateSource::new(
-                    url.clone(),
-                    self.base.clone(),
-                    currencies.clone(),
-                )),
-                Duration::from_secs(self.refresh_minutes.saturating_mul(60)),
-            ),
-            (None, Some(file)) => (
-                Arc::new(FileRateSource::new(file.clone())),
-                FILE_RELOAD_EVERY,
-            ),
-            (None, None) => (
-                Arc::new(FileRateSource::new(PathBuf::new())),
-                FILE_RELOAD_EVERY,
-            ),
-        };
-
-        ExchangeRateBook::new(source, time::Duration::hours(hours))
-            .with_reload_every(reload_every)
-            .with_history(RateHistory::open(&self.base, self.history_file.clone()))
-            .with_reference(
-                self.builtin_fallback
-                    .then(|| reference_table(&self.base, &currencies))
-                    .flatten(),
-            )
-    }
-}
 
 /// Why a rate table was not taken.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -385,8 +246,8 @@ impl RateTable {
     }
 }
 
-fn is_currency_code(code: &str) -> bool {
-    code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_uppercase())
+pub(crate) fn is_currency_code(code: &str) -> bool {
+    code.len() == CURRENCY_CODE_LEN && code.bytes().all(|byte| byte.is_ascii_uppercase())
 }
 
 /// Digits, at most one decimal point with digits on both sides, within the digit limits, and
@@ -539,7 +400,7 @@ impl ExchangeRateBook {
         &self,
         now: OffsetDateTime,
     ) -> Result<RatesJson, ApiErrorKind> {
-        if self.needs_reading() {
+        if self.try_claim_read() {
             self.read(now).await;
         }
 
@@ -562,7 +423,7 @@ impl ExchangeRateBook {
         if let Some(answer) = average
             .and_then(|table| table.answer(now, table.as_of + time::Duration::days(HISTORY_DAYS)))
         {
-            tracing::debug!("no fresh exchange rates; the 30-day average is served");
+            tracing::warn!("no fresh exchange rates; the 30-day average is served");
 
             return Ok(answer);
         }
@@ -572,7 +433,7 @@ impl ExchangeRateBook {
             .as_ref()
             .and_then(|table| table.answer(now, now + REFERENCE_VALIDITY))
         {
-            tracing::debug!("no exchange-rate history; the built-in reference values are served");
+            tracing::warn!("no exchange-rate history; the built-in reference values are served");
 
             return Ok(answer);
         }
@@ -580,20 +441,23 @@ impl ExchangeRateBook {
         Err(ApiErrorKind::TemporarilyUnavailable)
     }
 
-    fn needs_reading(&self) -> bool {
-        self.asked_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none_or(|asked| asked.elapsed() >= self.reload_every)
+    /// Atomically checks whether a reload is due and stamps `asked_at` under one lock so
+    /// concurrent requests cannot both claim the same reload window.
+    fn try_claim_read(&self) -> bool {
+        let mut asked_at = self.asked_at.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = asked_at.is_none_or(|asked| asked.elapsed() >= self.reload_every);
+
+        if due {
+            *asked_at = Some(Instant::now());
+        }
+
+        due
     }
 
     async fn read(
         &self,
         now: OffsetDateTime,
     ) {
-        // Marked before the call, so concurrent requests do not ask the source too.
-        *self.asked_at.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-
         let source = Arc::clone(&self.source);
         let loaded = tokio::task::spawn_blocking(move || source.load(now))
             .await
@@ -602,23 +466,35 @@ impl ExchangeRateBook {
 
         match loaded {
             Ok(table) => {
-                let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+                let pending_write = {
+                    let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
 
-                if live.as_ref() != Some(&table) {
-                    tracing::info!(
-                        base = %table.base,
-                        source = %table.source,
-                        as_of = %table.as_of,
-                        rates = table.rates.len(),
-                        "exchange-rate table read"
-                    );
+                    if live.as_ref() != Some(&table) {
+                        tracing::info!(
+                            base = %table.base,
+                            source = %table.source,
+                            as_of = %table.as_of,
+                            rates = table.rates.len(),
+                            "exchange-rate table read"
+                        );
+                    }
+
+                    let pending = self
+                        .history
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .record_deferred(&table, now);
+
+                    *live = Some(table);
+
+                    pending
+                };
+
+                if let Some(pending) = pending_write
+                    && let Err(error) = tokio::task::spawn_blocking(move || pending.write()).await
+                {
+                    tracing::warn!(%error, "exchange-rate history write task failed");
                 }
-
-                self.history
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .record(&table, now);
-                *live = Some(table);
             }
             Err(error) => {
                 tracing::warn!(%error, "exchange-rate table not taken; the previous one stays");
@@ -675,24 +551,50 @@ pub(crate) fn routes(
         .with_state(RatesState { service, book })
 }
 
+#[tracing::instrument(skip_all, fields(request_id = tracing::field::Empty, terminal_id = tracing::field::Empty))]
 async fn exchange_rates(
     State(state): State<RatesState>,
     fingerprint: Option<Extension<ClientCertFingerprint>>,
     headers: HeaderMap,
 ) -> Result<Json<RatesJson>, ApiError> {
-    let (_terminal, meta) = state
+    let started = std::time::Instant::now();
+    let (terminal, meta) = state
         .service
         .admit(fingerprint.as_ref().map(|e| &e.0), &headers, false)
         .await?;
     let request_id = meta.request_id.to_string();
+    let span = tracing::Span::current();
+
+    span.record("request_id", request_id.as_str());
+    span.record("terminal_id", tracing::field::display(terminal.id));
+
     let now = OffsetDateTime::from_unix_timestamp((state.service.clock)()).map_err(|_| {
         ApiError::new(ApiErrorKind::TemporarilyUnavailable).for_request(&request_id)
     })?;
 
-    state
-        .book
-        .current(now)
-        .await
-        .map(Json)
-        .map_err(|kind| ApiError::new(kind).for_request(&request_id))
+    match state.book.current(now).await {
+        Ok(rates) => {
+            tracing::info!(
+                request_id = %request_id,
+                terminal_id = %terminal.id,
+                tenant_id = %terminal.tenant_id,
+                kind = ?rates.kind,
+                elapsed_ms = elapsed_ms(started),
+                "exchange rates served"
+            );
+
+            Ok(Json(rates))
+        }
+        Err(kind) => {
+            tracing::warn!(
+                request_id = %request_id,
+                terminal_id = %terminal.id,
+                tenant_id = %terminal.tenant_id,
+                elapsed_ms = elapsed_ms(started),
+                "exchange rates unavailable"
+            );
+
+            Err(ApiError::new(kind).for_request(&request_id))
+        }
+    }
 }

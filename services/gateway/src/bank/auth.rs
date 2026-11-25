@@ -1,4 +1,4 @@
-use crate::guard::Poisoned;
+use crate::guard::TableError;
 use crate::guard::WindowCounts;
 use facepay_platform::Secret;
 use sha2::Digest;
@@ -124,7 +124,9 @@ impl FailureThrottle {
         match self.failures.current(&peer, now) {
             Ok(Some(tally)) if tally.count >= self.budget => Some(tally.retry_after_seconds()),
             Ok(_) => None,
-            Err(Poisoned) => Some(self.failures.window().as_secs().max(1)),
+            Err(TableError::Poisoned | TableError::Full) => {
+                Some(self.failures.window().as_secs().max(1))
+            }
         }
     }
 
@@ -135,7 +137,7 @@ impl FailureThrottle {
     ) -> Failure {
         match self.failures.add(peer, now) {
             Ok(tally) if tally.count == self.budget => Failure::LockoutStarted,
-            Ok(_) | Err(Poisoned) => Failure::Counted,
+            Ok(_) | Err(TableError::Poisoned | TableError::Full) => Failure::Counted,
         }
     }
 

@@ -57,6 +57,37 @@ struct HistoryFile {
     days: Vec<Day>,
 }
 
+/// A serialized history snapshot ready to be persisted to disk off the async runtime.
+pub(crate) struct PendingHistoryWrite {
+    path: PathBuf,
+    stored: HistoryFile,
+}
+
+impl PendingHistoryWrite {
+    /// Writes the history next to its final name and renames it, so a crash never leaves half a
+    /// file. Blocking: call from a blocking thread pool when invoked from async code.
+    pub(crate) fn write(self) {
+        let written = serde_json::to_string_pretty(&self.stored)
+            .map_err(|error| error.to_string())
+            .and_then(|text| {
+                if let Some(parent) = self.path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                }
+
+                let partial = self.path.with_extension("partial");
+
+                std::fs::write(&partial, text).map_err(|error| error.to_string())?;
+                std::fs::rename(&partial, &self.path).map_err(|error| error.to_string())
+            });
+
+        if let Err(error) = written {
+            tracing::warn!(%error, path = %self.path.display(), "exchange-rate history not written");
+        }
+    }
+}
+
 /// The daily tables of one base currency, newest last, kept in a file when one is configured.
 #[derive(Debug)]
 pub(crate) struct RateHistory {
@@ -110,19 +141,19 @@ impl RateHistory {
     }
 
     /// Keeps `table` as the value of its day (a later table of the same day replaces it), drops
-    /// days older than the window and writes the file. A failed write is logged; the history in
-    /// memory is still right.
-    pub(crate) fn record(
+    /// days older than the window and returns a snapshot to persist on a blocking thread when a
+    /// history file is configured.
+    pub(crate) fn record_deferred(
         &mut self,
         table: &RateTable,
         now: OffsetDateTime,
-    ) {
+    ) -> Option<PendingHistoryWrite> {
         if table.base() != self.base {
-            return;
+            return None;
         }
 
         let Ok(as_of) = table.as_of().format(&Rfc3339) else {
-            return;
+            return None;
         };
         let date = table.as_of().date().to_string();
 
@@ -134,7 +165,26 @@ impl RateHistory {
         });
         self.days.sort_by(|a, b| a.date.cmp(&b.date));
         self.forget_before(now);
-        self.save();
+
+        self.file.as_ref().map(|path| PendingHistoryWrite {
+            path: path.clone(),
+            stored: HistoryFile {
+                base: self.base.clone(),
+                days: self.days.clone(),
+            },
+        })
+    }
+
+    /// Synchronous helper for tests: updates memory and writes the history file immediately.
+    #[cfg(test)]
+    pub(crate) fn record(
+        &mut self,
+        table: &RateTable,
+        now: OffsetDateTime,
+    ) {
+        if let Some(pending) = self.record_deferred(table, now) {
+            pending.write();
+        }
     }
 
     /// The mean of each currency over the days in the window, as a table of kind
@@ -226,34 +276,6 @@ impl RateHistory {
             time::macros::format_description!("[year]-[month]-[day]"),
         )
         .ok()
-    }
-
-    /// Writes the history next to its final name and renames it, so a crash never leaves half a
-    /// file.
-    fn save(&self) {
-        let Some(path) = &self.file else {
-            return;
-        };
-        let stored = HistoryFile {
-            base: self.base.clone(),
-            days: self.days.clone(),
-        };
-        let written = serde_json::to_string_pretty(&stored)
-            .map_err(|error| error.to_string())
-            .and_then(|text| {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-
-                let partial = path.with_extension("partial");
-
-                std::fs::write(&partial, text).map_err(|error| error.to_string())?;
-                std::fs::rename(&partial, path).map_err(|error| error.to_string())
-            });
-
-        if let Err(error) = written {
-            tracing::warn!(%error, path = %path.display(), "exchange-rate history not written");
-        }
     }
 }
 

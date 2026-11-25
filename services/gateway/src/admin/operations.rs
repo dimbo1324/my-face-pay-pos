@@ -7,29 +7,87 @@ use crate::admin::json::AdminUserJson;
 use crate::admin::json::AdminVoidResultJson;
 use crate::admin::json::EraseUserResultJson;
 use crate::admin::json::VoidPaymentJson;
-use crate::admin::service::Action;
 use crate::admin::service::AdminService;
 use crate::admin::service::Call;
 use crate::admin::service::Target;
+use crate::shared::ADMIN_STEP_DONE;
+use crate::shared::ADMIN_STEP_FAILED_NOT_FOUND;
+use crate::shared::ADMIN_STEP_FAILED_TEMPORARILY_UNAVAILABLE;
+use crate::shared::ADMIN_STEP_FAILED_UNKNOWN;
+use crate::shared::ADMIN_STEP_FAILED_VOID_FAILED;
+use crate::shared::PAYMENT_STATUS_UNKNOWN;
+use crate::shared::PAYMENT_STATUS_VOID_FAILED;
+use crate::shared::PAYMENT_STATUS_VOIDED;
+use crate::shared::decline_reason_name;
+use crate::shared::elapsed_ms;
+use crate::shared::payment_status_name;
 use facepay_messaging::MessagingError;
 use facepay_proto::Subject;
+use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_proto::facepay::common::v1::Envelope;
 use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::identity::v1::EraseRequest;
 use facepay_proto::facepay::identity::v1::EraseResponse;
-use facepay_proto::facepay::payments::v1::DeclineReason;
-use facepay_proto::facepay::payments::v1::PaymentStatus;
 use facepay_proto::facepay::payments::v1::StatusRequest;
 use facepay_proto::facepay::payments::v1::StatusResponse;
 use facepay_proto::facepay::payments::v1::VoidRequest;
 use facepay_proto::facepay::payments::v1::VoidResponse;
 use facepay_proto::facepay::payments::v1::VoidResult;
+use facepay_store::StatusChange;
 use uuid::Uuid;
+
+/// An action an operator can ask for. Its name is the first word of the audit reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Action {
+    Register,
+    List,
+    Show,
+    Change(StatusChange),
+    UserFind,
+    UserErase,
+    PaymentStatus,
+    PaymentVoid,
+}
+
+impl Action {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Register => "TERMINAL_REGISTER",
+            Self::List => "TERMINAL_LIST",
+            Self::Show => "TERMINAL_SHOW",
+            Self::Change(StatusChange::Block) => "TERMINAL_BLOCK",
+            Self::Change(StatusChange::Unblock) => "TERMINAL_UNBLOCK",
+            Self::Change(StatusChange::Revoke) => "TERMINAL_REVOKE",
+            Self::UserFind => "USER_FIND",
+            Self::UserErase => "ADMIN_USER_ERASE",
+            Self::PaymentStatus => "PAYMENT_STATUS",
+            Self::PaymentVoid => "ADMIN_PAYMENT_VOID",
+        }
+    }
+
+    pub(super) fn event_kind(self) -> EventKind {
+        match self {
+            Self::Register | Self::List | Self::Show | Self::Change(_) | Self::UserFind => {
+                EventKind::TerminalAdmin
+            }
+            Self::UserErase => EventKind::Erasure,
+            Self::PaymentStatus | Self::PaymentVoid => EventKind::Payment,
+        }
+    }
+}
 
 impl AdminService {
     /// Checks whether a pseudonymous user is active in the tenant. Audited before reading;
     /// never returns a display name or biometric data.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id, user_id = %user_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+            user_id = %user_id,
+        )
+    )]
     pub(crate) async fn find_user(
         &self,
         call: &Call<'_>,
@@ -50,8 +108,12 @@ impl AdminService {
             })?;
 
         if !exists {
+            Self::log_outcome(call, Action::UserFind, "not_found", true);
+
             return Err(call.error(AdminErrorKind::NotFound));
         }
+
+        Self::log_outcome(call, Action::UserFind, "present", false);
 
         Ok(AdminUserJson {
             user_id: user_id.to_string(),
@@ -62,7 +124,15 @@ impl AdminService {
 
     /// Erases a user and all biometric templates via `identity-service` over NATS. Audited
     /// before acting (fail closed) and durably after.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id, user_id = %user_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+            user_id = %user_id,
+        )
+    )]
     pub(crate) async fn erase_user(
         &self,
         call: &Call<'_>,
@@ -90,7 +160,9 @@ impl AdminService {
 
         match answer {
             Ok(response) if Outcome::try_from(response.outcome) == Ok(Outcome::Ok) => {
-                self.record(Action::UserErase, "DONE", call, &target).await;
+                self.record(Action::UserErase, ADMIN_STEP_DONE, call, &target)
+                    .await;
+                Self::log_outcome(call, Action::UserErase, "done", false);
 
                 Ok(EraseUserResultJson {
                     user_id: user_id.to_string(),
@@ -100,19 +172,26 @@ impl AdminService {
                 })
             }
             Ok(response) if Outcome::try_from(response.outcome) == Ok(Outcome::Rejected) => {
-                self.record(Action::UserErase, "FAILED_NOT_FOUND", call, &target)
-                    .await;
+                self.record(
+                    Action::UserErase,
+                    ADMIN_STEP_FAILED_NOT_FOUND,
+                    call,
+                    &target,
+                )
+                .await;
+                Self::log_outcome(call, Action::UserErase, "not_found", true);
 
                 Err(call.error(AdminErrorKind::NotFound))
             }
             Ok(_) => {
                 self.record(
                     Action::UserErase,
-                    "FAILED_TEMPORARILY_UNAVAILABLE",
+                    ADMIN_STEP_FAILED_TEMPORARILY_UNAVAILABLE,
                     call,
                     &target,
                 )
                 .await;
+                Self::log_outcome(call, Action::UserErase, "unavailable", true);
 
                 Err(call.error(AdminErrorKind::TemporarilyUnavailable))
             }
@@ -120,11 +199,12 @@ impl AdminService {
                 tracing::error!(%error, "identity-service unreachable for admin erasure");
                 self.record(
                     Action::UserErase,
-                    "FAILED_TEMPORARILY_UNAVAILABLE",
+                    ADMIN_STEP_FAILED_TEMPORARILY_UNAVAILABLE,
                     call,
                     &target,
                 )
                 .await;
+                Self::log_outcome(call, Action::UserErase, "unavailable", true);
 
                 Err(call.error(AdminErrorKind::TemporarilyUnavailable))
             }
@@ -132,7 +212,15 @@ impl AdminService {
     }
 
     /// Queries payment status from `payment-adapter` over NATS. Audited before querying.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id, payment_id = %payment_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+            payment_id = %payment_id,
+        )
+    )]
     pub(crate) async fn payment_status(
         &self,
         call: &Call<'_>,
@@ -158,6 +246,7 @@ impl AdminService {
             .await
             .map_err(|error| {
                 tracing::error!(%error, "payment-adapter unreachable for admin status");
+                Self::log_outcome(call, Action::PaymentStatus, "unavailable", true);
 
                 call.error(AdminErrorKind::TemporarilyUnavailable)
             })?;
@@ -171,25 +260,44 @@ impl AdminService {
                 };
                 let processor_reference = (!response.processor_reference.is_empty())
                     .then_some(response.processor_reference);
+                let status = payment_status_name(response.status);
+
+                Self::log_outcome(call, Action::PaymentStatus, status, false);
 
                 Ok(AdminPaymentJson {
                     payment_id: resolved_id,
                     tenant_id: call.tenant_id.to_string(),
-                    status: payment_status_name(response.status),
-                    amount_minor: 0,
-                    currency: String::new(),
+                    status,
+                    amount_minor: response.amount_minor,
+                    currency: response.currency,
                     reason: decline_reason_name(response.reason),
                     processor_reference,
                 })
             }
-            Ok(Outcome::Rejected) => Err(call.error(AdminErrorKind::NotFound)),
-            _ => Err(call.error(AdminErrorKind::TemporarilyUnavailable)),
+            Ok(Outcome::Rejected) => {
+                Self::log_outcome(call, Action::PaymentStatus, "not_found", true);
+
+                Err(call.error(AdminErrorKind::NotFound))
+            }
+            _ => {
+                Self::log_outcome(call, Action::PaymentStatus, "unavailable", true);
+
+                Err(call.error(AdminErrorKind::TemporarilyUnavailable))
+            }
         }
     }
 
     /// Requests a payment void from `payment-adapter` over NATS. Audited before acting (fail
     /// closed) and durably after.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id, payment_id = %payment_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+            payment_id = %payment_id,
+        )
+    )]
     pub(crate) async fn void_payment(
         &self,
         call: &Call<'_>,
@@ -221,6 +329,12 @@ impl AdminService {
                 let (status, reason, step) = void_outcome(response.result);
 
                 self.record(Action::PaymentVoid, step, call, &target).await;
+                Self::log_outcome(
+                    call,
+                    Action::PaymentVoid,
+                    status,
+                    status != PAYMENT_STATUS_VOIDED,
+                );
 
                 Ok(AdminVoidResultJson {
                     payment_id: payment_id.to_string(),
@@ -230,19 +344,26 @@ impl AdminService {
                 })
             }
             Ok(response) if Outcome::try_from(response.outcome) == Ok(Outcome::Rejected) => {
-                self.record(Action::PaymentVoid, "FAILED_NOT_FOUND", call, &target)
-                    .await;
+                self.record(
+                    Action::PaymentVoid,
+                    ADMIN_STEP_FAILED_NOT_FOUND,
+                    call,
+                    &target,
+                )
+                .await;
+                Self::log_outcome(call, Action::PaymentVoid, "not_found", true);
 
                 Err(call.error(AdminErrorKind::NotFound))
             }
             Ok(_) => {
                 self.record(
                     Action::PaymentVoid,
-                    "FAILED_TEMPORARILY_UNAVAILABLE",
+                    ADMIN_STEP_FAILED_TEMPORARILY_UNAVAILABLE,
                     call,
                     &target,
                 )
                 .await;
+                Self::log_outcome(call, Action::PaymentVoid, "unavailable", true);
 
                 Err(call.error(AdminErrorKind::TemporarilyUnavailable))
             }
@@ -250,46 +371,60 @@ impl AdminService {
                 tracing::error!(%error, "payment-adapter unreachable for admin void");
                 self.record(
                     Action::PaymentVoid,
-                    "FAILED_TEMPORARILY_UNAVAILABLE",
+                    ADMIN_STEP_FAILED_TEMPORARILY_UNAVAILABLE,
                     call,
                     &target,
                 )
                 .await;
+                Self::log_outcome(call, Action::PaymentVoid, "unavailable", true);
 
                 Err(call.error(AdminErrorKind::TemporarilyUnavailable))
             }
         }
     }
-}
 
-fn payment_status_name(status: i32) -> &'static str {
-    match PaymentStatus::try_from(status) {
-        Ok(PaymentStatus::Approved) => "approved",
-        Ok(PaymentStatus::Declined) => "declined",
-        Ok(PaymentStatus::Voided) => "voided",
-        Ok(PaymentStatus::VoidUnknown) => "void_unknown",
-        Ok(PaymentStatus::Unknown | PaymentStatus::Unspecified) | Err(_) => "unknown",
-    }
-}
+    pub(super) fn log_outcome(
+        call: &Call<'_>,
+        action: Action,
+        outcome: &str,
+        warn: bool,
+    ) {
+        let elapsed = elapsed_ms(call.started);
 
-fn decline_reason_name(reason: i32) -> Option<&'static str> {
-    match DeclineReason::try_from(reason) {
-        Ok(DeclineReason::InsufficientFunds) => Some("insufficient_funds"),
-        Ok(DeclineReason::NotPermitted) => Some("not_permitted"),
-        Ok(DeclineReason::LimitExceeded) => Some("limit_exceeded"),
-        Ok(DeclineReason::ProcessorUnavailable) => Some("processor_unavailable"),
-        Ok(DeclineReason::InvalidRequest) => Some("invalid_request"),
-        Ok(DeclineReason::IdempotencyConflict) => Some("idempotency_conflict"),
-        Ok(DeclineReason::Unspecified) | Err(_) => None,
+        if warn {
+            tracing::warn!(
+                request_id = %call.request_id,
+                operator_id = %call.operator,
+                tenant_id = %call.tenant_id,
+                action = action.name(),
+                outcome,
+                elapsed_ms = elapsed,
+                "admin operation finished with failure"
+            );
+        } else {
+            tracing::info!(
+                request_id = %call.request_id,
+                operator_id = %call.operator,
+                tenant_id = %call.tenant_id,
+                action = action.name(),
+                outcome,
+                elapsed_ms = elapsed,
+                "admin operation completed"
+            );
+        }
     }
 }
 
 fn void_outcome(result: i32) -> (&'static str, Option<&'static str>, &'static str) {
     match VoidResult::try_from(result) {
-        Ok(VoidResult::Voided) => ("voided", None, "DONE"),
-        Ok(VoidResult::VoidFailed) => ("void_failed", Some("void_failed"), "FAILED_VOID_FAILED"),
+        Ok(VoidResult::Voided) => (PAYMENT_STATUS_VOIDED, None, ADMIN_STEP_DONE),
+        Ok(VoidResult::VoidFailed) => (
+            PAYMENT_STATUS_VOID_FAILED,
+            Some(PAYMENT_STATUS_VOID_FAILED),
+            ADMIN_STEP_FAILED_VOID_FAILED,
+        ),
         Ok(VoidResult::Unknown | VoidResult::Unspecified) | Err(_) => {
-            ("unknown", None, "FAILED_UNKNOWN")
+            (PAYMENT_STATUS_UNKNOWN, None, ADMIN_STEP_FAILED_UNKNOWN)
         }
     }
 }

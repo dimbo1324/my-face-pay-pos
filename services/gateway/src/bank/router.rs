@@ -1,6 +1,14 @@
 use crate::bank::error::BankError;
 use crate::bank::error::BankErrorKind;
 use crate::bank::service::BankService;
+use crate::shared::HEADER_IDEMPOTENT_REPLAYED;
+use crate::shared::HEADER_REQUEST_ID;
+use crate::shared::HEADER_VALUE_TRUE;
+#[cfg(feature = "demo")]
+use crate::shared::ROUTE_BANK_DEMO;
+use crate::shared::ROUTE_BANK_ENROLLMENT_ONE;
+use crate::shared::ROUTE_BANK_ENROLLMENTS;
+use crate::shared::stamp_response;
 use axum::Extension;
 use axum::Json;
 use axum::Router;
@@ -37,14 +45,11 @@ type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 pub fn bank_router(service: Arc<BankService>) -> Router {
     let request_timeout = service.request_timeout();
     let router = Router::new()
-        .route("/bank/v1/enrollments", post(enroll))
-        .route(
-            "/bank/v1/enrollments/{customer_ref}",
-            get(status).delete(erase),
-        );
+        .route(ROUTE_BANK_ENROLLMENTS, post(enroll))
+        .route(ROUTE_BANK_ENROLLMENT_ONE, get(status).delete(erase));
 
     #[cfg(feature = "demo")]
-    let router = router.route("/demo/bank", get(crate::bank::demo::page));
+    let router = router.route(ROUTE_BANK_DEMO, get(crate::bank::demo::page));
 
     router
         .with_state(service)
@@ -56,7 +61,7 @@ pub fn bank_router(service: Arc<BankService>) -> Router {
 
 /// The request id the bank supplied, or a fresh one. A malformed id is refused.
 fn request_id(headers: &HeaderMap) -> Result<Uuid, BankError> {
-    match headers.get("x-request-id") {
+    match headers.get(HEADER_REQUEST_ID) {
         None => Ok(Uuid::new_v4()),
         Some(value) => value
             .to_str()
@@ -69,17 +74,9 @@ fn request_id(headers: &HeaderMap) -> Result<Uuid, BankError> {
 /// Stamps the request id on the answer and keeps it out of caches.
 fn answer(
     request_id: Uuid,
-    mut response: Response,
+    response: Response,
 ) -> Response {
-    let headers = response.headers_mut();
-
-    if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
-        headers.insert("x-request-id", value);
-    }
-
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-
-    response
+    stamp_response(request_id, response)
 }
 
 /// Answers a request whose own id could not be used, under a fresh id.
@@ -149,9 +146,10 @@ async fn enroll(
                 let mut response = (StatusCode::CREATED, Json(done.body)).into_response();
 
                 if done.replayed {
-                    response
-                        .headers_mut()
-                        .insert("idempotent-replayed", HeaderValue::from_static("true"));
+                    response.headers_mut().insert(
+                        HEADER_IDEMPOTENT_REPLAYED,
+                        HeaderValue::from_static(HEADER_VALUE_TRUE),
+                    );
                 }
 
                 response

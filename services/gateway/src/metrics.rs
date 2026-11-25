@@ -2,6 +2,20 @@
 //! a wire name the code already fixes; nothing a terminal sends becomes a label.
 
 use crate::audit_outbox::DrainReport;
+use crate::shared::DECISION_AMBIGUOUS;
+use crate::shared::DECISION_MATCHED;
+use crate::shared::DECISION_NOT_FOUND;
+use crate::shared::PAYMENT_STATUS_APPROVED;
+use crate::shared::PAYMENT_STATUS_DECLINED;
+use crate::shared::PAYMENT_STATUS_UNKNOWN;
+use crate::shared::ROUTE_ENROLLMENTS;
+use crate::shared::ROUTE_HEALTH;
+use crate::shared::ROUTE_IDENTIFICATIONS;
+use crate::shared::ROUTE_PAYMENTS;
+use crate::shared::ROUTE_PAYMENTS_PREFIX;
+use crate::shared::ROUTE_USERS_PREFIX;
+use crate::shared::ROUTE_VOID_SUFFIX;
+use axum::http::StatusCode;
 use facepay_platform::MetricsRegistry;
 use facepay_platform::metrics::Counter;
 use facepay_platform::metrics::CounterVec;
@@ -81,13 +95,15 @@ impl Route {
     /// Classifies a request path without allocating; an unknown path is `Other`.
     pub(crate) fn of(path: &str) -> Self {
         match path {
-            "/api/v1/identifications" => Self::Identify,
-            "/api/v1/enrollments" => Self::Enroll,
-            "/api/v1/payments" => Self::Pay,
-            "/api/v1/health" => Self::Health,
+            ROUTE_IDENTIFICATIONS => Self::Identify,
+            ROUTE_ENROLLMENTS => Self::Enroll,
+            ROUTE_PAYMENTS => Self::Pay,
+            ROUTE_HEALTH => Self::Health,
             crate::exchange_rates::ROUTE => Self::ExchangeRates,
-            _ if path.starts_with("/api/v1/payments/") && path.ends_with("/void") => Self::Void,
-            _ if path.starts_with("/api/v1/users/") => Self::Erase,
+            _ if path.starts_with(ROUTE_PAYMENTS_PREFIX) && path.ends_with(ROUTE_VOID_SUFFIX) => {
+                Self::Void
+            }
+            _ if path.starts_with(ROUTE_USERS_PREFIX) => Self::Erase,
             _ => Self::Other,
         }
     }
@@ -167,7 +183,7 @@ impl GatewayMetrics {
             .inc([route.label(), Self::status_class(status)]);
         self.latency.observe([route.label()], elapsed);
 
-        if status == 408 {
+        if status == StatusCode::REQUEST_TIMEOUT.as_u16() {
             self.request_timeouts.inc();
         }
     }
@@ -186,7 +202,7 @@ impl GatewayMetrics {
         decision: &'static str,
     ) {
         let outcome = match decision {
-            "matched" | "not_found" | "ambiguous" => decision,
+            DECISION_MATCHED | DECISION_NOT_FOUND | DECISION_AMBIGUOUS => decision,
             _ => "refused",
         };
 
@@ -200,8 +216,8 @@ impl GatewayMetrics {
         status: &'static str,
     ) {
         let status = match status {
-            "approved" | "declined" => status,
-            _ => "unknown",
+            PAYMENT_STATUS_APPROVED | PAYMENT_STATUS_DECLINED => status,
+            _ => PAYMENT_STATUS_UNKNOWN,
         };
 
         self.payments.inc([status]);

@@ -64,9 +64,17 @@ impl ReplayGuard {
 /// Keys a counter table may hold before keys whose window has passed are dropped.
 const PRUNE_ABOVE: usize = 4096;
 
-/// The lock of a counter table was poisoned by a panic while it was held. Callers refuse.
+/// Hard upper bound on entries kept in a single counter table, so a flood of distinct keys
+/// cannot grow memory without bound.
+const MAX_ENTRIES: usize = 16_384;
+
+/// Why a counter table refused to record or read a key: either its lock was poisoned or it
+/// reached [`MAX_ENTRIES`] with no expired keys to evict. Callers fail closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Poisoned;
+pub(crate) enum TableError {
+    Poisoned,
+    Full,
+}
 
 /// One key's count in its current window, and the time left until that window ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,12 +131,14 @@ impl<K: Eq + Hash> WindowCounts<K> {
     }
 
     /// Adds one to the count of `key`, starting a new window when its last one has passed.
+    /// Fails closed with [`TableError::Full`] when the table is at [`MAX_ENTRIES`] and `key`
+    /// is not already tracked even after pruning expired entries.
     pub(crate) fn add(
         &self,
         key: K,
         now: Instant,
-    ) -> Result<Tally, Poisoned> {
-        let mut table = self.table.lock().map_err(|_| Poisoned)?;
+    ) -> Result<Tally, TableError> {
+        let mut table = self.table.lock().map_err(|_| TableError::Poisoned)?;
         let window = self.window;
         let due = table
             .pruned_at
@@ -139,6 +149,17 @@ impl<K: Eq + Hash> WindowCounts<K> {
                 .entries
                 .retain(|_, (since, _)| now.duration_since(*since) < window);
             table.pruned_at = Some(now);
+        }
+
+        if !table.entries.contains_key(&key) && table.entries.len() >= MAX_ENTRIES {
+            table
+                .entries
+                .retain(|_, (since, _)| now.duration_since(*since) < window);
+            table.pruned_at = Some(now);
+
+            if table.entries.len() >= MAX_ENTRIES {
+                return Err(TableError::Full);
+            }
         }
 
         let entry = table.entries.entry(key).or_insert((now, 0));
@@ -160,8 +181,8 @@ impl<K: Eq + Hash> WindowCounts<K> {
         &self,
         key: &K,
         now: Instant,
-    ) -> Result<Option<Tally>, Poisoned> {
-        let table = self.table.lock().map_err(|_| Poisoned)?;
+    ) -> Result<Option<Tally>, TableError> {
+        let table = self.table.lock().map_err(|_| TableError::Poisoned)?;
 
         Ok(table.entries.get(key).and_then(|(since, count)| {
             let elapsed = now.duration_since(*since);
@@ -208,7 +229,9 @@ impl<K: Eq + Hash> RateLimiter<K> {
         match self.counts.add(key, now) {
             Ok(tally) if tally.count <= self.limit => Ok(()),
             Ok(tally) => Err(tally.retry_after_seconds()),
-            Err(Poisoned) => Err(self.counts.window().as_secs().max(1)),
+            Err(TableError::Poisoned | TableError::Full) => {
+                Err(self.counts.window().as_secs().max(1))
+            }
         }
     }
 }
@@ -459,5 +482,40 @@ mod tests {
                 remaining: Duration::from_secs(10),
             }))
         );
+    }
+
+    #[test]
+    fn table_fails_closed_at_max_entries_until_windows_expire() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let window = Duration::from_secs(10);
+        let counts = WindowCounts::new(window);
+        let start = Instant::now();
+
+        for key in 0..MAX_ENTRIES {
+            counts.add(key, start).unwrap();
+        }
+
+        assert_eq!(counts.len(), MAX_ENTRIES);
+        assert_eq!(counts.add(MAX_ENTRIES, start), Err(TableError::Full));
+        // An already-tracked key still updates while the table is full.
+        assert_eq!(
+            counts.add(0, start),
+            Ok(Tally {
+                count: 2,
+                remaining: window,
+            })
+        );
+
+        let later = start + Duration::from_secs(11);
+
+        assert_eq!(
+            counts.add(MAX_ENTRIES, later),
+            Ok(Tally {
+                count: 1,
+                remaining: window,
+            })
+        );
+        assert_eq!(counts.len(), 1);
     }
 }

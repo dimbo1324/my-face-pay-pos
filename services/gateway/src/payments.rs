@@ -7,6 +7,10 @@
 //! reported as `unknown` or `declined`, never as `approved`.
 
 use crate::SERVICE;
+use crate::api::Order;
+use crate::api::PaymentRequestJson;
+use crate::api::PaymentResponseJson;
+use crate::api::VoidResponseJson;
 use crate::decision::Attempt;
 use crate::decision::Refusal;
 use crate::decision::Standing;
@@ -15,6 +19,17 @@ use crate::problem::ApiError;
 use crate::problem::ApiErrorKind;
 use crate::service::ClientCertFingerprint;
 use crate::service::GatewayService;
+use crate::service::RequestMeta;
+use crate::shared::AUDIT_REASON_PAYER_NOT_ACTIVE;
+use crate::shared::DECLINE_DECISION_INVALID;
+use crate::shared::DECLINE_NOT_PERMITTED;
+use crate::shared::DECLINE_PROCESSOR_UNAVAILABLE;
+use crate::shared::PAYMENT_STATUS_APPROVED;
+use crate::shared::PAYMENT_STATUS_DECLINED;
+use crate::shared::PAYMENT_STATUS_UNKNOWN;
+use crate::shared::elapsed_ms;
+use crate::shared::terminal_decline_reason;
+use crate::shared::void_result_name;
 use axum::http::HeaderMap;
 use facepay_messaging::MessagingError;
 use facepay_proto::Subject;
@@ -30,79 +45,11 @@ use facepay_proto::facepay::payments::v1::StatusRequest;
 use facepay_proto::facepay::payments::v1::StatusResponse;
 use facepay_proto::facepay::payments::v1::VoidRequest;
 use facepay_proto::facepay::payments::v1::VoidResponse;
-use facepay_proto::facepay::payments::v1::VoidResult;
 use facepay_store::TerminalRecord;
-use serde::Deserialize;
-use serde::Serialize;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::Instrument as _;
 use uuid::Uuid;
-
-const MAX_REFERENCE_CHARS: usize = 64;
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PaymentRequestJson {
-    identification_request_id: String,
-    amount: MoneyJson,
-    #[serde(default)]
-    reference: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MoneyJson {
-    minor: i64,
-    currency: String,
-}
-
-/// A payment request that passed every check.
-struct Order {
-    identification_request_id: Uuid,
-    amount_minor: i64,
-    currency: &'static str,
-    reference: String,
-}
-
-impl PaymentRequestJson {
-    fn validate(&self) -> Option<Order> {
-        let reference = self.reference.as_deref().unwrap_or_default();
-        let currency = facepay_store::Currency::parse(&self.amount.currency)?.code();
-
-        if self.amount.minor <= 0
-            || reference.chars().count() > MAX_REFERENCE_CHARS
-            || reference.chars().any(char::is_control)
-        {
-            return None;
-        }
-
-        Some(Order {
-            identification_request_id: Uuid::parse_str(&self.identification_request_id).ok()?,
-            amount_minor: self.amount.minor,
-            currency,
-            reference: reference.to_owned(),
-        })
-    }
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PaymentResponseJson {
-    pub(crate) request_id: String,
-    pub(crate) status: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) payment_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) reason: Option<&'static str>,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct VoidResponseJson {
-    pub(crate) payment_id: String,
-    pub(crate) status: &'static str,
-}
 
 /// Who is paying and how the request is tracked, for the part of a sale that runs after the
 /// decision is spent.
@@ -156,11 +103,16 @@ impl SaleReport {
         request_id: &str,
         payment_id: Option<String>,
     ) -> Self {
-        Self::new(request_id, "unknown", payment_id, None)
+        Self::new(request_id, PAYMENT_STATUS_UNKNOWN, payment_id, None)
     }
 
     fn unavailable(request_id: &str) -> Self {
-        Self::new(request_id, "declined", None, Some("processor_unavailable"))
+        Self::new(
+            request_id,
+            PAYMENT_STATUS_DECLINED,
+            None,
+            Some(DECLINE_PROCESSOR_UNAVAILABLE),
+        )
     }
 }
 
@@ -169,19 +121,21 @@ fn payment_id_of(text: &str) -> Option<String> {
     Uuid::parse_str(text).ok().map(|id| id.to_string())
 }
 
-/// The terminal's word for a decline reason. A reason the contract does not name is
-/// `not_permitted`: still a decline, never an approval.
-fn decline_name(reason: i32) -> &'static str {
-    match DeclineReason::try_from(reason) {
-        Ok(DeclineReason::InsufficientFunds) => "insufficient_funds",
-        Ok(DeclineReason::LimitExceeded) => "limit_exceeded",
-        Ok(DeclineReason::ProcessorUnavailable) => "processor_unavailable",
-        _ => "not_permitted",
-    }
-}
-
 impl GatewayService {
     /// Charges the person a recent `matched` identification of this terminal named.
+    #[cfg(test)]
+    pub(crate) async fn pay(
+        self: &Arc<Self>,
+        fingerprint: Option<&ClientCertFingerprint>,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> Result<PaymentResponseJson, ApiError> {
+        let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
+
+        self.pay_admitted(terminal, meta, body).await
+    }
+
+    /// Charges the person a recent `matched` identification of an already admitted terminal named.
     ///
     /// Audit policy: the intent is stored (acknowledged by JetStream) before the processor is
     /// asked, and the sale is refused with `temporarily_unavailable` when it cannot be, so no
@@ -194,15 +148,21 @@ impl GatewayService {
     /// terminal does. A task that does not finish (cancelled when the runtime shuts down; a
     /// panic aborts a release build, so only a debug build sees one here) is answered as
     /// `unknown`, never as approved.
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn pay(
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %meta.request_id,
+            terminal_id = %terminal.id,
+            tenant_id = %terminal.tenant_id,
+        )
+    )]
+    pub(crate) async fn pay_admitted(
         self: &Arc<Self>,
-        fingerprint: Option<&ClientCertFingerprint>,
-        headers: &HeaderMap,
+        terminal: TerminalRecord,
+        meta: RequestMeta,
         body: &[u8],
     ) -> Result<PaymentResponseJson, ApiError> {
         let started = Instant::now();
-        let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
         let request_id = meta.request_id;
         let request_text = request_id.to_string();
         let order = serde_json::from_slice::<PaymentRequestJson>(body)
@@ -300,7 +260,15 @@ impl GatewayService {
             .await;
         let report = Self::sale_report(request_text, answer, resumed).map_err(fail)?;
 
-        tracing::info!(status = report.body.status, "payment answered");
+        tracing::info!(
+            request_id = %request_text,
+            terminal_id = %terminal.id,
+            tenant_id = %terminal.tenant_id,
+            payment_id = report.body.payment_id.as_deref().unwrap_or(""),
+            outcome = report.body.status,
+            elapsed_ms = elapsed_ms(started),
+            "payment answered"
+        );
 
         let result = self.payment_event(terminal, request_text, Some(payer), &report.audit_reason);
 
@@ -363,9 +331,10 @@ impl GatewayService {
                 ApiErrorKind::TemporarilyUnavailable
             })?
         {
-            self.deny(terminal, &request_text, "PAYER_NOT_ACTIVE").await;
+            self.deny(terminal, &request_text, AUDIT_REASON_PAYER_NOT_ACTIVE)
+                .await;
 
-            return Ok(Err(Self::declined(&request_text, "not_permitted")));
+            return Ok(Err(Self::declined(&request_text, DECLINE_NOT_PERMITTED)));
         }
 
         if let Err(refusal) = self
@@ -387,7 +356,14 @@ impl GatewayService {
     /// Audit policy as for a sale: the intent first, and the void is refused when it cannot
     /// be stored. Like a sale, it runs in a task a client disconnect cannot cancel, and a
     /// failed task is answered as `unknown`.
-    #[tracing::instrument(skip_all)]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = tracing::field::Empty,
+            terminal_id = tracing::field::Empty,
+            tenant_id = tracing::field::Empty,
+        )
+    )]
     pub(crate) async fn void(
         self: &Arc<Self>,
         fingerprint: Option<&ClientCertFingerprint>,
@@ -397,6 +373,12 @@ impl GatewayService {
         let started = Instant::now();
         let (terminal, meta) = self.admit(fingerprint, headers, false).await?;
         let request_text = meta.request_id.to_string();
+        let span = tracing::Span::current();
+
+        span.record("request_id", request_text.as_str());
+        span.record("terminal_id", tracing::field::display(terminal.id));
+        span.record("tenant_id", tracing::field::display(terminal.tenant_id));
+
         let payment = Uuid::parse_str(payment_id)
             .map_err(|_| ApiError::new(ApiErrorKind::InvalidRequest).for_request(&request_text))?;
         let service = Arc::clone(self);
@@ -415,7 +397,7 @@ impl GatewayService {
 
             Ok(VoidResponseJson {
                 payment_id: payment.to_string(),
-                status: "unknown",
+                status: PAYMENT_STATUS_UNKNOWN,
             })
         })
     }
@@ -447,7 +429,15 @@ impl GatewayService {
             .await;
         let status = Self::void_status(answer);
 
-        tracing::info!(status, "void answered");
+        tracing::info!(
+            request_id = %request_text,
+            terminal_id = %terminal.id,
+            tenant_id = %terminal.tenant_id,
+            payment_id = %payment,
+            outcome = status,
+            elapsed_ms = elapsed_ms(started),
+            "void answered"
+        );
 
         let result = self.payment_event(
             terminal,
@@ -557,7 +547,7 @@ impl GatewayService {
         self.deny(terminal, request_id, refusal.audit_reason())
             .await;
 
-        Self::declined(request_id, "decision_invalid")
+        Self::declined(request_id, DECLINE_DECISION_INVALID)
     }
 
     fn declined(
@@ -566,7 +556,7 @@ impl GatewayService {
     ) -> PaymentResponseJson {
         PaymentResponseJson {
             request_id: request_id.to_owned(),
-            status: "declined",
+            status: PAYMENT_STATUS_DECLINED,
             payment_id: None,
             reason: Some(reason),
         }
@@ -607,13 +597,13 @@ impl GatewayService {
         match Outcome::try_from(response.outcome) {
             Ok(Outcome::Ok) => Ok(match PaymentStatus::try_from(response.status) {
                 Ok(PaymentStatus::Approved) if payment_id.is_some() => {
-                    SaleReport::new(request_id, "approved", payment_id, None)
+                    SaleReport::new(request_id, PAYMENT_STATUS_APPROVED, payment_id, None)
                 }
                 Ok(PaymentStatus::Declined) => SaleReport::new(
                     request_id,
-                    "declined",
+                    PAYMENT_STATUS_DECLINED,
                     payment_id,
-                    Some(decline_name(response.reason)),
+                    Some(terminal_decline_reason(response.reason)),
                 ),
                 _ => SaleReport::unknown(request_id, payment_id),
             }),
@@ -633,18 +623,14 @@ impl GatewayService {
 
     fn void_status(answer: Result<VoidResponse, MessagingError>) -> &'static str {
         let Ok(response) = answer else {
-            return "unknown";
+            return PAYMENT_STATUS_UNKNOWN;
         };
 
         if Outcome::try_from(response.outcome) != Ok(Outcome::Ok) {
-            return "unknown";
+            return PAYMENT_STATUS_UNKNOWN;
         }
 
-        match VoidResult::try_from(response.result) {
-            Ok(VoidResult::Voided) => "voided",
-            Ok(VoidResult::VoidFailed) => "void_failed",
-            _ => "unknown",
-        }
+        void_result_name(response.result)
     }
 }
 

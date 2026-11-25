@@ -11,9 +11,11 @@ mod api;
 mod audit;
 mod audit_outbox;
 mod bank;
+mod biometrics;
 mod decision;
 mod digest_key;
 mod exchange_rates;
+mod exchange_rates_config;
 mod exchange_rates_history;
 mod exchange_rates_live;
 #[cfg(test)]
@@ -32,6 +34,7 @@ mod problem;
 mod request_timeout_tests;
 mod router;
 mod service;
+mod shared;
 mod terminal;
 #[cfg(test)]
 mod terminal_tests;
@@ -189,6 +192,8 @@ const fn default_audit_outbox_replicas() -> usize {
 const fn default_payment_timeout_ms() -> u64 {
     30_000
 }
+
+const NONCE_TTL_MULTIPLIER: i64 = 2;
 
 const PAYMENT_TIMEOUT_RANGE_MS: std::ops::RangeInclusive<u64> = 1_000..=130_000;
 
@@ -362,7 +367,9 @@ async fn open_service(
 
     let nonces = facepay_messaging::KvNonceStore::open(
         client.clone(),
-        Duration::from_secs(u64::try_from(config.timestamp_window_seconds.max(1) * 2)?),
+        Duration::from_secs(u64::try_from(
+            config.timestamp_window_seconds.max(1) * NONCE_TTL_MULTIPLIER,
+        )?),
     )
     .await?;
     let idempotency = facepay_messaging::KvIdempotencyStore::open(
@@ -419,7 +426,7 @@ async fn open_service(
             payment_timeout,
         },
         ReplayGuard::new(Arc::new(nonces), config.timestamp_window_seconds),
-        RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
+        RateLimiter::new(config.rate_limit_per_minute, shared::RATE_LIMIT_WINDOW),
         clock.clone(),
     )
     .with_metrics(metrics)

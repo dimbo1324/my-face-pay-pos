@@ -4,6 +4,16 @@ use crate::admin::error::AdminErrorKind;
 use crate::admin::service::AdminService;
 use crate::admin::service::Call;
 use crate::operator_id::OperatorId;
+use crate::shared::ROUTE_ADMIN_PAYMENT_ONE;
+use crate::shared::ROUTE_ADMIN_PAYMENT_VOID;
+use crate::shared::ROUTE_ADMIN_TERMINAL_BLOCK;
+use crate::shared::ROUTE_ADMIN_TERMINAL_ONE;
+use crate::shared::ROUTE_ADMIN_TERMINAL_REVOKE;
+use crate::shared::ROUTE_ADMIN_TERMINAL_UNBLOCK;
+use crate::shared::ROUTE_ADMIN_TERMINALS;
+use crate::shared::ROUTE_ADMIN_USER_ERASE;
+use crate::shared::ROUTE_ADMIN_USER_ONE;
+use crate::shared::stamp_response;
 use axum::Extension;
 use axum::Json;
 use axum::Router;
@@ -13,9 +23,7 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::extract::rejection::QueryRejection;
-use axum::http::HeaderValue;
 use axum::http::StatusCode;
-use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -48,42 +56,15 @@ pub fn admin_router(service: Arc<AdminService>) -> Router {
     let request_timeout = service.request_timeout();
 
     Router::new()
-        .route(
-            "/admin/v1/tenants/{tenant_id}/terminals",
-            post(register).get(list),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/terminals/{terminal_id}",
-            get(show),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/terminals/{terminal_id}/block",
-            post(block),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/terminals/{terminal_id}/unblock",
-            post(unblock),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/terminals/{terminal_id}/revoke",
-            post(revoke),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/users/{user_id}",
-            get(find_user),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/users/{user_id}/erase",
-            post(erase_user),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/payments/{payment_id}",
-            get(payment_status),
-        )
-        .route(
-            "/admin/v1/tenants/{tenant_id}/payments/{payment_id}/void",
-            post(void_payment),
-        )
+        .route(ROUTE_ADMIN_TERMINALS, post(register).get(list))
+        .route(ROUTE_ADMIN_TERMINAL_ONE, get(show))
+        .route(ROUTE_ADMIN_TERMINAL_BLOCK, post(block))
+        .route(ROUTE_ADMIN_TERMINAL_UNBLOCK, post(unblock))
+        .route(ROUTE_ADMIN_TERMINAL_REVOKE, post(revoke))
+        .route(ROUTE_ADMIN_USER_ONE, get(find_user))
+        .route(ROUTE_ADMIN_USER_ERASE, post(erase_user))
+        .route(ROUTE_ADMIN_PAYMENT_ONE, get(payment_status))
+        .route(ROUTE_ADMIN_PAYMENT_VOID, post(void_payment))
         .with_state(service)
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -94,17 +75,9 @@ pub fn admin_router(service: Arc<AdminService>) -> Router {
 /// The request id of this call; the admin API mints it, a caller cannot choose one.
 fn answer(
     request_id: Uuid,
-    mut response: Response,
+    response: Response,
 ) -> Response {
-    let headers = response.headers_mut();
-
-    if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
-        headers.insert("x-request-id", value);
-    }
-
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-
-    response
+    stamp_response(request_id, response)
 }
 
 fn identifier(

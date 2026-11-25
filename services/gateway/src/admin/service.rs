@@ -1,5 +1,4 @@
 use crate::ClientCertFingerprint;
-use crate::SERVICE;
 use crate::admin::error::AdminError;
 use crate::admin::error::AdminErrorKind;
 use crate::admin::json::ActionReasonJson;
@@ -7,16 +6,21 @@ use crate::admin::json::OperatorNote;
 use crate::admin::json::RegisterTerminalJson;
 use crate::admin::json::TerminalJson;
 use crate::admin::json::TerminalListJson;
+use crate::admin::operations::Action;
 use crate::admin::operator::OperatorRegistry;
 use crate::audit::AuditPublisher;
 use crate::guard::RateLimiter;
 use crate::operator_id::OperatorId;
 use crate::problem::ProblemKind;
 use crate::service::Clock;
+use crate::shared::ADMIN_STEP_DONE;
+use crate::shared::ADMIN_STEP_REQUESTED;
+use crate::shared::RATE_LIMIT_WINDOW;
+use crate::shared::audit_event_base;
+use crate::shared::fingerprint_prefix;
 use facepay_messaging::Bus;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
-use facepay_proto::facepay::common::v1::Envelope;
 use facepay_store::Directory;
 use facepay_store::NewTerminal;
 use facepay_store::StatusChange;
@@ -29,46 +33,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 use uuid::Uuid;
-
-/// An action an operator can ask for. Its name is the first word of the audit reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Action {
-    Register,
-    List,
-    Show,
-    Change(StatusChange),
-    UserFind,
-    UserErase,
-    PaymentStatus,
-    PaymentVoid,
-}
-
-impl Action {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Register => "TERMINAL_REGISTER",
-            Self::List => "TERMINAL_LIST",
-            Self::Show => "TERMINAL_SHOW",
-            Self::Change(StatusChange::Block) => "TERMINAL_BLOCK",
-            Self::Change(StatusChange::Unblock) => "TERMINAL_UNBLOCK",
-            Self::Change(StatusChange::Revoke) => "TERMINAL_REVOKE",
-            Self::UserFind => "USER_FIND",
-            Self::UserErase => "ADMIN_USER_ERASE",
-            Self::PaymentStatus => "PAYMENT_STATUS",
-            Self::PaymentVoid => "ADMIN_PAYMENT_VOID",
-        }
-    }
-
-    pub(super) fn event_kind(self) -> EventKind {
-        match self {
-            Self::Register | Self::List | Self::Show | Self::Change(_) | Self::UserFind => {
-                EventKind::TerminalAdmin
-            }
-            Self::UserErase => EventKind::Erasure,
-            Self::PaymentStatus | Self::PaymentVoid => EventKind::Payment,
-        }
-    }
-}
 
 /// What an audit event says about the target: the tenant, the terminal/user/payment once
 /// known, the certificate fingerprint prefix and any validated operator note.
@@ -226,10 +190,7 @@ impl AdminService {
             audit: parts.audit,
             operators: parts.operators,
             limiter: parts.limiter,
-            unknown_limiter: RateLimiter::new(
-                Self::UNKNOWN_AUDITS_PER_WINDOW,
-                Duration::from_secs(60),
-            ),
+            unknown_limiter: RateLimiter::new(Self::UNKNOWN_AUDITS_PER_WINDOW, RATE_LIMIT_WINDOW),
             clock: parts.clock,
             request_timeout: parts.request_timeout,
         }
@@ -254,22 +215,30 @@ impl AdminService {
         request_id: Uuid,
     ) -> Result<OperatorId, AdminError> {
         let text = request_id.to_string();
-        let fingerprint = fingerprint
-            .ok_or_else(|| AdminError::new(AdminErrorKind::Unauthenticated).for_request(&text))?;
+        let fingerprint = fingerprint.ok_or_else(|| {
+            tracing::warn!(request_id = %request_id, "admin request missing client certificate");
+
+            AdminError::new(AdminErrorKind::Unauthenticated).for_request(&text)
+        })?;
         let Some(operator) = self.operators.operator(fingerprint) else {
+            let prefix = fingerprint_prefix(&fingerprint.0);
+
             if self
                 .unknown_limiter
                 .check(fingerprint.0.clone(), Instant::now())
                 .is_ok()
             {
-                self.deny(
-                    request_id,
-                    &format!("ADMIN_OPERATOR_UNKNOWN fp={}", Self::prefix(&fingerprint.0)),
-                )
-                .await;
+                tracing::warn!(
+                    request_id = %request_id,
+                    fingerprint = prefix,
+                    "unknown admin certificate refused"
+                );
+                self.deny(request_id, &format!("ADMIN_OPERATOR_UNKNOWN fp={prefix}"))
+                    .await;
             } else {
                 tracing::warn!(
-                    fingerprint = Self::prefix(&fingerprint.0),
+                    request_id = %request_id,
+                    fingerprint = prefix,
                     "unknown admin certificate over its audit limit; the refusal is not audited"
                 );
             }
@@ -278,6 +247,12 @@ impl AdminService {
         };
 
         if let Err(wait) = self.limiter.check(operator.clone(), Instant::now()) {
+            tracing::warn!(
+                request_id = %request_id,
+                operator_id = %operator,
+                retry_after_seconds = wait,
+                "admin operator rate limit exceeded"
+            );
             self.deny(request_id, &format!("ADMIN_RATE_LIMITED op={operator}"))
                 .await;
 
@@ -291,7 +266,14 @@ impl AdminService {
 
     /// Registers a terminal: refuses a malformed body, stores the intent, registers, stores
     /// the result.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+        )
+    )]
     pub(crate) async fn register(
         &self,
         call: &Call<'_>,
@@ -323,11 +305,12 @@ impl AdminService {
             Ok(entry) => {
                 self.record(
                     Action::Register,
-                    "DONE",
+                    ADMIN_STEP_DONE,
                     call,
                     &Target::of(&entry).with_note(note),
                 )
                 .await;
+                Self::log_outcome(call, Action::Register, "done", false);
 
                 Ok(TerminalJson::from(&entry))
             }
@@ -336,7 +319,14 @@ impl AdminService {
     }
 
     /// Lists the terminals of a tenant. The listing is audited before it is read.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, tenant_id = %call.tenant_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+        )
+    )]
     pub(crate) async fn list(
         &self,
         call: &Call<'_>,
@@ -346,9 +336,12 @@ impl AdminService {
 
         let found = self.terminals.list(call.tenant_id).await.map_err(|error| {
             tracing::error!(%error, "terminal listing failed");
+            Self::log_outcome(call, Action::List, "unavailable", true);
 
             call.error(AdminErrorKind::TemporarilyUnavailable)
         })?;
+
+        Self::log_outcome(call, Action::List, "done", false);
 
         Ok(TerminalListJson {
             terminals: found.iter().map(TerminalJson::from).collect(),
@@ -356,7 +349,15 @@ impl AdminService {
     }
 
     /// One terminal, audited before it is read.
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, terminal_id = %terminal_id))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+            terminal_id = %terminal_id,
+        )
+    )]
     pub(crate) async fn show(
         &self,
         call: &Call<'_>,
@@ -366,13 +367,23 @@ impl AdminService {
 
         self.require(Action::Show, call, &Target::of(&entry))
             .await?;
+        Self::log_outcome(call, Action::Show, "done", false);
 
         Ok(TerminalJson::from(&entry))
     }
 
     /// Blocks, unblocks or revokes a terminal. The intent is stored first and the change is
     /// made only if it was; the result is stored afterwards (durably: the change has happened).
-    #[tracing::instrument(skip_all, fields(request_id = %call.request_id, terminal_id = %terminal_id, change = change.name()))]
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            request_id = %call.request_id,
+            operator_id = %call.operator,
+            tenant_id = %call.tenant_id,
+            terminal_id = %terminal_id,
+            change = change.name(),
+        )
+    )]
     pub(crate) async fn change(
         &self,
         call: &Call<'_>,
@@ -395,7 +406,8 @@ impl AdminService {
             .await
         {
             Ok(changed) => {
-                self.record(action, "DONE", call, &target).await;
+                self.record(action, ADMIN_STEP_DONE, call, &target).await;
+                Self::log_outcome(call, action, "done", false);
 
                 Ok(TerminalJson::from(&changed))
             }
@@ -449,7 +461,7 @@ impl AdminService {
             action.event_kind(),
             call.request_id,
             target,
-            Self::reason(action, "REQUESTED", call.operator, target),
+            Self::reason(action, ADMIN_STEP_REQUESTED, call.operator, target),
         );
 
         self.audit
@@ -495,6 +507,7 @@ impl AdminService {
             target,
         )
         .await;
+        Self::log_outcome(call, action, kind.code(), true);
 
         call.error(kind)
     }
@@ -537,23 +550,20 @@ impl AdminService {
         target: &Target,
         reason: String,
     ) -> AuditEvent {
-        AuditEvent {
-            envelope: Some(Envelope::new(&request_id.to_string(), SERVICE)),
-            kind: kind as i32,
-            occurred_at: Some(facepay_proto::Timestamp {
-                seconds: (self.clock)(),
-                nanos: 0,
-            }),
-            tenant_id: target.tenant.map(|id| id.to_string()).unwrap_or_default(),
-            terminal_id: target.terminal.map(|id| id.to_string()).unwrap_or_default(),
-            user_id: if target.user_column {
-                target.user.map(|id| id.to_string()).unwrap_or_default()
-            } else {
-                String::new()
-            },
-            reason,
-            ..AuditEvent::default()
+        let mut event = audit_event_base(
+            &request_id.to_string(),
+            kind,
+            (self.clock)(),
+            target.tenant,
+            target.terminal,
+        );
+
+        if target.user_column {
+            event.user_id = target.user.map(|id| id.to_string()).unwrap_or_default();
         }
+
+        event.reason = reason;
+        event
     }
 
     /// `<ACTION>_<STEP> op=<operator> [terminal=<uuid>] [fp=<12 hex>] [user=<uuid>]
@@ -573,7 +583,7 @@ impl AdminService {
         }
 
         if let Some(fingerprint) = &target.fingerprint {
-            let _ = write!(reason, " fp={}", Self::prefix(fingerprint));
+            let _ = write!(reason, " fp={}", fingerprint_prefix(fingerprint));
         }
 
         if let Some(user) = target.user {
@@ -589,10 +599,6 @@ impl AdminService {
         }
 
         reason
-    }
-
-    fn prefix(fingerprint: &str) -> String {
-        fingerprint.chars().take(12).collect()
     }
 
     fn kind_of(error: &TerminalAdminError) -> AdminErrorKind {

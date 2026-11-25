@@ -1,3 +1,5 @@
+use crate::shared::CONTENT_TYPE_PROBLEM_JSON;
+use crate::shared::PROBLEM_URI_PREFIX;
 use axum::Json;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
@@ -138,7 +140,7 @@ impl<K: ProblemKind> ProblemError<K> {
 
     pub fn problem(&self) -> Problem {
         Problem {
-            kind_uri: format!("urn:facepay:problem:{}", self.kind.code()),
+            kind_uri: format!("{PROBLEM_URI_PREFIX}{}", self.kind.code()),
             title: self.kind.title().to_owned(),
             status: self.kind.status().as_u16(),
             code: self.kind.code().to_owned(),
@@ -154,7 +156,7 @@ impl<K: ProblemKind> IntoResponse for ProblemError<K> {
 
         response.headers_mut().insert(
             header::CONTENT_TYPE,
-            HeaderValue::from_static("application/problem+json"),
+            HeaderValue::from_static(CONTENT_TYPE_PROBLEM_JSON),
         );
 
         if let Some(seconds) = self.retry_after_seconds {

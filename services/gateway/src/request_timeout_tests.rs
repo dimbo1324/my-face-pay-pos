@@ -14,6 +14,7 @@ use crate::ReplayGuard;
 use crate::bank_router;
 use crate::router;
 use crate::service::GatewayStores;
+use crate::with_fingerprint;
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
@@ -34,6 +35,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const NOW: i64 = 1_800_000_000;
+const NOW_RFC3339: &str = "2027-01-15T08:00:00Z";
+const TERMINAL_FINGERPRINT: &str =
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const API_KEY: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ-_0123456789";
 const TIMEOUT: Duration = Duration::from_millis(200);
 
@@ -41,11 +45,19 @@ fn digest_key() -> DigestKey {
     DigestKey::from_bytes((0_u8..32).collect()).unwrap()
 }
 
-fn terminal_app() -> Router {
+fn terminal_app(authenticated: bool) -> Router {
     let transport = Arc::new(InMemoryTransport::new());
+    let directory = Arc::new(InMemoryDirectory::new());
+
+    if authenticated {
+        let tenant_id = directory.add_tenant(false);
+
+        directory.add_terminal(tenant_id, TERMINAL_FINGERPRINT, true);
+    }
+
     let service = GatewayService::new(
         GatewayStores {
-            directory: Arc::new(InMemoryDirectory::new()),
+            directory,
             idempotency: Arc::new(InMemoryIdempotencyStore::new()),
             enrollment_digest_key: digest_key(),
             decisions: Arc::new(InMemoryDecisionStore::new()),
@@ -66,8 +78,13 @@ fn terminal_app() -> Router {
         Arc::new(|| NOW),
     )
     .with_request_timeout(TIMEOUT);
+    let app = router(Arc::new(service));
 
-    router(Arc::new(service))
+    if authenticated {
+        with_fingerprint(app, TERMINAL_FINGERPRINT)
+    } else {
+        app
+    }
 }
 
 fn bank_app() -> Router {
@@ -105,11 +122,19 @@ fn bank_app() -> Router {
 fn stalled(
     uri: &str,
     api_key: bool,
+    terminal_headers: bool,
 ) -> Request<Body> {
     let mut request = Request::post(uri);
 
     if api_key {
         request = request.header("x-api-key", API_KEY);
+    }
+
+    if terminal_headers {
+        request = request
+            .header("x-request-id", Uuid::new_v4().to_string())
+            .header("x-nonce", "1234567890123456789012")
+            .header("x-timestamp", NOW_RFC3339);
     }
 
     request
@@ -123,8 +148,8 @@ fn stalled(
 async fn terminal_request_that_stalls_in_the_body_is_answered_408() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-    let response = terminal_app()
-        .oneshot(stalled("/api/v1/identifications", false))
+    let response = terminal_app(true)
+        .oneshot(stalled("/api/v1/identifications", false, true))
         .await
         .unwrap();
 
@@ -132,11 +157,23 @@ async fn terminal_request_that_stalls_in_the_body_is_answered_408() {
 }
 
 #[tokio::test]
+async fn unauthenticated_terminal_request_is_refused_before_reading_the_body() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let response = terminal_app(false)
+        .oneshot(stalled("/api/v1/identifications", false, false))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn bank_request_that_stalls_in_the_body_is_answered_408() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
     let response = bank_app()
-        .oneshot(stalled("/bank/v1/enrollments", true))
+        .oneshot(stalled("/bank/v1/enrollments", true, false))
         .await
         .unwrap();
 
@@ -147,7 +184,7 @@ async fn bank_request_that_stalls_in_the_body_is_answered_408() {
 async fn a_request_within_the_timeout_is_unaffected() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-    let response = terminal_app()
+    let response = terminal_app(false)
         .oneshot(Request::get("/api/v1/health").body(Body::empty()).unwrap())
         .await
         .unwrap();

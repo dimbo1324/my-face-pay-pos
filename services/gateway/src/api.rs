@@ -1,5 +1,17 @@
 //! JSON shapes of the terminal API (`contracts/openapi/terminal-v1.yaml`).
 
+use crate::shared::DECISION_AMBIGUOUS;
+use crate::shared::DECISION_LIVENESS_FAILED;
+use crate::shared::DECISION_MATCHED;
+use crate::shared::DECISION_MODEL_INCOMPATIBLE;
+use crate::shared::DECISION_NOT_FOUND;
+use crate::shared::DECISION_QUALITY_REJECTED;
+use crate::shared::ENCODING_JPEG;
+use crate::shared::ENCODING_RGB24;
+use crate::shared::VERDICT_LIVE;
+use crate::shared::VERDICT_SPOOF;
+use crate::shared::VERDICT_UNCERTAIN;
+use crate::shared::validate_consent;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use facepay_proto::facepay::common::v1::Decision;
@@ -7,14 +19,18 @@ use facepay_proto::facepay::common::v1::EncodedImage;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
+use facepay_proto::facepay::common::v1::Outcome;
 use facepay_proto::facepay::common::v1::QualityReport;
 use facepay_proto::facepay::common::v1::encoded_image::Encoding;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
+use facepay_proto::facepay::identity::v1::EnrollResponse;
 use serde::Deserialize;
 use serde::Serialize;
+use uuid::Uuid;
 
 pub(crate) const CROP_SIDE: u32 = 112;
 pub(crate) const CROP_BYTES: usize = 112 * 112 * 3;
+pub(crate) const MAX_REFERENCE_CHARS: usize = 64;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,8 +98,8 @@ impl ContextJson {
     /// does not match its stated size. The content is not interpreted here.
     pub(crate) fn decode(&self) -> Option<EncodedImage> {
         let encoding = match self.encoding.as_str() {
-            "rgb24" => Encoding::Rgb24,
-            "jpeg" => Encoding::Jpeg,
+            ENCODING_RGB24 => Encoding::Rgb24,
+            ENCODING_JPEG => Encoding::Jpeg,
             _ => return None,
         };
 
@@ -161,21 +177,9 @@ impl ConsentJson {
         &self,
         now_unix: i64,
     ) -> Option<ValidConsent> {
-        if self.version.is_empty()
-            || self.version.len() > MAX_CONSENT_VERSION
-            || !self.version.bytes().all(is_token_byte)
-        {
-            return None;
-        }
+        let granted_at_unix = validate_consent(&self.version, &self.granted_at, now_unix)?;
 
-        let granted_at_unix = time::OffsetDateTime::parse(
-            &self.granted_at,
-            &time::format_description::well_known::Rfc3339,
-        )
-        .ok()?
-        .unix_timestamp();
-
-        (granted_at_unix <= now_unix.saturating_add(CONSENT_SKEW_SECONDS)).then(|| ValidConsent {
+        Some(ValidConsent {
             version: self.version.clone(),
             granted_at_unix,
         })
@@ -244,19 +248,19 @@ pub(crate) struct HealthJson {
 /// The wire name of a decision.
 pub(crate) const fn decision_name(decision: Decision) -> &'static str {
     match decision {
-        Decision::Matched => "matched",
-        Decision::NotFound | Decision::Unspecified => "not_found",
-        Decision::Ambiguous => "ambiguous",
-        Decision::LivenessFailed => "liveness_failed",
-        Decision::QualityRejected => "quality_rejected",
-        Decision::ModelIncompatible => "model_incompatible",
+        Decision::Matched => DECISION_MATCHED,
+        Decision::NotFound | Decision::Unspecified => DECISION_NOT_FOUND,
+        Decision::Ambiguous => DECISION_AMBIGUOUS,
+        Decision::LivenessFailed => DECISION_LIVENESS_FAILED,
+        Decision::QualityRejected => DECISION_QUALITY_REJECTED,
+        Decision::ModelIncompatible => DECISION_MODEL_INCOMPATIBLE,
     }
 }
 
 impl CropJson {
     /// Decodes and validates the crop; `None` when it is not exactly 112×112 RGB.
     pub(crate) fn decode(&self) -> Option<FaceCrop> {
-        if self.format != "rgb24" || self.width != CROP_SIDE || self.height != CROP_SIDE {
+        if self.format != ENCODING_RGB24 || self.width != CROP_SIDE || self.height != CROP_SIDE {
             return None;
         }
 
@@ -297,9 +301,9 @@ impl QualityJson {
 impl LivenessJson {
     pub(crate) fn to_proto(&self) -> Option<LivenessResult> {
         let verdict = match self.verdict.as_str() {
-            "live" => LivenessVerdict::Live,
-            "spoof" => LivenessVerdict::Spoof,
-            "uncertain" => LivenessVerdict::Uncertain,
+            VERDICT_LIVE => LivenessVerdict::Live,
+            VERDICT_SPOOF => LivenessVerdict::Spoof,
+            VERDICT_UNCERTAIN => LivenessVerdict::Uncertain,
             _ => return None,
         };
 
@@ -310,6 +314,124 @@ impl LivenessJson {
             model_version: self.model_version.clone(),
         })
     }
+}
+
+/// What a terminal sent about one face, checked and converted: the crop, the terminal's own
+/// reports, and the optional wider view for the server's liveness check.
+pub(crate) struct FaceEvidence {
+    pub(crate) crop: FaceCrop,
+    pub(crate) quality: QualityReport,
+    pub(crate) liveness: LivenessResult,
+    pub(crate) context: Option<EncodedImage>,
+}
+
+impl FaceEvidence {
+    /// Converts and checks what the request carries; `None` when any part is invalid. A context
+    /// that is absent is fine, one that is present and invalid is not.
+    pub(crate) fn parse(
+        crop: &CropJson,
+        quality: &QualityJson,
+        liveness: &LivenessJson,
+        context: Option<&ContextJson>,
+    ) -> Option<Self> {
+        Some(Self {
+            crop: crop.decode()?,
+            quality: quality.to_proto()?,
+            liveness: liveness.to_proto()?,
+            context: match context {
+                Some(context) => Some(context.decode()?),
+                None => None,
+            },
+        })
+    }
+}
+
+impl EnrollmentResponseJson {
+    pub(crate) fn from_proto(
+        request_id: &str,
+        enrolled: &EnrollResponse,
+    ) -> Self {
+        let accepted = enrolled.outcome == Outcome::Ok as i32;
+        let non_empty = |value: &str| (!value.is_empty()).then(|| value.to_owned());
+
+        Self {
+            request_id: request_id.to_owned(),
+            accepted,
+            refusal: (!accepted).then(|| {
+                decision_name(Decision::try_from(enrolled.refusal).unwrap_or(Decision::Unspecified))
+                    .to_owned()
+            }),
+            user_id: non_empty(&enrolled.user_id),
+            template_id: non_empty(&enrolled.template_id),
+            duplicate_of_user_id: enrolled
+                .duplicate_of
+                .as_ref()
+                .map(|found| found.user_id.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PaymentRequestJson {
+    pub(crate) identification_request_id: String,
+    pub(crate) amount: MoneyJson,
+    #[serde(default)]
+    pub(crate) reference: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct MoneyJson {
+    pub(crate) minor: i64,
+    pub(crate) currency: String,
+}
+
+/// A payment request that passed every check.
+pub(crate) struct Order {
+    pub(crate) identification_request_id: Uuid,
+    pub(crate) amount_minor: i64,
+    pub(crate) currency: &'static str,
+    pub(crate) reference: String,
+}
+
+impl PaymentRequestJson {
+    pub(crate) fn validate(&self) -> Option<Order> {
+        let reference = self.reference.as_deref().unwrap_or_default();
+        let currency = facepay_store::Currency::parse(&self.amount.currency)?.code();
+
+        if self.amount.minor <= 0
+            || reference.chars().count() > MAX_REFERENCE_CHARS
+            || reference.chars().any(char::is_control)
+        {
+            return None;
+        }
+
+        Some(Order {
+            identification_request_id: Uuid::parse_str(&self.identification_request_id).ok()?,
+            amount_minor: self.amount.minor,
+            currency,
+            reference: reference.to_owned(),
+        })
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PaymentResponseJson {
+    pub(crate) request_id: String,
+    pub(crate) status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) payment_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reason: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct VoidResponseJson {
+    pub(crate) payment_id: String,
+    pub(crate) status: &'static str,
 }
 
 #[cfg(test)]

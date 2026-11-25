@@ -5,12 +5,12 @@
 use crate::problem::ApiErrorKind;
 use facepay_messaging::Consumption;
 use facepay_messaging::DecisionStore;
+use facepay_platform::hex_lower;
 use facepay_store::TerminalRecord;
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::Digest;
 use sha2::Sha256;
-use std::fmt::Write as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -58,14 +58,7 @@ impl Terms<'_> {
 
         hasher.update(payer.as_bytes());
 
-        hasher
-            .finalize()
-            .iter()
-            .fold(String::with_capacity(64), |mut hex, byte| {
-                let _ = write!(hex, "{byte:02x}");
-
-                hex
-            })
+        hex_lower(&hasher.finalize())
     }
 }
 

@@ -14,6 +14,7 @@ use crate::digest_key::DigestKey;
 use crate::guard::RateLimiter;
 use crate::idempotency::IDEMPOTENCY_TTL_SECONDS;
 use crate::service::Clock;
+use crate::shared::RATE_LIMIT_WINDOW;
 use crate::tls::TlsListener;
 use crate::tls::TlsPeer;
 use crate::tls::with_tls_peer;
@@ -76,7 +77,7 @@ impl BankChannel {
             digest_key,
             audit_outbox,
         } = wiring;
-        let window = Duration::from_secs(60);
+        let window = RATE_LIMIT_WINDOW;
         let access = BankAccess::new(
             ApiKeyAuth::new(&config.api_key)?,
             RateLimiter::new(config.rate_limit_per_minute, window),
