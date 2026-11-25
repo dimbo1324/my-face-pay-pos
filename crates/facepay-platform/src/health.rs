@@ -18,6 +18,11 @@ use std::net::SocketAddr;
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
+const ROUTE_HEALTH_LIVE: &str = "/health/live";
+const ROUTE_HEALTH_READY: &str = "/health/ready";
+const ROUTE_METRICS: &str = "/metrics";
+const HEALTH_STATUS_UP: &str = "up";
+
 /// The internal operations listener: liveness and readiness for orchestrators
 /// (`/health/live`, `/health/ready`) and the Prometheus scrape (`/metrics`). It is bound to
 /// `FACEPAY_HEALTH__BIND_ADDRESS`, apart from every terminal and bank listener, and must stay
@@ -56,9 +61,9 @@ impl HealthServer {
             })?;
 
         let router = Router::new()
-            .route("/health/live", get(Self::live))
-            .route("/health/ready", get(Self::ready))
-            .route("/metrics", get(Self::metrics))
+            .route(ROUTE_HEALTH_LIVE, get(Self::live))
+            .route(ROUTE_HEALTH_READY, get(Self::ready))
+            .route(ROUTE_METRICS, get(Self::metrics))
             .layer(TraceLayer::new_for_http())
             .with_state(HealthState {
                 descriptor,
@@ -107,7 +112,7 @@ impl HealthServer {
 impl HealthReport {
     fn up(descriptor: ServiceDescriptor) -> Self {
         Self {
-            status: "up",
+            status: HEALTH_STATUS_UP,
             service: descriptor.name(),
             version: descriptor.version(),
         }

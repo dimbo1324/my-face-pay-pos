@@ -20,6 +20,9 @@ pub enum PlatformError {
         source: tracing_subscriber::filter::ParseError,
     },
 
+    #[error("log level cannot be reloaded: {0}")]
+    LogReload(String),
+
     #[error("a global logger is already installed: {0}")]
     LoggerAlreadyInstalled(#[from] tracing_subscriber::util::TryInitError),
 

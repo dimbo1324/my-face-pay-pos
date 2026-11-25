@@ -1,10 +1,13 @@
 use crate::HealthServer;
+use crate::LogReloadHandle;
 use crate::MachineBudget;
 use crate::PlatformConfig;
 use crate::PlatformError;
 use crate::ShutdownSignal;
 use crate::Telemetry;
 use crate::metrics::MetricsRegistry;
+
+const BYTES_PER_MIB: u64 = 1024 * 1024;
 
 /// The identity a service reports in logs and health responses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +62,7 @@ impl ServiceRuntime {
         tracing::info!(
             cpus = budget.cpus().get(),
             cpu_quota = budget.cpu_quota(),
-            memory_mb = budget.memory_bytes().map(|bytes| bytes / (1024 * 1024)),
+            memory_mb = budget.memory_bytes().map(|bytes| bytes / BYTES_PER_MIB),
             source = ?budget.source(),
             "machine budget"
         );
@@ -95,6 +98,11 @@ impl ServiceRuntime {
     /// metrics from it before its work starts.
     pub fn metrics(&self) -> MetricsRegistry {
         self.metrics.clone()
+    }
+
+    /// Handle for changing the service's active [`crate::LogLevel`] at runtime.
+    pub fn reload_handle(&self) -> LogReloadHandle {
+        self.telemetry.reload_handle()
     }
 
     /// Runs the service's own work next to the health endpoint until it returns or the

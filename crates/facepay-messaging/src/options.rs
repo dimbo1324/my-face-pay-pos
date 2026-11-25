@@ -5,6 +5,12 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 const INBOX_PREFIX_ROOT: &str = "_INBOX";
+const AUTH_KIND_CREDS_FILE: &str = "creds_file";
+const AUTH_KIND_USER_PASSWORD: &str = "user_password";
+const AUTH_KIND_NONE: &str = "none";
+const SCHEME_NATS: &str = "nats";
+const SCHEME_TLS: &str = "tls";
+const TLS_URL_PREFIX: &str = "tls://";
 
 /// How a service proves itself to the NATS server: user and password, or a `.creds` file
 /// (JWT and seed). Exactly one of the two forms must be set. Settings arrive as an optional
@@ -41,9 +47,9 @@ impl NatsAuth {
 
     pub(crate) fn kind(&self) -> &'static str {
         if self.creds_file.is_some() {
-            "creds_file"
+            AUTH_KIND_CREDS_FILE
         } else {
-            "user_password"
+            AUTH_KIND_USER_PASSWORD
         }
     }
 
@@ -167,7 +173,7 @@ impl ConnectOptions {
             || self
                 .url
                 .split(',')
-                .all(|address| address.trim().starts_with("tls://"))
+                .all(|address| address.trim().starts_with(TLS_URL_PREFIX))
     }
 
     /// The prefix of this client's reply subjects, or `None` for the library default (`_INBOX`).
@@ -211,7 +217,7 @@ impl ConnectOptions {
     }
 
     pub(crate) fn auth_kind(&self) -> &'static str {
-        self.auth.as_ref().map_or("none", NatsAuth::kind)
+        self.auth.as_ref().map_or(AUTH_KIND_NONE, NatsAuth::kind)
     }
 
     /// Checks everything that needs no network: URL shape, files, credential form.
@@ -226,7 +232,7 @@ impl ConnectOptions {
 
         for address in self.url.split(',').map(str::trim) {
             if let Some((scheme, rest)) = address.split_once("://") {
-                if scheme != "nats" && scheme != "tls" {
+                if scheme != SCHEME_NATS && scheme != SCHEME_TLS {
                     return Err(invalid("NATS url scheme must be nats:// or tls://"));
                 }
 

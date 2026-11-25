@@ -27,6 +27,7 @@ const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 const AUDIT_DUPLICATE_WINDOW: Duration = Duration::from_secs(3600);
 
 const MAX_STREAM_REPLICAS: usize = 5;
+const SECONDS_PER_DAY: u64 = 86_400;
 
 /// Connects to NATS without TLS or credentials: for local development. Services that talk
 /// to a secured server use [`connect_with`].
@@ -218,7 +219,7 @@ impl NatsTransport {
                 subjects: vec![audit.subject_filter().to_owned()],
                 retention: stream::RetentionPolicy::Limits,
                 storage: stream::StorageType::File,
-                max_age: Duration::from_secs(u64::from(audit.retention_days()) * 86_400),
+                max_age: Duration::from_secs(u64::from(audit.retention_days()) * SECONDS_PER_DAY),
                 duplicate_window: AUDIT_DUPLICATE_WINDOW,
                 num_replicas: replicas,
                 deny_delete: true,

@@ -13,6 +13,14 @@ const ENV_PREFIX: &str = "FACEPAY_";
 const ENV_NESTING: &str = "__";
 const OUT_DIR_ENV: &str = "FACEPAY_OUT_DIR";
 const CONFIG_FILE_ENV: &str = "FACEPAY_CONFIG_FILE";
+const DEFAULT_OUT_DIR: &str = "out";
+const LOGS_SUBDIR: &str = "logs";
+const DEFAULT_RETAINED_LOG_FILES: usize = 14;
+const DEFAULT_HEALTH_BIND_ADDRESS: &str = "0.0.0.0:8080";
+
+/// Default `EnvFilter` expression used when `FACEPAY_LOG__FILTER` is not overridden.
+pub const DEFAULT_LOG_FILTER: &str =
+    "info,facepay_platform=debug,facepay_messaging=debug,facepay_store=debug";
 
 /// Settings every service shares.
 ///
@@ -71,10 +79,10 @@ impl PlatformConfig {
 
 impl LogConfig {
     pub fn default_directory() -> PathBuf {
-        let out_dir =
-            std::env::var_os(OUT_DIR_ENV).map_or_else(|| PathBuf::from("out"), PathBuf::from);
+        let out_dir = std::env::var_os(OUT_DIR_ENV)
+            .map_or_else(|| PathBuf::from(DEFAULT_OUT_DIR), PathBuf::from);
 
-        out_dir.join("logs")
+        out_dir.join(LOGS_SUBDIR)
     }
 
     /// The level in force: the variable, the level file, or `all`.
@@ -116,9 +124,9 @@ impl Default for LogConfig {
     fn default() -> Self {
         Self {
             directory: Self::default_directory(),
-            filter: "info,facepay=debug".to_owned(),
+            filter: DEFAULT_LOG_FILTER.to_owned(),
             console_format: LogFormat::Pretty,
-            retained_files: 14,
+            retained_files: DEFAULT_RETAINED_LOG_FILES,
             level: None,
             level_file: None,
         }
@@ -128,7 +136,7 @@ impl Default for LogConfig {
 impl Default for HealthConfig {
     fn default() -> Self {
         Self {
-            bind_address: "0.0.0.0:8080".to_owned(),
+            bind_address: DEFAULT_HEALTH_BIND_ADDRESS.to_owned(),
         }
     }
 }

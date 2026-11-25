@@ -9,6 +9,29 @@ use tokio::sync::TryAcquireError;
 /// Handlers running at the same time on one served subject, unless configured otherwise.
 pub(crate) const DEFAULT_MAX_CONCURRENT_HANDLERS: usize = 256;
 
+/// RAII guard ensuring `in_flight` is decremented even if a handler panics or is cancelled.
+struct InFlightGuard {
+    metrics: DispatcherMetrics,
+    label: &'static str,
+}
+
+impl InFlightGuard {
+    fn enter(
+        metrics: DispatcherMetrics,
+        label: &'static str,
+    ) -> Self {
+        metrics.handler_started(label);
+
+        Self { metrics, label }
+    }
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.metrics.handler_finished(self.label);
+    }
+}
+
 /// The dispatch loop of a served subject with a bound on the handlers running at once.
 ///
 /// A permit is taken before the next message is read. At the limit the loop stops reading, so
@@ -81,14 +104,13 @@ impl BoundedDispatcher {
                 return;
             };
             let work = handle(message);
-            let metrics = self.metrics.clone();
+            let guard = InFlightGuard::enter(self.metrics.clone(), label);
 
-            metrics.handler_started(label);
             tokio::spawn(async move {
-                work.await;
+                let _permit = permit;
+                let _guard = guard;
 
-                metrics.handler_finished(label);
-                drop(permit);
+                work.await;
             });
         }
     }
@@ -182,11 +204,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_panicking_handler_releases_its_permit_so_later_messages_finish() {
+    async fn a_panicking_handler_releases_its_permit_and_decrements_in_flight() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
         let metrics = DispatcherMetrics::detached();
-        let dispatcher = BoundedDispatcher::new(1, metrics);
+        let dispatcher = BoundedDispatcher::new(1, metrics.clone());
         let subject = facepay_proto::Subject::IDENTIFY.name();
         let completed = Arc::new(AtomicUsize::new(0));
         let done = Arc::clone(&completed);
@@ -202,18 +224,51 @@ mod tests {
             })
             .await;
 
-        for _ in 0..100 {
-            if completed.load(Ordering::SeqCst) == 2 {
-                break;
-            }
-
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        wait_until(|| completed.load(Ordering::SeqCst) == 2 && metrics.in_flight(subject) == 0)
+            .await;
 
         assert_eq!(
             completed.load(Ordering::SeqCst),
             2,
             "permits recovered after handler panics"
+        );
+        assert_eq!(
+            metrics.in_flight(subject),
+            0,
+            "in_flight gauge must not leak after handler panics"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelled_handler_decrements_in_flight_via_raii_guard() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let metrics = DispatcherMetrics::detached();
+        let subject = facepay_proto::Subject::IDENTIFY.name();
+        let label = DispatcherMetrics::subject_label(subject);
+        let started = Arc::new(Notify::new());
+        let task = {
+            let metrics = metrics.clone();
+            let started = Arc::clone(&started);
+
+            tokio::spawn(async move {
+                let _guard = InFlightGuard::enter(metrics, label);
+
+                started.notify_one();
+                std::future::pending::<()>().await;
+            })
+        };
+
+        started.notified().await;
+        assert_eq!(metrics.in_flight(subject), 1);
+
+        task.abort();
+        let _ = task.await;
+
+        assert_eq!(
+            metrics.in_flight(subject),
+            0,
+            "in_flight gauge must decrement when a task is aborted"
         );
     }
 

@@ -1,3 +1,4 @@
+use crate::config::DEFAULT_LOG_FILTER;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::Path;
@@ -7,6 +8,13 @@ use std::str::FromStr;
 /// File name of the level switch inside the log directory (`out/logs/log-level` for a local
 /// run, `out/logs/docker/log-level` for the compose stacks); `cargo xtask log-level` writes it.
 pub const LOG_LEVEL_FILE_NAME: &str = "log-level";
+
+const LOG_LEVEL_ENV: &str = "FACEPAY_LOG__LEVEL";
+const DEFAULT_LEVEL_SOURCE: &str = "default";
+const MAX_INVALID_LEVEL_PREVIEW_CHARS: usize = 40;
+const PLATFORM_LOG_CRATES: [&str; 3] = ["facepay_platform", "facepay_messaging", "facepay_store"];
+const IMPORTANT_BASE_FILTER: &str =
+    "warn,facepay_platform=info,facepay_messaging=info,facepay_store=info";
 
 /// How much a service logs; one switch for every service (`cargo xtask log-level`).
 ///
@@ -19,8 +27,9 @@ pub enum LogLevel {
     /// Warnings, errors and the `info` events of the project's own code (decisions, start,
     /// stop); no debug lines, no per-step timing lines, no `info` of libraries.
     Important,
-    /// The configured filter (`FACEPAY_LOG__FILTER`, by default `info,facepay=debug`) and a
-    /// timing line for every closed span: everything, as before the switch existed.
+    /// The configured filter (`FACEPAY_LOG__FILTER`, by default
+    /// `info,facepay_platform=debug,facepay_messaging=debug,facepay_store=debug` plus the
+    /// service crate at `debug`) and a timing line for every closed span.
     All,
 }
 
@@ -42,6 +51,22 @@ impl LogLevel {
         }
     }
 
+    pub(crate) const fn to_u8(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Important => 1,
+            Self::All => 2,
+        }
+    }
+
+    pub(crate) const fn from_u8(raw: u8) -> Self {
+        match raw {
+            0 => Self::Off,
+            1 => Self::Important,
+            _ => Self::All,
+        }
+    }
+
     /// The `EnvFilter` expression of this level for `service` (its crate's target is the service
     /// name with `_` for `-`); `configured` is the filter `All` keeps.
     pub fn filter(
@@ -49,10 +74,26 @@ impl LogLevel {
         service: &str,
         configured: &str,
     ) -> String {
+        let service_crate = service.replace('-', "_");
+
         match self {
             Self::Off => "off".to_owned(),
-            Self::Important => format!("warn,facepay=info,{}=info", service.replace('-', "_")),
-            Self::All => configured.to_owned(),
+            Self::Important => {
+                if PLATFORM_LOG_CRATES.contains(&service_crate.as_str()) {
+                    IMPORTANT_BASE_FILTER.to_owned()
+                } else {
+                    format!("{IMPORTANT_BASE_FILTER},{service_crate}=info")
+                }
+            }
+            Self::All => {
+                if configured == DEFAULT_LOG_FILTER
+                    && !PLATFORM_LOG_CRATES.contains(&service_crate.as_str())
+                {
+                    format!("{configured},{service_crate}=debug")
+                } else {
+                    configured.to_owned()
+                }
+            }
         }
     }
 
@@ -71,7 +112,7 @@ impl LogLevel {
         if let Some(level) = explicit {
             return ResolvedLevel {
                 level,
-                source: "FACEPAY_LOG__LEVEL".to_owned(),
+                source: LOG_LEVEL_ENV.to_owned(),
                 problem: None,
             };
         }
@@ -81,7 +122,7 @@ impl LogLevel {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return ResolvedLevel {
                     level: Self::All,
-                    source: "default".to_owned(),
+                    source: DEFAULT_LEVEL_SOURCE.to_owned(),
                     problem: None,
                 };
             }
@@ -124,7 +165,10 @@ impl FromStr for LogLevel {
             "all" => Ok(Self::All),
             other => Err(format!(
                 "`{}` is not a log level (off, important, all)",
-                other.chars().take(40).collect::<String>()
+                other
+                    .chars()
+                    .take(MAX_INVALID_LEVEL_PREVIEW_CHARS)
+                    .collect::<String>()
             )),
         }
     }
@@ -180,11 +224,23 @@ mod tests {
         assert_eq!(LogLevel::Off.filter("gateway", "info"), "off");
         assert_eq!(
             LogLevel::Important.filter("identity-service", "info"),
-            "warn,facepay=info,identity_service=info"
+            "warn,facepay_platform=info,facepay_messaging=info,facepay_store=info,identity_service=info"
         );
         assert_eq!(
-            LogLevel::All.filter("gateway", "info,facepay=debug"),
-            "info,facepay=debug"
+            LogLevel::Important.filter("facepay-platform", "info"),
+            "warn,facepay_platform=info,facepay_messaging=info,facepay_store=info"
+        );
+        assert_eq!(
+            LogLevel::All.filter("gateway", DEFAULT_LOG_FILTER),
+            "info,facepay_platform=debug,facepay_messaging=debug,facepay_store=debug,gateway=debug"
+        );
+        assert_eq!(
+            LogLevel::All.filter("facepay-store", DEFAULT_LOG_FILTER),
+            DEFAULT_LOG_FILTER
+        );
+        assert_eq!(
+            LogLevel::All.filter("gateway", "info,gateway=trace"),
+            "info,gateway=trace"
         );
         assert!(LogLevel::All.records_span_timing());
         assert!(!LogLevel::Important.records_span_timing());

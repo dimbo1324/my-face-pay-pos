@@ -16,6 +16,10 @@ const CGROUP1_CPU_QUOTA: &str = "/sys/fs/cgroup/cpu/cpu.cfs_quota_us";
 const CGROUP1_CPU_PERIOD: &str = "/sys/fs/cgroup/cpu/cpu.cfs_period_us";
 const CGROUP1_MEMORY_LIMIT: &str = "/sys/fs/cgroup/memory/memory.limit_in_bytes";
 const MEMINFO: &str = "/proc/meminfo";
+const CGROUP2_UNLIMITED_TOKEN: &str = "max";
+const MEMINFO_TOTAL_KEY: &str = "MemTotal:";
+const MEMINFO_KB_UNIT: &str = "kB";
+const BYTES_PER_KIB: u64 = 1024;
 
 /// A cgroup v1 memory limit above this means "no limit": the kernel reports a huge number.
 const CGROUP1_UNLIMITED_ABOVE: u64 = 1 << 60;
@@ -291,7 +295,7 @@ impl MachineBudget {
             return Err(());
         }
 
-        if quota == "max" {
+        if quota == CGROUP2_UNLIMITED_TOKEN {
             return Ok(None);
         }
 
@@ -334,7 +338,7 @@ impl MachineBudget {
     pub(crate) fn parse_cgroup2_memory(text: &str) -> Result<Option<u64>, ()> {
         let text = text.trim();
 
-        if text == "max" {
+        if text == CGROUP2_UNLIMITED_TOKEN {
             return Ok(None);
         }
 
@@ -354,16 +358,18 @@ impl MachineBudget {
 
     /// `MemTotal` of `/proc/meminfo`, in bytes (the file counts kibibytes).
     pub(crate) fn parse_meminfo_total(text: &str) -> Option<u64> {
-        let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
+        let line = text
+            .lines()
+            .find(|line| line.starts_with(MEMINFO_TOTAL_KEY))?;
         let mut fields = line.split_whitespace().skip(1);
         let amount: u64 = fields.next()?.parse().ok()?;
-        let unit = fields.next().unwrap_or("kB");
+        let unit = fields.next().unwrap_or(MEMINFO_KB_UNIT);
 
-        if !unit.eq_ignore_ascii_case("kB") || amount == 0 {
+        if !unit.eq_ignore_ascii_case(MEMINFO_KB_UNIT) || amount == 0 {
             return None;
         }
 
-        amount.checked_mul(1024)
+        amount.checked_mul(BYTES_PER_KIB)
     }
 }
 

@@ -26,6 +26,9 @@ const USAGE_ERROR_PERCENT: u64 = 80;
 /// Keys with this prefix hold dead-lettered entries: never retried, never listed as pending.
 const DEAD_PREFIX: &str = "dead.";
 
+/// Event ids starting with this prefix would collide with [`DEAD_PREFIX`] after `:` -> `.`.
+const DEAD_ID_PREFIX: &str = "dead:";
+
 /// One undelivered event: the id it is published under and its encoded payload.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OutboxItem {
@@ -105,7 +108,7 @@ impl OutboxKey {
                 byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'=' | b':')
             });
 
-        if !valid || id.starts_with("dead:") {
+        if !valid || id.starts_with(DEAD_ID_PREFIX) {
             return Err(MessagingError::jetstream(
                 "the event id cannot be an outbox key",
             ));

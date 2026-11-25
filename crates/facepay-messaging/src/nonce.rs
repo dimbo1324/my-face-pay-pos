@@ -6,6 +6,8 @@ use async_trait::async_trait;
 use facepay_proto::JetStreamStream;
 use std::time::Duration;
 
+const CLAIMED_NONCE_MARKER: &str = "1";
+
 /// Remembers values that may be used only once (request nonces).
 #[async_trait]
 pub trait NonceStore: Send + Sync + 'static {
@@ -50,7 +52,7 @@ impl NonceStore for KvNonceStore {
         &self,
         key: &str,
     ) -> Result<bool, MessagingError> {
-        match self.bucket.create(key, "1".into()).await {
+        match self.bucket.create(key, CLAIMED_NONCE_MARKER.into()).await {
             Ok(_) => Ok(true),
             Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => Ok(false),
             Err(error) => Err(MessagingError::jetstream(error)),
