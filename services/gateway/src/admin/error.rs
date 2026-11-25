@@ -49,7 +49,7 @@ impl ProblemKind for AdminErrorKind {
             Self::InvalidRequest => "The request is malformed",
             Self::Unauthenticated => "No client certificate",
             Self::OperatorUnknown => "The certificate belongs to no registered operator",
-            Self::NotFound => "No such tenant or terminal",
+            Self::NotFound => "The requested resource was not found",
             Self::DuplicateFingerprint => "The certificate is already registered",
             Self::InvalidTransition => "The terminal cannot move to that state",
             Self::RateLimited => "Too many requests",

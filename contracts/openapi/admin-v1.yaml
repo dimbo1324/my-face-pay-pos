@@ -2,11 +2,13 @@ openapi: 3.1.0
 info:
   title: FacePay Admin API
   version: 1.0.0
-  summary: Administration of terminals by registered operators, on a listener of its own.
+  summary: Administration of terminals, pseudonymous users and payments by registered operators, on a listener of its own.
   description: |
-    Operators register, list, block, unblock and revoke the terminals of a tenant. This is a
-    separate route group on a **separate listener** with its own server certificate: terminals
-    cannot reach `/admin/v1`, and administrators cannot reach `/api/v1` or `/bank/v1`.
+    Operators register, list, block, unblock and revoke the terminals of a tenant, inspect
+    pseudonymous user presence, trigger biometric erasure via `identity-service`, and inspect
+    or void payments via `payment-adapter`. This is a separate route group on a **separate
+    listener** with its own server certificate: terminals cannot reach `/admin/v1`, and
+    administrators cannot reach `/api/v1` or `/bank/v1`.
 
     **Authentication.** Mutual TLS against a dedicated admin CA (`cargo xtask pki admin`). A
     certificate signed by the terminal CA or the service CA fails the TLS handshake. The
@@ -15,10 +17,12 @@ info:
     registered operator is refused with `403 operator_unknown`. No header names an operator:
     anything such a header says is ignored.
 
-    **Audit.** Every call stores an audit event (kind `TERMINAL_ADMIN`) with the operator id,
-    the tenant, the terminal and the first 12 hexadecimal characters of its fingerprint before
-    it acts. If that event cannot be stored the call is refused with `503` and nothing changes.
-    The result is stored afterwards. Refusals are `ACCESS_DENIED` events.
+    **Audit.** Every call stores an audit event (`TERMINAL_ADMIN`, `ERASURE` or `PAYMENT`)
+    with the operator id, the tenant, the target identifier (and the first 12 hexadecimal
+    characters of a terminal fingerprint, plus any sanitized operator `reason` as `note=...`)
+    before it acts. If that event cannot be stored the call is refused with `503` and nothing
+    changes. Mutating results are stored durably afterwards. Refusals are `ACCESS_DENIED`
+    events.
 
     **Terminal states.** `active`, `blocked`, `revoked`. `block` moves active to blocked,
     `unblock` blocked to active, `revoke` either to revoked. Revocation is permanent: the
@@ -42,6 +46,8 @@ security:
   - clientCertificate: []
 tags:
   - name: Terminals
+  - name: Users
+  - name: Payments
 paths:
   /admin/v1/tenants/{tenantId}/terminals:
     parameters:
@@ -152,6 +158,12 @@ paths:
       operationId: blockTerminal
       summary: Block an active terminal.
       description: The terminal is refused on its very next request. It can be unblocked.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionReason"
       responses:
         "200":
           description: The terminal, now `blocked`.
@@ -162,6 +174,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Terminal"
+        "400":
+          $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Problem"
         "403":
@@ -187,6 +201,12 @@ paths:
       operationId: unblockTerminal
       summary: Unblock a blocked terminal.
       description: A revoked terminal can never be unblocked (`409 invalid_transition`).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionReason"
       responses:
         "200":
           description: The terminal, now `active`.
@@ -197,6 +217,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Terminal"
+        "400":
+          $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Problem"
         "403":
@@ -224,6 +246,12 @@ paths:
       description: |
         Irreversible. The terminal is refused on its next request and the database refuses every
         later change of its row. Replace the device with a new certificate and a new registration.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionReason"
       responses:
         "200":
           description: The terminal, now `revoked`.
@@ -234,6 +262,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Terminal"
+        "400":
+          $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Problem"
         "403":
@@ -246,6 +276,152 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/users/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/UserId"
+    get:
+      tags: [Users]
+      operationId: findUser
+      summary: Check whether a pseudonymous user exists in a tenant.
+      description: |
+        Audited before reading (`USER_FIND_REQUESTED`). Never returns a display name or raw
+        biometric data. Returns `404 not_found` when the user does not exist or is not active.
+      responses:
+        "200":
+          description: The user is present in the tenant.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/users/{userId}/erase:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [Users]
+      operationId: eraseUser
+      summary: Erase a user and all biometric templates.
+      description: |
+        Audited before acting (`ADMIN_USER_ERASE_REQUESTED`) and durably afterwards. Calls
+        `identity-service` over NATS (`facepay.identity.v1.erase`); the gateway never writes
+        directly to the user or vector stores.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionReason"
+      responses:
+        "200":
+          description: The user and templates have been erased.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EraseUserResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/payments/{paymentId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/PaymentId"
+      - $ref: "#/components/parameters/TerminalIdQuery"
+    get:
+      tags: [Payments]
+      operationId: getPaymentStatus
+      summary: Query the status of a payment via `payment-adapter`.
+      description: |
+        Audited before querying (`PAYMENT_STATUS_REQUESTED`). Queries `payment-adapter` over
+        NATS (`facepay.payments.v1.status`).
+      responses:
+        "200":
+          description: The payment status as reported by `payment-adapter`.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPayment"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/tenants/{tenantId}/payments/{paymentId}/void:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/PaymentId"
+    post:
+      tags: [Payments]
+      operationId: voidPayment
+      summary: Void a payment via `payment-adapter`.
+      description: |
+        Audited before acting (`ADMIN_PAYMENT_VOID_REQUESTED`) and durably afterwards. Calls
+        `payment-adapter` over NATS (`facepay.payments.v1.void`).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoidPayment"
+      responses:
+        "200":
+          description: The outcome of the void attempt.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminVoidResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
         "429":
           $ref: "#/components/responses/Problem"
         "503":
@@ -278,6 +454,28 @@ components:
       schema:
         type: string
         format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TerminalIdQuery:
+      name: terminalId
+      in: query
+      required: false
+      description: Optional terminal UUID forwarded to `payment-adapter` when scoped to a terminal.
+      schema:
+        type: string
+        format: uuid
   responses:
     Problem:
       description: |
@@ -288,6 +486,28 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    ActionReason:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 160
+          description: Optional operator reason (trimmed length 1..=160, no control characters), sanitized into the audit trail as `note=...`.
+    VoidPayment:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 160
+          description: Optional operator reason (trimmed length 1..=160, no control characters), sanitized into the audit trail as `note=...`.
+        terminalId:
+          type: string
+          format: uuid
+          description: Optional terminal UUID forwarded to `payment-adapter`.
     RegisterTerminal:
       type: object
       additionalProperties: false
@@ -306,6 +526,11 @@ components:
           type: boolean
           default: false
           description: May the terminal enrol and erase the users it created (threat model C8).
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 160
+          description: Optional operator reason (trimmed length 1..=160, no control characters), sanitized into the audit trail as `note=...`.
     Terminal:
       type: object
       required:
@@ -339,6 +564,79 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Terminal"
+    AdminUser:
+      type: object
+      required: [userId, tenantId, status]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [present]
+    EraseUserResult:
+      type: object
+      required: [userId, tenantId, erased, templatesRevoked]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        erased:
+          type: boolean
+        templatesRevoked:
+          type: integer
+          minimum: 0
+    AdminPayment:
+      type: object
+      required: [paymentId, tenantId, status, amountMinor, currency]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [approved, declined, unknown, voided, void_unknown]
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        reason:
+          type: string
+          enum:
+            - insufficient_funds
+            - not_permitted
+            - limit_exceeded
+            - processor_unavailable
+            - invalid_request
+            - idempotency_conflict
+        processorReference:
+          type: string
+    AdminVoidResult:
+      type: object
+      required: [paymentId, tenantId, status]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [voided, void_failed, unknown]
+        reason:
+          type: string
+          enum: [void_failed]
     Problem:
       type: object
       required: [type, title, status, code]

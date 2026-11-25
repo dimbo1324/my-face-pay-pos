@@ -50,6 +50,8 @@ project stands and where it is going — **from files, not from memory**.
 - Changed what a user can install or run → `README.md`.
 - Stack changed (language, tool, library, model, image, API) → its row in
   `docs/__arch__/sources.md`.
+- New operational capability or admin endpoint → update `facepay-admin` CLI, its libraries
+  in `docs/__arch__/sources.md`, and run `cargo xtask sync-admin-docs`.
 
 ## Drift guard
 

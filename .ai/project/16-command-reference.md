@@ -34,6 +34,22 @@ buf format -w proto
 buf breaking proto --against '.git#branch=main,subdir=proto'
 ```
 
+## Operational administration (`facepay-admin`)
+
+```text
+cargo run -p facepay-admin -- terminals list --tenant <uuid>
+cargo run -p facepay-admin -- terminals register --tenant <uuid> --name <label> --fingerprint <sha256> --reason "..." --dry-run
+cargo run -p facepay-admin -- users find <user-id> --tenant <uuid>
+cargo run -p facepay-admin -- users erase <user-id> --tenant <uuid> --reason "..." --dry-run
+cargo run -p facepay-admin -- payments status <payment-id> --tenant <uuid>
+cargo run -p facepay-admin -- payments void <payment-id> --tenant <uuid> --reason "..." --dry-run
+cargo run -p facepay-admin -- health
+cargo run -p facepay-admin -- log-level get | set <off|important|all> --reason "..."
+cargo xtask sync-admin-docs [--check]           # keeps docs/architecture/facepay-admin-cli.md in sync
+```
+
+Full reference: `docs/architecture/facepay-admin-cli.md` (auto-generated from `clap` and enforced by `cargo xtask gate`).
+
 ## Local infrastructure
 
 ```text

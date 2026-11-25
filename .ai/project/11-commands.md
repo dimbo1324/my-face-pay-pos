@@ -17,6 +17,8 @@ cargo xtask lint            clippy, buf lint, ktlint, Android lint
 cargo xtask test            Rust tests (nextest) and Android unit tests
 cargo xtask deny            cargo-deny: advisories, licences, bans, sources
 cargo xtask sync-agents     regenerate AGENTS.md and .codex/ from .ai/ and .claude/
+cargo xtask sync-admin-docs regenerate docs/architecture/facepay-admin-cli.md from facepay-admin (--check in gate)
+cargo xtask log-terminal    run the local web log & process terminal on 127.0.0.1:8086
 cargo xtask install-hooks   once per clone: format on commit, message check, gate on push
 cargo xtask doctor          read-only toolchain diagnostics
 cargo xtask android-logs    copy the app's on-device logs into out/logs/android/
@@ -55,6 +57,11 @@ in `out/logs/xtask/` and the gate leaves `out/reports/gate-latest.json`.
   for any push. Documentation- and configuration-only changes still run it.
 - `sync-agents --check` is part of the gate: drift between `AGENTS.md`/`.codex/` and
   their sources breaks the build on purpose.
+- `sync-admin-docs --check` is part of the gate: `docs/architecture/facepay-admin-cli.md`
+  is generated from `facepay-admin` (`clap`). Whenever the project adds or changes an
+  operational service, admin API endpoint, threshold, audit or payment action, update
+  `crates/facepay-admin` commands in the same task, keep its libraries registered in
+  `docs/__arch__/sources.md`, and run `cargo xtask sync-admin-docs`.
 - A missing optional formatter (`buf`, `dprint`) is a warning locally and an error in CI.
 - CI (`.github/workflows/ci.yml`) runs the same xtask commands. A red CI run is read
   through the uploaded `out/` artifact before guessing.

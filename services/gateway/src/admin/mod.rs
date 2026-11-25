@@ -8,6 +8,7 @@
 mod config;
 mod error;
 mod json;
+mod operations;
 mod operator;
 mod router;
 mod server;

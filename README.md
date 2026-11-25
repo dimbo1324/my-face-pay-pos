@@ -21,17 +21,17 @@ invariants: [docs/architecture/invariants.md](docs/architecture/invariants.md).
 
 ## Repository layout
 
-| Path              | Contents                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------- |
-| `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI                           |
-| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter` |
-| `crates/`         | Shared Rust crates: `facepay-platform` (runtime, logging), `facepay-proto`                           |
-| `proto/`          | Protobuf contracts for service-to-service messages (buf module)                                      |
-| `xtask/`          | Task runner and quality gate (`cargo xtask …`)                                                       |
-| `deploy/`         | Dockerfiles and observability configuration                                                          |
-| `models-storage/` | Model conversion scripts and the model licence register                                              |
-| `out/`            | Logs, test results and reports of every run (git-ignored)                                            |
-| `dist/`           | Build results: release server programs, APKs, checksums (`cargo xtask dist`; git-ignored)            |
+| Path              | Contents                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI                                                                            |
+| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`                                                  |
+| `crates/`         | Shared Rust crates (`facepay-platform`, `facepay-proto`, `facepay-messaging`, `facepay-store`, `facepay-e2e`) and the operational CLI `facepay-admin` |
+| `proto/`          | Protobuf contracts for service-to-service messages (buf module)                                                                                       |
+| `xtask/`          | Task runner and quality gate (`cargo xtask …`)                                                                                                        |
+| `deploy/`         | Dockerfiles and observability configuration                                                                                                           |
+| `models-storage/` | Model conversion scripts and the model licence register                                                                                               |
+| `out/`            | Logs, test results and reports of every run (git-ignored)                                                                                             |
+| `dist/`           | Build results: release server programs, APKs, checksums (`cargo xtask dist`; git-ignored)                                                             |
 
 ## Requirements
 
@@ -114,22 +114,24 @@ first); then `./gradlew assembleDebug`, then install
 
 ## Everyday commands
 
-| Command                     | What it does                                                       |
-| --------------------------- | ------------------------------------------------------------------ |
-| `cargo xtask fmt`           | format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON          |
-| `cargo xtask gate`          | full quality gate (format, lint, tests, licences, Android)         |
-| `cargo xtask gate --quick`  | what the pre-push hook runs                                        |
-| `cargo xtask test`          | Rust and Android tests; results in `out/test-results/`             |
-| `cargo xtask db-migrate`    | apply the PostgreSQL schema (`--revert` undoes the last migration) |
-| `cargo xtask pki`           | development CA and certificates in `out/pki/` (not for production) |
-| `cargo xtask device-report` | collect a connected terminal's passport through adb                |
-| `cargo xtask android-logs`  | pull the app's logs from a connected terminal into `out/`          |
-| `cargo xtask demo-timing`   | M7 timing report from the pulled logs (`--since`, `--device`)      |
-| `cargo xtask ci-logs`       | latest GitHub Actions runs into `out/` through the `gh` CLI        |
-| `cargo xtask dist`          | release server programs and the debug APK into `dist/<stamp>/`     |
-| `cargo xtask log-level`     | logging of services and the app: `off`, `important` or `all`       |
-| `cargo xtask backup`        | encrypted backup of PostgreSQL and Qdrant (`--list` lists them)    |
-| `cargo xtask restore`       | verified restore that re-applies later erasures                    |
+| Command                       | What it does                                                       |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `cargo xtask fmt`             | format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON          |
+| `cargo xtask gate`            | full quality gate (format, lint, tests, licences, Android)         |
+| `cargo xtask gate --quick`    | what the pre-push hook runs                                        |
+| `cargo xtask test`            | Rust and Android tests; results in `out/test-results/`             |
+| `cargo xtask db-migrate`      | apply the PostgreSQL schema (`--revert` undoes the last migration) |
+| `cargo xtask pki`             | development CA and certificates in `out/pki/` (not for production) |
+| `cargo xtask device-report`   | collect a connected terminal's passport through adb                |
+| `cargo xtask android-logs`    | pull the app's logs from a connected terminal into `out/`          |
+| `cargo xtask demo-timing`     | M7 timing report from the pulled logs (`--since`, `--device`)      |
+| `cargo xtask ci-logs`         | latest GitHub Actions runs into `out/` through the `gh` CLI        |
+| `cargo xtask dist`            | release server programs and the debug APK into `dist/<stamp>/`     |
+| `cargo xtask log-level`       | logging of services and the app: `off`, `important` or `all`       |
+| `cargo xtask log-terminal`    | interactive local web log and flow terminal (`127.0.0.1:8086`)     |
+| `cargo xtask sync-admin-docs` | regenerate `docs/architecture/facepay-admin-cli.md` from `clap`    |
+| `cargo xtask backup`          | encrypted backup of PostgreSQL and Qdrant (`--list` lists them)    |
+| `cargo xtask restore`         | verified restore that re-applies later erasures                    |
 
 Backups need `FACEPAY_BACKUP_AGE_RECIPIENTS` (an age public key) in `.env`; the private key is
 kept offline and given only to `cargo xtask restore --identity <file>`.

@@ -12,7 +12,9 @@ logs; missing tests for new behaviour or fixed bugs; missing `tracing`/Timber lo
 meaningful steps; design that breaks the object-oriented and layering rules; scope
 creep and unrelated edits, including work outside the current MVP step while
 `.ai/project/17-mvp-scope.md` exists; stale documentation (`docs/architecture/overview.md`,
-`docs/__arch__/ROADMAP.md`, `README.md`); unformatted code (`cargo xtask fmt --check`).
+`docs/__arch__/ROADMAP.md`, `docs/__arch__/sources.md`, `docs/architecture/facepay-admin-cli.md`,
+`README.md`); missing `facepay-admin` CLI command updates or library entries when new
+operational endpoints/features are added; unformatted code (`cargo xtask fmt --check`).
 
 Report each finding with file:line, why it matters and the concrete fix, most severe
 first. Say plainly when the diff is clean. Do not edit files.

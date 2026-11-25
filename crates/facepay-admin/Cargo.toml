@@ -1,0 +1,32 @@
+[package]
+name = "facepay-admin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Operational administration CLI for FacePay POS over mutual TLS."
+
+[dependencies]
+clap.workspace = true
+facepay-platform.workspace = true
+figment.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+
+[lints]
+workspace = true

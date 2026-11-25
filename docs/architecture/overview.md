@@ -297,11 +297,22 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
 ## Terminal administration (stage S11)
 
 - `services/gateway/src/admin/` serves `/admin/v1` (`contracts/openapi/admin-v1.yaml`):
-  register, list, read, block, unblock and revoke terminals. It is a separate listener
+  register, list, read, block, unblock and revoke terminals, look up and erase users by
+  pseudonymous id (`GET /tenants/{tenantId}/users/{userId}`,
+  `POST /tenants/{tenantId}/users/{userId}/erase`), and inspect or void payments
+  (`GET /tenants/{tenantId}/payments/{paymentId}`,
+  `POST /tenants/{tenantId}/payments/{paymentId}/void`). All mutating endpoints accept an
+  optional validated operator `reason` stored in the audit trail. It is a separate listener
   (`admin` config block, off by default) with its own TLS config and mutual TLS against a
   third CA, the admin CA (`cargo xtask pki admin <operator-id>`). Operators are listed in
   `admin.operators` by certificate fingerprint; the operator id in the audit trail comes from
   that list, never from a header.
+- `crates/facepay-admin` is the standalone operational administration CLI (`facepay-admin`,
+  separate from `xtask`): speaks TLS 1.3 mTLS to `/admin/v1` with an operator certificate,
+  never writes directly to PostgreSQL or Qdrant, enforces `--reason`, interactive confirmation
+  (or `--yes`) and `--dry-run` on mutations, supports table and `--json` output, and
+  auto-generates `docs/architecture/facepay-admin-cli.md` from `clap` (verified in the gate
+  by `cargo xtask sync-admin-docs --check`).
 - `AdminService` stores an audit event (kind `TERMINAL_ADMIN`) before every call and refuses
   the call if it cannot be stored; the result follows durably. `facepay-store` has the
   `TerminalAdmin` trait (PostgreSQL and in-memory).

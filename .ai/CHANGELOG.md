@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-25
+
+- `13-progress-tracking.md`, `11-commands.md`, `10-project-map.md`, and
+  `.claude/agents/facepay-quality-reviewer.md`: mandatory rule for all AI assistants to keep
+  the standalone `facepay-admin` operational CLI up to date as the project grows (add/update
+  commands for new services, admin endpoints, and operational flows, keep CLI libraries
+  registered in `docs/__arch__/sources.md`, and run `cargo xtask sync-admin-docs`, enforced by
+  the gate). Why: owner instruction 2026-11-25 so operational tooling and its CLI docs never
+  drift behind the codebase. Decided by: owner.
+
 ## 2026-11-24
 
 - `13-progress-tracking.md`: every change to the stack (language, tool, library, model, image,

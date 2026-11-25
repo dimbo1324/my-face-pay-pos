@@ -1,5 +1,6 @@
 //! The command line of `cargo xtask`: the usage text and the dispatch to each command.
 
+use crate::admin_docs;
 use crate::agents;
 use crate::android_logs;
 use crate::audit_chain;
@@ -36,6 +37,8 @@ Commands:
   test                    Rust tests (nextest, JUnit in out/) and Android unit tests
   deny                    cargo-deny: advisories, licenses, bans, sources
   sync-agents [--check]   Regenerate AGENTS.md and .codex/ from .ai/ and .claude/
+  sync-admin-docs [--check]
+                          Regenerate (or verify) docs/architecture/facepay-admin-cli.md from clap
   install-hooks           Point git at .githooks/ (format on commit, gate on push)
   commit-msg <file>       Validate a commit message (commit-msg hook)
   doctor                  Read-only diagnostics of the installed toolchain
@@ -93,6 +96,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
         "test" => gate::Gate::new(&workspace, false).test(),
         "deny" => gate::Gate::new(&workspace, false).deny(),
         "sync-agents" => agents::AgentSync::new(&workspace).run(has("--check")),
+        "sync-admin-docs" => admin_docs::AdminDocsSync::new(&workspace).run(has("--check")),
         "install-hooks" => hooks::Hooks::new(&workspace).install(),
         "commit-msg" => commit_message::CommitMessage::check_file(options.first()),
         "doctor" => doctor::Doctor::new(&workspace).run(),

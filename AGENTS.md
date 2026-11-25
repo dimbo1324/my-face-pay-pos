@@ -351,9 +351,9 @@ The terminal's embedding is never authoritative — the server computes the refe
 
 - `mobile-app/` — Android app (Gradle, version catalog `gradle/libs.versions.toml`).
 - `services/<name>/` — one Rust binary per service (thin `main.rs`, logic in `lib.rs`).
-- `crates/` — `facepay-platform` (runtime, logging into `out/`), `facepay-proto` (generated
-  types, NATS subjects), `facepay-messaging` (typed bus), `facepay-store` (PostgreSQL and
-  Qdrant behind traits), `facepay-e2e` (whole-stack tests).
+- `crates/` — `facepay-platform` (runtime, logging), `facepay-proto` (Protobuf, NATS
+  subjects), `facepay-messaging` (bus), `facepay-store` (PG/Qdrant), `facepay-admin`
+  (ops CLI), `facepay-e2e` (stack tests).
 - `proto/` — Protobuf contracts (buf module); `contracts/` — OpenAPI; `db/` — migrations.
 - `xtask/` — the task runner and quality gate (`cargo xtask …`).
 - `deploy/` — Dockerfiles, NATS config, observability; `docker-compose.yml` at the root.
@@ -377,11 +377,9 @@ Do not mix languages inside one file.
 
 ## Documentation policy
 
-`docs/__arch__/BLUEPRINT.md` (the specification) changes only by owner agreement.
-`docs/__arch__/reference/` holds what the customer sent: chat, specification draft, SM3000
-materials (each folder has a README):
-read-only, superseded wherever later decisions differ. The full map of
-state documents is in the progress-tracking module.
+`docs/__arch__/BLUEPRINT.md` changes only by owner agreement. `docs/__arch__/reference/`
+holds customer materials (read-only, superseded by later decisions). State docs map:
+`13-progress-tracking.md`.
 
 ---
 
@@ -509,6 +507,8 @@ project stands and where it is going — **from files, not from memory**.
 - Changed what a user can install or run → `README.md`.
 - Stack changed (language, tool, library, model, image, API) → its row in
   `docs/__arch__/sources.md`.
+- New operational capability or admin endpoint → update `facepay-admin` CLI, its libraries
+  in `docs/__arch__/sources.md`, and run `cargo xtask sync-admin-docs`.
 
 ## Drift guard
 

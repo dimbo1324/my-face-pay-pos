@@ -58,6 +58,13 @@ pub struct TerminalServer {
 }
 
 #[derive(Debug, Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    service: &'static str,
+    version: &'static str,
+}
+
+#[derive(Debug, Serialize)]
 struct StatusResponse {
     enabled: bool,
     log_level: LogLevelView,
@@ -152,6 +159,8 @@ impl TerminalServer {
     pub fn build_router(store: LogStore) -> Router {
         Router::new()
             .route("/", get(Self::handle_page))
+            .route("/health/live", get(Self::handle_health))
+            .route("/health/ready", get(Self::handle_health))
             .route("/assets/app.css", get(Self::handle_css))
             .route("/assets/app.js", get(Self::handle_js))
             .route("/api/v1/status", get(Self::handle_status))
@@ -505,6 +514,14 @@ impl TerminalServer {
                     .text("keep-alive"),
             ),
         )
+    }
+
+    fn handle_health() -> std::future::Ready<Json<HealthResponse>> {
+        std::future::ready(Json(HealthResponse {
+            status: "ok",
+            service: "log-terminal",
+            version: env!("CARGO_PKG_VERSION"),
+        }))
     }
 
     fn resolve_log_levels(out_dir: &Path) -> LogLevelView {

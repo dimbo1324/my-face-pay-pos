@@ -3,6 +3,7 @@
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod admin_docs;
 mod agents;
 mod android_logs;
 mod audit_chain;

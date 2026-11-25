@@ -253,8 +253,10 @@ async fn start(
         config,
         &[],
         AdminWiring {
-            terminals: directory,
+            terminals: directory.clone(),
+            directory,
             bus: Bus::new(transport.clone()),
+            payment_bus: Bus::new(transport.clone()),
             audit_outbox: Arc::new(AuditOutbox::new(
                 Arc::new(InMemoryOutboxStore::new()),
                 Bus::new(transport.clone()),

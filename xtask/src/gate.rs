@@ -1,3 +1,4 @@
+use crate::admin_docs::AdminDocsSync;
 use crate::agents::AgentSync;
 use crate::clean_safe::CleanSafe;
 use crate::entry_points::EntryPoints;
@@ -66,6 +67,10 @@ impl<'a> Gate<'a> {
             (
                 "agents in sync",
                 Box::new(|| AgentSync::new(self.workspace).run(true)),
+            ),
+            (
+                "admin cli docs",
+                Box::new(|| AdminDocsSync::new(self.workspace).run(true)),
             ),
             (
                 "formatting",

@@ -12,7 +12,7 @@ API — название, используемая версия, сайт (от�
 `.github/workflows/ci.yml`, `models-storage/models.json`. Лицензии моделей —
 `models-storage/README.md`, лицензии крейтов проверяет `cargo xtask deny`.
 
-Сверено с файлами проекта 2026-11-24.
+Сверено с файлами проекта 2026-11-25.
 
 ## Языки и платформы
 
@@ -96,6 +96,7 @@ API — название, используемая версия, сайт (от�
 | prometheus-client                               | 0.25.2                  | https://docs.rs/prometheus-client | https://github.com/prometheus/client_rust           |
 | image                                           | 0.25.10                 | https://docs.rs/image             | https://github.com/image-rs/image                   |
 | ureq                                            | 3.5.2                   | https://docs.rs/ureq              | https://github.com/algesten/ureq                    |
+| clap                                            | 4.6.7                   | https://docs.rs/clap              | https://github.com/clap-rs/clap                     |
 | sha2 / hmac                                     | 0.11.1 / 0.13.0         | https://docs.rs/sha2              | https://github.com/RustCrypto/hashes                |
 | bcrypt                                          | 0.19.3                  | https://docs.rs/bcrypt            | https://github.com/Keats/rust-bcrypt                |
 | zeroize                                         | 1                       | https://docs.rs/zeroize           | https://github.com/RustCrypto/utils                 |

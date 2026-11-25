@@ -2,6 +2,8 @@ use crate::ClientCertFingerprint;
 use crate::SERVICE;
 use crate::admin::error::AdminError;
 use crate::admin::error::AdminErrorKind;
+use crate::admin::json::ActionReasonJson;
+use crate::admin::json::OperatorNote;
 use crate::admin::json::RegisterTerminalJson;
 use crate::admin::json::TerminalJson;
 use crate::admin::json::TerminalListJson;
@@ -11,9 +13,11 @@ use crate::guard::RateLimiter;
 use crate::operator_id::OperatorId;
 use crate::problem::ProblemKind;
 use crate::service::Clock;
+use facepay_messaging::Bus;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_proto::facepay::common::v1::Envelope;
+use facepay_store::Directory;
 use facepay_store::NewTerminal;
 use facepay_store::StatusChange;
 use facepay_store::StoreError;
@@ -28,15 +32,19 @@ use uuid::Uuid;
 
 /// An action an operator can ask for. Its name is the first word of the audit reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
+pub(super) enum Action {
     Register,
     List,
     Show,
     Change(StatusChange),
+    UserFind,
+    UserErase,
+    PaymentStatus,
+    PaymentVoid,
 }
 
 impl Action {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Register => "TERMINAL_REGISTER",
             Self::List => "TERMINAL_LIST",
@@ -44,33 +52,99 @@ impl Action {
             Self::Change(StatusChange::Block) => "TERMINAL_BLOCK",
             Self::Change(StatusChange::Unblock) => "TERMINAL_UNBLOCK",
             Self::Change(StatusChange::Revoke) => "TERMINAL_REVOKE",
+            Self::UserFind => "USER_FIND",
+            Self::UserErase => "ADMIN_USER_ERASE",
+            Self::PaymentStatus => "PAYMENT_STATUS",
+            Self::PaymentVoid => "ADMIN_PAYMENT_VOID",
+        }
+    }
+
+    pub(super) fn event_kind(self) -> EventKind {
+        match self {
+            Self::Register | Self::List | Self::Show | Self::Change(_) | Self::UserFind => {
+                EventKind::TerminalAdmin
+            }
+            Self::UserErase => EventKind::Erasure,
+            Self::PaymentStatus | Self::PaymentVoid => EventKind::Payment,
         }
     }
 }
 
-/// What an audit event says about the target: the tenant, and the terminal and certificate
-/// fingerprint once they are known.
+/// What an audit event says about the target: the tenant, the terminal/user/payment once
+/// known, the certificate fingerprint prefix and any validated operator note.
 #[derive(Debug, Default, Clone)]
-struct Target {
-    tenant: Option<Uuid>,
-    terminal: Option<Uuid>,
-    fingerprint: Option<String>,
+pub(super) struct Target {
+    pub(super) tenant: Option<Uuid>,
+    pub(super) terminal: Option<Uuid>,
+    pub(super) fingerprint: Option<String>,
+    pub(super) user: Option<Uuid>,
+    pub(super) user_column: bool,
+    pub(super) payment: Option<Uuid>,
+    pub(super) note: Option<OperatorNote>,
 }
 
 impl Target {
-    fn tenant(tenant_id: Uuid) -> Self {
+    pub(super) fn tenant(tenant_id: Uuid) -> Self {
         Self {
             tenant: Some(tenant_id),
             ..Self::default()
         }
     }
 
-    fn of(entry: &TerminalEntry) -> Self {
+    pub(super) fn of(entry: &TerminalEntry) -> Self {
         Self {
             tenant: Some(entry.tenant_id),
             terminal: Some(entry.id),
             fingerprint: Some(entry.certificate_fingerprint.clone()),
+            ..Self::default()
         }
+    }
+
+    pub(super) fn user_lookup(
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Self {
+        Self {
+            tenant: Some(tenant_id),
+            user: Some(user_id),
+            user_column: false,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn user_erasure(
+        tenant_id: Uuid,
+        user_id: Uuid,
+        note: Option<OperatorNote>,
+    ) -> Self {
+        Self {
+            tenant: Some(tenant_id),
+            user: Some(user_id),
+            user_column: true,
+            note,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn payment(
+        tenant_id: Uuid,
+        payment_id: Uuid,
+        note: Option<OperatorNote>,
+    ) -> Self {
+        Self {
+            tenant: Some(tenant_id),
+            payment: Some(payment_id),
+            note,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn with_note(
+        mut self,
+        note: Option<OperatorNote>,
+    ) -> Self {
+        self.note = note;
+        self
     }
 }
 
@@ -80,7 +154,7 @@ pub(crate) struct Call<'a> {
     pub operator: &'a OperatorId,
     pub request_id: Uuid,
     pub tenant_id: Uuid,
-    started: Instant,
+    pub(super) started: Instant,
 }
 
 impl<'a> Call<'a> {
@@ -97,7 +171,7 @@ impl<'a> Call<'a> {
         }
     }
 
-    fn error(
+    pub(super) fn error(
         &self,
         kind: AdminErrorKind,
     ) -> AdminError {
@@ -108,6 +182,9 @@ impl<'a> Call<'a> {
 /// Everything an [`AdminService`] is built from.
 pub(crate) struct AdminParts {
     pub terminals: Arc<dyn TerminalAdmin>,
+    pub directory: Arc<dyn Directory>,
+    pub bus: Bus,
+    pub payment_bus: Bus,
     pub audit: AuditPublisher,
     pub operators: OperatorRegistry,
     pub limiter: RateLimiter<OperatorId>,
@@ -116,9 +193,12 @@ pub(crate) struct AdminParts {
 }
 
 /// The admin API's logic: identify the operator, rate-limit, audit before and after, call the
-/// terminal registry. It knows nothing of HTTP or TLS.
+/// terminal registry and backend services. It knows nothing of HTTP or TLS.
 pub struct AdminService {
     terminals: Arc<dyn TerminalAdmin>,
+    pub(super) directory: Arc<dyn Directory>,
+    pub(super) bus: Bus,
+    pub(super) payment_bus: Bus,
     audit: AuditPublisher,
     operators: OperatorRegistry,
     limiter: RateLimiter<OperatorId>,
@@ -140,6 +220,9 @@ impl AdminService {
     pub(crate) fn new(parts: AdminParts) -> Self {
         Self {
             terminals: parts.terminals,
+            directory: parts.directory,
+            bus: parts.bus,
+            payment_bus: parts.payment_bus,
             audit: parts.audit,
             operators: parts.operators,
             limiter: parts.limiter,
@@ -217,6 +300,9 @@ impl AdminService {
         let Ok(request) = serde_json::from_slice::<RegisterTerminalJson>(body) else {
             return Err(self.invalid(call).await);
         };
+        let Ok(note) = OperatorNote::parse_optional(request.reason.as_deref()) else {
+            return Err(self.invalid(call).await);
+        };
         let Ok(new) = NewTerminal::new(
             call.tenant_id,
             &request.name,
@@ -227,6 +313,7 @@ impl AdminService {
         };
         let target = Target {
             fingerprint: Some(request.certificate_fingerprint.clone()),
+            note: note.clone(),
             ..Target::tenant(call.tenant_id)
         };
 
@@ -234,8 +321,13 @@ impl AdminService {
 
         match self.terminals.register(&new).await {
             Ok(entry) => {
-                self.record(Action::Register, "DONE", call, &Target::of(&entry))
-                    .await;
+                self.record(
+                    Action::Register,
+                    "DONE",
+                    call,
+                    &Target::of(&entry).with_note(note),
+                )
+                .await;
 
                 Ok(TerminalJson::from(&entry))
             }
@@ -286,9 +378,13 @@ impl AdminService {
         call: &Call<'_>,
         terminal_id: Uuid,
         change: StatusChange,
+        body: &[u8],
     ) -> Result<TerminalJson, AdminError> {
+        let Ok(note) = ActionReasonJson::parse_body(body) else {
+            return Err(self.invalid(call).await);
+        };
         let entry = self.existing(call, terminal_id).await?;
-        let target = Target::of(&entry);
+        let target = Target::of(&entry).with_note(note);
         let action = Action::Change(change);
 
         self.require(action, call, &target).await?;
@@ -343,14 +439,14 @@ impl AdminService {
 
     /// Stores the intent of an action before it is carried out. When the event cannot be
     /// stored the action is refused: no administration without a trace.
-    async fn require(
+    pub(super) async fn require(
         &self,
         action: Action,
         call: &Call<'_>,
         target: &Target,
     ) -> Result<(), AdminError> {
         let event = self.event(
-            EventKind::TerminalAdmin,
+            action.event_kind(),
             call.request_id,
             target,
             Self::reason(action, "REQUESTED", call.operator, target),
@@ -363,7 +459,7 @@ impl AdminService {
     }
 
     /// Stores the result of an action that has already happened or failed.
-    async fn record(
+    pub(super) async fn record(
         &self,
         action: Action,
         step: &str,
@@ -371,7 +467,7 @@ impl AdminService {
         target: &Target,
     ) {
         let event = self.event(
-            EventKind::TerminalAdmin,
+            action.event_kind(),
             call.request_id,
             target,
             Self::reason(action, step, call.operator, target),
@@ -403,7 +499,7 @@ impl AdminService {
         call.error(kind)
     }
 
-    async fn invalid(
+    pub(super) async fn invalid(
         &self,
         call: &Call<'_>,
     ) -> AdminError {
@@ -450,14 +546,20 @@ impl AdminService {
             }),
             tenant_id: target.tenant.map(|id| id.to_string()).unwrap_or_default(),
             terminal_id: target.terminal.map(|id| id.to_string()).unwrap_or_default(),
+            user_id: if target.user_column {
+                target.user.map(|id| id.to_string()).unwrap_or_default()
+            } else {
+                String::new()
+            },
             reason,
             ..AuditEvent::default()
         }
     }
 
-    /// `<ACTION>_<STEP> op=<operator> [terminal=<uuid>] [fp=<12 hex>]`: fixed order, single
-    /// spaces, no value that can contain a space. The fingerprint is cut to a prefix: enough
-    /// to find the certificate, not the whole hash.
+    /// `<ACTION>_<STEP> op=<operator> [terminal=<uuid>] [fp=<12 hex>] [user=<uuid>]
+    /// [payment=<uuid>] [note=<sanitized>]`: fixed order, single spaces, no value that can
+    /// contain a space. The fingerprint is cut to a prefix: enough to find the certificate,
+    /// not the whole hash.
     fn reason(
         action: Action,
         step: &str,
@@ -472,6 +574,18 @@ impl AdminService {
 
         if let Some(fingerprint) = &target.fingerprint {
             let _ = write!(reason, " fp={}", Self::prefix(fingerprint));
+        }
+
+        if let Some(user) = target.user {
+            let _ = write!(reason, " user={user}");
+        }
+
+        if let Some(payment) = target.payment {
+            let _ = write!(reason, " payment={payment}");
+        }
+
+        if let Some(note) = target.note.as_ref().and_then(OperatorNote::as_audit_value) {
+            let _ = write!(reason, " note={note}");
         }
 
         reason

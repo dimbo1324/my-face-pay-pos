@@ -14,6 +14,7 @@ use crate::tls::TlsPeer;
 use crate::tls::with_tls_peer;
 use facepay_messaging::Bus;
 use facepay_platform::ShutdownSignal;
+use facepay_store::Directory;
 use facepay_store::TerminalAdmin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +22,9 @@ use std::time::Duration;
 /// What the admin listener shares with the rest of the gateway.
 pub(crate) struct AdminWiring {
     pub terminals: Arc<dyn TerminalAdmin>,
+    pub directory: Arc<dyn Directory>,
     pub bus: Bus,
+    pub payment_bus: Bus,
     pub audit_outbox: Arc<AuditOutbox>,
     pub clock: Clock,
 }
@@ -46,7 +49,10 @@ impl AdminServer {
         let operator_count = operators.len();
         let service = AdminService::new(AdminParts {
             terminals: wiring.terminals,
-            audit: AuditPublisher::new(wiring.bus, wiring.audit_outbox),
+            directory: wiring.directory,
+            audit: AuditPublisher::new(wiring.bus.clone(), wiring.audit_outbox),
+            bus: wiring.bus,
+            payment_bus: wiring.payment_bus,
             operators,
             limiter: RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
             clock: wiring.clock,

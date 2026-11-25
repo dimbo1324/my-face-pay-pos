@@ -239,14 +239,13 @@ pub async fn run(
     ))
     .await?;
     let drain = service.audit_outbox().spawn_drain(shutdown.clone());
-    let admin_wiring = admin::AdminWiring {
-        terminals: directory.clone(),
-        bus: facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
-            client.clone(),
-        ))),
-        audit_outbox: Arc::clone(service.audit_outbox()),
-        clock: clock.clone(),
-    };
+    let admin_wiring = build_admin_wiring(
+        &directory,
+        &client,
+        config.payment_timeout_ms,
+        Arc::clone(service.audit_outbox()),
+        clock.clone(),
+    );
     let wiring = BankWiring {
         registry: directory,
         client,
@@ -287,6 +286,33 @@ pub async fn run(
     }
 
     served
+}
+
+fn build_admin_wiring(
+    directory: &std::sync::Arc<facepay_store::PostgresDirectory>,
+    client: &async_nats::Client,
+    payment_timeout_ms: u64,
+    audit_outbox: std::sync::Arc<AuditOutbox>,
+    clock: Clock,
+) -> admin::AdminWiring {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let payment_timeout = Duration::from_millis(payment_timeout_ms);
+
+    admin::AdminWiring {
+        terminals: directory.clone(),
+        directory: directory.clone(),
+        bus: facepay_messaging::Bus::new(Arc::new(facepay_messaging::NatsTransport::new(
+            client.clone(),
+        ))),
+        payment_bus: facepay_messaging::Bus::new(Arc::new(
+            facepay_messaging::NatsTransport::new(client.clone())
+                .with_request_timeout(payment_timeout),
+        )),
+        audit_outbox,
+        clock,
+    }
 }
 
 /// Checks the settings that need no connection: the payment timeout range and the bank
