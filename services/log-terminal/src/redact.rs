@@ -10,13 +10,17 @@ use std::path::PathBuf;
 /// Marker replacing any sensitive or biometric field value in logs shown by the terminal.
 pub const REDACTED_MARKER: &str = "[REDACTED]";
 
-const SENSITIVE_KEY_FRAGMENTS: [&str; 17] = [
+const SENSITIVE_KEY_FRAGMENTS: [&str; 21] = [
     "password",
     "secret",
     "token",
     "api_key",
     "apikey",
+    "x-api-key",
     "private_key",
+    "pem",
+    "display_name",
+    "customer_ref",
     "embedding",
     "vector",
     "crop",
@@ -30,11 +34,17 @@ const SENSITIVE_KEY_FRAGMENTS: [&str; 17] = [
     "database_url",
 ];
 
+const SENSITIVE_HEADER_NAMES: [&str; 4] = ["authorization", "x-api-key", "cookie", "set-cookie"];
+
+const POSTGRES_SCHEMES: [&str; 2] = ["postgres://", "postgresql://"];
+
 const ID_PREFIX_KEYS: [&str; 4] = ["user_id", "payer", "payer_id", "payment_id"];
 
 const MAX_BLOB_RUN: usize = 128;
 
 const UUID_PREFIX_LEN: usize = 8;
+
+const MIN_UUID_LEN: usize = 32;
 
 /// Stateless redactor that scrubs secrets, credentials, and raw biometric blobs from log lines and
 /// structured JSON fields.
@@ -68,7 +78,7 @@ impl Redactor {
             .take(UUID_PREFIX_LEN)
             .collect();
 
-        if hex_only.len() == UUID_PREFIX_LEN && trimmed.len() >= 32 {
+        if hex_only.len() == UUID_PREFIX_LEN && trimmed.len() >= MIN_UUID_LEN {
             hex_only
         } else {
             Self::scrub_text(trimmed)
@@ -142,7 +152,7 @@ impl Redactor {
     fn scrub_postgres_urls(input: &str) -> String {
         let mut result = input.to_owned();
 
-        for scheme in ["postgres://", "postgresql://"] {
+        for scheme in POSTGRES_SCHEMES {
             let mut search_from = 0;
 
             while let Some(offset) = result[search_from..].find(scheme) {
@@ -169,12 +179,33 @@ impl Redactor {
     }
 
     fn scrub_inline_secret_assignments(input: &str) -> String {
+        input
+            .split('\n')
+            .map(Self::scrub_line_secret_assignments)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn scrub_line_secret_assignments(line: &str) -> String {
+        if line.trim().is_empty() {
+            return line.to_owned();
+        }
+
+        if let Some(colon_idx) = Self::find_sensitive_header_colon(line) {
+            let prefix = Self::scrub_kv_tokens(&line[..=colon_idx]);
+            return format!("{prefix} {REDACTED_MARKER}");
+        }
+
+        Self::scrub_kv_tokens(line)
+    }
+
+    fn scrub_kv_tokens(line: &str) -> String {
         let mut tokens = Vec::new();
 
-        for token in input.split_whitespace() {
+        for token in line.split_whitespace() {
             if let Some((key, _val)) = token.split_once('=')
                 && Self::is_sensitive_key(
-                    key.trim_matches(|c: char| !c.is_alphanumeric() && c != '_'),
+                    key.trim_matches(|c: char| !c.is_alphanumeric() && c != '_' && c != '-'),
                 )
             {
                 tokens.push(format!("{key}={REDACTED_MARKER}"));
@@ -183,13 +214,35 @@ impl Redactor {
             }
         }
 
-        if tokens.is_empty() {
-            String::new()
-        } else if input.contains('\n') {
-            input.to_owned()
-        } else {
-            tokens.join(" ")
+        tokens.join(" ")
+    }
+
+    fn find_sensitive_header_colon(line: &str) -> Option<usize> {
+        let lower = line.to_ascii_lowercase();
+        let bytes = lower.as_bytes();
+        let mut earliest: Option<usize> = None;
+
+        for header in SENSITIVE_HEADER_NAMES {
+            let mut search_from = 0;
+
+            while let Some(offset) = lower[search_from..].find(header) {
+                let start = search_from + offset;
+                let after_name = start + header.len();
+                let boundary_before = start == 0
+                    || (!bytes[start - 1].is_ascii_alphanumeric()
+                        && bytes[start - 1] != b'-'
+                        && bytes[start - 1] != b'_');
+
+                if boundary_before && bytes.get(after_name) == Some(&b':') {
+                    earliest = Some(earliest.map_or(after_name, |prev| prev.min(after_name)));
+                    break;
+                }
+
+                search_from = after_name;
+            }
         }
+
+        earliest
     }
 
     fn scrub_long_blobs(input: &str) -> String {
@@ -217,10 +270,7 @@ impl Redactor {
         output: &mut String,
         run: &mut String,
     ) {
-        if run.len() > MAX_BLOB_RUN && !run.contains('/') {
-            output.push_str(REDACTED_MARKER);
-        } else if run.len() > MAX_BLOB_RUN {
-            // Base64 strings over 128 chars without path spaces are also scrubbed.
+        if run.len() > MAX_BLOB_RUN {
             output.push_str(REDACTED_MARKER);
         } else {
             output.push_str(run);
@@ -229,8 +279,9 @@ impl Redactor {
         run.clear();
     }
 
-    /// Validates that `relative` is a safe child path within `root` without `..`, root prefixes,
-    /// or symlinks escaping `root`.
+    /// Validates that `relative` is a safe existing child path within `root` without `..`, root
+    /// prefixes, or symlinks in the target or any ancestor inside `root`. Fails closed on any I/O
+    /// or canonicalization error.
     pub fn validate_safe_path(
         root: &Path,
         relative: &Path,
@@ -239,27 +290,30 @@ impl Redactor {
             return None;
         }
 
+        let mut joined = root.to_path_buf();
+
         for component in relative.components() {
-            match component {
-                Component::Normal(_) => {}
-                Component::CurDir
-                | Component::ParentDir
-                | Component::RootDir
-                | Component::Prefix(_) => return None,
+            let Component::Normal(part) = component else {
+                return None;
+            };
+
+            joined.push(part);
+
+            let Ok(meta) = std::fs::symlink_metadata(&joined) else {
+                return None;
+            };
+
+            if meta.file_type().is_symlink() {
+                return None;
             }
         }
 
-        let joined = root.join(relative);
-
-        if let Ok(meta) = std::fs::symlink_metadata(&joined)
-            && meta.file_type().is_symlink()
-        {
+        let (Ok(canon_root), Ok(canon_target)) = (root.canonicalize(), joined.canonicalize())
+        else {
             return None;
-        }
+        };
 
-        if let (Ok(canon_root), Ok(canon_target)) = (root.canonicalize(), joined.canonicalize())
-            && !canon_target.starts_with(&canon_root)
-        {
+        if !canon_target.starts_with(&canon_root) {
             return None;
         }
 

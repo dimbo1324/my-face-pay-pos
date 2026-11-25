@@ -2,6 +2,9 @@
 //! with real-time broadcast notifications for Server-Sent Events (`GET /api/v1/stream`).
 
 use crate::correlator::FlowCorrelator;
+use crate::discovery::DiscoveredTarget;
+use crate::discovery::discover_files_on_disk;
+use crate::discovery::format_system_time;
 use crate::model::DiscoveredFile;
 use crate::model::LogCategory;
 use crate::model::LogEntry;
@@ -10,11 +13,19 @@ use crate::model::ProcessTrace;
 use crate::model::TopologyGraph;
 use crate::parser::ParserDescriptor;
 use crate::parser::ParserRegistry;
-use crate::redact::Redactor;
+use crate::query::build_category_counts;
+use crate::query::build_service_counts;
+use crate::query::compute_query_stats;
+use crate::query::matches_query;
 use crate::simulator::FlowSimulator;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::Read as _;
+use std::io::Seek as _;
+use std::io::SeekFrom;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,7 +37,21 @@ const MAX_STORED_ENTRIES: usize = 6000;
 
 const MAX_LINES_PER_FILE: usize = 1500;
 
+const MAX_BYTES_PER_TICK: usize = 2 * 1024 * 1024;
+
 const BROADCAST_CAPACITY: usize = 512;
+
+const MIN_QUERY_LIMIT: usize = 1;
+
+const MAX_QUERY_LIMIT: usize = 2000;
+
+const SIMULATE_CLEAR: &str = "clear";
+
+const EVENT_ENTRIES: &str = "entries";
+
+const EVENT_SIMULATION: &str = "simulation";
+
+const EVENT_CLEARED: &str = "cleared";
 
 /// Query filter for `GET /api/v1/logs` and `GET /api/v1/export`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -90,7 +115,9 @@ pub struct StreamEvent {
 
 #[derive(Debug, Clone)]
 struct FileCursor {
+    byte_offset: u64,
     size_bytes: u64,
+    modified: Option<SystemTime>,
     line_count: usize,
     modified_at: String,
     category: LogCategory,
@@ -174,17 +201,29 @@ impl LogStore {
         }
 
         let discovered = discover_files_on_disk(&self.out_directory);
+        let active_paths: BTreeSet<String> = discovered
+            .iter()
+            .map(|target| target.rel_path.clone())
+            .collect();
         let mut newly_added = Vec::new();
 
-        for target in discovered {
-            self.ingest_file(&target, &mut newly_added);
+        for target in &discovered {
+            self.ingest_file(target, &mut newly_added);
         }
 
-        if !newly_added.is_empty() {
-            self.notify_subscribers("entries", newly_added.clone());
+        if let Ok(mut guard) = self.inner.write() {
+            guard
+                .cursors
+                .retain(|rel_path, _| active_paths.contains(rel_path));
         }
 
-        newly_added.len()
+        let added_count = newly_added.len();
+
+        if !newly_added.is_empty() && self.tx.receiver_count() > 0 {
+            self.notify_subscribers(EVENT_ENTRIES, newly_added);
+        }
+
+        added_count
     }
 
     /// Runs a synthetic scenario (`"happy_payment"`, `"spoof_blocked"`, `"enrollment"`,
@@ -195,17 +234,21 @@ impl LogStore {
     ) -> Option<(String, Vec<LogEntry>)> {
         let mut guard = self.inner.write().ok()?;
 
-        if scenario.trim().eq_ignore_ascii_case("clear") {
+        if scenario.trim().eq_ignore_ascii_case(SIMULATE_CLEAR) {
             guard.sim_entries.clear();
             let latest_id = guard.next_id;
             drop(guard);
-            let _ = self.tx.send(StreamEvent {
-                kind: "cleared".to_owned(),
-                latest_id,
-                new_entries: Vec::new(),
-                traces_count: 0,
-            });
-            return Some(("cleared".to_owned(), Vec::new()));
+
+            if self.tx.receiver_count() > 0 {
+                let _ = self.tx.send(StreamEvent {
+                    kind: EVENT_CLEARED.to_owned(),
+                    latest_id,
+                    new_entries: Vec::new(),
+                    traces_count: 0,
+                });
+            }
+
+            return Some((EVENT_CLEARED.to_owned(), Vec::new()));
         }
 
         let (req_id, entries) = FlowSimulator::generate(scenario, &mut guard.next_id)?;
@@ -213,7 +256,10 @@ impl LogStore {
         trim_ring_buffer(&mut guard.sim_entries, MAX_STORED_ENTRIES);
         drop(guard);
 
-        self.notify_subscribers("simulation", entries.clone());
+        if self.tx.receiver_count() > 0 {
+            self.notify_subscribers(EVENT_SIMULATION, entries.clone());
+        }
+
         Some((req_id, entries))
     }
 
@@ -253,7 +299,7 @@ impl LogStore {
         let limit = query
             .limit
             .unwrap_or(self.max_entries_per_query)
-            .clamp(1, 2000);
+            .clamp(MIN_QUERY_LIMIT, MAX_QUERY_LIMIT);
         let start = total_matched.saturating_sub(limit);
         let entries = matched[start..].to_vec();
 
@@ -338,7 +384,9 @@ impl LogStore {
         let traces = FlowCorrelator::correlate_all(&all);
         let error_count = all.iter().filter(|e| e.level == "ERROR").count();
         let warn_count = all.iter().filter(|e| e.level == "WARN").count();
-        let categories = build_category_counts(&all, &guard.cursors);
+        let cursor_categories: Vec<LogCategory> =
+            guard.cursors.values().map(|c| c.category).collect();
+        let categories = build_category_counts(&all, &cursor_categories);
         let services = build_service_counts(&all);
 
         (
@@ -369,29 +417,24 @@ impl LogStore {
             return;
         };
         let size_bytes = meta.len();
-        let modified_at = format_system_time(meta.modified().ok());
+        let modified = meta.modified().ok();
+        let modified_at = format_system_time(modified);
 
-        let prev_lines = self
-            .inner
-            .read()
-            .ok()
-            .and_then(|g| g.cursors.get(&target.rel_path).cloned())
-            .map_or(0, |c| match c.size_bytes.cmp(&size_bytes) {
-                std::cmp::Ordering::Equal => usize::MAX,
-                std::cmp::Ordering::Greater => 0,
-                std::cmp::Ordering::Less => c.line_count,
-            });
-
-        if prev_lines == usize::MAX {
-            return;
-        }
-
-        let Ok(content) = std::fs::read_to_string(&target.full_path) else {
+        let Some((start_offset, start_line_count)) =
+            self.resolve_read_cursor(&target.rel_path, size_bytes, modified)
+        else {
             return;
         };
-        let lines: Vec<&str> = content.lines().collect();
-        let total_lines = lines.len();
-        let start_idx = prev_lines.max(total_lines.saturating_sub(MAX_LINES_PER_FILE));
+
+        let Some((chunk_text, new_offset)) =
+            read_file_chunk(&target.full_path, start_offset, size_bytes)
+        else {
+            return;
+        };
+
+        let lines: Vec<&str> = chunk_text.lines().collect();
+        let total_lines = start_line_count + lines.len();
+        let skip_in_chunk = lines.len().saturating_sub(MAX_LINES_PER_FILE);
         let file_name = target
             .full_path
             .file_name()
@@ -402,14 +445,14 @@ impl LogStore {
             return;
         };
 
-        for (offset, raw_line) in lines[start_idx..].iter().enumerate() {
+        for (offset, raw_line) in lines[skip_in_chunk..].iter().enumerate() {
             let next_id = guard.next_id + 1;
             let ctx = ParseContext {
                 id: next_id,
                 category: target.category,
                 service: target.service.clone(),
                 file_path: target.rel_path.clone(),
-                line_number: start_idx + offset + 1,
+                line_number: start_line_count + skip_in_chunk + offset + 1,
                 simulated: false,
             };
 
@@ -424,7 +467,9 @@ impl LogStore {
         guard.cursors.insert(
             target.rel_path.clone(),
             FileCursor {
+                byte_offset: new_offset,
                 size_bytes,
+                modified,
                 line_count: total_lines,
                 modified_at,
                 category: target.category,
@@ -433,11 +478,49 @@ impl LogStore {
         );
     }
 
+    fn resolve_read_cursor(
+        &self,
+        rel_path: &str,
+        size_bytes: u64,
+        modified: Option<SystemTime>,
+    ) -> Option<(u64, usize)> {
+        let existing = self
+            .inner
+            .read()
+            .ok()
+            .and_then(|g| g.cursors.get(rel_path).cloned());
+
+        let Some(cursor) = existing else {
+            return Some((0, 0));
+        };
+
+        if cursor.byte_offset == size_bytes
+            && cursor.size_bytes == size_bytes
+            && cursor.modified == modified
+        {
+            return None;
+        }
+
+        if size_bytes < cursor.byte_offset
+            || (size_bytes == cursor.size_bytes
+                && cursor.modified != modified
+                && cursor.byte_offset == size_bytes)
+        {
+            return Some((0, 0));
+        }
+
+        Some((cursor.byte_offset, cursor.line_count))
+    }
+
     fn notify_subscribers(
         &self,
         kind: &str,
         new_entries: Vec<LogEntry>,
     ) {
+        if self.tx.receiver_count() == 0 {
+            return;
+        }
+
         let (latest_id, traces_count) = self.inner.read().map_or((0, 0), |guard| {
             let all = Self::merged_entries(&guard);
             (guard.next_id, FlowCorrelator::correlate_all(&all).len())
@@ -452,6 +535,33 @@ impl LogStore {
     }
 }
 
+fn read_file_chunk(
+    path: &Path,
+    start_offset: u64,
+    size_bytes: u64,
+) -> Option<(String, u64)> {
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(start_offset)).ok()?;
+
+    let mut buffer = Vec::new();
+    let max_read = u64::try_from(MAX_BYTES_PER_TICK).unwrap_or(u64::MAX);
+    file.take(max_read).read_to_end(&mut buffer).ok()?;
+
+    let reached_eof = start_offset.saturating_add(buffer.len() as u64) >= size_bytes;
+    let consumed_len = if reached_eof {
+        buffer.len()
+    } else {
+        buffer
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(buffer.len(), |pos| pos + 1)
+    };
+
+    let new_offset = start_offset.saturating_add(consumed_len as u64);
+    let text = String::from_utf8_lossy(&buffer[..consumed_len]).into_owned();
+    Some((text, new_offset))
+}
+
 fn trim_ring_buffer(
     buf: &mut Vec<LogEntry>,
     max_len: usize,
@@ -460,265 +570,4 @@ fn trim_ring_buffer(
         let excess = buf.len() - max_len;
         buf.drain(0..excess);
     }
-}
-
-fn matches_query(
-    entry: &LogEntry,
-    query: &LogQuery,
-) -> bool {
-    if let Some(after_id) = query.after_id
-        && entry.id <= after_id
-    {
-        return false;
-    }
-
-    if let Some(cat_str) = &query.category
-        && !cat_str.trim().is_empty()
-        && !cat_str.trim().eq_ignore_ascii_case("all")
-        && LogCategory::parse_filter(cat_str) != Some(entry.category)
-    {
-        return false;
-    }
-
-    if let Some(svc) = &query.service
-        && !svc.trim().is_empty()
-        && !svc.trim().eq_ignore_ascii_case("all")
-        && !entry.service.eq_ignore_ascii_case(svc.trim())
-        && !entry.node.eq_ignore_ascii_case(svc.trim())
-    {
-        return false;
-    }
-
-    if let Some(lvl) = &query.level
-        && !lvl.trim().is_empty()
-        && !lvl.trim().eq_ignore_ascii_case("all")
-        && !entry.level.eq_ignore_ascii_case(lvl.trim())
-    {
-        return false;
-    }
-
-    if let Some(req) = &query.request_id
-        && !req.trim().is_empty()
-    {
-        let needle = req.trim().to_ascii_lowercase();
-        let matches_req = entry
-            .request_id
-            .as_ref()
-            .is_some_and(|id| id.to_ascii_lowercase().contains(&needle));
-        if !matches_req {
-            return false;
-        }
-    }
-
-    if let Some(file) = &query.file
-        && !file.trim().is_empty()
-        && !entry.file_path.contains(file.trim())
-    {
-        return false;
-    }
-
-    if let Some(search) = &query.search
-        && !search.trim().is_empty()
-        && !matches_search_text(entry, &search.trim().to_ascii_lowercase())
-    {
-        return false;
-    }
-
-    true
-}
-
-fn matches_search_text(
-    entry: &LogEntry,
-    needle: &str,
-) -> bool {
-    entry.message.to_ascii_lowercase().contains(needle)
-        || entry.target.to_ascii_lowercase().contains(needle)
-        || entry.service.to_ascii_lowercase().contains(needle)
-        || entry
-            .request_id
-            .as_ref()
-            .is_some_and(|id| id.to_ascii_lowercase().contains(needle))
-        || entry
-            .span
-            .as_ref()
-            .is_some_and(|sp| sp.to_ascii_lowercase().contains(needle))
-        || entry.fields.iter().any(|(k, v)| {
-            k.to_ascii_lowercase().contains(needle) || v.to_ascii_lowercase().contains(needle)
-        })
-}
-
-fn compute_query_stats(entries: &[LogEntry]) -> QueryStats {
-    let mut stats = QueryStats::default();
-
-    for entry in entries {
-        match entry.level.as_str() {
-            "ERROR" => stats.error_count += 1,
-            "WARN" => stats.warn_count += 1,
-            "DEBUG" | "TRACE" => stats.debug_count += 1,
-            _ => stats.info_count += 1,
-        }
-    }
-
-    stats
-}
-
-fn build_category_counts(
-    entries: &[LogEntry],
-    cursors: &BTreeMap<String, FileCursor>,
-) -> Vec<CategoryCountView> {
-    LogCategory::ALL
-        .iter()
-        .map(|cat| {
-            let file_count = cursors.values().filter(|c| c.category == *cat).count();
-            let entry_count = entries.iter().filter(|e| e.category == *cat).count();
-            CategoryCountView {
-                category: cat.as_str().to_owned(),
-                file_count,
-                entry_count,
-            }
-        })
-        .collect()
-}
-
-fn build_service_counts(entries: &[LogEntry]) -> Vec<ServiceCountView> {
-    let mut grouped: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
-
-    for entry in entries {
-        let slot = grouped.entry(entry.service.clone()).or_insert((0, 0, 0));
-        slot.0 += 1;
-        if entry.level == "ERROR" {
-            slot.1 += 1;
-        } else if entry.level == "WARN" {
-            slot.2 += 1;
-        }
-    }
-
-    grouped
-        .into_iter()
-        .map(|(service, (entry_count, error_count, warn_count))| {
-            let status = if error_count > 0 {
-                "error"
-            } else if warn_count > 0 {
-                "warn"
-            } else {
-                "healthy"
-            };
-            ServiceCountView {
-                service,
-                entry_count,
-                error_count,
-                warn_count,
-                status: status.to_owned(),
-            }
-        })
-        .collect()
-}
-
-struct DiscoveredTarget {
-    rel_path: String,
-    category: LogCategory,
-    service: String,
-    full_path: PathBuf,
-}
-
-fn discover_files_on_disk(out_root: &Path) -> Vec<DiscoveredTarget> {
-    let mut results = Vec::new();
-    let mut stack = vec![out_root.to_path_buf()];
-
-    while let Some(dir) = stack.pop() {
-        let Ok(read_dir) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-
-        for item in read_dir.flatten() {
-            let path = item.path();
-            let Ok(rel) = path.strip_prefix(out_root) else {
-                continue;
-            };
-
-            if Redactor::validate_safe_path(out_root, rel).is_none() {
-                continue;
-            }
-
-            if path.is_dir() {
-                stack.push(path);
-            } else if is_supported_log_file(&path)
-                && let Some((cat, svc)) = classify_relative_path(rel)
-            {
-                let rel_slash = rel.to_string_lossy().replace('\\', "/");
-                results.push(DiscoveredTarget {
-                    rel_path: rel_slash,
-                    category: cat,
-                    service: svc,
-                    full_path: path,
-                });
-            }
-        }
-    }
-
-    results.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-    results
-}
-
-fn is_supported_log_file(path: &Path) -> bool {
-    let Some(ext) = path.extension().and_then(std::ffi::OsStr::to_str) else {
-        return false;
-    };
-
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "jsonl" | "log" | "json" | "md"
-    )
-}
-
-fn classify_relative_path(rel: &Path) -> Option<(LogCategory, String)> {
-    let parts: Vec<String> = rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().to_string())
-        .collect();
-
-    if parts.is_empty() {
-        return None;
-    }
-
-    match parts[0].as_str() {
-        "logs" if parts.len() >= 2 => classify_logs_subpath(&parts[1..]),
-        "stand" => Some((LogCategory::Stand, "stand".to_owned())),
-        "reports" => Some((LogCategory::Reports, "reports".to_owned())),
-        _ => None,
-    }
-}
-
-fn classify_logs_subpath(parts: &[String]) -> Option<(LogCategory, String)> {
-    let head = parts.first()?.as_str();
-    let sub_name = parts
-        .get(1)
-        .map_or_else(|| head.to_owned(), |s| strip_extension(s));
-
-    match head {
-        "services" => Some((LogCategory::Services, sub_name)),
-        "docker" => Some((LogCategory::Docker, sub_name)),
-        "android" => Some((LogCategory::Android, "android-pos".to_owned())),
-        "xtask" => Some((LogCategory::Xtask, "xtask".to_owned())),
-        "stand" => Some((LogCategory::Stand, "stand".to_owned())),
-        "tests" => Some((LogCategory::Tests, sub_name)),
-        _ => Some((LogCategory::Services, strip_extension(head))),
-    }
-}
-
-fn strip_extension(name: &str) -> String {
-    Path::new(name)
-        .file_stem()
-        .and_then(std::ffi::OsStr::to_str)
-        .unwrap_or(name)
-        .to_owned()
-}
-
-fn format_system_time(time: Option<SystemTime>) -> String {
-    time.map(time::OffsetDateTime::from)
-        .and_then(|dt| {
-            dt.format(&time::format_description::well_known::Rfc3339)
-                .ok()
-        })
-        .unwrap_or_else(|| "2026-11-25T00:00:00Z".to_owned())
 }

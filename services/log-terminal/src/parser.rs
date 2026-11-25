@@ -13,6 +13,61 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+const TRACING_EXCLUDED_KEYS: [&str; 7] = [
+    "timestamp",
+    "level",
+    "target",
+    "fields",
+    "span",
+    "spans",
+    "message",
+];
+
+const ANDROID_EXCLUDED_KEYS: [&str; 6] = ["timestamp", "time", "level", "tag", "message", "fields"];
+
+const REQUEST_ID_KEYS: [&str; 5] = ["request_id", "req_id", "sale_id", "sale", "correlation_id"];
+
+const DURATION_MS_KEYS: [&str; 8] = [
+    "elapsed_ms",
+    "latency_ms",
+    "duration_ms",
+    "smile_to_answer_ms",
+    "frame_to_answer_ms",
+    "identify_ms",
+    "pay_ms",
+    "time.busy_ms",
+];
+
+const TIME_BUSY_KEY: &str = "time.busy";
+
+const ANDROID_DEFAULT_TAG: &str = "PosTerminal";
+
+const ANDROID_SERVICE_NAME: &str = "android-pos";
+
+const ANDROID_FILE_PREFIX: &str = "pos-";
+
+const DEFAULT_STRUCTURED_MESSAGE: &str = "structured log event";
+
+const FALLBACK_TIMESTAMP: &str = "2026-11-25T00:00:00Z";
+
+const ISO_DATE_MIN_LEN: usize = 19;
+
+const ISO_YEAR_SEP_IDX: usize = 4;
+
+const ISO_MONTH_SEP_IDX: usize = 7;
+
+const DURATION_SCALE_FACTOR: u128 = 1_000_000;
+
+const FRAC_DIGITS_MAX: usize = 6;
+
+const DURATION_UNITS: [(&str, u128); 5] = [
+    ("ms", 1_000_000),
+    ("µs", 1_000_000_000),
+    ("us", 1_000_000_000),
+    ("ns", 1_000_000_000_000),
+    ("s", 1_000),
+];
+
 /// Extensible contract for parsing raw log lines from any source under `out/`.
 pub trait LogLineParser: Send + Sync + std::fmt::Debug {
     /// Stable identifier of this parser format (e.g. `"tracing-jsonl"`).
@@ -123,7 +178,7 @@ impl LogLineParser for TracingJsonlParser {
     }
 
     fn description(&self) -> &'static str {
-        "Rust tracing-subscriber structured JSONL (services, docker, tests, stand)"
+        "Rust tracing-subscriber structured JSONL (services, docker, admin, tests, stand)"
     }
 
     fn can_parse(
@@ -133,8 +188,12 @@ impl LogLineParser for TracingJsonlParser {
     ) -> bool {
         matches!(
             category,
-            LogCategory::Services | LogCategory::Docker | LogCategory::Tests | LogCategory::Stand
-        ) && PathExt::has_extension(file_name, "jsonl")
+            LogCategory::Services
+                | LogCategory::Docker
+                | LogCategory::Admin
+                | LogCategory::Tests
+                | LogCategory::Stand
+        ) && has_extension(file_name, "jsonl")
     }
 
     fn parse_line(
@@ -152,7 +211,12 @@ impl LogLineParser for TracingJsonlParser {
             .to_owned();
         let target = json_str(obj, "target").unwrap_or_else(|| context.service.clone());
         let mut fields = BTreeMap::new();
-        let message = extract_tracing_fields(obj, &mut fields);
+        let message = extract_json_fields(
+            obj,
+            &mut fields,
+            &TRACING_EXCLUDED_KEYS,
+            Some(DEFAULT_STRUCTURED_MESSAGE),
+        );
         let span = extract_span_name(obj, &mut fields);
 
         Redactor::redact_map(&mut fields);
@@ -214,7 +278,7 @@ impl LogLineParser for AndroidPosJsonlParser {
         category: LogCategory,
         file_name: &str,
     ) -> bool {
-        category == LogCategory::Android || file_name.starts_with("pos-")
+        category == LogCategory::Android || file_name.starts_with(ANDROID_FILE_PREFIX)
     }
 
     fn parse_line(
@@ -234,10 +298,10 @@ impl LogLineParser for AndroidPosJsonlParser {
             .to_owned();
         let tag = json_str(obj, "tag")
             .or_else(|| json_str(obj, "target"))
-            .unwrap_or_else(|| "PosTerminal".to_owned());
+            .unwrap_or_else(|| ANDROID_DEFAULT_TAG.to_owned());
 
         let mut fields = BTreeMap::new();
-        let message = extract_android_fields(obj, &mut fields);
+        let message = extract_json_fields(obj, &mut fields, &ANDROID_EXCLUDED_KEYS, None);
         parse_inline_key_values(&message, &mut fields);
         Redactor::redact_map(&mut fields);
 
@@ -251,7 +315,7 @@ impl LogLineParser for AndroidPosJsonlParser {
             timestamp,
             level,
             category: context.category,
-            service: "android-pos".to_owned(),
+            service: ANDROID_SERVICE_NAME.to_owned(),
             node: PipelineNode::AndroidPos.as_str().to_owned(),
             target: tag,
             message: Redactor::scrub_text(&message),
@@ -290,9 +354,9 @@ impl LogLineParser for PlainTranscriptParser {
         matches!(
             category,
             LogCategory::Xtask | LogCategory::Stand | LogCategory::Reports | LogCategory::Docker
-        ) || PathExt::has_extension(file_name, "log")
-            || PathExt::has_extension(file_name, "md")
-            || PathExt::has_extension(file_name, "json")
+        ) || has_extension(file_name, "log")
+            || has_extension(file_name, "md")
+            || has_extension(file_name, "json")
     }
 
     fn parse_line(
@@ -345,18 +409,14 @@ impl LogLineParser for PlainTranscriptParser {
     }
 }
 
-struct PathExt;
-
-impl PathExt {
-    fn has_extension(
-        file_name: &str,
-        expected: &str,
-    ) -> bool {
-        std::path::Path::new(file_name)
-            .extension()
-            .and_then(std::ffi::OsStr::to_str)
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(expected))
-    }
+fn has_extension(
+    file_name: &str,
+    expected: &str,
+) -> bool {
+    std::path::Path::new(file_name)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(expected))
 }
 
 fn json_str(
@@ -371,9 +431,11 @@ fn json_str(
     })
 }
 
-fn extract_tracing_fields(
+fn extract_json_fields(
     obj: &Map<String, Value>,
     fields: &mut BTreeMap<String, String>,
+    excluded_keys: &[&str],
+    fallback_message: Option<&str>,
 ) -> String {
     let mut message = json_str(obj, "message").unwrap_or_default();
 
@@ -389,49 +451,20 @@ fn extract_tracing_fields(
     }
 
     for (key, val) in obj {
-        if !matches!(
-            key.as_str(),
-            "timestamp" | "level" | "target" | "fields" | "span" | "spans" | "message"
-        ) {
+        if !excluded_keys.contains(&key.as_str()) {
             fields.insert(key.clone(), value_to_string(val));
         }
     }
 
-    if message.is_empty() {
+    if message.is_empty()
+        && let Some(default_msg) = fallback_message
+    {
         message = fields
             .get("event")
+            .or_else(|| fields.get("action"))
             .or_else(|| fields.get("summary"))
             .cloned()
-            .unwrap_or_else(|| "structured log event".to_owned());
-    }
-
-    message
-}
-
-fn extract_android_fields(
-    obj: &Map<String, Value>,
-    fields: &mut BTreeMap<String, String>,
-) -> String {
-    let mut message = json_str(obj, "message").unwrap_or_default();
-
-    if let Some(Value::Object(nested)) = obj.get("fields") {
-        for (key, val) in nested {
-            let text = value_to_string(val);
-            if key == "message" && message.is_empty() {
-                message = text;
-            } else {
-                fields.insert(key.clone(), text);
-            }
-        }
-    }
-
-    for (key, val) in obj {
-        if !matches!(
-            key.as_str(),
-            "timestamp" | "time" | "level" | "tag" | "message" | "fields"
-        ) {
-            fields.insert(key.clone(), value_to_string(val));
-        }
+            .unwrap_or_else(|| default_msg.to_owned());
     }
 
     message
@@ -488,7 +521,7 @@ fn extract_request_id(
     fields: &BTreeMap<String, String>,
     message: &str,
 ) -> Option<String> {
-    for key in ["request_id", "req_id", "sale_id", "sale", "correlation_id"] {
+    for key in REQUEST_ID_KEYS {
         if let Some(val) = fields.get(key)
             && !val.trim().is_empty()
         {
@@ -510,16 +543,7 @@ fn extract_request_id(
 }
 
 fn extract_duration_ms(fields: &BTreeMap<String, String>) -> Option<u64> {
-    for key in [
-        "elapsed_ms",
-        "latency_ms",
-        "duration_ms",
-        "smile_to_answer_ms",
-        "frame_to_answer_ms",
-        "identify_ms",
-        "pay_ms",
-        "time.busy_ms",
-    ] {
+    for key in DURATION_MS_KEYS {
         if let Some(raw) = fields.get(key) {
             let digits: String = raw.chars().take_while(char::is_ascii_digit).collect();
             if let Ok(parsed) = digits.parse::<u64>() {
@@ -528,7 +552,43 @@ fn extract_duration_ms(fields: &BTreeMap<String, String>) -> Option<u64> {
         }
     }
 
-    None
+    fields
+        .get(TIME_BUSY_KEY)
+        .and_then(|raw| parse_human_duration_ms(raw))
+}
+
+fn parse_human_duration_ms(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    let (num_str, divisor) = DURATION_UNITS
+        .iter()
+        .find_map(|&(suffix, div)| trimmed.strip_suffix(suffix).map(|prefix| (prefix, div)))?;
+
+    let scaled = parse_decimal_millionths(num_str.trim())?;
+    u64::try_from((scaled + divisor / 2) / divisor).ok()
+}
+
+fn parse_decimal_millionths(num_str: &str) -> Option<u128> {
+    let (whole_str, frac_str) = num_str.split_once('.').unwrap_or((num_str, ""));
+
+    if whole_str.is_empty()
+        || !whole_str.bytes().all(|b| b.is_ascii_digit())
+        || !frac_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+
+    let whole = whole_str.parse::<u128>().ok()?;
+    let mut frac_scaled = 0u128;
+    let mut weight = DURATION_SCALE_FACTOR / 10;
+
+    for byte in frac_str.bytes().take(FRAC_DIGITS_MAX) {
+        frac_scaled += u128::from(byte - b'0') * weight;
+        weight /= 10;
+    }
+
+    whole
+        .checked_mul(DURATION_SCALE_FACTOR)?
+        .checked_add(frac_scaled)
 }
 
 fn parse_inline_key_values(
@@ -553,9 +613,9 @@ fn split_leading_timestamp(line: &str) -> (String, &str) {
     let trimmed = line.trim();
 
     if let Some(first) = trimmed.split_whitespace().next()
-        && first.len() >= 19
-        && first.as_bytes().get(4) == Some(&b'-')
-        && first.as_bytes().get(7) == Some(&b'-')
+        && first.len() >= ISO_DATE_MIN_LEN
+        && first.as_bytes().get(ISO_YEAR_SEP_IDX) == Some(&b'-')
+        && first.as_bytes().get(ISO_MONTH_SEP_IDX) == Some(&b'-')
     {
         let rest = trimmed[first.len()..].trim_start();
         return (
@@ -586,5 +646,5 @@ fn detect_plain_level(text: &str) -> Severity {
 fn default_timestamp() -> String {
     let now = time::OffsetDateTime::now_utc();
     now.format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| "2026-11-25T00:00:00Z".to_owned())
+        .unwrap_or_else(|_| FALLBACK_TIMESTAMP.to_owned())
 }

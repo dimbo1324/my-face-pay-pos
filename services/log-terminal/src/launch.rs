@@ -17,8 +17,9 @@ pub async fn start() -> Result<(), PlatformError> {
     let runtime = ServiceRuntime::bootstrap(SERVICE)?;
     let config = load_service_config::<ServiceConfig>(SERVICE.name()).unwrap_or_default();
     let metrics = runtime.metrics();
+    let reload_handle = runtime.reload_handle();
 
     runtime
-        .run_with(move |shutdown| crate::run(config, metrics, shutdown))
+        .run_with(move |shutdown| crate::run(config, metrics, Some(reload_handle), shutdown))
         .await
 }

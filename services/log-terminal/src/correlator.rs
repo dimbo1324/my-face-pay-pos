@@ -11,48 +11,101 @@ use crate::model::TraceEdge;
 use crate::model::TraceHop;
 use std::collections::BTreeMap;
 
+const PROTOCOL_HTTPS_MTLS: &str = "HTTPS mTLS";
+
+const PROTOCOL_HTTPS_MTLS_ADMIN: &str = "HTTPS mTLS (Admin)";
+
+const PROTOCOL_NATS_JETSTREAM: &str = "NATS JetStream";
+
+const PROTOCOL_NATS_PROTOBUF: &str = "NATS Protobuf";
+
+const PROTOCOL_VECTOR_GRPC_HTTP: &str = "gRPC/HTTP Vector";
+
+const PROTOCOL_SQL_TLS: &str = "SQL TLS";
+
+const STATUS_COMPLETED: &str = "completed";
+
+const STATUS_FAILED: &str = "failed";
+
+const STATUS_WARNING: &str = "warning";
+
+const STATUS_ACTIVE: &str = "active";
+
+const HOP_OK: &str = "ok";
+
+const HOP_WARN: &str = "warn";
+
+const HOP_ERROR: &str = "error";
+
+const NODE_HEALTHY: &str = "healthy";
+
+const NODE_WARN: &str = "warn";
+
+const NODE_ERROR: &str = "error";
+
+const NODE_IDLE: &str = "idle";
+
+const P90_NUMERATOR: usize = 90;
+
+const P90_DENOMINATOR: usize = 100;
+
+const TOTAL_DURATION_KEYS: [&str; 3] = ["smile_to_answer_ms", "frame_to_answer_ms", "total_ms"];
+
+const FAILED_OUTCOME_KEYWORDS: [&str; 5] = ["fail", "decline", "spoof", "reject", "error"];
+
+const WARNING_OUTCOME_KEYWORDS: [&str; 4] = ["not_found", "ambiguous", "cancelled", "degraded"];
+
+const COMPLETED_OUTCOME_KEYWORDS: [&str; 11] = [
+    "approved", "matched", "enrolled", "recorded", "ok", "done", "erased", "voided", "present",
+    "stored", "valid",
+];
+
 /// Static architectural link definition between two nodes in the FacePay pipeline.
 const ARCHITECTURE_LINKS: [(PipelineNode, PipelineNode, &str); 9] = [
     (
         PipelineNode::AndroidPos,
         PipelineNode::Gateway,
-        "HTTPS mTLS",
+        PROTOCOL_HTTPS_MTLS,
     ),
-    (PipelineNode::Gateway, PipelineNode::Nats, "NATS JetStream"),
+    (
+        PipelineNode::Gateway,
+        PipelineNode::Nats,
+        PROTOCOL_NATS_JETSTREAM,
+    ),
     (
         PipelineNode::Nats,
         PipelineNode::BiometricWorker,
-        "NATS Protobuf",
+        PROTOCOL_NATS_PROTOBUF,
     ),
     (
         PipelineNode::BiometricWorker,
         PipelineNode::IdentityService,
-        "NATS Protobuf",
+        PROTOCOL_NATS_PROTOBUF,
     ),
     (
         PipelineNode::IdentityService,
         PipelineNode::Qdrant,
-        "gRPC/HTTP Vector",
+        PROTOCOL_VECTOR_GRPC_HTTP,
     ),
     (
         PipelineNode::IdentityService,
         PipelineNode::Postgres,
-        "SQL TLS",
+        PROTOCOL_SQL_TLS,
     ),
     (
         PipelineNode::IdentityService,
         PipelineNode::PaymentAdapter,
-        "NATS Protobuf",
+        PROTOCOL_NATS_PROTOBUF,
     ),
     (
         PipelineNode::PaymentAdapter,
         PipelineNode::Postgres,
-        "SQL TLS",
+        PROTOCOL_SQL_TLS,
     ),
     (
         PipelineNode::PaymentAdapter,
         PipelineNode::AuditService,
-        "NATS JetStream",
+        PROTOCOL_NATS_JETSTREAM,
     ),
 ];
 
@@ -167,12 +220,13 @@ impl FlowCorrelator {
             let operation = entry
                 .span
                 .clone()
+                .or_else(|| entry.fields.get("action").cloned())
                 .or_else(|| entry.decision.clone())
                 .unwrap_or_else(|| entry.target.clone());
             let hop_status = match entry.level.as_str() {
-                "ERROR" => "error",
-                "WARN" => "warn",
-                _ => "ok",
+                "ERROR" => HOP_ERROR,
+                "WARN" => HOP_WARN,
+                _ => HOP_OK,
             };
 
             if let Some(last) = hops.last_mut()
@@ -182,7 +236,7 @@ impl FlowCorrelator {
                 if entry.duration_ms.is_some() {
                     last.duration_ms = entry.duration_ms;
                 }
-                if hop_status == "error" || (hop_status == "warn" && last.status == "ok") {
+                if hop_status == HOP_ERROR || (hop_status == HOP_WARN && last.status == HOP_OK) {
                     hop_status.clone_into(&mut last.status);
                 }
                 last.summary.clone_from(&entry.message);
@@ -235,20 +289,24 @@ impl FlowCorrelator {
         from: &str,
         to: &str,
     ) -> &'static str {
+        if from == PipelineNode::AdminCli.as_str() && to == PipelineNode::Gateway.as_str() {
+            return PROTOCOL_HTTPS_MTLS_ADMIN;
+        }
+
         for (src, dst, proto) in ARCHITECTURE_LINKS {
             if src.as_str() == from && dst.as_str() == to {
                 return proto;
             }
         }
 
-        if to == "qdrant" {
-            "gRPC/HTTP Vector"
-        } else if to == "postgres" {
-            "SQL TLS"
-        } else if from == "android-pos" {
-            "HTTPS mTLS"
+        if to == PipelineNode::Qdrant.as_str() {
+            PROTOCOL_VECTOR_GRPC_HTTP
+        } else if to == PipelineNode::Postgres.as_str() {
+            PROTOCOL_SQL_TLS
+        } else if from == PipelineNode::AndroidPos.as_str() {
+            PROTOCOL_HTTPS_MTLS
         } else {
-            "NATS JetStream"
+            PROTOCOL_NATS_JETSTREAM
         }
     }
 
@@ -257,7 +315,7 @@ impl FlowCorrelator {
         hops: &[TraceHop],
     ) -> u64 {
         for entry in entries.iter().rev() {
-            for key in ["smile_to_answer_ms", "frame_to_answer_ms", "total_ms"] {
+            for key in TOTAL_DURATION_KEYS {
                 if let Some(val) = entry.fields.get(key)
                     && let Ok(ms) = val.parse::<u64>()
                 {
@@ -270,15 +328,28 @@ impl FlowCorrelator {
     }
 
     fn infer_flow_kind(entries: &[&LogEntry]) -> String {
+        let mut saw_admin = false;
+
         for entry in entries {
             let text = format!(
-                "{} {} {}",
+                "{} {} {} {}",
                 entry.message,
                 entry.span.as_deref().unwrap_or_default(),
-                entry.decision.as_deref().unwrap_or_default()
+                entry.decision.as_deref().unwrap_or_default(),
+                entry
+                    .fields
+                    .get("action")
+                    .map(String::as_str)
+                    .unwrap_or_default(),
             )
             .to_ascii_lowercase();
 
+            if text.contains("erase") {
+                return "erasure".to_owned();
+            }
+            if text.contains("exchange_rate") {
+                return "exchange_rates".to_owned();
+            }
             if text.contains("enroll") {
                 return "enrollment".to_owned();
             }
@@ -288,12 +359,22 @@ impl FlowCorrelator {
             if text.contains("revoke") || text.contains("delete") {
                 return "revocation".to_owned();
             }
-            if text.contains("pay") || text.contains("sale") || entry.node == "payment-adapter" {
+            if text.contains("pay")
+                || text.contains("sale")
+                || entry.node == PipelineNode::PaymentAdapter.as_str()
+            {
                 return "payment".to_owned();
+            }
+            if text.contains("admin") || entry.node == PipelineNode::AdminCli.as_str() {
+                saw_admin = true;
             }
         }
 
-        "identification".to_owned()
+        if saw_admin {
+            "admin".to_owned()
+        } else {
+            "identification".to_owned()
+        }
     }
 
     fn infer_outcome(entries: &[&LogEntry]) -> Option<String> {
@@ -319,38 +400,34 @@ impl FlowCorrelator {
         hops: &[TraceHop],
     ) -> String {
         if entries.iter().any(|e| e.level == "ERROR") {
-            return "failed".to_owned();
+            return STATUS_FAILED.to_owned();
         }
 
         if let Some(out) = outcome {
             let lower = out.to_ascii_lowercase();
-            if lower.contains("fail")
-                || lower.contains("decline")
-                || lower.contains("spoof")
-                || lower.contains("reject")
-                || lower.contains("error")
-            {
-                return "failed".to_owned();
+            if FAILED_OUTCOME_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
+                return STATUS_FAILED.to_owned();
             }
-            if lower.contains("not_found") || lower.contains("ambiguous") {
-                return "warning".to_owned();
+            if WARNING_OUTCOME_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
+                return STATUS_WARNING.to_owned();
             }
-            if lower.contains("approved")
-                || lower.contains("matched")
-                || lower.contains("enrolled")
-                || lower.contains("recorded")
-                || lower.contains("ok")
+            if COMPLETED_OUTCOME_KEYWORDS
+                .iter()
+                .any(|kw| lower.contains(kw))
             {
-                return "completed".to_owned();
+                return STATUS_COMPLETED.to_owned();
             }
         }
 
-        if hops.iter().any(|h| h.node == "audit-service") {
-            "completed".to_owned()
+        if hops
+            .iter()
+            .any(|h| h.node == PipelineNode::AuditService.as_str())
+        {
+            STATUS_COMPLETED.to_owned()
         } else if entries.iter().any(|e| e.level == "WARN") {
-            "warning".to_owned()
+            STATUS_WARNING.to_owned()
         } else {
-            "active".to_owned()
+            STATUS_ACTIVE.to_owned()
         }
     }
 
@@ -373,18 +450,18 @@ impl FlowCorrelator {
         let p90_latency_ms = if latencies.is_empty() {
             0
         } else {
-            let idx = (latencies.len() * 90 / 100).min(latencies.len() - 1);
+            let idx = (latencies.len() * P90_NUMERATOR / P90_DENOMINATOR).min(latencies.len() - 1);
             latencies[idx]
         };
 
         let status = if error_count > 0 {
-            "error"
+            NODE_ERROR
         } else if warn_count > 0 {
-            "warn"
+            NODE_WARN
         } else if !matching.is_empty() {
-            "healthy"
+            NODE_HEALTHY
         } else {
-            "idle"
+            NODE_IDLE
         };
 
         TopologyNodeView {
@@ -418,10 +495,10 @@ impl FlowCorrelator {
             for edge in &trace.edges {
                 if edge.from == from_id && edge.to == to_id {
                     total_count += 1;
-                    if trace.status == "active" {
+                    if trace.status == STATUS_ACTIVE {
                         active_count += 1;
                     }
-                    if edge.status == "error" {
+                    if edge.status == HOP_ERROR {
                         error_count += 1;
                     }
                     if edge.latency_ms.is_some() && last_latency_ms.is_none() {

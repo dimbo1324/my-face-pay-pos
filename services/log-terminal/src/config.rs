@@ -13,6 +13,10 @@ const DEFAULT_POLL_INTERVAL_MS: u64 = 750;
 
 const DEFAULT_MAX_ENTRIES_PER_QUERY: usize = 500;
 
+const OUT_DIR_ENV: &str = "FACEPAY_OUT_DIR";
+
+const DEFAULT_OUT_DIR: &str = "out";
+
 /// Settings for the interactive log terminal service (`FACEPAY_LOG_TERMINAL__*`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceConfig {
@@ -45,7 +49,7 @@ const fn default_bind_address() -> SocketAddr {
 }
 
 fn default_out_directory() -> PathBuf {
-    std::env::var_os("FACEPAY_OUT_DIR").map_or_else(|| PathBuf::from("out"), PathBuf::from)
+    std::env::var_os(OUT_DIR_ENV).map_or_else(|| PathBuf::from(DEFAULT_OUT_DIR), PathBuf::from)
 }
 
 const fn default_enabled() -> bool {

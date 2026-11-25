@@ -7,6 +7,24 @@ use crate::model::PipelineNode;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+const REQUEST_ID_HEX_LEN: usize = 12;
+
+const DEFAULT_STEP_DURATION_MS: i64 = 10;
+
+const FALLBACK_TIMESTAMP: &str = "2026-11-25T12:00:00Z";
+
+const DEFAULT_TERMINAL_ID: &str = "term-sm3000-01";
+
+const SIMULATION_FORMAT_ID: &str = "simulation-jsonl";
+
+const SCENARIO_HAPPY_PAYMENT: &str = "happy_payment";
+
+const SCENARIO_SPOOF_BLOCKED: &str = "spoof_blocked";
+
+const SCENARIO_ENROLLMENT: &str = "enrollment";
+
+const SCENARIO_BANK_DECLINE: &str = "bank_decline";
+
 /// Generates synthetic multi-hop pipeline log entries for interactive stand visualization.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FlowSimulator;
@@ -31,12 +49,15 @@ impl FlowSimulator {
         scenario: &str,
         next_id: &mut u64,
     ) -> Option<(String, Vec<LogEntry>)> {
-        let req_id = format!("req-{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let req_id = format!(
+            "req-{}",
+            &Uuid::new_v4().simple().to_string()[..REQUEST_ID_HEX_LEN]
+        );
         let seeds = match scenario.trim().to_ascii_lowercase().as_str() {
-            "happy_payment" => Self::happy_payment_seeds(),
-            "spoof_blocked" => Self::spoof_blocked_seeds(),
-            "enrollment" => Self::enrollment_seeds(),
-            "bank_decline" => Self::bank_decline_seeds(),
+            SCENARIO_HAPPY_PAYMENT => Self::happy_payment_seeds(),
+            SCENARIO_SPOOF_BLOCKED => Self::spoof_blocked_seeds(),
+            SCENARIO_ENROLLMENT => Self::enrollment_seeds(),
+            SCENARIO_BANK_DECLINE => Self::bank_decline_seeds(),
             _ => return None,
         };
 
@@ -45,10 +66,10 @@ impl FlowSimulator {
         let mut entries = Vec::with_capacity(seeds.len());
 
         for seed in seeds {
-            offset_ms += i64::try_from(seed.duration_ms).unwrap_or(10);
+            offset_ms += i64::try_from(seed.duration_ms).unwrap_or(DEFAULT_STEP_DURATION_MS);
             let ts = (base_time + time::Duration::milliseconds(offset_ms))
                 .format(&time::format_description::well_known::Rfc3339)
-                .unwrap_or_else(|_| "2026-11-25T12:00:00Z".to_owned());
+                .unwrap_or_else(|_| FALLBACK_TIMESTAMP.to_owned());
 
             *next_id += 1;
             entries.push(Self::build_entry(*next_id, &req_id, ts, &seed));
@@ -66,7 +87,7 @@ impl FlowSimulator {
         let mut fields = BTreeMap::new();
         fields.insert("request_id".to_owned(), request_id.to_owned());
         fields.insert("elapsed_ms".to_owned(), seed.duration_ms.to_string());
-        fields.insert("terminal_id".to_owned(), "term-sm3000-01".to_owned());
+        fields.insert("terminal_id".to_owned(), DEFAULT_TERMINAL_ID.to_owned());
 
         if let Some(dec) = seed.decision {
             fields.insert("decision".to_owned(), dec.to_owned());
@@ -91,7 +112,7 @@ impl FlowSimulator {
             outcome: seed.outcome.map(str::to_owned),
             file_path: format!("simulation/{}.jsonl", seed.service),
             line_number: usize::try_from(id).unwrap_or(1),
-            format_id: "simulation-jsonl".to_owned(),
+            format_id: SIMULATION_FORMAT_ID.to_owned(),
             simulated: true,
             fields,
         }

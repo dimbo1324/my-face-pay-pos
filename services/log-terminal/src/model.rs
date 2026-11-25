@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 pub enum LogCategory {
     Services,
     Docker,
+    Admin,
     Android,
     Xtask,
     Stand,
@@ -18,9 +19,10 @@ pub enum LogCategory {
 }
 
 impl LogCategory {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Services,
         Self::Docker,
+        Self::Admin,
         Self::Android,
         Self::Xtask,
         Self::Stand,
@@ -32,6 +34,7 @@ impl LogCategory {
         match self {
             Self::Services => "services",
             Self::Docker => "docker",
+            Self::Admin => "admin",
             Self::Android => "android",
             Self::Xtask => "xtask",
             Self::Stand => "stand",
@@ -44,6 +47,7 @@ impl LogCategory {
         match text.trim().to_ascii_lowercase().as_str() {
             "services" | "service" => Some(Self::Services),
             "docker" => Some(Self::Docker),
+            "admin" | "facepay-admin" | "cli" => Some(Self::Admin),
             "android" => Some(Self::Android),
             "xtask" => Some(Self::Xtask),
             "stand" => Some(Self::Stand),
@@ -59,6 +63,7 @@ impl LogCategory {
 #[serde(rename_all = "kebab-case")]
 pub enum PipelineNode {
     AndroidPos,
+    AdminCli,
     Gateway,
     Nats,
     BiometricWorker,
@@ -86,6 +91,7 @@ impl PipelineNode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AndroidPos => "android-pos",
+            Self::AdminCli => "admin-cli",
             Self::Gateway => "gateway",
             Self::Nats => "nats",
             Self::BiometricWorker => "biometric-worker",
@@ -101,6 +107,7 @@ impl PipelineNode {
     pub const fn label(self) -> &'static str {
         match self {
             Self::AndroidPos => "Android POS Terminal",
+            Self::AdminCli => "Admin CLI (mTLS)",
             Self::Gateway => "HTTPS mTLS Gateway",
             Self::Nats => "NATS JetStream Bus",
             Self::BiometricWorker => "Biometric Worker (ONNX)",
@@ -116,6 +123,7 @@ impl PipelineNode {
     pub const fn role(self) -> &'static str {
         match self {
             Self::AndroidPos => "CameraX, BestShot, Smile Liveness",
+            Self::AdminCli => "Operator Enrollment, Revocation, Erasure & Config",
             Self::Gateway => "REST mTLS, Nonce Anti-Replay, Rate Limit",
             Self::Nats => "Protobuf Request/Reply & JetStream Events",
             Self::BiometricWorker => "MiniFASNet Liveness & SFace 128-D Embedding",
@@ -135,6 +143,14 @@ impl PipelineNode {
     ) -> Self {
         let lower_svc = service.to_ascii_lowercase();
         let lower_tgt = target.to_ascii_lowercase();
+
+        if category == LogCategory::Admin
+            || lower_svc.contains("facepay-admin")
+            || lower_svc.contains("facepay_admin")
+            || lower_tgt.starts_with("facepay_admin")
+        {
+            return Self::AdminCli;
+        }
 
         if category == LogCategory::Android
             || lower_svc.contains("android")
@@ -180,9 +196,6 @@ impl PipelineNode {
         }
     }
 }
-
-/// Alias for [`PipelineNode`] for callers referring to service stages.
-pub type ServiceStage = PipelineNode;
 
 /// Normalized severity level of a log entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

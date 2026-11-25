@@ -3,6 +3,8 @@
 use crate::model::LogEntry;
 use std::fmt::Write as _;
 
+const FORMULA_PREFIXES: [char; 4] = ['=', '+', '-', '@'];
+
 /// Supported downloadable export formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -124,10 +126,16 @@ impl ExportFormat {
     }
 
     fn csv_escape(field: &str) -> String {
-        if field.contains(',') || field.contains('"') || field.contains('\n') {
-            format!("\"{}\"", field.replace('"', "\"\""))
+        let neutralized = if field.starts_with(FORMULA_PREFIXES) {
+            format!("'{field}")
         } else {
             field.to_owned()
+        };
+
+        if neutralized.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", neutralized.replace('"', "\"\""))
+        } else {
+            neutralized
         }
     }
 }

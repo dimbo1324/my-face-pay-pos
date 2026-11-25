@@ -7,10 +7,13 @@
 
 pub mod config;
 pub mod correlator;
+mod discovery;
 pub mod export;
 pub mod launch;
+mod log_level;
 pub mod model;
 pub mod parser;
+mod query;
 pub mod redact;
 pub mod server;
 pub mod simulator;
@@ -22,6 +25,7 @@ pub mod ui;
 pub use config::ServiceConfig;
 pub use correlator::FlowCorrelator;
 pub use export::ExportFormat;
+use facepay_platform::LogReloadHandle;
 use facepay_platform::MetricsRegistry;
 use facepay_platform::ShutdownSignal;
 pub use model::DiscoveredFile;
@@ -30,7 +34,6 @@ pub use model::LogEntry;
 pub use model::ParseContext;
 pub use model::PipelineNode;
 pub use model::ProcessTrace;
-pub use model::ServiceStage;
 pub use model::Severity;
 pub use model::TopologyGraph;
 pub use model::TraceEdge;
@@ -62,6 +65,7 @@ pub enum TerminalError {
 pub async fn run(
     config: ServiceConfig,
     metrics: MetricsRegistry,
+    reload_handle: Option<LogReloadHandle>,
     shutdown: ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let store = LogStore::new(
@@ -69,11 +73,16 @@ pub async fn run(
         config.enabled,
         config.max_entries_per_query,
     );
-    let server = TerminalServer::bind(config.bind_address, store, config.poll_interval_ms)
-        .map_err(|source| TerminalError::Bind {
-            address: config.bind_address,
-            source,
-        })?;
+    let server = TerminalServer::bind_with_reload(
+        config.bind_address,
+        store,
+        config.poll_interval_ms,
+        reload_handle,
+    )
+    .map_err(|source| TerminalError::Bind {
+        address: config.bind_address,
+        source,
+    })?;
 
     metrics
         .gauge(

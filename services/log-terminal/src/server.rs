@@ -2,6 +2,10 @@
 //! Server-Sent Events (`GET /api/v1/stream`) for the FacePay log terminal.
 
 use crate::export::ExportFormat;
+use crate::log_level::LogLevelScope;
+use crate::log_level::LogLevelView;
+use crate::log_level::resolve_log_levels_async;
+use crate::log_level::write_log_level_files;
 use crate::model::DiscoveredFile;
 use crate::model::LogEntry;
 use crate::model::ProcessTrace;
@@ -18,12 +22,11 @@ use axum::Json;
 use axum::Router;
 use axum::extract::Path as AxumPath;
 use axum::extract::Query;
-use axum::extract::Request;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
-use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::response::sse::Event;
@@ -32,21 +35,43 @@ use axum::response::sse::Sse;
 use axum::routing::get;
 use axum::routing::post;
 use facepay_platform::LogLevel;
+use facepay_platform::LogReloadHandle;
 use facepay_platform::ShutdownSignal;
+use facepay_platform::loopback::LoopbackSecurity;
+use facepay_platform::loopback::is_loopback_host;
 use serde::Deserialize;
 use serde::Serialize;
 use std::convert::Infallible;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::time::Duration;
 use tokio::net::TcpListener;
-
-const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 /// Strict Content-Security-Policy with zero inline scripts and zero external network origins.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; \
     style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
+
+const MIN_POLL_INTERVAL_MS: u64 = 150;
+
+const SSE_KEEP_ALIVE_SECS: u64 = 10;
+
+const SSE_KEEP_ALIVE_TEXT: &str = "keep-alive";
+
+const CONTENT_TYPE_HTML: &str = "text/html; charset=utf-8";
+
+const CONTENT_TYPE_CSS: &str = "text/css; charset=utf-8";
+
+const CONTENT_TYPE_JS: &str = "application/javascript; charset=utf-8";
+
+const SERVICE_NAME: &str = "log-terminal";
+
+const HEALTH_STATUS_OK: &str = "ok";
+
+#[derive(Debug, Clone)]
+struct ServerState {
+    store: LogStore,
+    reload_handle: Option<LogReloadHandle>,
+}
 
 /// Bound HTTP server for the log terminal.
 #[derive(Debug)]
@@ -76,14 +101,6 @@ struct StatusResponse {
     warn_count: usize,
     total_entries: usize,
     parsers: Vec<ParserDescriptor>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct LogLevelView {
-    local: String,
-    docker: String,
-    local_source: String,
-    docker_source: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -140,12 +157,22 @@ impl TerminalServer {
         store: LogStore,
         poll_interval_ms: u64,
     ) -> std::io::Result<Self> {
+        Self::bind_with_reload(address, store, poll_interval_ms, None)
+    }
+
+    /// Binds to `address` and wires an optional [`LogReloadHandle`] for live filter reloads.
+    pub fn bind_with_reload(
+        address: SocketAddr,
+        store: LogStore,
+        poll_interval_ms: u64,
+        reload_handle: Option<LogReloadHandle>,
+    ) -> std::io::Result<Self> {
         store.refresh_from_disk();
 
         let std_listener = std::net::TcpListener::bind(address)?;
         std_listener.set_nonblocking(true)?;
         let listener = TcpListener::from_std(std_listener)?;
-        let router = Self::build_router(store.clone());
+        let router = Self::build_router_with_reload(store.clone(), reload_handle);
 
         Ok(Self {
             listener,
@@ -157,6 +184,20 @@ impl TerminalServer {
 
     /// Builds the Axum router with all routes and middleware (useful for integration tests).
     pub fn build_router(store: LogStore) -> Router {
+        Self::build_router_with_reload(store, None)
+    }
+
+    /// Builds the Axum router with an optional [`LogReloadHandle`].
+    pub fn build_router_with_reload(
+        store: LogStore,
+        reload_handle: Option<LogReloadHandle>,
+    ) -> Router {
+        let security = LoopbackSecurity::new(CONTENT_SECURITY_POLICY);
+        let state = ServerState {
+            store,
+            reload_handle,
+        };
+
         Router::new()
             .route("/", get(Self::handle_page))
             .route("/health/live", get(Self::handle_health))
@@ -180,8 +221,11 @@ impl TerminalServer {
             )
             .route("/api/v1/simulate", post(Self::handle_simulate))
             .route("/api/v1/simulate/clear", post(Self::handle_simulate_clear))
-            .layer(axum::middleware::from_fn(Self::guard))
-            .with_state(store)
+            .layer(axum::middleware::from_fn_with_state(
+                security,
+                LoopbackSecurity::guard_request,
+            ))
+            .with_state(state)
     }
 
     pub fn local_address(&self) -> Option<SocketAddr> {
@@ -196,7 +240,7 @@ impl TerminalServer {
         let address = self.local_address();
         let watcher_store = self.store.clone();
         let watcher_shutdown = shutdown.clone();
-        let interval_ms = self.poll_interval_ms.max(150);
+        let interval_ms = self.poll_interval_ms.max(MIN_POLL_INTERVAL_MS);
 
         let watcher = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_millis(interval_ms));
@@ -204,7 +248,8 @@ impl TerminalServer {
                 tokio::select! {
                     () = watcher_shutdown.clone().wait() => break,
                     _ = ticker.tick() => {
-                        watcher_store.refresh_from_disk();
+                        let store = watcher_store.clone();
+                        let _ = tokio::task::spawn_blocking(move || store.refresh_from_disk()).await;
                     }
                 }
             }
@@ -227,73 +272,11 @@ impl TerminalServer {
         watcher.abort();
     }
 
-    /// Loopback DNS-rebinding guard and security headers middleware.
-    async fn guard(
-        request: Request,
-        next: Next,
-    ) -> Response {
-        let host = request
-            .headers()
-            .get(header::HOST)
-            .and_then(|value| value.to_str().ok())
-            .or_else(|| {
-                request
-                    .uri()
-                    .authority()
-                    .map(axum::http::uri::Authority::as_str)
-            });
-
-        if !host.is_some_and(Self::is_loopback_host) {
-            tracing::warn!(
-                route = request.uri().path(),
-                "log-terminal refused a request not addressed to a loopback Host"
-            );
-            return Self::apply_security_headers(StatusCode::MISDIRECTED_REQUEST.into_response());
-        }
-
-        let response = next.run(request).await;
-        Self::apply_security_headers(response)
-    }
-
-    fn is_loopback_host(host: &str) -> bool {
-        let name = match host.rsplit_once(':') {
-            Some((name, port))
-                if !name.is_empty()
-                    && (!name.contains(':') || name.ends_with(']'))
-                    && !port.is_empty()
-                    && port.bytes().all(|byte| byte.is_ascii_digit()) =>
-            {
-                name
-            }
-            _ => host,
-        };
-
-        LOOPBACK_HOSTS
-            .iter()
-            .any(|loopback| name.eq_ignore_ascii_case(loopback))
-    }
-
-    fn apply_security_headers(mut response: Response) -> Response {
-        let headers = response.headers_mut();
-
-        for (name, value) in [
-            (header::CACHE_CONTROL, "no-store"),
-            (header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::REFERRER_POLICY, "no-referrer"),
-            (header::X_FRAME_OPTIONS, "DENY"),
-        ] {
-            headers.insert(name, HeaderValue::from_static(value));
-        }
-
-        response
-    }
-
     fn handle_page() -> std::future::Ready<Response> {
         let mut response = (StatusCode::OK, PAGE_HTML).into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
-            HeaderValue::from_static("text/html; charset=utf-8"),
+            HeaderValue::from_static(CONTENT_TYPE_HTML),
         );
         std::future::ready(response)
     }
@@ -302,7 +285,7 @@ impl TerminalServer {
         let mut response = (StatusCode::OK, APP_CSS).into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
-            HeaderValue::from_static("text/css; charset=utf-8"),
+            HeaderValue::from_static(CONTENT_TYPE_CSS),
         );
         std::future::ready(response)
     }
@@ -311,13 +294,13 @@ impl TerminalServer {
         let mut response = (StatusCode::OK, APP_JS).into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
-            HeaderValue::from_static("application/javascript; charset=utf-8"),
+            HeaderValue::from_static(CONTENT_TYPE_JS),
         );
         std::future::ready(response)
     }
 
-    fn handle_status(State(store): State<LogStore>) -> std::future::Ready<Json<StatusResponse>> {
-        store.refresh_from_disk();
+    async fn handle_status(State(state): State<ServerState>) -> Json<StatusResponse> {
+        let store = &state.store;
         let (
             enabled,
             total_entries,
@@ -327,9 +310,9 @@ impl TerminalServer {
             categories,
             services,
         ) = store.status_aggregates();
-        let log_level = Self::resolve_log_levels(store.out_directory());
+        let log_level = resolve_log_levels_async(store.out_directory().to_path_buf()).await;
 
-        std::future::ready(Json(StatusResponse {
+        Json(StatusResponse {
             enabled,
             log_level,
             out_directory: store.out_directory().display().to_string(),
@@ -340,31 +323,33 @@ impl TerminalServer {
             warn_count,
             total_entries,
             parsers: store.parser_descriptors(),
-        }))
+        })
     }
 
-    fn handle_toggle(
-        State(store): State<LogStore>,
+    async fn handle_toggle(
+        State(state): State<ServerState>,
         Json(body): Json<ToggleRequest>,
-    ) -> std::future::Ready<Json<ToggleResponse>> {
-        let enabled = store.set_enabled(body.enabled);
+    ) -> Json<ToggleResponse> {
+        let enabled = state.store.set_enabled(body.enabled);
+        tracing::info!(enabled, "log-terminal ingestion toggled");
+
         if enabled {
-            store.refresh_from_disk();
+            let store = state.store.clone();
+            let _ = tokio::task::spawn_blocking(move || store.refresh_from_disk()).await;
         }
-        std::future::ready(Json(ToggleResponse { enabled }))
+
+        Json(ToggleResponse { enabled })
     }
 
     fn handle_logs(
-        State(store): State<LogStore>,
+        State(state): State<ServerState>,
         Query(query): Query<LogQuery>,
     ) -> std::future::Ready<Json<crate::source::LogQueryResponse>> {
-        store.refresh_from_disk();
-        std::future::ready(Json(store.query_logs(&query)))
+        std::future::ready(Json(state.store.query_logs(&query)))
     }
 
-    fn handle_traces(State(store): State<LogStore>) -> std::future::Ready<Json<TracesResponse>> {
-        store.refresh_from_disk();
-        let (enabled, traces, topology) = store.traces_and_topology();
+    fn handle_traces(State(state): State<ServerState>) -> std::future::Ready<Json<TracesResponse>> {
+        let (enabled, traces, topology) = state.store.traces_and_topology();
         std::future::ready(Json(TracesResponse {
             enabled,
             traces,
@@ -373,33 +358,36 @@ impl TerminalServer {
     }
 
     fn handle_trace_detail(
-        State(store): State<LogStore>,
+        State(state): State<ServerState>,
         AxumPath(request_id): AxumPath<String>,
     ) -> std::future::Ready<Response> {
-        store.refresh_from_disk();
-        let response = match store.trace_detail(&request_id) {
+        let response = match state.store.trace_detail(&request_id) {
             Some((trace, entries)) => Json(TraceDetailResponse { trace, entries }).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         };
         std::future::ready(response)
     }
 
-    fn handle_files(State(store): State<LogStore>) -> std::future::Ready<Json<FilesResponse>> {
-        store.refresh_from_disk();
+    fn handle_files(State(state): State<ServerState>) -> std::future::Ready<Json<FilesResponse>> {
         std::future::ready(Json(FilesResponse {
-            files: store.discovered_files(),
+            files: state.store.discovered_files(),
         }))
     }
 
     fn handle_export(
-        State(store): State<LogStore>,
+        State(state): State<ServerState>,
         Query(query): Query<LogQuery>,
     ) -> std::future::Ready<Response> {
-        store.refresh_from_disk();
         let format = ExportFormat::parse_lossy(query.format.as_deref());
-        let result = store.query_logs(&query);
+        let result = state.store.query_logs(&query);
         let body = format.render(&result.entries);
         let disposition = format!("attachment; filename=\"{}\"", format.file_name());
+
+        tracing::info!(
+            format = format.file_name(),
+            entries = result.entries.len(),
+            "log-terminal exported logs"
+        );
 
         let mut response = (StatusCode::OK, body).into_response();
         response.headers_mut().insert(
@@ -414,47 +402,84 @@ impl TerminalServer {
         std::future::ready(response)
     }
 
-    fn handle_get_log_level(
-        State(store): State<LogStore>
-    ) -> std::future::Ready<Json<LogLevelView>> {
-        std::future::ready(Json(Self::resolve_log_levels(store.out_directory())))
+    async fn handle_get_log_level(State(state): State<ServerState>) -> Json<LogLevelView> {
+        Json(resolve_log_levels_async(state.store.out_directory().to_path_buf()).await)
     }
 
-    fn handle_set_log_level(
-        State(store): State<LogStore>,
+    async fn handle_set_log_level(
+        State(state): State<ServerState>,
         Json(body): Json<SetLogLevelRequest>,
-    ) -> std::future::Ready<Response> {
+    ) -> Response {
         let Ok(level) = body.level.trim().parse::<LogLevel>() else {
-            return std::future::ready(
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({
-                        "error": "invalid log level; expected off, important, or all"
-                    })),
-                )
-                    .into_response(),
-            );
+            tracing::warn!(raw_level = %body.level, "rejected invalid log level");
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "invalid log level; expected off, important, or all"
+                })),
+            )
+                .into_response();
         };
 
-        let scope = body.scope.as_deref().unwrap_or("both");
-        if let Err(error) = Self::write_log_level_files(store.out_directory(), level, scope) {
-            return std::future::ready(
-                (
+        let Some(scope) = LogLevelScope::parse(body.scope.as_deref()) else {
+            tracing::warn!(raw_scope = ?body.scope, "rejected invalid log level scope");
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "invalid scope; expected local, docker, or both"
+                })),
+            )
+                .into_response();
+        };
+
+        let out_dir = state.store.out_directory().to_path_buf();
+        let write_dir = out_dir.clone();
+        let write_result =
+            tokio::task::spawn_blocking(move || write_log_level_files(&write_dir, level, scope))
+                .await;
+
+        match write_result {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, scope = scope.as_str(), "failed to write log-level files");
+                return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({ "error": error.to_string() })),
                 )
-                    .into_response(),
-            );
+                    .into_response();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "blocking log-level write task failed");
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "internal log-level task error" })),
+                )
+                    .into_response();
+            }
         }
 
-        std::future::ready(Json(Self::resolve_log_levels(store.out_directory())).into_response())
+        if scope.includes_local()
+            && let Some(handle) = &state.reload_handle
+            && let Err(error) = handle.apply(level)
+        {
+            tracing::warn!(%error, level = level.name(), "failed to live-reload log-terminal filter");
+        }
+
+        tracing::info!(
+            level = level.name(),
+            scope = scope.as_str(),
+            "log-terminal updated log level"
+        );
+
+        Json(resolve_log_levels_async(out_dir).await).into_response()
     }
 
     fn handle_simulate(
-        State(store): State<LogStore>,
+        State(state): State<ServerState>,
         Json(body): Json<SimulateRequest>,
     ) -> std::future::Ready<Response> {
-        let Some((request_id, entries)) = store.simulate(&body.scenario) else {
+        let Some((request_id, entries)) = state.store.simulate(&body.scenario) else {
+            tracing::warn!(scenario = %body.scenario, "rejected unknown simulation scenario");
             return std::future::ready(
                 (
                     StatusCode::BAD_REQUEST,
@@ -466,6 +491,13 @@ impl TerminalServer {
             );
         };
 
+        tracing::info!(
+            scenario = %body.scenario,
+            request_id = %request_id,
+            entries = entries.len(),
+            "log-terminal generated simulated trace"
+        );
+
         std::future::ready(
             Json(SimulateResponse {
                 scenario: body.scenario,
@@ -476,8 +508,27 @@ impl TerminalServer {
         )
     }
 
-    fn handle_simulate_clear(State(store): State<LogStore>) -> std::future::Ready<Response> {
-        let _ = store.simulate("clear");
+    #[allow(clippy::needless_pass_by_value)]
+    fn handle_simulate_clear(
+        State(state): State<ServerState>,
+        headers: HeaderMap,
+    ) -> std::future::Ready<Response> {
+        if !is_allowed_clear_origin(&headers) {
+            tracing::warn!("rejected cross-origin POST /api/v1/simulate/clear");
+            return std::future::ready(
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({
+                        "error": "cross-origin clear request rejected"
+                    })),
+                )
+                    .into_response(),
+            );
+        }
+
+        let _ = state.store.simulate("clear");
+        tracing::info!("log-terminal cleared simulated entries");
+
         std::future::ready(
             Json(SimulateResponse {
                 scenario: "clear".to_owned(),
@@ -489,8 +540,9 @@ impl TerminalServer {
     }
 
     fn handle_stream(
-        State(store): State<LogStore>
+        State(state): State<ServerState>
     ) -> std::future::Ready<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>> {
+        let store = state.store;
         let rx = store.subscribe();
         let stream = futures::stream::unfold((rx, store), |(mut rx, store)| async move {
             loop {
@@ -510,58 +562,37 @@ impl TerminalServer {
         std::future::ready(
             Sse::new(stream).keep_alive(
                 KeepAlive::new()
-                    .interval(Duration::from_secs(10))
-                    .text("keep-alive"),
+                    .interval(Duration::from_secs(SSE_KEEP_ALIVE_SECS))
+                    .text(SSE_KEEP_ALIVE_TEXT),
             ),
         )
     }
 
     fn handle_health() -> std::future::Ready<Json<HealthResponse>> {
         std::future::ready(Json(HealthResponse {
-            status: "ok",
-            service: "log-terminal",
+            status: HEALTH_STATUS_OK,
+            service: SERVICE_NAME,
             version: env!("CARGO_PKG_VERSION"),
         }))
     }
+}
 
-    fn resolve_log_levels(out_dir: &Path) -> LogLevelView {
-        let local_file = LogLevel::default_file(&out_dir.join("logs"));
-        let docker_file = LogLevel::default_file(&out_dir.join("logs").join("docker"));
-        let local = LogLevel::resolve(None, &local_file);
-        let docker = LogLevel::resolve(None, &docker_file);
+fn is_allowed_clear_origin(headers: &HeaderMap) -> bool {
+    let Some(origin_val) = headers.get(header::ORIGIN) else {
+        return true;
+    };
 
-        LogLevelView {
-            local: local.level.name().to_owned(),
-            docker: docker.level.name().to_owned(),
-            local_source: local.source,
-            docker_source: docker.source,
-        }
-    }
+    let Ok(origin) = origin_val.to_str() else {
+        return false;
+    };
 
-    fn write_log_level_files(
-        out_dir: &Path,
-        level: LogLevel,
-        scope: &str,
-    ) -> std::io::Result<()> {
-        let logs_dir = out_dir.join("logs");
-        let docker_dir = logs_dir.join("docker");
+    let Some(rest) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
 
-        if matches!(scope, "local" | "both" | "all") {
-            std::fs::create_dir_all(&logs_dir)?;
-            std::fs::write(
-                LogLevel::default_file(&logs_dir),
-                format!("{}\n", level.name()),
-            )?;
-        }
-
-        if matches!(scope, "docker" | "both" | "all") {
-            std::fs::create_dir_all(&docker_dir)?;
-            std::fs::write(
-                LogLevel::default_file(&docker_dir),
-                format!("{}\n", level.name()),
-            )?;
-        }
-
-        Ok(())
-    }
+    let authority = rest.trim_end_matches('/');
+    !authority.contains('/') && is_loopback_host(authority)
 }
