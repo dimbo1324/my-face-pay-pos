@@ -174,7 +174,11 @@ class GatewayPaymentRepository(
         if (!response.isSuccessful) {
             Timber.w("payment refused by status: request=%s status=%d", requestId, response.code())
 
-            return if (response.code() >= HTTP_SERVER_ERROR) UNKNOWN_SALE else Attempt.Final(SaleOutcome.NotConfirmed)
+            return if (response.code() >= GatewayWire.HTTP_SERVER_ERROR) {
+                UNKNOWN_SALE
+            } else {
+                Attempt.Final(SaleOutcome.NotConfirmed)
+            }
         }
 
         val body = response.body()
@@ -186,15 +190,15 @@ class GatewayPaymentRepository(
         }
 
         return when (body.status) {
-            "approved" -> {
+            GatewayWire.PAYMENT_STATUS_APPROVED -> {
                 approved(body, requestId)
             }
 
-            "declined" -> {
+            GatewayWire.PAYMENT_STATUS_DECLINED -> {
                 Attempt.Final(SaleOutcome.Declined(declineReason(body.reason)))
             }
 
-            "unknown" -> {
+            GatewayWire.PAYMENT_STATUS_UNKNOWN -> {
                 UNKNOWN_SALE
             }
 
@@ -222,11 +226,11 @@ class GatewayPaymentRepository(
 
     private fun declineReason(reason: String?): DeclineReason =
         when (reason) {
-            "insufficient_funds" -> DeclineReason.INSUFFICIENT_FUNDS
-            "not_permitted" -> DeclineReason.NOT_PERMITTED
-            "limit_exceeded" -> DeclineReason.LIMIT_EXCEEDED
-            "decision_invalid" -> DeclineReason.DECISION_INVALID
-            "processor_unavailable" -> DeclineReason.PROCESSOR_UNAVAILABLE
+            GatewayWire.DECLINE_INSUFFICIENT_FUNDS -> DeclineReason.INSUFFICIENT_FUNDS
+            GatewayWire.DECLINE_NOT_PERMITTED -> DeclineReason.NOT_PERMITTED
+            GatewayWire.DECLINE_LIMIT_EXCEEDED -> DeclineReason.LIMIT_EXCEEDED
+            GatewayWire.DECLINE_DECISION_INVALID -> DeclineReason.DECISION_INVALID
+            GatewayWire.DECLINE_PROCESSOR_UNAVAILABLE -> DeclineReason.PROCESSOR_UNAVAILABLE
             else -> DeclineReason.UNSPECIFIED
         }
 
@@ -238,7 +242,11 @@ class GatewayPaymentRepository(
         if (!response.isSuccessful) {
             Timber.w("void refused by status: request=%s status=%d", requestId, response.code())
 
-            return if (response.code() >= HTTP_SERVER_ERROR) UNKNOWN_VOID else Attempt.Final(VoidOutcome.NotConfirmed)
+            return if (response.code() >= GatewayWire.HTTP_SERVER_ERROR) {
+                UNKNOWN_VOID
+            } else {
+                Attempt.Final(VoidOutcome.NotConfirmed)
+            }
         }
 
         val body = response.body()
@@ -250,8 +258,8 @@ class GatewayPaymentRepository(
         }
 
         return when (body.status) {
-            "voided" -> Attempt.Final(VoidOutcome.Voided)
-            "unknown" -> UNKNOWN_VOID
+            GatewayWire.PAYMENT_STATUS_VOIDED -> Attempt.Final(VoidOutcome.Voided)
+            GatewayWire.PAYMENT_STATUS_UNKNOWN -> UNKNOWN_VOID
             else -> Attempt.Final(VoidOutcome.NotConfirmed)
         }
     }
@@ -274,7 +282,6 @@ class GatewayPaymentRepository(
     }
 
     private companion object {
-        const val HTTP_SERVER_ERROR = 500
         val UNKNOWN_SALE: Attempt<SaleOutcome> = Attempt.Unknown(SaleOutcome.NotConfirmed)
         val UNKNOWN_VOID: Attempt<VoidOutcome> = Attempt.Unknown(VoidOutcome.NotConfirmed)
     }

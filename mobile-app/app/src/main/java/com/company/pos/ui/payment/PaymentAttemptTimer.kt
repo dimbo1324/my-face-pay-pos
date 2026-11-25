@@ -118,11 +118,17 @@ class PaymentAttemptTimer(
         /** The customer chose card, phone or QR before a result. */
         const val PAY_ANOTHER_WAY = "PAY_ANOTHER_WAY"
 
+        /** The payment was approved by the gateway. */
+        const val APPROVED = "APPROVED"
+
+        /** The approved payment was voided by the cashier. */
+        const val VOIDED = "VOIDED"
+
         /** The outcome name of a final [phase]: `APPROVED`, `VOIDED`, or the failure reason's name. */
         fun outcomeOf(phase: PaymentUiState.Phase): String? =
             when (phase) {
-                is PaymentUiState.Phase.Success -> "APPROVED"
-                is PaymentUiState.Phase.Voided -> "VOIDED"
+                is PaymentUiState.Phase.Success -> APPROVED
+                is PaymentUiState.Phase.Voided -> VOIDED
                 is PaymentUiState.Phase.Failure -> phase.reason.name
                 else -> null
             }

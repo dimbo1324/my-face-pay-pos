@@ -115,43 +115,65 @@ data class HealthDto(
     val serverTime: String?,
 )
 
+/** Gateway route paths shared across terminal Retrofit interfaces. */
+object GatewayRoutes {
+    const val HEALTH = "api/v1/health"
+    const val IDENTIFICATIONS = "api/v1/identifications"
+    const val ENROLLMENTS = "api/v1/enrollments"
+    const val PAYMENTS = "api/v1/payments"
+    const val VOID_PAYMENT = "api/v1/payments/{paymentId}/void"
+    const val EXCHANGE_RATES = "api/v1/exchange-rates"
+    const val PATH_PAYMENT_ID = "paymentId"
+}
+
+/** HTTP header names and standard header values used on gateway requests. */
+object GatewayHeaders {
+    const val REQUEST_ID = "X-Request-Id"
+    const val NONCE = "X-Nonce"
+    const val TIMESTAMP = "X-Timestamp"
+    const val IDEMPOTENCY_KEY = "Idempotency-Key"
+    const val USER_AGENT = "User-Agent"
+    const val ACCEPT = "Accept"
+    const val ACCEPT_JSON = "application/json"
+}
+
 /** Terminal side of the gateway API; the terminal is identified by its mTLS certificate. */
 interface TerminalApi {
     /** The gateway's own clock; needs no nonce or timestamp. */
-    @GET("api/v1/health")
+    @GET(GatewayRoutes.HEALTH)
     suspend fun health(): Response<HealthDto>
 
-    @POST("api/v1/identifications")
+    @POST(GatewayRoutes.IDENTIFICATIONS)
     suspend fun identify(
-        @Header("X-Request-Id") requestId: String,
-        @Header("X-Nonce") nonce: String,
-        @Header("X-Timestamp") timestamp: String,
+        @Header(GatewayHeaders.REQUEST_ID) requestId: String,
+        @Header(GatewayHeaders.NONCE) nonce: String,
+        @Header(GatewayHeaders.TIMESTAMP) timestamp: String,
         @Body body: IdentificationRequestDto,
     ): Response<IdentificationResponseDto>
 
     /** Needs a terminal the gateway lets enroll (`canEnroll`). */
-    @POST("api/v1/enrollments")
+    @POST(GatewayRoutes.ENROLLMENTS)
     suspend fun enroll(
-        @Header("X-Request-Id") requestId: String,
-        @Header("X-Nonce") nonce: String,
-        @Header("X-Timestamp") timestamp: String,
-        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header(GatewayHeaders.REQUEST_ID) requestId: String,
+        @Header(GatewayHeaders.NONCE) nonce: String,
+        @Header(GatewayHeaders.TIMESTAMP) timestamp: String,
+        @Header(GatewayHeaders.IDEMPOTENCY_KEY) idempotencyKey: String,
         @Body body: EnrollmentRequestDto,
     ): Response<EnrollmentResponseDto>
 
-    @POST("api/v1/payments")
+    @POST(GatewayRoutes.PAYMENTS)
     suspend fun pay(
-        @Header("X-Request-Id") requestId: String,
-        @Header("X-Nonce") nonce: String,
-        @Header("X-Timestamp") timestamp: String,
+        @Header(GatewayHeaders.REQUEST_ID) requestId: String,
+        @Header(GatewayHeaders.NONCE) nonce: String,
+        @Header(GatewayHeaders.TIMESTAMP) timestamp: String,
         @Body body: PaymentRequestDto,
     ): Response<PaymentResponseDto>
 
-    @POST("api/v1/payments/{paymentId}/void")
+    @POST(GatewayRoutes.VOID_PAYMENT)
     suspend fun voidPayment(
-        @Path("paymentId") paymentId: String,
-        @Header("X-Request-Id") requestId: String,
-        @Header("X-Nonce") nonce: String,
-        @Header("X-Timestamp") timestamp: String,
+        @Path(GatewayRoutes.PATH_PAYMENT_ID) paymentId: String,
+        @Header(GatewayHeaders.REQUEST_ID) requestId: String,
+        @Header(GatewayHeaders.NONCE) nonce: String,
+        @Header(GatewayHeaders.TIMESTAMP) timestamp: String,
     ): Response<VoidResponseDto>
 }

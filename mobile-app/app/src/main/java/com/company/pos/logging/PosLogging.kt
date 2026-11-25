@@ -14,9 +14,13 @@ import timber.log.Timber
  */
 object PosLogging {
     private const val LOG_DIRECTORY = "logs"
+    private const val CRASH_FLUSH_TIMEOUT_MS = 250L
 
     @Volatile
     private var installed = false
+
+    @Volatile
+    private var fileTree: JsonFileLogTree? = null
 
     var level: LogLevel = LogLevel.ALL
         private set
@@ -35,10 +39,14 @@ object PosLogging {
                 Timber.plant(LevelDebugTree(level))
             }
 
-            Timber.plant(JsonFileLogTree(File(context.filesDir, LOG_DIRECTORY), level = level))
+            val tree = JsonFileLogTree(File(context.filesDir, LOG_DIRECTORY), level = level)
+            fileTree = tree
+            Timber.plant(tree)
         }
 
-        Thread.setDefaultUncaughtExceptionHandler(CrashLogger(Thread.getDefaultUncaughtExceptionHandler()))
+        Thread.setDefaultUncaughtExceptionHandler(
+            CrashLogger(Thread.getDefaultUncaughtExceptionHandler()) { fileTree?.flush(CRASH_FLUSH_TIMEOUT_MS) },
+        )
         Timber
             .tag(LogTags.LOGGING)
             .i("logging installed: version=%s debug=%s level=%s", BuildConfig.VERSION_NAME, BuildConfig.DEBUG, level.id)
@@ -48,6 +56,7 @@ object PosLogging {
     @Synchronized
     internal fun resetForTests() {
         Timber.uprootAll()
+        fileTree = null
         installed = false
         level = LogLevel.ALL
     }
@@ -61,14 +70,16 @@ object PosLogging {
         ): Boolean = level.admits(tag, priority)
     }
 
-    private class CrashLogger(
+    internal class CrashLogger(
         private val delegate: Thread.UncaughtExceptionHandler?,
+        private val flushLogs: () -> Unit,
     ) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(
             thread: Thread,
             error: Throwable,
         ) {
             Timber.e(error, "uncaught exception on thread %s", thread.name)
+            flushLogs()
             delegate?.uncaughtException(thread, error)
         }
     }

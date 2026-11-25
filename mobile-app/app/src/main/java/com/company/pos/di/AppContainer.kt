@@ -13,6 +13,7 @@ import com.company.pos.data.network.DeviceTls
 import com.company.pos.data.network.GatewayCa
 import com.company.pos.data.network.GatewayClockMonitor
 import com.company.pos.data.network.GatewayConnectionProbe
+import com.company.pos.data.network.NonceGenerator
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.network.WallClock
@@ -100,6 +101,10 @@ class AppContainer(
 
     private val terminalApi: TerminalApi by lazy { apiClient.terminalApi }
 
+    val wallClock: WallClock by lazy { SystemWallClock() }
+
+    private val nonceGenerator: NonceGenerator by lazy { SecureNonceGenerator() }
+
     /** Exchange-rate hint (D-48): the rate table the amount screen shows conversions from. */
     val exchangeRates: ExchangeRateFeed by lazy {
         ExchangeRateFeed(
@@ -107,22 +112,22 @@ class AppContainer(
                 GatewayExchangeRateSource(
                     api = apiClient.create(ExchangeRatesApi::class.java),
                     clock = wallClock,
-                    nonces = SecureNonceGenerator(),
+                    nonces = nonceGenerator,
                 ),
             clock = wallClock,
         )
     }
 
     val identificationRepository: IdentificationRepository by lazy {
-        GatewayIdentificationRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
+        GatewayIdentificationRepository(terminalApi, wallClock, nonceGenerator)
     }
 
     val paymentRepository: PaymentRepository by lazy {
-        GatewayPaymentRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
+        GatewayPaymentRepository(terminalApi, wallClock, nonceGenerator)
     }
 
     private val enrollmentRepository: EnrollmentRepository by lazy {
-        GatewayEnrollmentRepository(terminalApi, SystemWallClock(), SecureNonceGenerator())
+        GatewayEnrollmentRepository(terminalApi, wallClock, nonceGenerator)
     }
 
     val pendingPaymentStore: PendingPaymentStore by lazy {
@@ -130,8 +135,6 @@ class AppContainer(
             context.getSharedPreferences(SharedPreferencesPendingPaymentStore.FILE_NAME, Context.MODE_PRIVATE),
         )
     }
-
-    val wallClock: WallClock by lazy { SystemWallClock() }
 
     /** How far the terminal clock is from the gateway's; measured at start and before every checkout. */
     val clockMonitor: ClockMonitor by lazy { GatewayClockMonitor(terminalApi, wallClock) }

@@ -30,14 +30,19 @@ class YuNetDecoder(
         val found = mutableListOf<FaceDetection>()
 
         for (stride in STRIDES) {
-            val cls = head(heads, "cls_$stride")
-            val obj = head(heads, "obj_$stride")
-            val bbox = head(heads, "bbox_$stride")
-            val kps = head(heads, "kps_$stride")
+            val cls = head(heads, "$CLS_HEAD_PREFIX$stride")
+            val obj = head(heads, "$OBJ_HEAD_PREFIX$stride")
+            val bbox = head(heads, "$BBOX_HEAD_PREFIX$stride")
+            val kps = head(heads, "$KPS_HEAD_PREFIX$stride")
             val columns = inputSize / stride
             val cells = columns * columns
 
-            require(cls.size == cells && obj.size == cells && bbox.size == cells * 4 && kps.size == cells * 10) {
+            require(
+                cls.size == cells &&
+                    obj.size == cells &&
+                    bbox.size == cells * BBOX_STRIDE &&
+                    kps.size == cells * LANDMARK_VALUES,
+            ) {
                 "unexpected YuNet head size for stride $stride"
             }
 
@@ -47,13 +52,14 @@ class YuNetDecoder(
 
                 val row = cell / columns
                 val column = cell % columns
-                val centreX = (column + bbox[cell * 4]) * stride
-                val centreY = (row + bbox[cell * 4 + 1]) * stride
-                val width = exp(bbox[cell * 4 + 2]) * stride
-                val height = exp(bbox[cell * 4 + 3]) * stride
+                val bboxOffset = cell * BBOX_STRIDE
+                val centreX = (column + bbox[bboxOffset + BBOX_CX_OFFSET]) * stride
+                val centreY = (row + bbox[bboxOffset + BBOX_CY_OFFSET]) * stride
+                val width = exp(bbox[bboxOffset + BBOX_W_OFFSET]) * stride
+                val height = exp(bbox[bboxOffset + BBOX_H_OFFSET]) * stride
                 val landmarks =
-                    FloatArray(10) { index ->
-                        val offset = kps[cell * 10 + index]
+                    FloatArray(LANDMARK_VALUES) { index ->
+                        val offset = kps[cell * LANDMARK_VALUES + index]
                         if (index % 2 == 0) (offset + column) * stride else (offset + row) * stride
                     }
 
@@ -105,6 +111,16 @@ class YuNetDecoder(
 
     companion object {
         const val INPUT_SIZE = 640
+        private const val BBOX_STRIDE = 4
+        private const val BBOX_CX_OFFSET = 0
+        private const val BBOX_CY_OFFSET = 1
+        private const val BBOX_W_OFFSET = 2
+        private const val BBOX_H_OFFSET = 3
+        private const val LANDMARK_VALUES = 10
+        private const val CLS_HEAD_PREFIX = "cls_"
+        private const val OBJ_HEAD_PREFIX = "obj_"
+        private const val BBOX_HEAD_PREFIX = "bbox_"
+        private const val KPS_HEAD_PREFIX = "kps_"
         private val STRIDES = intArrayOf(8, 16, 32)
     }
 }

@@ -39,13 +39,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -56,11 +56,17 @@ import timber.log.Timber
  * that needs the cashier's verification never closes by itself.
  */
 data class PaymentTiming(
-    val successHoldMs: Long = 15_000L,
-    val failureTimeoutMs: Long = 20_000L,
+    val successHoldMs: Long = DEFAULT_SUCCESS_HOLD_MS,
+    val failureTimeoutMs: Long = DEFAULT_FAILURE_TIMEOUT_MS,
     /** How long an identified customer has to smile; well inside the gateway's 120 s decision window. */
-    val smileTimeoutMs: Long = 15_000L,
-)
+    val smileTimeoutMs: Long = DEFAULT_SMILE_TIMEOUT_MS,
+) {
+    companion object {
+        const val DEFAULT_SUCCESS_HOLD_MS = 15_000L
+        const val DEFAULT_FAILURE_TIMEOUT_MS = 20_000L
+        const val DEFAULT_SMILE_TIMEOUT_MS = 15_000L
+    }
+}
 
 /** An identified customer whose payment waits for a smile, with what the charge will need. */
 private class SmileWait(
@@ -94,7 +100,7 @@ class PaymentViewModel(
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PaymentUiState())
-    private val mutableEvents = MutableSharedFlow<PaymentEvent>(extraBufferCapacity = 1)
+    private val eventChannel = Channel<PaymentEvent>(Channel.BUFFERED)
     private val faceGuide = FaceGuide()
     private val inFlight = AtomicBoolean(false)
     private var transactionId: String = newTransactionId()
@@ -125,7 +131,7 @@ class PaymentViewModel(
 
     val state: StateFlow<PaymentUiState> = mutableState.asStateFlow()
 
-    val events: SharedFlow<PaymentEvent> = mutableEvents.asSharedFlow()
+    val events: Flow<PaymentEvent> = eventChannel.receiveAsFlow()
 
     fun begin(
         amount: Money,
@@ -609,6 +615,7 @@ class PaymentViewModel(
             return false
         }
 
+        clearSmileWait()
         mutableState.update { it.copy(phase = phase, face = null) }
         Timber.i("checkout result: request=%s phase=%s", transactionId, phase.javaClass.simpleName)
         PaymentAttemptTimer.outcomeOf(phase)?.let(attemptTimer::finish)
@@ -633,15 +640,19 @@ class PaymentViewModel(
         return true
     }
 
+    private fun clearSmileWait() {
+        smileDeadline?.cancel()
+        smileDeadline = null
+        smileWait = null
+        stopPrompt()
+    }
+
     /** Drops what an earlier attempt still has in flight before it can reach this one. */
     private fun abandonAttempt() {
         attempt += 1
         identificationLookup?.cancel()
         identificationLookup = null
-        smileDeadline?.cancel()
-        smileDeadline = null
-        smileWait = null
-        stopPrompt()
+        clearSmileWait()
     }
 
     private fun resetForAttempt(identificationRequestId: String) {
@@ -684,7 +695,7 @@ class PaymentViewModel(
         abandonAttempt()
         timeoutJob?.cancel()
         faceGuide.reset()
-        mutableEvents.tryEmit(event)
+        eventChannel.trySend(event)
     }
 
     override fun onCleared() {

@@ -21,7 +21,7 @@ object ImageUtils {
         imageProxy: ImageProxy,
         buffers: FrameBuffers = FrameBuffers(),
     ): Bitmap? {
-        val image = imageProxy.image ?: return null
+        if (imageProxy.image == null) return null
         if (imageProxy.format != ImageFormat.YUV_420_888) return null
 
         val planes = imageProxy.planes
@@ -78,6 +78,15 @@ object ImageUtils {
     }
 
     private const val CONTEXT_JPEG_QUALITY = 95
+    private const val RGB_CHANNELS = 3
+    private const val RED_SHIFT = 16
+    private const val GREEN_SHIFT = 8
+    private const val BYTE_MASK = 0xFF
+    private const val SHARPNESS_SCALED_WIDTH = 128
+    private const val LUMA_RED_WEIGHT = 0.299f
+    private const val LUMA_GREEN_WEIGHT = 0.587f
+    private const val LUMA_BLUE_WEIGHT = 0.114f
+    private const val LAPLACIAN_CENTER_WEIGHT = -4
 
     /**
      * Packs a bitmap into tightly packed 8-bit RGB (row by row, no alpha), the wire format of
@@ -87,14 +96,14 @@ object ImageUtils {
         val width = bitmap.width
         val height = bitmap.height
         val pixels = IntArray(width * height)
-        val rgb = ByteArray(pixels.size * 3)
+        val rgb = ByteArray(pixels.size * RGB_CHANNELS)
 
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
 
         pixels.forEachIndexed { index, pixel ->
-            rgb[index * 3] = (pixel shr 16).toByte()
-            rgb[index * 3 + 1] = (pixel shr 8).toByte()
-            rgb[index * 3 + 2] = pixel.toByte()
+            rgb[index * RGB_CHANNELS] = (pixel shr RED_SHIFT).toByte()
+            rgb[index * RGB_CHANNELS + 1] = (pixel shr GREEN_SHIFT).toByte()
+            rgb[index * RGB_CHANNELS + 2] = pixel.toByte()
         }
 
         return rgb
@@ -105,8 +114,8 @@ object ImageUtils {
      * High variance = sharp image; Low variance = blurry image.
      */
     fun calculateSharpnessScore(bitmap: Bitmap): Float {
-        val scaledWidth = 128
-        val scaledHeight = (bitmap.height * (128f / bitmap.width)).toInt()
+        val scaledWidth = SHARPNESS_SCALED_WIDTH
+        val scaledHeight = (bitmap.height * (SHARPNESS_SCALED_WIDTH.toFloat() / bitmap.width)).toInt()
         if (scaledHeight <= 0) return 0f
 
         val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, false)
@@ -119,10 +128,10 @@ object ImageUtils {
         val grays =
             FloatArray(pixels.size) { i ->
                 val color = pixels[i]
-                val r = (color shr 16) and 0xFF
-                val g = (color shr 8) and 0xFF
-                val b = color and 0xFF
-                0.299f * r + 0.587f * g + 0.114f * b
+                val r = (color shr RED_SHIFT) and BYTE_MASK
+                val g = (color shr GREEN_SHIFT) and BYTE_MASK
+                val b = color and BYTE_MASK
+                LUMA_RED_WEIGHT * r + LUMA_GREEN_WEIGHT * g + LUMA_BLUE_WEIGHT * b
             }
 
         // Apply 3x3 Laplacian operator filter
@@ -134,7 +143,7 @@ object ImageUtils {
             for (x in 1 until scaledWidth - 1) {
                 val idx = y * scaledWidth + x
                 val laplacian = (
-                    -4 * grays[idx] +
+                    LAPLACIAN_CENTER_WEIGHT * grays[idx] +
                         grays[idx - 1] + grays[idx + 1] +
                         grays[idx - scaledWidth] + grays[idx + scaledWidth]
                 )

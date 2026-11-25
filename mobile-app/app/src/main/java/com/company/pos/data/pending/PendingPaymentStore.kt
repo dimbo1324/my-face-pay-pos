@@ -118,7 +118,7 @@ class SharedPreferencesPendingPaymentStore(
 
         if (payment == null) {
             Timber.e("pending payment record is unreadable and was dropped")
-            preferences.edit().clear().commit()
+            preferences.edit().clear().apply()
         } else {
             Timber.w("unresolved pending payment found: request=%s", payment.request.requestId)
         }

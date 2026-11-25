@@ -138,6 +138,22 @@ class JsonFileLogTreeTest {
 
         assertEquals(listOf("pos-2026-11-21.jsonl"), directory.listFiles()!!.map(File::getName))
     }
+
+    @Test
+    fun `enforces the per-day file size cap and flushes queued events`() {
+        val tree = JsonFileLogTree(directory, maxDailyBytes = 120L)
+
+        Timber.plant(tree)
+        Timber.i("first line fits under cap")
+        Timber.i("second line exceeds cap and is skipped")
+        tree.flush()
+        Timber.uproot(tree)
+
+        val lines = directory.listFiles().orEmpty().flatMap { it.readLines() }
+
+        assertEquals(1, lines.size)
+        assertEquals("first line fits under cap", JSONObject(lines.single()).getString("message"))
+    }
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -189,6 +205,22 @@ class PosLoggingTest {
 
         assertEquals(LogLevel.IMPORTANT, PosLogging.level)
         assertTrue(Timber.treeCount >= 1)
+    }
+
+    @Test
+    fun `crash logger flushes logs before delegating to the uncaught exception handler`() {
+        var flushed = false
+        var delegated = false
+        val logger =
+            PosLogging.CrashLogger(
+                delegate = Thread.UncaughtExceptionHandler { _, _ -> delegated = true },
+                flushLogs = { flushed = true },
+            )
+
+        logger.uncaughtException(Thread.currentThread(), IllegalStateException("fatal"))
+
+        assertTrue(flushed)
+        assertTrue(delegated)
     }
 }
 

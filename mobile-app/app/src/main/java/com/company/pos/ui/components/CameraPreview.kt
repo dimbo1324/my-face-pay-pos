@@ -47,12 +47,19 @@ fun CameraPreview(
             // run the camera with an analyser whose executor is already shut down.
             if (disposed) return@addListener
 
-            val provider = providerFuture.get()
+            val provider =
+                runCatching { providerFuture.get() }.getOrElse {
+                    Timber.e(it, "Camera provider initialization failed")
+                    return@addListener
+                }
             val resolution =
                 ResolutionSelector
                     .Builder()
                     .setResolutionStrategy(
-                        ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
+                        ResolutionStrategy(
+                            Size(PREVIEW_WIDTH, PREVIEW_HEIGHT),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        ),
                     ).build()
             val preview =
                 Preview
@@ -105,3 +112,6 @@ private fun CameraLens.selector(): CameraSelector =
     }
 
 private fun CameraLens.other(): CameraLens = if (this == CameraLens.FRONT) CameraLens.BACK else CameraLens.FRONT
+
+private const val PREVIEW_WIDTH = 640
+private const val PREVIEW_HEIGHT = 480

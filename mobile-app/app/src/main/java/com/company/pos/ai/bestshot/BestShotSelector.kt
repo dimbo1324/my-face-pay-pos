@@ -2,7 +2,6 @@ package com.company.pos.ai.bestshot
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.graphics.RectF
 import android.os.SystemClock
 import com.company.pos.ai.align.FaceAligner
 import com.company.pos.ai.model.FaceBoundingBox
@@ -21,16 +20,16 @@ data class BestShotCandidate(
 
 /**
  * Edge AI BestShot Selector module.
- * Accumulates frame quality metrics across a sequence of video frames to pick the single
+ * Evaluates frame quality metrics across a sequence of video frames and retains only the single
  * highest-quality, sharpest, centered aligned face crop to send to the server.
  */
 class BestShotSelector(
-    private val minSharpnessThreshold: Float = 50f,
-    private val minFaceAreaRatio: Float = 0.08f,
-    private val maxFaceAreaRatio: Float = 0.65f,
+    private val minSharpnessThreshold: Float = DEFAULT_MIN_SHARPNESS_THRESHOLD,
+    private val minFaceAreaRatio: Float = DEFAULT_MIN_FACE_AREA_RATIO,
+    private val maxFaceAreaRatio: Float = DEFAULT_MAX_FACE_AREA_RATIO,
     private val policy: BestShotPolicy = BestShotPolicy(),
 ) {
-    private val candidates = mutableListOf<BestShotCandidate>()
+    private var bestCandidate: BestShotCandidate? = null
     private var windowStartTime = 0L
 
     /** Drops what an earlier session collected, recycling its bitmaps, and starts the window now. */
@@ -40,7 +39,7 @@ class BestShotSelector(
     }
 
     /**
-     * Evaluates a frame and adds it to candidate list if quality criteria pass.
+     * Evaluates a frame and retains only the highest-scoring candidate, recycling the lower one immediately.
      */
     fun offerFrame(
         frameBitmap: Bitmap,
@@ -83,12 +82,13 @@ class BestShotSelector(
         val centeringScore = (1f - (dx + dy) / 2f).coerceIn(0f, 1f)
 
         // 5. Calculate composite total quality score
-        val totalScore = (sharpness * 0.5f) + (face.score * 300f) + (centeringScore * 100f)
+        val totalScore =
+            (sharpness * SHARPNESS_WEIGHT) + (face.score * SCORE_WEIGHT) + (centeringScore * CENTERING_WEIGHT)
 
         val quality =
             FrameQuality(
                 sharpnessScore = sharpness,
-                isCentered = centeringScore > 0.7f,
+                isCentered = centeringScore > CENTERED_THRESHOLD,
             )
 
         val candidate =
@@ -100,7 +100,13 @@ class BestShotSelector(
                 totalScore = totalScore,
             )
 
-        candidates.add(candidate)
+        val currentBest = bestCandidate
+        if (currentBest == null || candidate.totalScore > currentBest.totalScore) {
+            currentBest?.let(::recycle)
+            bestCandidate = candidate
+        } else {
+            recycle(candidate)
+        }
 
         // Return the best shot at once for a good face, otherwise when the window has passed
         if (policy.shouldSend(quality.isCentered, face.score, currentTime - windowStartTime)) {
@@ -111,25 +117,19 @@ class BestShotSelector(
     }
 
     /**
-     * Selects candidate with highest total score and recycles unusable bitmaps to save RAM.
+     * Returns the highest-scoring candidate retained for this window and clears internal state.
      */
     private fun selectAndClearBest(): BestShotCandidate? {
-        if (candidates.isEmpty()) return null
+        val best = bestCandidate ?: return null
 
-        candidates.sortByDescending { it.totalScore }
-        val best = candidates.first()
-
-        // Recycle remaining non-selected bitmaps to prevent memory leaks
-        candidates.drop(1).forEach { candidate -> recycle(candidate) }
-
-        candidates.clear()
+        bestCandidate = null
         windowStartTime = 0L
         return best
     }
 
     fun reset() {
-        candidates.forEach { recycle(it) }
-        candidates.clear()
+        bestCandidate?.let(::recycle)
+        bestCandidate = null
         windowStartTime = 0L
     }
 
@@ -159,5 +159,15 @@ class BestShotSelector(
         val scale = Matrix().apply { setScale(width.toFloat() / region.width, height.toFloat() / region.height) }
 
         return Bitmap.createBitmap(frame, region.left, region.top, region.width, region.height, scale, true)
+    }
+
+    companion object {
+        const val DEFAULT_MIN_SHARPNESS_THRESHOLD = 50f
+        const val DEFAULT_MIN_FACE_AREA_RATIO = 0.08f
+        const val DEFAULT_MAX_FACE_AREA_RATIO = 0.65f
+        private const val SHARPNESS_WEIGHT = 0.5f
+        private const val SCORE_WEIGHT = 300f
+        private const val CENTERING_WEIGHT = 100f
+        private const val CENTERED_THRESHOLD = 0.7f
     }
 }

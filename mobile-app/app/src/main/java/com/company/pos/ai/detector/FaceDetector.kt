@@ -36,7 +36,7 @@ class FaceDetector(
     private val scalingPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val inputPlanes: FloatBuffer =
         ByteBuffer
-            .allocateDirect(3 * YuNetDecoder.INPUT_SIZE * YuNetDecoder.INPUT_SIZE * Float.SIZE_BYTES)
+            .allocateDirect(BGR_CHANNELS * YuNetDecoder.INPUT_SIZE * YuNetDecoder.INPUT_SIZE * Float.SIZE_BYTES)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
     private val inference = Any()
@@ -75,7 +75,12 @@ class FaceDetector(
                 .createTensor(
                     activeEnvironment,
                     input,
-                    longArrayOf(1, 3, YuNetDecoder.INPUT_SIZE.toLong(), YuNetDecoder.INPUT_SIZE.toLong()),
+                    longArrayOf(
+                        BATCH_SIZE,
+                        BGR_CHANNELS.toLong(),
+                        YuNetDecoder.INPUT_SIZE.toLong(),
+                        YuNetDecoder.INPUT_SIZE.toLong(),
+                    ),
                 ).use { tensor ->
                     activeSession.run(mapOf(activeSession.inputNames.first() to tensor)).use { result ->
                         val heads =
@@ -139,9 +144,9 @@ class FaceDetector(
         for (index in pixels.indices) {
             val pixel = pixels[index]
 
-            planes.put(index, (pixel and 0xFF).toFloat())
-            planes.put(size * size + index, ((pixel shr 8) and 0xFF).toFloat())
-            planes.put(2 * size * size + index, ((pixel shr 16) and 0xFF).toFloat())
+            planes.put(index, (pixel and BYTE_MASK).toFloat())
+            planes.put(size * size + index, ((pixel shr GREEN_SHIFT) and BYTE_MASK).toFloat())
+            planes.put(2 * size * size + index, ((pixel shr RED_SHIFT) and BYTE_MASK).toFloat())
         }
 
         return planes
@@ -151,5 +156,11 @@ class FaceDetector(
         const val MODEL_ASSET = "models/face_detection_yunet_2023mar.onnx"
         const val DEFAULT_SCORE_THRESHOLD = 0.6f
         const val DEFAULT_NMS_THRESHOLD = 0.3f
+
+        private const val BATCH_SIZE = 1L
+        private const val BGR_CHANNELS = 3
+        private const val RED_SHIFT = 16
+        private const val GREEN_SHIFT = 8
+        private const val BYTE_MASK = 0xFF
     }
 }

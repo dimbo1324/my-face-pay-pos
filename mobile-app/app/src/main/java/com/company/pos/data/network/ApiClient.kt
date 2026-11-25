@@ -1,5 +1,6 @@
 package com.company.pos.data.network
 
+import com.company.pos.data.api.GatewayHeaders
 import com.company.pos.data.api.TerminalApi
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -40,11 +41,12 @@ data class ApiConfig(
 
 /** Shape and plausibility check of configured `sha256/<base64>` pins; a placeholder is refused. */
 object CertificatePins {
+    const val PIN_PREFIX = "sha256/"
     private val SHAPE = Regex("^sha256/[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
     private const val MIN_DISTINCT_CHARACTERS = 12
 
     fun isValid(pin: String): Boolean =
-        SHAPE.matches(pin) && pin.removePrefix("sha256/").toSet().size >= MIN_DISTINCT_CHARACTERS
+        SHAPE.matches(pin) && pin.removePrefix(PIN_PREFIX).toSet().size >= MIN_DISTINCT_CHARACTERS
 
     fun requireValid(pins: List<String>) {
         pins.forEach { require(isValid(it)) { "Certificate pin is not a plausible SHA-256 pin" } }
@@ -59,6 +61,8 @@ object CertificatePins {
  * certificate, not a secret. Blank means: trust the system store.
  */
 object GatewayCa {
+    const val CERT_TYPE_X509 = "X.509"
+
     fun requireValid(pem: String) {
         if (pem.isBlank()) {
             return
@@ -70,7 +74,7 @@ object GatewayCa {
     internal fun certificates(pem: String) =
         try {
             CertificateFactory
-                .getInstance("X.509")
+                .getInstance(CERT_TYPE_X509)
                 .generateCertificates(pem.byteInputStream())
                 .toList()
         } catch (error: CertificateException) {
@@ -113,6 +117,8 @@ class ApiClient(
                 .writeTimeout(config.callTimeoutMs, TimeUnit.MILLISECONDS)
                 .callTimeout(config.callTimeoutMs, TimeUnit.MILLISECONDS)
                 .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .addInterceptor(HeadersInterceptor(config.userAgent))
                 .addInterceptor(TimingInterceptor())
 
@@ -147,8 +153,8 @@ class ApiClient(
                 chain
                     .request()
                     .newBuilder()
-                    .header("User-Agent", userAgent)
-                    .header("Accept", "application/json")
+                    .header(GatewayHeaders.USER_AGENT, userAgent)
+                    .header(GatewayHeaders.ACCEPT, GatewayHeaders.ACCEPT_JSON)
                     .build(),
             )
     }
@@ -175,6 +181,8 @@ class ApiClient(
  */
 internal object DeviceTls {
     private const val KEYSTORE = "AndroidKeyStore"
+    private const val TLS_PROTOCOL = "TLS"
+    private const val GATEWAY_CA_ALIAS_PREFIX = "gateway-ca-"
 
     /**
      * Keystore alias of the terminal identity. The key manager below offers whatever single
@@ -206,7 +214,7 @@ internal object DeviceTls {
                 KeyStore.getInstance(KeyStore.getDefaultType()).apply {
                     load(null, null)
                     GatewayCa.certificates(gatewayCaPem).forEachIndexed { index, certificate ->
-                        setCertificateEntry("gateway-ca-$index", certificate)
+                        setCertificateEntry("$GATEWAY_CA_ALIAS_PREFIX$index", certificate)
                     }
                 }
             }
@@ -226,7 +234,7 @@ internal object DeviceTls {
         } else {
             val trust = trustManager(gatewayCaPem)
 
-            SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory to trust
+            SSLContext.getInstance(TLS_PROTOCOL).apply { init(null, arrayOf(trust), null) }.socketFactory to trust
         }
 
     fun create(gatewayCaPem: String = ""): Pair<SSLSocketFactory, X509TrustManager>? =
@@ -238,7 +246,7 @@ internal object DeviceTls {
                     .apply { init(keyStore, null) }
                     .keyManagers
             val trust = trustManager(gatewayCaPem)
-            val context = SSLContext.getInstance("TLS").apply { init(keys, arrayOf(trust), null) }
+            val context = SSLContext.getInstance(TLS_PROTOCOL).apply { init(keys, arrayOf(trust), null) }
 
             context.socketFactory to trust
         } catch (error: GeneralSecurityException) {

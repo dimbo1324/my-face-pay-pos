@@ -28,8 +28,8 @@ enum class SmileProgress {
  */
 class SmileDetector(
     private val widening: Float,
-    private val baselineFrames: Int = 3,
-    private val confirmFrames: Int = 2,
+    private val baselineFrames: Int = DEFAULT_BASELINE_FRAMES,
+    private val confirmFrames: Int = DEFAULT_CONFIRM_FRAMES,
 ) {
     private val calibration = mutableListOf<Float>()
     private var baseline: Float? = null
@@ -84,16 +84,35 @@ class SmileDetector(
     private fun ratio(landmarks: FloatArray): Float? {
         if (landmarks.size != LANDMARK_VALUES || landmarks.any { !it.isFinite() }) return null
 
-        val eyes = hypot(landmarks[2] - landmarks[0], landmarks[3] - landmarks[1])
-        val mouth = hypot(landmarks[8] - landmarks[6], landmarks[9] - landmarks[7])
+        val eyes =
+            hypot(
+                landmarks[RIGHT_EYE_X] - landmarks[LEFT_EYE_X],
+                landmarks[RIGHT_EYE_Y] - landmarks[LEFT_EYE_Y],
+            )
+        val mouth =
+            hypot(
+                landmarks[RIGHT_MOUTH_X] - landmarks[LEFT_MOUTH_X],
+                landmarks[RIGHT_MOUTH_Y] - landmarks[LEFT_MOUTH_Y],
+            )
 
         return if (eyes >= MIN_EYE_DISTANCE) mouth / eyes else null
     }
 
-    private companion object {
-        const val LANDMARK_VALUES = 10
+    companion object {
+        const val DEFAULT_BASELINE_FRAMES = 3
+        const val DEFAULT_CONFIRM_FRAMES = 2
+
+        private const val LANDMARK_VALUES = 10
+        private const val LEFT_EYE_X = 0
+        private const val LEFT_EYE_Y = 1
+        private const val RIGHT_EYE_X = 2
+        private const val RIGHT_EYE_Y = 3
+        private const val LEFT_MOUTH_X = 6
+        private const val LEFT_MOUTH_Y = 7
+        private const val RIGHT_MOUTH_X = 8
+        private const val RIGHT_MOUTH_Y = 9
 
         /** Below a few pixels the landmarks are noise. */
-        const val MIN_EYE_DISTANCE = 4f
+        private const val MIN_EYE_DISTANCE = 4f
     }
 }

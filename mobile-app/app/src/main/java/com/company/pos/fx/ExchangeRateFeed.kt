@@ -19,8 +19,8 @@ import timber.log.Timber
 class ExchangeRateFeed(
     private val source: ExchangeRateSource,
     private val clock: WallClock,
-    private val refresh: Duration = 15.minutes,
-    private val retry: Duration = 1.minutes,
+    private val refresh: Duration = DEFAULT_REFRESH_INTERVAL,
+    private val retry: Duration = DEFAULT_RETRY_INTERVAL,
 ) {
     private val state = MutableStateFlow<ExchangeRateTable?>(null)
 
@@ -67,6 +67,8 @@ class ExchangeRateFeed(
     }
 
     private companion object {
+        val DEFAULT_REFRESH_INTERVAL = 15.minutes
+        val DEFAULT_RETRY_INTERVAL = 1.minutes
         val MIN_WAIT = 1.seconds
     }
 }

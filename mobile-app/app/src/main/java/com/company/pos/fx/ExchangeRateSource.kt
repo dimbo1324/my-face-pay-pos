@@ -1,5 +1,7 @@
 package com.company.pos.fx
 
+import com.company.pos.data.api.GatewayHeaders
+import com.company.pos.data.api.GatewayRoutes
 import com.company.pos.data.network.NonceGenerator
 import com.company.pos.data.network.Rfc3339
 import com.company.pos.data.network.WallClock
@@ -35,11 +37,11 @@ data class ExchangeRateDto(
 
 /** The gateway route of the hint; the terminal is identified by its mTLS certificate as on every route. */
 interface ExchangeRatesApi {
-    @GET("api/v1/exchange-rates")
+    @GET(GatewayRoutes.EXCHANGE_RATES)
     suspend fun exchangeRates(
-        @Header("X-Request-Id") requestId: String,
-        @Header("X-Nonce") nonce: String,
-        @Header("X-Timestamp") timestamp: String,
+        @Header(GatewayHeaders.REQUEST_ID) requestId: String,
+        @Header(GatewayHeaders.NONCE) nonce: String,
+        @Header(GatewayHeaders.TIMESTAMP) timestamp: String,
     ): Response<ExchangeRatesDto>
 }
 
@@ -125,8 +127,9 @@ fun ExchangeRatesDto.toTable(): ExchangeRateTable? {
 
 private const val MAX_RATES = 16
 private const val MAX_SOURCE_CHARS = 64
+private const val CURRENCY_CODE_LENGTH = 3
 
-private fun isCurrencyCode(code: String): Boolean = code.length == 3 && code.all { it in 'A'..'Z' }
+private fun isCurrencyCode(code: String): Boolean = code.length == CURRENCY_CODE_LENGTH && code.all { it in 'A'..'Z' }
 
 private fun instant(text: String?): Instant? =
     try {

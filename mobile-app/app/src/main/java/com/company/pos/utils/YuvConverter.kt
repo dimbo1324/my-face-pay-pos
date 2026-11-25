@@ -44,7 +44,7 @@ object YuvConverter {
         rotationDegrees: Int,
     ): Pair<Int, Int> =
         when (normalised(rotationDegrees)) {
-            90, 270 -> height to width
+            QUARTER_TURN, THREE_QUARTER_TURN -> height to width
             else -> width to height
         }
 
@@ -70,17 +70,17 @@ object YuvConverter {
 
         val (outWidth, _) = rotatedSize(width, height, rotation)
         val scratch = SCRATCH.get() ?: Scratch().also { SCRATCH.set(it) }
-        val luma = scratch.copy(0, planes.y)
-        val blueDifference = scratch.copy(1, planes.u)
-        val redDifference = scratch.copy(2, planes.v)
+        val luma = scratch.copy(PLANE_Y, planes.y)
+        val blueDifference = scratch.copy(PLANE_U, planes.u)
+        val redDifference = scratch.copy(PLANE_V, planes.v)
         val yRowStride = planes.yRowStride
         val uvRowStride = planes.uvRowStride
         val uvPixelStride = planes.uvPixelStride
         val step =
             when (rotation) {
-                90 -> outWidth
-                180 -> -1
-                270 -> -outWidth
+                QUARTER_TURN -> outWidth
+                HALF_TURN -> -1
+                THREE_QUARTER_TURN -> -outWidth
                 else -> 1
             }
 
@@ -89,30 +89,31 @@ object YuvConverter {
             val uvRow = (row shr 1) * uvRowStride
             var destination =
                 when (rotation) {
-                    90 -> height - 1 - row
-                    180 -> (height - 1 - row) * outWidth + width - 1
-                    270 -> (width - 1) * outWidth + row
+                    QUARTER_TURN -> height - 1 - row
+                    HALF_TURN -> (height - 1 - row) * outWidth + width - 1
+                    THREE_QUARTER_TURN -> (width - 1) * outWidth + row
                     else -> row * outWidth
                 }
             var column = 0
 
             while (column < width) {
                 val chroma = uvRow + (column shr 1) * uvPixelStride
-                val u = (blueDifference[chroma].toInt() and 0xFF) - 128
-                val v = (redDifference[chroma].toInt() and 0xFF) - 128
-                val redTerm = 1634 * v
-                val greenTerm = -400 * u - 833 * v
-                val blueTerm = 2066 * u
-                val pairEnd = minOf(column + 2, width)
+                val u = (blueDifference[chroma].toInt() and BYTE_MASK) - CHROMA_OFFSET
+                val v = (redDifference[chroma].toInt() and BYTE_MASK) - CHROMA_OFFSET
+                val redTerm = BT601_V_RED * v
+                val greenTerm = BT601_U_GREEN * u + BT601_V_GREEN * v
+                val blueTerm = BT601_U_BLUE * u
+                val pairEnd = minOf(column + CHROMA_PAIR_WIDTH, width)
 
                 while (column < pairEnd) {
-                    val scaled = 1192 * ((luma[yRow + column].toInt() and 0xFF) - 16).coerceAtLeast(0)
+                    val scaled =
+                        BT601_Y_SCALE * ((luma[yRow + column].toInt() and BYTE_MASK) - LUMA_OFFSET).coerceAtLeast(0)
 
                     out[destination] =
-                        (0xFF shl 24) or
-                        (clamp((scaled + redTerm) shr 10) shl 16) or
-                        (clamp((scaled + greenTerm) shr 10) shl 8) or
-                        clamp((scaled + blueTerm) shr 10)
+                        ALPHA_OPAQUE or
+                        (clamp((scaled + redTerm) shr FIXED_POINT_SHIFT) shl RED_SHIFT) or
+                        (clamp((scaled + greenTerm) shr FIXED_POINT_SHIFT) shl GREEN_SHIFT) or
+                        clamp((scaled + blueTerm) shr FIXED_POINT_SHIFT)
                     destination += step
                     column += 1
                 }
@@ -149,19 +150,42 @@ object YuvConverter {
     private val SCRATCH = ThreadLocal<Scratch>()
 
     private fun clamp(value: Int): Int =
-        if (value < 0) {
-            0
-        } else if (value > 255) {
-            255
+        if (value < CHANNEL_MIN) {
+            CHANNEL_MIN
+        } else if (value > CHANNEL_MAX) {
+            CHANNEL_MAX
         } else {
             value
         }
 
     private fun normalised(rotationDegrees: Int): Int {
-        val rotation = ((rotationDegrees % 360) + 360) % 360
+        val rotation = ((rotationDegrees % FULL_TURN) + FULL_TURN) % FULL_TURN
 
-        require(rotation % 90 == 0) { "A rotation of $rotationDegrees degrees is not a quarter turn" }
+        require(rotation % QUARTER_TURN == 0) { "A rotation of $rotationDegrees degrees is not a quarter turn" }
 
         return rotation
     }
+
+    private const val QUARTER_TURN = 90
+    private const val HALF_TURN = 180
+    private const val THREE_QUARTER_TURN = 270
+    private const val FULL_TURN = 360
+    private const val PLANE_Y = 0
+    private const val PLANE_U = 1
+    private const val PLANE_V = 2
+    private const val CHROMA_PAIR_WIDTH = 2
+    private const val BYTE_MASK = 0xFF
+    private const val ALPHA_OPAQUE = 0xFF shl 24
+    private const val RED_SHIFT = 16
+    private const val GREEN_SHIFT = 8
+    private const val CHANNEL_MIN = 0
+    private const val CHANNEL_MAX = 255
+    private const val LUMA_OFFSET = 16
+    private const val CHROMA_OFFSET = 128
+    private const val BT601_Y_SCALE = 1192
+    private const val BT601_V_RED = 1634
+    private const val BT601_U_GREEN = -400
+    private const val BT601_V_GREEN = -833
+    private const val BT601_U_BLUE = 2066
+    private const val FIXED_POINT_SHIFT = 10
 }

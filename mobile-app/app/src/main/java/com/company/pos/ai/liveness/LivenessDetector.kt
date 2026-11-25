@@ -22,8 +22,8 @@ import timber.log.Timber
  */
 class LivenessDetector(
     private val context: Context,
-    private val liveAtLeast: Float = 0.85f,
-    private val spoofAtMost: Float = 0.15f,
+    private val liveAtLeast: Float = DEFAULT_LIVE_AT_LEAST,
+    private val spoofAtMost: Float = DEFAULT_SPOOF_AT_MOST,
 ) {
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
@@ -95,7 +95,7 @@ class LivenessDetector(
         resized: Bitmap,
     ): Float? {
         val plane = INPUT_SIZE * INPUT_SIZE
-        val inputBuffer = FloatBuffer.allocate(3 * plane)
+        val inputBuffer = FloatBuffer.allocate(RGB_CHANNELS * plane)
         val pixels = IntArray(plane)
 
         resized.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
@@ -104,14 +104,17 @@ class LivenessDetector(
         for (index in 0 until plane) {
             val pixel = pixels[index]
 
-            inputBuffer.put(index, ((((pixel shr 16) and 0xFF) / 255f) - MEAN[0]) / STD[0])
-            inputBuffer.put(index + plane, ((((pixel shr 8) and 0xFF) / 255f) - MEAN[1]) / STD[1])
-            inputBuffer.put(index + 2 * plane, (((pixel and 0xFF) / 255f) - MEAN[2]) / STD[2])
+            inputBuffer.put(index, ((((pixel shr RED_SHIFT) and BYTE_MASK) / CHANNEL_MAX) - MEAN[0]) / STD[0])
+            inputBuffer.put(
+                index + plane,
+                ((((pixel shr GREEN_SHIFT) and BYTE_MASK) / CHANNEL_MAX) - MEAN[1]) / STD[1],
+            )
+            inputBuffer.put(index + 2 * plane, (((pixel and BYTE_MASK) / CHANNEL_MAX) - MEAN[2]) / STD[2])
         }
 
         val inputName = session.inputNames.iterator().next()
 
-        val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+        val shape = longArrayOf(BATCH_SIZE, RGB_CHANNELS.toLong(), INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
 
         return OnnxTensor.createTensor(environment, inputBuffer, shape).use { tensor ->
             session.run(mapOf(inputName to tensor)).use { output ->
@@ -138,13 +141,22 @@ class LivenessDetector(
             null
         }
 
-    private companion object {
-        const val MODEL_ASSET = "models/liveness_minifasnet_int8.onnx"
-        const val MODEL_ID = "minifasnet_int8"
-        const val MODEL_VERSION = "unversioned"
-        const val INPUT_SIZE = 80
-        const val REAL_CLASS_INDEX = 1
-        val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
-        val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+    companion object {
+        const val DEFAULT_LIVE_AT_LEAST = 0.85f
+        const val DEFAULT_SPOOF_AT_MOST = 0.15f
+
+        private const val MODEL_ASSET = "models/liveness_minifasnet_int8.onnx"
+        private const val MODEL_ID = "minifasnet_int8"
+        private const val MODEL_VERSION = "unversioned"
+        private const val INPUT_SIZE = 80
+        private const val BATCH_SIZE = 1L
+        private const val RGB_CHANNELS = 3
+        private const val RED_SHIFT = 16
+        private const val GREEN_SHIFT = 8
+        private const val BYTE_MASK = 0xFF
+        private const val CHANNEL_MAX = 255f
+        private const val REAL_CLASS_INDEX = 1
+        private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
+        private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
     }
 }

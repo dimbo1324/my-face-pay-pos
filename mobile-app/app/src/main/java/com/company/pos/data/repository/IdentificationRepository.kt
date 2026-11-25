@@ -104,8 +104,8 @@ class GatewayIdentificationRepository(
             Timber.w("identify refused by status: request=%s status=%d", requestId, response.code())
 
             return when (response.code()) {
-                HTTP_CONFLICT -> IdentificationOutcome.Refused(RefusalReason.REPLAYED)
-                HTTP_TOO_MANY_REQUESTS -> IdentificationOutcome.Refused(RefusalReason.RATE_LIMITED)
+                GatewayWire.HTTP_CONFLICT -> IdentificationOutcome.Refused(RefusalReason.REPLAYED)
+                GatewayWire.HTTP_TOO_MANY_REQUESTS -> IdentificationOutcome.Refused(RefusalReason.RATE_LIMITED)
                 else -> UNAVAILABLE
             }
         }
@@ -119,27 +119,27 @@ class GatewayIdentificationRepository(
         }
 
         return when (body.decision) {
-            "matched" -> {
+            GatewayWire.DECISION_MATCHED -> {
                 matched(body, requestId)
             }
 
-            "not_found" -> {
+            GatewayWire.DECISION_NOT_FOUND -> {
                 IdentificationOutcome.NotFound
             }
 
-            "ambiguous" -> {
+            GatewayWire.DECISION_AMBIGUOUS -> {
                 IdentificationOutcome.Ambiguous
             }
 
-            "liveness_failed" -> {
+            GatewayWire.DECISION_LIVENESS_FAILED -> {
                 IdentificationOutcome.Refused(RefusalReason.LIVENESS)
             }
 
-            "quality_rejected" -> {
+            GatewayWire.DECISION_QUALITY_REJECTED -> {
                 IdentificationOutcome.Refused(RefusalReason.QUALITY)
             }
 
-            "model_incompatible" -> {
+            GatewayWire.DECISION_MODEL_INCOMPATIBLE -> {
                 UNAVAILABLE
             }
 
@@ -175,8 +175,6 @@ class GatewayIdentificationRepository(
         }
 
     private companion object {
-        const val HTTP_CONFLICT = 409
-        const val HTTP_TOO_MANY_REQUESTS = 429
         val UNAVAILABLE = IdentificationOutcome.Refused(RefusalReason.UNAVAILABLE)
     }
 }

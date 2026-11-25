@@ -95,10 +95,12 @@ class ApiClientTest {
         }
 
     @Test
-    fun `http client disables connection retries and honours configured timeouts`() {
+    fun `http client disables connection retries, redirects and honours configured timeouts`() {
         val okHttp = client().httpClient()
 
         assertFalse(okHttp.retryOnConnectionFailure)
+        assertFalse(okHttp.followRedirects)
+        assertFalse(okHttp.followSslRedirects)
         assertEquals(1_000, okHttp.connectTimeoutMillis)
         assertEquals(2_000, okHttp.readTimeoutMillis)
         assertEquals(2_000, okHttp.writeTimeoutMillis)

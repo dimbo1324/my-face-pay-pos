@@ -131,8 +131,8 @@ class GatewayEnrollmentRepository(
 
         return EnrollmentOutcome.Refused(
             when (body.refusal) {
-                "liveness_failed" -> EnrollmentRefusal.LIVENESS
-                "quality_rejected" -> EnrollmentRefusal.QUALITY
+                GatewayWire.DECISION_LIVENESS_FAILED -> EnrollmentRefusal.LIVENESS
+                GatewayWire.DECISION_QUALITY_REJECTED -> EnrollmentRefusal.QUALITY
                 else -> EnrollmentRefusal.REJECTED
             },
         )
@@ -140,23 +140,23 @@ class GatewayEnrollmentRepository(
 
     private fun refusalByStatus(status: Int): EnrollmentOutcome =
         when {
-            status == HTTP_UNAUTHORIZED || status == HTTP_FORBIDDEN -> {
+            status == GatewayWire.HTTP_UNAUTHORIZED || status == GatewayWire.HTTP_FORBIDDEN -> {
                 EnrollmentOutcome.Refused(EnrollmentRefusal.NOT_PERMITTED)
             }
 
-            status == HTTP_CONFLICT -> {
+            status == GatewayWire.HTTP_CONFLICT -> {
                 EnrollmentOutcome.Refused(EnrollmentRefusal.REPLAYED)
             }
 
-            status == HTTP_UNPROCESSABLE -> {
+            status == GatewayWire.HTTP_UNPROCESSABLE -> {
                 EnrollmentOutcome.Refused(EnrollmentRefusal.CONSENT_REQUIRED)
             }
 
-            status == HTTP_TOO_MANY_REQUESTS -> {
+            status == GatewayWire.HTTP_TOO_MANY_REQUESTS -> {
                 EnrollmentOutcome.Refused(EnrollmentRefusal.RATE_LIMITED)
             }
 
-            status == HTTP_REQUEST_TIMEOUT || status >= HTTP_SERVER_ERROR -> {
+            status == GatewayWire.HTTP_REQUEST_TIMEOUT || status >= GatewayWire.HTTP_SERVER_ERROR -> {
                 EnrollmentOutcome.Unconfirmed
             }
 
@@ -170,14 +170,4 @@ class GatewayEnrollmentRepository(
             is EnrollmentOutcome.Refused -> "Refused(${outcome.reason.name})"
             else -> outcome.javaClass.simpleName
         }
-
-    private companion object {
-        const val HTTP_UNAUTHORIZED = 401
-        const val HTTP_FORBIDDEN = 403
-        const val HTTP_REQUEST_TIMEOUT = 408
-        const val HTTP_CONFLICT = 409
-        const val HTTP_UNPROCESSABLE = 422
-        const val HTTP_TOO_MANY_REQUESTS = 429
-        const val HTTP_SERVER_ERROR = 500
-    }
 }
