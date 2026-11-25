@@ -17,6 +17,7 @@ use crate::gate;
 use crate::hooks;
 use crate::load_test;
 use crate::log_level;
+use crate::log_terminal;
 use crate::pki;
 use crate::stand;
 use crate::workspace::Workspace;
@@ -53,6 +54,8 @@ Commands:
                           Load the biometric worker step by step and report a model slot limit (out/reports/load-test-*)
   log-level <off|important|all> [--no-device] | --show
                           How much services and the terminal app log (out/logs/log-level, adb)
+  log-terminal [--bind <addr>] [--out <dir>] [--disabled]
+                          Interactive local web log and flow terminal on http://127.0.0.1:8086
   ci-logs [--run <id>] [--limit N]
                           Latest GitHub Actions runs (gh CLI) into out/logs/ci/ and out/reports/ci-latest.md
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
@@ -103,6 +106,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
         "dist" => dist::Dist::new(&workspace).run(options),
         "load-test" => load_test::LoadTest::new(&workspace).run(options),
         "log-level" => log_level::LogLevelSwitch::new(&workspace).run(options),
+        "log-terminal" => log_terminal::LogTerminal::new(&workspace).run(options),
         "ci-logs" => ci_logs::CiLogs::new(&workspace).run(options),
         "pki" => pki::Pki::new(&workspace).run(options),
         "stand" => stand::Stand::new(&workspace).run(options),

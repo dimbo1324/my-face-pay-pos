@@ -26,6 +26,13 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   `payment-adapter` — see the sections below; each boots through `ServiceRuntime`.
 - `services/db-migrator` — a one-shot job of the demo stand: applies `db/migrations`, which
   `facepay_store::SchemaMigrator` compiles into the binary, and exits.
+- `services/log-terminal` — an interactive localhost-only web log and architecture flow terminal
+  (`127.0.0.1:8086`, `cargo xtask log-terminal`, `deploy/stand/facepay-stand log-terminal`):
+  tails `out/` logs and reports across services, Docker, Android POS, `xtask`, stand and tests,
+  redacts credentials and biometric fields, correlates multi-hop request traces and topology
+  (`GET /api/v1/traces`, SSE `GET /api/v1/stream`), exports (`jsonl`, `json`, `csv`, `log`) and
+  controls runtime ingestion (`POST /api/v1/toggle`) and `out/logs/log-level` (`POST /api/v1/log-level`),
+  protected by a loopback `Host` guard (`421 Misdirected Request`) and strict CSP.
 
 ## Contracts (stage S1)
 

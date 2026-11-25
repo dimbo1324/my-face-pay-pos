@@ -52,6 +52,7 @@ Usage: deploy/stand/facepay-stand <command>
   calibrate                         export the audited identifications and write the threshold
                                     report into out/reports/calibration-*
   log-level off|important|all       how much the services log; restarts them (audit is unaffected)
+  log-terminal [on|off|status]      interactive web log & flow terminal at http://127.0.0.1:8086
   status                            the containers of the stand
   logs [service]                    follow the logs
   logs --save [service]             write the logs so far into out/logs/stand/compose-<stamp>.log
@@ -412,6 +413,30 @@ cmd_log_level() {
   say "the stand's services log at level '$level' (the audit trail is unaffected)"
 }
 
+cmd_log_terminal() {
+  local action="${1:-status}"
+
+  [[ -f "$ENV_FILE" ]] || die "run up first"
+
+  case "$action" in
+    on)
+      compose --profile app up -d log-terminal
+      say "log-terminal is running at http://127.0.0.1:8086"
+      ;;
+    off)
+      compose --profile app stop log-terminal
+      say "log-terminal stopped"
+      ;;
+    status)
+      compose --profile app ps log-terminal
+      printf 'URL: http://127.0.0.1:8086\n'
+      ;;
+    *)
+      die "log-terminal needs: on, off or status"
+      ;;
+  esac
+}
+
 check_android_build() {
   [[ -x mobile-app/gradlew ]] || die "mobile-app/gradlew is missing or not executable"
 
@@ -679,6 +704,7 @@ main() {
     mark) cmd_mark "$@" ;;
     calibrate) cmd_calibrate ;;
     log-level) cmd_log_level "$@" ;;
+    log-terminal) cmd_log_terminal "$@" ;;
     status) compose --profile app ps ;;
     logs) cmd_logs "$@" ;;
     down) compose --profile app down ;;

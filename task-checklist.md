@@ -1,34 +1,35 @@
-# Task: strengthen and modernize unit, integration, and adversarial tests across all services
+# Task: real-time Web Log & Process Terminal (`services/log-terminal` + `web-terminal/`)
 
-Owner instruction 2026-11-24: build a multi-agent engineering workflow (Tech Lead + specialized
-domain agents) to audit existing tests, modernize weak assertions, and add rigorous unit,
-edge-case, and adversarial tests across all microservices, shared crates, and the Android POS app
-in preparation for real bank/money workloads and subsequent business-logic modernization.
+Owner instruction 2026-11-25: build a developer/admin Web Log & Process Terminal that watches
+`out/` logs across Android POS, backend microservices, Docker Compose, xtask, stand, tests, and
+reports, with multi-view navigation, live animated architecture flow, strict TypeScript + layered
+CSS decomposition (inspired by `dmitrii-portfolio-prototype`), two themes (Petrol Dark & Daylight
+Light), three languages (`en` default, `ru`, `es-UY` voseo), multi-format export, runtime toggle,
+and comprehensive tests.
 `+` done, `-` not done.
 
 ## Preparation
 
-[+] Create branch `test/strengthen-service-tests` from `main` and record baseline test counts (990 test functions)
-[+] Commit this task checklist before writing test code (`892e3ca`)
+[+] Inspect existing logging (`out/`, `facepay-platform`), local web UI patterns (`bank_screen`), stand/compose layout, and reference portfolio repo (`dmitrii-portfolio-prototype`)
+[+] Create branch `feat/web-log-terminal` from `main`
 
-## Multi-agent test hardening
+## Implementation (Multi-Agent Tech Lead + Specialists)
 
-[+] `gateway-test-engineer`: strengthened tests for terminal API, bank channel, admin API, replay/rate guards, decision & idempotency ledgers, audit outbox, exchange rates (+58 test functions, 14 files)
-[+] `payments-test-engineer`: strengthened tests for `payment-adapter` state machine, idempotency, void_unknown (D-40), bank wire protocol, reconciler, simulator, bank screen, currency/amount boundaries (+49 test functions, 8 files)
-[+] `biometrics-identity-test-engineer`: strengthened tests for `identity-service` (+20 test functions) and `biometric-worker` (+32 test functions, including new `photo.rs` unit suite) across 11 files
-[+] `platform-audit-store-test-engineer`: strengthened tests for `audit-service` (+7), `facepay-messaging` (+13), `facepay-store` (+13), `facepay-platform` (+10), and added pure in-memory adversarial E2E suite `crates/facepay-e2e/tests/edge_cases.rs` (+7)
-[+] `android-test-engineer`: strengthened tests for Android POS edge cases (+52 test functions across 21 files: smile spoofing/geometry, payment recovery & double-charge prevention, YuNet/aligner/BestShot, mTLS/pinning/clock skew, exchange-rate arithmetic)
+[+] Build `services/log-terminal` Rust microservice: extensible `LogLineParser` trait (`tracing-jsonl`, `android-pos-jsonl`, `plain-transcript`), `out/` incremental tailing, `FlowCorrelator`, `FlowSimulator`, strict `Redactor`, loopback DNS-rebinding `Host` guard (`421`), strict CSP (`script-src 'self'`), REST + SSE endpoints, and multi-format export (`.jsonl`, `.json`, `.csv`, `.log`)
+[+] Build decomposed `web-terminal/` frontend: semantic `index.html` (embedded Lucide SVG sprite, zero inline handlers), 30 layered CSS modules (`@layer` via `css/main.css`, Petrol Dark & Daylight Light, `.tile` laser-comet hover, color-coded log severities), and strictly typed TypeScript (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, 0 `any`) across `core/`, `domain/`, `i18n/` (`en`, `ru`, `es-UY`), `services/`, `app/`, and 5 dedicated views (`Overview`, `Live Pipeline`, `Log Terminal`, `Traces & Waterfall`, `Files & Settings`)
+[+] Build production bundle with Vite into `services/log-terminal/src/ui/dist/` and serve statically from Rust memory (no Node.js required at runtime)
+[+] Integrate `cargo xtask log-terminal`, `docker-compose.yml`, `docker-compose.stand.yml`, and `deploy/stand/facepay-stand log-terminal [on|off|status]`
+[+] Update `docs/architecture/overview.md`, `docs/__arch__/sources.md`, `.gitignore`, `dprint.json`, and `xtask/src/clean_safe.rs`
 
-## Tech Lead review and verification
+## Verification
 
-[+] Review every agent's diff against project invariants, style, logging (`TestLogging::install`), and clippy/ktlint; ran Round 1 review iterations via `send_message` with all agents until clean
-[+] Run `cargo xtask fmt` and verify formatting across Rust, Kotlin, Protobuf, Markdown, JSON/YAML (`cargo xtask gate --quick` passed)
-[+] Run Rust unit tests (`--all-features` and default features), in-memory E2E suites (`in_memory`, `payment_resume`, `edge_cases`), doc tests, clippy (`-D warnings`), and `cargo xtask deny`
-[-] Docker-backed `testcontainers` integration tests (`facepay-e2e` infrastructure/secure_nats/secure_postgres, `facepay-store` postgres_payments) and full `cargo xtask gate` were not executed because the local Docker stand was shut down; all non-Docker Rust and Android checks passed
-[+] Run Android unit tests (492/492 passed), Kover coverage (>= 95% verified), `ktlintCheck`, and `lintDebug`
-[+] Collect suspected business-logic edge-case findings (~31 items across all services and Android) for the follow-up modernization phase
+[+] Run `npm --prefix web-terminal run check`: `tsc -p tsconfig.json` (0 errors), 18/18 TypeScript unit tests, and `vite build`
+[+] Run `cargo xtask fmt` and `cargo xtask gate --quick` (`agents in sync`, `formatting`, `entry points`, `survives git clean`, `clippy --all-targets --all-features --locked -- -D warnings`, `buf lint`)
+[+] Run `cargo test -p log-terminal --locked` (21/21 passed) and `cargo test -p xtask --locked` (127/127 passed)
+[+] Run workspace Rust tests (`--workspace --lib --bins --all-features`, in-memory `facepay-e2e`, `--doc`) and `cargo xtask deny`
+[-] Full Docker-backed `testcontainers` integration tests were not re-run in this turn (no backend database/NATS/payment logic was altered)
 
 ## Completion
 
-[+] Fill `task-checklist.md` honestly (`+`/`-`) and commit completed test suite on branch `test/strengthen-service-tests`
-[+] Deliver final Russian report to the owner (baseline vs new counts, verified checks, uncovered logic risks)
+[+] Fill `task-checklist.md` honestly (`+`/`-`)
+[+] Commit on `feat/web-log-terminal`, fast-forward merge into `main`, delete task branch, and push to `origin/main` per owner request

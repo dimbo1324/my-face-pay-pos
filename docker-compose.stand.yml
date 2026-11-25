@@ -115,6 +115,14 @@ services:
       - "127.0.0.1:8084:8080"
       - "127.0.0.1:8085:8085"
 
+  log-terminal:
+    logging: *stand-logging
+    environment:
+      FACEPAY_LOG__FILTER: info
+      FACEPAY_LOG_TERMINAL__ENABLED: ${FACEPAY_LOG_TERMINAL_ENABLED:-true}
+    ports: !override
+      - "127.0.0.1:8086:8086"
+
   prometheus:
     logging: *stand-logging
     ports: !override

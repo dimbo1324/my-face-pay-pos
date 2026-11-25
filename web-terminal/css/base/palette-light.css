@@ -1,0 +1,86 @@
+@layer tokens {
+  [data-theme="light"] {
+    color-scheme: light;
+
+    --bg-void: #f3f7f7;
+    --bg-surface: #e9f0f0;
+    --bg-elevated: #ffffff;
+    --bg-hover: #f2f7f7;
+    --bg-input: #f8fbfb;
+    --bg-glass: rgba(243, 247, 247, 0.86);
+
+    --line-subtle: rgba(11, 21, 24, 0.10);
+    --line-strong: rgba(11, 21, 24, 0.20);
+    --line-focus: rgba(11, 122, 102, 0.45);
+
+    --text-primary: #0b1518;
+    --text-secondary: #26383f;
+    --text-muted: #50666e;
+
+    --accent: #0b7a66;
+    --accent-bright: #0f8a74;
+    --accent-deep: #085c4c;
+    --accent-soft: rgba(11, 122, 102, 0.11);
+    --on-accent: #ffffff;
+
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.12);
+    --amber-deep: #92400e;
+    --on-amber: #ffffff;
+
+    --rose: #c81e3a;
+    --rose-soft: rgba(200, 30, 58, 0.11);
+
+    --sky: #0369a1;
+    --sky-soft: rgba(3, 105, 161, 0.11);
+
+    --steel: #475d66;
+    --steel-soft: rgba(71, 93, 102, 0.12);
+
+    --tile-ring: rgba(11, 21, 24, 0.14);
+    --laser-tail: #2563eb;
+    --laser-mid: #7c3aed;
+    --laser-head: #db2777;
+    --laser-width: 2px;
+
+    --dot-grid-color: rgba(11, 21, 24, 0.08);
+    --glow-radial: rgba(11, 122, 102, 0.06);
+    --shadow-sm: 0 1px 3px rgba(11, 21, 24, 0.06), 0 1px 2px rgba(11, 21, 24, 0.04);
+    --shadow-md: 0 8px 24px rgba(11, 21, 24, 0.08);
+    --shadow-lg: 0 18px 40px rgba(11, 21, 24, 0.14);
+
+    --scrollbar-track: rgba(233, 240, 240, 0.8);
+    --scrollbar-thumb: rgba(11, 21, 24, 0.18);
+    --scrollbar-thumb-hover: rgba(11, 21, 24, 0.34);
+
+    --log-error-text: #b91c1c;
+    --log-error-bg: rgba(200, 30, 58, 0.08);
+    --log-error-bg-hover: rgba(200, 30, 58, 0.13);
+    --log-error-border: #c81e3a;
+
+    --log-warn-text: #9a3412;
+    --log-warn-bg: rgba(180, 83, 9, 0.08);
+    --log-warn-bg-hover: rgba(180, 83, 9, 0.14);
+    --log-warn-border: #b45309;
+
+    --log-info-text: #0b1518;
+    --log-info-bg: transparent;
+    --log-info-bg-hover: rgba(11, 21, 24, 0.04);
+    --log-info-border: rgba(11, 122, 102, 0.34);
+
+    --log-debug-text: #0369a1;
+    --log-debug-bg: rgba(3, 105, 161, 0.05);
+    --log-debug-bg-hover: rgba(3, 105, 161, 0.10);
+    --log-debug-border: rgba(3, 105, 161, 0.36);
+
+    --log-trace-text: #50666e;
+    --log-trace-bg: transparent;
+    --log-trace-bg-hover: rgba(80, 102, 110, 0.07);
+    --log-trace-border: rgba(80, 102, 110, 0.25);
+
+    --pipeline-connector: rgba(11, 21, 24, 0.20);
+    --pipeline-connector-active: #0b7a66;
+    --pipeline-particle: #7c3aed;
+    --pipeline-particle-glow: #2563eb;
+  }
+}

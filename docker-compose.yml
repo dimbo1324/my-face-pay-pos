@@ -216,6 +216,27 @@ services:
     ports:
       - "127.0.0.1:8084:8080"
 
+  log-terminal:
+    profiles: ["app", "observability"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        SERVICE: log-terminal
+    image: facepay/log-terminal:dev
+    restart: unless-stopped
+    environment:
+      FACEPAY_LOG__FILTER: ${FACEPAY_LOG__FILTER:-info,facepay=debug}
+      FACEPAY_LOG_TERMINAL__BIND_ADDRESS: 0.0.0.0:8086
+      FACEPAY_LOG_TERMINAL__OUT_DIRECTORY: /var/log/facepay-out
+      FACEPAY_LOG_TERMINAL__ENABLED: ${FACEPAY_LOG_TERMINAL_ENABLED:-true}
+      FACEPAY_HEALTH__BIND_ADDRESS: 0.0.0.0:8080
+    volumes:
+      - ./out:/var/log/facepay-out
+      - ./out/logs/docker:/var/log/facepay
+    ports:
+      - "127.0.0.1:8086:8086"
+
   # Encrypted backups of PostgreSQL and Qdrant into ./out/backups (FACEPAY_BACKUP_HOST_DIR):
   # `docker compose --profile backup up -d` runs one every FACEPAY_BACKUP_INTERVAL_SECONDS;
   # `cargo xtask backup` and `cargo xtask restore` run the same image once. Only the PUBLIC age

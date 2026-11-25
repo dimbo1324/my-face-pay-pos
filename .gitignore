@@ -84,6 +84,9 @@ __pycache__/
 .venv/
 venv/
 
+# --- Web terminal Node dependencies (reinstalled with `npm ci` in web-terminal/) ----------
+/web-terminal/node_modules/
+
 # --- Editors and OS -----------------------------------------------------------------------
 .idea/
 .vscode/*

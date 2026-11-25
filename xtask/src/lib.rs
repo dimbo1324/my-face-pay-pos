@@ -23,6 +23,7 @@ mod gate;
 mod hooks;
 mod load_test;
 mod log_level;
+mod log_terminal;
 mod pki;
 mod resources;
 mod shell;

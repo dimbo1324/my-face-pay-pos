@@ -24,6 +24,8 @@
     "**/target",
     "**/build",
     "**/.gradle",
+    "**/node_modules",
+    "web-terminal/package-lock.json",
     "out",
     "AGENTS.md",
     ".codex/agents",
