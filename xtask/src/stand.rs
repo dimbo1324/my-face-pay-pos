@@ -4,22 +4,21 @@
 //! Docker and nothing else. Everything is written under the git-ignored `out/`. The stand is a
 //! demonstration with a development CA and a bank simulator, never a production deployment.
 
+use crate::pki::CertificateFile;
 use crate::pki::Label;
 use crate::pki::Pki;
 use crate::pki::PkiStore;
 use crate::pki::SubjectName;
 use crate::workspace::Workspace;
+use crate::workspace::hex_lower;
 use anyhow::Context;
 use anyhow::bail;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use sha2::Digest;
-use sha2::Sha256;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
-use x509_parser::pem::parse_x509_pem;
 
 const ENV_FILE: &str = "out/stand/stand.env";
 const ENV_SOURCES: [&str; 2] = [".env.example", "deploy/secure.env.example"];
@@ -45,6 +44,10 @@ const BCRYPT_COST: u32 = 11;
 const SECRET_BYTES: usize = 32;
 const DIGEST_KEY: &str = "FACEPAY_ENROLLMENT_DIGEST_KEY";
 const HASH_PREFIX: &str = "NATS_PASSWORD_HASH_";
+const PLACEHOLDER_PREFIX: &str = "replace-with";
+const LOCAL_ONLY_PLACEHOLDER: &str = "change-me-local-only";
+#[cfg(unix)]
+const DISTROLESS_KEY_MODE: u32 = 0o400;
 
 const USAGE: &str = "\
 Usage: cargo xtask stand <command>
@@ -140,7 +143,7 @@ impl StandEnvironment {
     fn is_placeholder(value: &str) -> bool {
         let value = value.trim_matches(['\'', '"']);
 
-        value.starts_with("replace-with") || value == "change-me-local-only"
+        value.starts_with(PLACEHOLDER_PREFIX) || value == LOCAL_ONLY_PLACEHOLDER
     }
 
     fn assignment(line: &str) -> Option<(&str, &str)> {
@@ -161,13 +164,6 @@ impl StandEnvironment {
         getrandom::fill(&mut bytes).map_err(|error| anyhow::anyhow!("no randomness: {error}"))?;
 
         Ok(bytes)
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().fold(String::new(), |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
-            text
-        })
     }
 
     /// Renders the templates in order. Passwords are hex (they go into URLs and TOML without
@@ -197,7 +193,7 @@ impl StandEnvironment {
                     let secret = if key == DIGEST_KEY {
                         STANDARD.encode(bytes)
                     } else {
-                        Self::hex(&bytes)
+                        hex_lower(&bytes)
                     };
 
                     passwords.insert(key.to_owned(), secret);
@@ -261,10 +257,9 @@ struct TerminalRegistration {
 
 impl TerminalRegistration {
     fn fingerprint(pem: &str) -> anyhow::Result<String> {
-        let (_, block) = parse_x509_pem(pem.as_bytes())
-            .map_err(|error| anyhow::anyhow!("not a PEM certificate: {error}"))?;
-
-        Ok(StandEnvironment::hex(&Sha256::digest(&block.contents)))
+        Ok(CertificateFile::from_pem_text(pem)
+            .context("not a PEM certificate")?
+            .fingerprint())
     }
 
     fn sql(&self) -> String {
@@ -449,7 +444,7 @@ impl<'a> Stand<'a> {
         use std::os::unix::fs::PermissionsExt as _;
 
         std::os::unix::fs::chown(path, Some(uid), Some(uid))?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o400))?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(DISTROLESS_KEY_MODE))?;
 
         Ok(())
     }

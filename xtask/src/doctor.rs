@@ -1,3 +1,4 @@
+use crate::hooks::HOOKS_DIRECTORY;
 use crate::toolchain::FMT_TOOLCHAIN;
 use crate::workspace::Workspace;
 use anyhow::bail;
@@ -8,102 +9,38 @@ use std::process::Command;
 struct Requirement {
     name: &'static str,
     program: &'static str,
-    arguments: &'static [&'static str],
+    arguments: Vec<String>,
     required: bool,
 }
 
-const REQUIREMENTS: [Requirement; 15] = [
-    Requirement {
-        name: "git",
-        program: "git",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "rustup",
-        program: "rustup",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "cargo",
-        program: "cargo",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "rustfmt (pinned nightly)",
-        program: "rustfmt",
-        arguments: &["+nightly-2026-11-05", "--version"],
-        required: true,
-    },
-    Requirement {
-        name: "cargo-nextest",
-        program: "cargo",
-        arguments: &["nextest", "--version"],
-        required: true,
-    },
-    Requirement {
-        name: "cargo-deny",
-        program: "cargo",
-        arguments: &["deny", "--version"],
-        required: true,
-    },
-    Requirement {
-        name: "protoc",
-        program: "protoc",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "buf",
-        program: "buf",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "dprint",
-        program: "dprint",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "java (JDK)",
-        program: "java",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "adb",
-        program: "adb",
-        arguments: &["version"],
-        required: false,
-    },
-    Requirement {
-        name: "docker",
-        program: "docker",
-        arguments: &["--version"],
-        required: true,
-    },
-    Requirement {
-        name: "docker compose",
-        program: "docker",
-        arguments: &["compose", "version"],
-        required: true,
-    },
-    Requirement {
-        name: "nats-server",
-        program: "nats-server",
-        arguments: &["--version"],
-        required: false,
-    },
-    Requirement {
-        name: "nats CLI",
-        program: "nats",
-        arguments: &["--version"],
-        required: false,
-    },
-];
+impl Requirement {
+    fn required(
+        name: &'static str,
+        program: &'static str,
+        arguments: &[&str],
+    ) -> Self {
+        Self {
+            name,
+            program,
+            arguments: arguments.iter().map(|&arg| arg.to_owned()).collect(),
+            required: true,
+        }
+    }
+
+    fn optional(
+        name: &'static str,
+        program: &'static str,
+        arguments: &[&str],
+    ) -> Self {
+        Self {
+            name,
+            program,
+            arguments: arguments.iter().map(|&arg| arg.to_owned()).collect(),
+            required: false,
+        }
+    }
+}
+
 const ENVIRONMENT: [&str; 4] = [
     "JAVA_HOME",
     "ANDROID_HOME",
@@ -122,13 +59,39 @@ impl<'a> Doctor<'a> {
         Self { workspace }
     }
 
+    fn requirements() -> Vec<Requirement> {
+        let rustfmt_toolchain = format!("+{FMT_TOOLCHAIN}");
+
+        vec![
+            Requirement::required("git", "git", &["--version"]),
+            Requirement::required("rustup", "rustup", &["--version"]),
+            Requirement::required("cargo", "cargo", &["--version"]),
+            Requirement::required(
+                "rustfmt (pinned nightly)",
+                "rustfmt",
+                &[&rustfmt_toolchain, "--version"],
+            ),
+            Requirement::required("cargo-nextest", "cargo", &["nextest", "--version"]),
+            Requirement::required("cargo-deny", "cargo", &["deny", "--version"]),
+            Requirement::required("protoc", "protoc", &["--version"]),
+            Requirement::required("buf", "buf", &["--version"]),
+            Requirement::required("dprint", "dprint", &["--version"]),
+            Requirement::required("java (JDK)", "java", &["--version"]),
+            Requirement::optional("adb", "adb", &["version"]),
+            Requirement::required("docker", "docker", &["--version"]),
+            Requirement::required("docker compose", "docker", &["compose", "version"]),
+            Requirement::optional("nats-server", "nats-server", &["--version"]),
+            Requirement::optional("nats CLI", "nats", &["--version"]),
+        ]
+    }
+
     pub(crate) fn run(&self) -> anyhow::Result<()> {
         let mut missing = Vec::new();
 
         self.workspace
             .log(&format!("format toolchain: {FMT_TOOLCHAIN}"));
 
-        for requirement in &REQUIREMENTS {
+        for requirement in &Self::requirements() {
             match Self::version(requirement) {
                 Some(version) => self
                     .workspace
@@ -159,9 +122,10 @@ impl<'a> Doctor<'a> {
             .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
             .unwrap_or_default();
 
-        if hooks == ".githooks" {
-            self.workspace
-                .log("OK       git hooks                  .githooks");
+        if hooks == HOOKS_DIRECTORY {
+            self.workspace.log(&format!(
+                "OK       git hooks                  {HOOKS_DIRECTORY}"
+            ));
         } else {
             self.workspace
                 .log("MISSING  git hooks                  run `cargo xtask install-hooks`");
@@ -177,7 +141,7 @@ impl<'a> Doctor<'a> {
 
     fn version(requirement: &Requirement) -> Option<String> {
         let output = Command::new(requirement.program)
-            .args(requirement.arguments)
+            .args(&requirement.arguments)
             .output()
             .ok()?;
 
@@ -204,7 +168,8 @@ mod tests {
 
     #[test]
     fn pinned_rustfmt_requirement_matches_the_format_toolchain() {
-        let rustfmt = REQUIREMENTS
+        let requirements = Doctor::requirements();
+        let rustfmt = requirements
             .iter()
             .find(|requirement| requirement.program == "rustfmt")
             .unwrap();

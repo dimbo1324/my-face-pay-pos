@@ -2,7 +2,7 @@ use crate::shell::Invocation;
 use crate::shell::Shell;
 use crate::workspace::Workspace;
 
-const HOOKS_DIRECTORY: &str = ".githooks";
+pub(crate) const HOOKS_DIRECTORY: &str = ".githooks";
 
 /// Installs the repository's git hooks by pointing `core.hooksPath` at `.githooks/`:
 /// `pre-commit` formats staged files, `commit-msg` validates the message, `pre-push`

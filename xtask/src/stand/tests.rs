@@ -1,4 +1,6 @@
 use super::*;
+use sha2::Digest;
+use sha2::Sha256;
 
 fn options(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_owned).collect()
@@ -166,7 +168,7 @@ fn the_fingerprint_is_the_sha256_of_the_der() {
         .unwrap()
         .self_signed(&key)
         .unwrap();
-    let expected = StandEnvironment::hex(&Sha256::digest(certificate.der()));
+    let expected = hex_lower(&Sha256::digest(certificate.der()));
 
     assert_eq!(
         TerminalRegistration::fingerprint(&certificate.pem()).unwrap(),

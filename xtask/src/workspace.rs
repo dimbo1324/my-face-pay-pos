@@ -1,4 +1,5 @@
 use anyhow::Context;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -7,7 +8,21 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::Mutex;
 use time::OffsetDateTime;
+use time::format_description::FormatItem;
 use time::macros::format_description;
+
+pub(crate) const UTC_FILE_STAMP_FORMAT: &[FormatItem<'_>] =
+    format_description!("[year][month][day]T[hour][minute][second]Z");
+
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+
+            text
+        })
+}
 
 /// The repository plus the transcript of the current xtask invocation.
 ///
@@ -32,9 +47,7 @@ impl Workspace {
             .with_context(|| format!("cannot create {}", directory.display()))?;
 
         let stamp = OffsetDateTime::now_utc()
-            .format(format_description!(
-                "[year][month][day]T[hour][minute][second]Z"
-            ))
+            .format(UTC_FILE_STAMP_FORMAT)
             .context("UTC timestamp formatting cannot fail for a valid clock")?;
         let transcript_path = directory.join(format!("{command}-{stamp}.log"));
         let file = File::create(&transcript_path)
