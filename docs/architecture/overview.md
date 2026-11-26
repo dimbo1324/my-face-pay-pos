@@ -14,7 +14,9 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   - `PlatformConfig`: defaults → TOML file (`FACEPAY_CONFIG_FILE`) → `FACEPAY_*`
     environment variables (`__` separates nesting levels);
   - `Telemetry`: `tracing` with a JSON-lines daily-rotated file sink in
-    `out/logs/services/<service>/` (spans record their duration on close) and a console
+    `out/logs/services/<service>/` (or `out/logs/admin/` via `Telemetry::install_cli`, with
+    spans recording duration on close at `all` and zero files created at `off`), a
+    live-reloadable filter (`LogReloadHandle` for `off`/`important`/`all`), and a console
     sink; panics are logged;
   - `HealthServer`: `GET /health/live`, `GET /health/ready` and `GET /metrics` (Prometheus
     text, typed facade `MetricsRegistry`; internal listener only, see `observability.md`);
@@ -28,11 +30,13 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   `facepay_store::SchemaMigrator` compiles into the binary, and exits.
 - `services/log-terminal` — an interactive localhost-only web log and architecture flow terminal
   (`127.0.0.1:8086`, `cargo xtask log-terminal`, `deploy/stand/facepay-stand log-terminal`):
-  tails `out/` logs and reports across services, Docker, Android POS, `xtask`, stand and tests,
-  redacts credentials and biometric fields, correlates multi-hop request traces and topology
+  tails `out/` logs and reports across services, Docker, admin CLI (`out/logs/admin/`), Android
+  POS, `xtask`, stand and tests, redacts credentials and biometric fields across single and
+  multi-line values, correlates multi-hop request traces and topology
   (`GET /api/v1/traces`, SSE `GET /api/v1/stream`), exports (`jsonl`, `json`, `csv`, `log`) and
-  controls runtime ingestion (`POST /api/v1/toggle`) and `out/logs/log-level` (`POST /api/v1/log-level`),
-  protected by a loopback `Host` guard (`421 Misdirected Request`) and strict CSP.
+  controls runtime ingestion (`POST /api/v1/toggle`) and `out/logs/log-level`
+  (`POST /api/v1/log-level`, with live `LogReloadHandle`), protected by a loopback `Host` guard
+  (`421 Misdirected Request`) and strict CSP.
 
 ## Contracts (stage S1)
 
@@ -310,7 +314,8 @@ Customers are enrolled by the bank (app, branch or state system), not at the til
 - `crates/facepay-admin` is the standalone operational administration CLI (`facepay-admin`,
   separate from `xtask`): speaks TLS 1.3 mTLS to `/admin/v1` with an operator certificate,
   never writes directly to PostgreSQL or Qdrant, enforces `--reason`, interactive confirmation
-  (or `--yes`) and `--dry-run` on mutations, supports table and `--json` output, and
+  (or `--yes`) and `--dry-run` on mutations, supports table and `--json` output, logs structured
+  audit/command events to `out/logs/admin/` under `--log-level` (`off`/`important`/`all`), and
   auto-generates `docs/architecture/facepay-admin-cli.md` from `clap` (verified in the gate
   by `cargo xtask sync-admin-docs --check`).
 - `AdminService` stores an audit event (kind `TERMINAL_ADMIN`) before every call and refuses

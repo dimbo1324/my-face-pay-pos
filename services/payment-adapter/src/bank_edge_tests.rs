@@ -202,7 +202,7 @@ async fn reference_boundaries_and_whitespace_are_enforced_on_approved_replies() 
 
     let too_long = "A".repeat(129);
 
-    for bad_ref in ["   ", "\t", "REF\n1", "REF\0", "REF-Ã©", too_long.as_str()] {
+    for bad_ref in ["   ", "\t", "REF\n1", "REF\0", "REF-é", too_long.as_str()] {
         assert_eq!(
             sale_with(says(
                 json!({"result": "approved", "processorReference": bad_ref})

@@ -335,7 +335,7 @@ fn reference_enforces_character_limit_and_forbids_control_characters() {
         .unwrap()
     };
     let ascii_64 = "a".repeat(MAX_REFERENCE_CHARS);
-    let unicode_64 = "Ã©".repeat(MAX_REFERENCE_CHARS);
+    let unicode_64 = "é".repeat(MAX_REFERENCE_CHARS);
     let too_long = "a".repeat(MAX_REFERENCE_CHARS + 1);
 
     for good in ["", ascii_64.as_str(), unicode_64.as_str()] {
