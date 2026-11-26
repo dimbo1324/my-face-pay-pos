@@ -1,7 +1,7 @@
 //! Prebuilt TypeScript + layered CSS assets for the FacePay log terminal web UI.
 //!
-//! Source lives in `web-terminal/` (strict TypeScript + modular `@layer` CSS); rebuild with
-//! `npm --prefix web-terminal run build`.
+//! Legacy reference source is archived in `docs/__arch__/proj/web-terminal/`; the next-generation
+//! React/TypeScript frontend scaffold lives in `web/terminal/`.
 
 /// HTML shell served at `GET /`.
 pub const PAGE_HTML: &str = include_str!("dist/index.html");

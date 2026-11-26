@@ -84,8 +84,11 @@ __pycache__/
 .venv/
 venv/
 
-# --- Web terminal Node dependencies (reinstalled with `npm ci` in web-terminal/) ----------
-/web-terminal/node_modules/
+# --- Web projects Node dependencies and local build/test artifacts ------------------------
+/web/*/node_modules/
+/web/*/dist/
+/web/*/playwright-report/
+/web/*/test-results/
 
 # --- Editors and OS -----------------------------------------------------------------------
 .idea/

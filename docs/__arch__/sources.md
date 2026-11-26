@@ -12,7 +12,7 @@ API — название, используемая версия, сайт (от�
 `.github/workflows/ci.yml`, `models-storage/models.json`. Лицензии моделей —
 `models-storage/README.md`, лицензии крейтов проверяет `cargo xtask deny`.
 
-Сверено с файлами проекта 2026-11-25.
+Сверено с файлами проекта 2026-11-26.
 
 ## Языки и платформы
 
@@ -25,7 +25,7 @@ API — название, используемая версия, сайт (от�
 | Python                     | 3.14.7 (скрипты моделей)                            | https://www.python.org/downloads        | https://github.com/python/cpython           |
 | Bash (Git Bash на Windows) | системный                                           | https://git-scm.com/downloads           | https://git.savannah.gnu.org/cgit/bash.git  |
 | Protocol Buffers (protoc)  | из пакета ОС (`protobuf-compiler`)                  | https://protobuf.dev                    | https://github.com/protocolbuffers/protobuf |
-| TypeScript / Node.js       | TypeScript 5.8.3, Node.js >=20.11 (`web-terminal/`) | https://www.typescriptlang.org          | https://github.com/microsoft/TypeScript     |
+| TypeScript / Node.js       | TypeScript 7.0.2, Node.js >=20.11 (`web/terminal/`) | https://www.typescriptlang.org          | https://github.com/microsoft/TypeScript     |
 
 ## Инструменты сборки и проверки
 
@@ -36,7 +36,11 @@ API — название, используемая версия, сайт (от�
 | cargo-deny            | 0.20.2  | https://embarkstudios.github.io/cargo-deny | https://github.com/EmbarkStudios/cargo-deny          |
 | buf                   | 1.75.0  | https://buf.build                          | https://github.com/bufbuild/buf                      |
 | dprint                | 0.64.3  | https://dprint.dev                         | https://github.com/dprint/dprint                     |
-| Vite                  | 6.3.5   | https://vite.dev                           | https://github.com/vitejs/vite                       |
+| pnpm                  | 12.23.0 | https://pnpm.io                            | https://github.com/pnpm/pnpm                         |
+| Vite                  | 8.3.8   | https://vite.dev                           | https://github.com/vitejs/vite                       |
+| Biome                 | 2.6.9   | https://biomejs.dev                        | https://github.com/biomejs/biome                     |
+| Vitest                | 5.1.2   | https://vitest.dev                         | https://github.com/vitest-dev/vitest                 |
+| Playwright            | 1.65.1  | https://playwright.dev                     | https://github.com/microsoft/playwright              |
 | Gradle                | 9.8.2   | https://gradle.org/install                 | https://github.com/gradle/gradle                     |
 | Android Gradle Plugin | 9.5.1   | https://developer.android.com/build        | https://android.googlesource.com/platform/tools/base |
 | ktlint                | 1.8.0   | https://pinterest.github.io/ktlint         | https://github.com/pinterest/ktlint                  |
@@ -128,6 +132,30 @@ API — название, используемая версия, сайт (от�
 | Turbine                               | 1.2.1          | https://github.com/cashapp/turbine                                | https://github.com/cashapp/turbine                           |
 | AndroidX Test Core / JUnit            | 1.7.0 / 1.3.0  | https://developer.android.com/training/testing                    | https://github.com/android/android-test                      |
 | Шрифт Manrope                         | variable       | https://fonts.google.com/specimen/Manrope                         | https://github.com/google/fonts/tree/main/ofl/manrope        |
+
+## Web: библиотеки (`web/terminal/`)
+
+| Название                                         | Версия                               | Сайт                         | Исходники                                                |
+| ------------------------------------------------ | ------------------------------------ | ---------------------------- | -------------------------------------------------------- |
+| React / React DOM                                | 19.3.1                               | https://react.dev            | https://github.com/facebook/react                        |
+| @vitejs/plugin-react-swc                         | 4.3.3                                | https://vite.dev             | https://github.com/vitejs/vite-plugin-react-swc          |
+| Tailwind CSS / @tailwindcss/vite                 | 4.3.5                                | https://tailwindcss.com      | https://github.com/tailwindlabs/tailwindcss              |
+| Radix UI (`radix-ui`)                            | 1.8.1                                | https://www.radix-ui.com     | https://github.com/radix-ui/primitives                   |
+| clsx / tailwind-merge / class-variance-authority | 2.1.1 / 3.7.1 / 0.7.1                | https://ui.shadcn.com        | https://github.com/dcastil/tailwind-merge                |
+| Lucide React                                     | 1.80.0                               | https://lucide.dev           | https://github.com/lucide-icons/lucide                   |
+| Fontsource Inter / JetBrains Mono (variable)     | 5.3.0                                | https://fontsource.org       | https://github.com/fontsource/font-files                 |
+| Sonner                                           | 2.0.8                                | https://sonner.emilkowal.ski | https://github.com/emilkowalski/sonner                   |
+| cmdk                                             | 1.1.1                                | https://cmdk.paco.me         | https://github.com/pacocoursey/cmdk                      |
+| Zustand                                          | 5.1.0                                | https://zustand.docs.pmnd.rs | https://github.com/pmndrs/zustand                        |
+| TanStack Virtual / Table / Query / Router        | 3.14.28 / 9.3.1 / 5.108.4 / 1.170.46 | https://tanstack.com         | https://github.com/TanStack                              |
+| React Flow (`@xyflow/react`)                     | 13.0.3                               | https://reactflow.dev        | https://github.com/xyflow/xyflow                         |
+| Recharts                                         | 3.11.1                               | https://recharts.org         | https://github.com/recharts/recharts                     |
+| Shiki                                            | 4.6.0                                | https://shiki.style          | https://github.com/shikijs/shiki                         |
+| xterm.js (`@xterm/xterm`)                        | 6.0.0                                | https://xtermjs.org          | https://github.com/xtermjs/xterm.js                      |
+| openapi-typescript / openapi-fetch               | 7.13.0 / 0.17.0                      | https://openapi-ts.dev       | https://github.com/openapi-ts/openapi-typescript         |
+| React Hook Form / Zod / @hookform/resolvers      | 7.92.0 / 4.6.7 / 7.0.9               | https://react-hook-form.com  | https://github.com/react-hook-form/react-hook-form       |
+| date-fns                                         | 4.4.0                                | https://date-fns.org         | https://github.com/date-fns/date-fns                     |
+| Testing Library (`react` / `jest-dom`) / jsdom   | 16.3.3 / 8.0.0 / 31.0.1              | https://testing-library.com  | https://github.com/testing-library/react-testing-library |
 
 ## Внешние API и данные
 

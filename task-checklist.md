@@ -26,4 +26,6 @@ and format ideas 3-4 in `docs/__arch__/ideas.md`.
 
 ## Completion
 
+[+] Archive `web-terminal/` (source only, without `node_modules`/lockfile) to `docs/__arch__/proj/web-terminal/`
+[+] Scaffold `web/terminal/` with the modern React/TypeScript stack from `docs/__arch__/ideas.md` (#4) and placeholder UI (`TERMINAL`), and update repo configs/docs
 [+] Fill `task-checklist.md` honestly, remove temporary `REMAINING_WORK.txt`, commit on `refactor/audit-cleanup-and-logging`, fast-forward merge into `main`, and write the final report

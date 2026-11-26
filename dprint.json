@@ -25,7 +25,7 @@
     "**/build",
     "**/.gradle",
     "**/node_modules",
-    "web-terminal/package-lock.json",
+    "web/terminal/pnpm-lock.yaml",
     "out",
     "AGENTS.md",
     ".codex/agents",
@@ -33,6 +33,7 @@
     "Cargo.lock",
     "task-checklist.md",
     "docs/__arch__/reference",
+    "docs/__arch__/proj",
     "доп инфо"
   ],
   "plugins": [
