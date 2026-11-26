@@ -27,10 +27,18 @@ use facepay_store::VectorIndex;
 use facepay_store::collection_name;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 use tokio::sync::Mutex;
 use uuid::Uuid;
+
+const MIN_SIMILARITY_THRESHOLD: f32 = 0.0;
+const MAX_SIMILARITY_THRESHOLD: f32 = 1.0;
+const MAX_AMBIGUITY_MARGIN: f32 = 0.5;
+const SEARCH_LIMIT_RANGE: RangeInclusive<u64> = 2..=100;
 
 /// The model this deployment accepts, and the decision thresholds. Thresholds come from a
 /// measured calibration (stage S8); there are no built-in defaults.
@@ -60,7 +68,11 @@ impl IdentityConfig {
     /// number, is not above zero or not below one would match anybody (or nobody). Call it
     /// before the service connects to anything.
     pub fn validate(&self) -> Result<(), ConfigError> {
-        let open_unit = |value: f32| value.is_finite() && value > 0.0 && value < 1.0;
+        let open_unit = |value: f32| {
+            value.is_finite()
+                && value > MIN_SIMILARITY_THRESHOLD
+                && value < MAX_SIMILARITY_THRESHOLD
+        };
 
         if !open_unit(self.match_threshold) {
             return Err(ConfigError("match_threshold"));
@@ -71,13 +83,13 @@ impl IdentityConfig {
         }
 
         if !(self.ambiguity_margin.is_finite()
-            && self.ambiguity_margin > 0.0
-            && self.ambiguity_margin <= 0.5)
+            && self.ambiguity_margin > MIN_SIMILARITY_THRESHOLD
+            && self.ambiguity_margin <= MAX_AMBIGUITY_MARGIN)
         {
             return Err(ConfigError("ambiguity_margin"));
         }
 
-        if !(2..=100).contains(&self.search_limit) {
+        if !SEARCH_LIMIT_RANGE.contains(&self.search_limit) {
             return Err(ConfigError("search_limit"));
         }
 
@@ -112,6 +124,9 @@ pub struct IdentityEngine {
     index: Arc<dyn VectorIndex>,
     config: IdentityConfig,
     metrics: IdentityMetrics,
+    /// Set once the configured collection has been verified or created, so enrollments do not
+    /// pay a redundant network round-trip on every call.
+    collection_ready: AtomicBool,
     /// Held from the duplicate search of an enrollment until its vector is stored, so two
     /// enrollments of one face (a retry racing its original, two terminals) cannot both find
     /// no duplicate. It covers one process; a second instance would need a shared lock.
@@ -138,6 +153,10 @@ fn request_id(envelope: Option<&Envelope>) -> String {
     envelope.map_or_else(String::new, |e| e.request_id.clone())
 }
 
+fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
 impl IdentityEngine {
     pub fn new(
         directory: Arc<dyn Directory>,
@@ -149,6 +168,7 @@ impl IdentityEngine {
             index,
             config,
             metrics: IdentityMetrics::detached(),
+            collection_ready: AtomicBool::new(false),
             enrollments: Mutex::new(()),
         }
     }
@@ -167,7 +187,10 @@ impl IdentityEngine {
     pub async fn prepare(&self) -> Result<(), StoreError> {
         self.index
             .ensure_collection(&self.config.collection(), self.config.dimension)
-            .await
+            .await?;
+        self.collection_ready.store(true, Ordering::Release);
+
+        Ok(())
     }
 
     #[tracing::instrument(skip_all, fields(request_id = request_id(request.envelope.as_ref())))]
@@ -176,7 +199,7 @@ impl IdentityEngine {
         request: IdentifyRequest,
     ) -> IdentifyResponse {
         let started = Instant::now();
-        let response = self.decide_identity(request).await;
+        let response = self.decide_identity(request, started).await;
 
         self.metrics.answered(
             Operation::Identify,
@@ -191,6 +214,7 @@ impl IdentityEngine {
     async fn decide_identity(
         &self,
         request: IdentifyRequest,
+        started: Instant,
     ) -> IdentifyResponse {
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let answer = |outcome: Outcome, decision: Decision| IdentifyResponse {
@@ -201,6 +225,13 @@ impl IdentityEngine {
         };
 
         let Some(tenant_id) = parse(&request.tenant_id) else {
+            tracing::warn!(
+                outcome = "rejected",
+                reason = "invalid_tenant_id",
+                elapsed_ms = elapsed_ms(started),
+                "identification rejected"
+            );
+
             return answer(Outcome::Rejected, Decision::Unspecified);
         };
 
@@ -209,6 +240,14 @@ impl IdentityEngine {
             &request.embedding,
             request.liveness.as_ref(),
         ) {
+            tracing::warn!(
+                %tenant_id,
+                outcome = "rejected",
+                decision = IdentityMetrics::decision_label(refusal as i32),
+                elapsed_ms = elapsed_ms(started),
+                "identification rejected"
+            );
+
             return answer(Outcome::Rejected, refusal);
         }
 
@@ -218,7 +257,13 @@ impl IdentityEngine {
         {
             Ok(hits) => hits,
             Err(error) => {
-                tracing::error!(%error, "search failed");
+                tracing::error!(
+                    %tenant_id,
+                    %error,
+                    outcome = "unavailable",
+                    elapsed_ms = elapsed_ms(started),
+                    "search failed"
+                );
 
                 return answer(Outcome::Unavailable, Decision::Unspecified);
             }
@@ -226,7 +271,15 @@ impl IdentityEngine {
 
         let (decision, best) = self.decide(&hits);
 
-        tracing::info!(decision = ?decision, best_score = best.map_or(0.0, |hit| hit.score), candidates = hits.len(), "identification decided");
+        tracing::info!(
+            %tenant_id,
+            outcome = "ok",
+            decision = IdentityMetrics::decision_label(decision as i32),
+            best_score = best.map_or(0.0, |hit| hit.score),
+            candidates = hits.len(),
+            elapsed_ms = elapsed_ms(started),
+            "identification decided"
+        );
 
         let mut response = IdentifyResponse {
             best_score: best.map_or(0.0, |hit| hit.score),
@@ -324,7 +377,7 @@ impl IdentityEngine {
         request: EnrollRequest,
     ) -> EnrollResponse {
         let started = Instant::now();
-        let response = self.register(request).await;
+        let response = self.register(request, started).await;
 
         self.metrics.answered(
             Operation::Enroll,
@@ -339,6 +392,7 @@ impl IdentityEngine {
     async fn register(
         &self,
         request: EnrollRequest,
+        started: Instant,
     ) -> EnrollResponse {
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let answer = |outcome: Outcome, refusal: Decision| EnrollResponse {
@@ -349,6 +403,13 @@ impl IdentityEngine {
         };
 
         let Some(tenant_id) = parse(&request.tenant_id) else {
+            tracing::warn!(
+                outcome = "rejected",
+                reason = "invalid_tenant_id",
+                elapsed_ms = elapsed_ms(started),
+                "enrollment rejected"
+            );
+
             return answer(Outcome::Rejected, Decision::Unspecified);
         };
 
@@ -357,21 +418,57 @@ impl IdentityEngine {
             &request.embedding,
             request.liveness.as_ref(),
         ) {
+            tracing::warn!(
+                %tenant_id,
+                outcome = "rejected",
+                decision = IdentityMetrics::decision_label(refusal as i32),
+                elapsed_ms = elapsed_ms(started),
+                "enrollment rejected"
+            );
+
             return answer(Outcome::Rejected, refusal);
         }
 
         match self.enroll_checked(tenant_id, &request).await {
-            Ok(Ok((user_id, template_id))) => EnrollResponse {
-                user_id: user_id.to_string(),
-                template_id: template_id.to_string(),
-                ..answer(Outcome::Ok, Decision::Unspecified)
-            },
-            Ok(Err(duplicate)) => EnrollResponse {
-                duplicate_of: duplicate,
-                ..answer(Outcome::Rejected, Decision::Ambiguous)
-            },
+            Ok(Ok((user_id, template_id))) => {
+                tracing::info!(
+                    %tenant_id,
+                    %user_id,
+                    %template_id,
+                    outcome = "enrolled",
+                    elapsed_ms = elapsed_ms(started),
+                    "template enrolled"
+                );
+
+                EnrollResponse {
+                    user_id: user_id.to_string(),
+                    template_id: template_id.to_string(),
+                    ..answer(Outcome::Ok, Decision::Unspecified)
+                }
+            }
+            Ok(Err(duplicate)) => {
+                tracing::warn!(
+                    %tenant_id,
+                    outcome = "rejected",
+                    decision = "ambiguous",
+                    duplicate_score = duplicate.as_ref().map_or(0.0, |hit| hit.score),
+                    elapsed_ms = elapsed_ms(started),
+                    "enrollment rejected as duplicate"
+                );
+
+                EnrollResponse {
+                    duplicate_of: duplicate,
+                    ..answer(Outcome::Rejected, Decision::Ambiguous)
+                }
+            }
             Err(error) => {
-                tracing::error!(%error, "enrollment failed");
+                tracing::error!(
+                    %tenant_id,
+                    %error,
+                    outcome = "unavailable",
+                    elapsed_ms = elapsed_ms(started),
+                    "enrollment failed"
+                );
 
                 answer(Outcome::Unavailable, Decision::Unspecified)
             }
@@ -387,9 +484,12 @@ impl IdentityEngine {
         let collection = self.config.collection();
         let _serialised = self.enrollments.lock().await;
 
-        self.index
-            .ensure_collection(&collection, self.config.dimension)
-            .await?;
+        if !self.collection_ready.load(Ordering::Acquire) {
+            self.index
+                .ensure_collection(&collection, self.config.dimension)
+                .await?;
+            self.collection_ready.store(true, Ordering::Release);
+        }
 
         let existing = parse(&request.user_id);
         let hits = self
@@ -449,8 +549,6 @@ impl IdentityEngine {
             return Err(error);
         }
 
-        tracing::info!(%user_id, %template_id, "template enrolled");
-
         Ok(Ok((user_id, template_id)))
     }
 
@@ -459,6 +557,7 @@ impl IdentityEngine {
         &self,
         request: RevokeRequest,
     ) -> RevokeResponse {
+        let started = Instant::now();
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let outcome = |outcome: Outcome, count: usize| RevokeResponse {
             envelope: Some(envelope.clone()),
@@ -466,28 +565,72 @@ impl IdentityEngine {
             revoked_templates: u32::try_from(count).unwrap_or(u32::MAX),
         };
         let (Some(tenant_id), Some(target)) = (parse(&request.tenant_id), request.target) else {
+            tracing::warn!(
+                outcome = "rejected",
+                reason = "invalid_revoke_request",
+                elapsed_ms = elapsed_ms(started),
+                "revocation rejected"
+            );
+
             return outcome(Outcome::Rejected, 0);
         };
 
         let revoked = match target {
-            Target::TemplateId(id) => match parse(&id) {
-                Some(id) => self
-                    .directory
+            Target::TemplateId(id) => {
+                let Some(id) = parse(&id) else {
+                    tracing::warn!(
+                        %tenant_id,
+                        outcome = "rejected",
+                        reason = "invalid_template_id",
+                        elapsed_ms = elapsed_ms(started),
+                        "revocation rejected"
+                    );
+
+                    return outcome(Outcome::Rejected, 0);
+                };
+
+                self.directory
                     .revoke_template(tenant_id, id)
                     .await
-                    .map(|found| found.into_iter().collect()),
-                None => return outcome(Outcome::Rejected, 0),
-            },
-            Target::UserId(id) => match parse(&id) {
-                Some(id) => self.directory.revoke_user_templates(tenant_id, id).await,
-                None => return outcome(Outcome::Rejected, 0),
-            },
+                    .map(|found| found.into_iter().collect())
+            }
+            Target::UserId(id) => {
+                let Some(id) = parse(&id) else {
+                    tracing::warn!(
+                        %tenant_id,
+                        outcome = "rejected",
+                        reason = "invalid_user_id",
+                        elapsed_ms = elapsed_ms(started),
+                        "revocation rejected"
+                    );
+
+                    return outcome(Outcome::Rejected, 0);
+                };
+
+                self.directory.revoke_user_templates(tenant_id, id).await
+            }
         };
 
         match self.remove_vectors(tenant_id, revoked).await {
-            Ok(count) => outcome(Outcome::Ok, count),
+            Ok(count) => {
+                tracing::info!(
+                    %tenant_id,
+                    revoked_templates = count,
+                    outcome = "ok",
+                    elapsed_ms = elapsed_ms(started),
+                    "templates revoked"
+                );
+
+                outcome(Outcome::Ok, count)
+            }
             Err(error) => {
-                tracing::error!(%error, "revocation failed");
+                tracing::error!(
+                    %tenant_id,
+                    %error,
+                    outcome = "unavailable",
+                    elapsed_ms = elapsed_ms(started),
+                    "revocation failed"
+                );
 
                 outcome(Outcome::Unavailable, 0)
             }
@@ -499,6 +642,7 @@ impl IdentityEngine {
         &self,
         request: EraseRequest,
     ) -> EraseResponse {
+        let started = Instant::now();
         let envelope = Envelope::new(&request_id(request.envelope.as_ref()), SERVICE);
         let outcome = |outcome: Outcome, count: usize| EraseResponse {
             envelope: Some(envelope.clone()),
@@ -507,6 +651,13 @@ impl IdentityEngine {
         };
         let (Some(tenant_id), Some(user_id)) = (parse(&request.tenant_id), parse(&request.user_id))
         else {
+            tracing::warn!(
+                outcome = "rejected",
+                reason = "invalid_erase_request",
+                elapsed_ms = elapsed_ms(started),
+                "erasure rejected"
+            );
+
             return outcome(Outcome::Rejected, 0);
         };
 
@@ -517,9 +668,27 @@ impl IdentityEngine {
             )
             .await
         {
-            Ok(count) => outcome(Outcome::Ok, count),
+            Ok(count) => {
+                tracing::info!(
+                    %tenant_id,
+                    %user_id,
+                    erased_templates = count,
+                    outcome = "ok",
+                    elapsed_ms = elapsed_ms(started),
+                    "user erased"
+                );
+
+                outcome(Outcome::Ok, count)
+            }
             Err(error) => {
-                tracing::error!(%error, "erasure failed");
+                tracing::error!(
+                    %tenant_id,
+                    %user_id,
+                    %error,
+                    outcome = "unavailable",
+                    elapsed_ms = elapsed_ms(started),
+                    "erasure failed"
+                );
 
                 outcome(Outcome::Unavailable, 0)
             }

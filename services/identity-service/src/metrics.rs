@@ -76,7 +76,7 @@ impl IdentityMetrics {
         self.answers.get([operation, outcome, decision])
     }
 
-    fn outcome_label(outcome: i32) -> &'static str {
+    pub(crate) fn outcome_label(outcome: i32) -> &'static str {
         match Outcome::try_from(outcome) {
             Ok(Outcome::Ok) => "ok",
             Ok(Outcome::Rejected) => "rejected",
@@ -86,7 +86,7 @@ impl IdentityMetrics {
         }
     }
 
-    fn decision_label(decision: i32) -> &'static str {
+    pub(crate) fn decision_label(decision: i32) -> &'static str {
         match Decision::try_from(decision) {
             Ok(Decision::Matched) => "matched",
             Ok(Decision::NotFound) => "not_found",

@@ -18,6 +18,7 @@ use facepay_proto::facepay::identity::v1::IdentifyResponse;
 use facepay_proto::facepay::identity::v1::RevokeResponse;
 pub use metrics::IdentityMetrics;
 use std::sync::Arc;
+use tokio::task::JoinSet;
 
 pub const SERVICE: &str = "identity-service";
 
@@ -84,14 +85,54 @@ pub async fn run(
 
     engine.prepare().await?;
 
+    let mut handler_tasks = JoinSet::new();
+
     for (subject, handler) in handlers(&engine) {
-        transport.serve(subject.name(), handler).await?;
+        let subject_name = subject.name();
+        let handle = transport.serve(subject_name, handler).await?;
+
+        handler_tasks.spawn(async move { (subject_name, handle.await) });
     }
 
     tracing::info!("identity-service is serving");
-    shutdown.wait().await;
+
+    let handler_exit_error = await_shutdown_or_handler_exit(shutdown, &mut handler_tasks).await;
+
+    handler_tasks.abort_all();
+
+    if let Some(detail) = handler_exit_error {
+        return Err(detail.into());
+    }
 
     Ok(())
+}
+
+async fn await_shutdown_or_handler_exit(
+    shutdown: facepay_platform::ShutdownSignal,
+    handler_tasks: &mut JoinSet<(&'static str, Result<(), tokio::task::JoinError>)>,
+) -> Option<String> {
+    tokio::select! {
+        () = shutdown.wait() => None,
+        exited = handler_tasks.join_next() => {
+            let detail = match exited {
+                Some(Ok((subject, Ok(())))) => {
+                    format!("NATS handler for `{subject}` exited unexpectedly")
+                }
+                Some(Ok((subject, Err(error)))) => {
+                    format!("NATS handler for `{subject}` failed: {error}")
+                }
+                Some(Err(error)) => format!("NATS handler supervisor failed: {error}"),
+                None => "all NATS handlers exited unexpectedly".to_owned(),
+            };
+
+            tracing::error!(
+                detail = %detail,
+                "stopping identity-service after unexpected handler exit"
+            );
+
+            Some(detail)
+        }
+    }
 }
 
 /// The subjects this service answers, with their handlers.
