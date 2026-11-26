@@ -1,7 +1,21 @@
 //! Localhost-only HTTP server, DNS-rebinding Host guard, security headers, REST endpoints, and
 //! Server-Sent Events (`GET /api/v1/stream`) for the FacePay log terminal.
 
+use crate::capabilities::CapabilitiesInput;
+use crate::capabilities::CapabilitiesResponse;
+use crate::capabilities::build_capabilities;
+use crate::cli_ws::handle_cli_socket;
+use crate::cli_ws::is_allowed_loopback_origin;
+use crate::config::ServiceConfig;
 use crate::export::ExportFormat;
+use crate::fleet::FleetTerminalsQuery;
+use crate::fleet::FleetTerminalsResponse;
+use crate::fleet::load_fleet_terminals;
+use crate::health_metrics::AlertsResponse;
+use crate::health_metrics::HealthMetricsCache;
+use crate::health_metrics::HealthServicesResponse;
+use crate::health_metrics::fetch_prometheus_alerts;
+use crate::health_metrics::probe_services_cached;
 use crate::log_level::LogLevelScope;
 use crate::log_level::LogLevelView;
 use crate::log_level::resolve_log_levels_async;
@@ -15,14 +29,14 @@ use crate::source::CategoryCountView;
 use crate::source::LogQuery;
 use crate::source::LogStore;
 use crate::source::ServiceCountView;
-use crate::ui::APP_CSS;
-use crate::ui::APP_JS;
 use crate::ui::PAGE_HTML;
+use crate::ui::lookup_asset;
 use axum::Json;
 use axum::Router;
 use axum::extract::Path as AxumPath;
 use axum::extract::Query;
 use axum::extract::State;
+use axum::extract::ws::WebSocketUpgrade;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
@@ -34,22 +48,27 @@ use axum::response::sse::KeepAlive;
 use axum::response::sse::Sse;
 use axum::routing::get;
 use axum::routing::post;
+use facepay_admin::engine::AdminEngine;
+use facepay_admin::policy::ExecutionPolicy;
+use facepay_admin::schema::CliSchema;
+use facepay_admin::schema::export_cli_schema;
 use facepay_platform::LogLevel;
 use facepay_platform::LogReloadHandle;
 use facepay_platform::ShutdownSignal;
 use facepay_platform::loopback::LoopbackSecurity;
-use facepay_platform::loopback::is_loopback_host;
 use serde::Deserialize;
 use serde::Serialize;
 use std::convert::Infallible;
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 
 /// Strict Content-Security-Policy with zero inline scripts and zero external network origins.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; \
-    style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; \
-    form-action 'none'; frame-ancestors 'none'";
+    style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; \
+    base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const MIN_POLL_INTERVAL_MS: u64 = 150;
 
@@ -58,10 +77,6 @@ const SSE_KEEP_ALIVE_SECS: u64 = 10;
 const SSE_KEEP_ALIVE_TEXT: &str = "keep-alive";
 
 const CONTENT_TYPE_HTML: &str = "text/html; charset=utf-8";
-
-const CONTENT_TYPE_CSS: &str = "text/css; charset=utf-8";
-
-const CONTENT_TYPE_JS: &str = "application/javascript; charset=utf-8";
 
 const SERVICE_NAME: &str = "log-terminal";
 
@@ -72,6 +87,12 @@ struct ServerState {
     store: LogStore,
     reload_handle: Option<LogReloadHandle>,
     reload_scope: LogLevelScope,
+    bind_address: String,
+    admin_engine: Arc<AdminEngine>,
+    health_targets: Arc<Vec<(String, String)>>,
+    health_cache: HealthMetricsCache,
+    prometheus_url: Option<String>,
+    grafana_url: String,
 }
 
 /// Bound HTTP server for the log terminal.
@@ -177,6 +198,34 @@ impl TerminalServer {
         )
     }
 
+    pub(crate) fn bind_with_config(
+        config: &ServiceConfig,
+        store: LogStore,
+        reload_handle: Option<LogReloadHandle>,
+        reload_scope: LogLevelScope,
+        allowed_local_log_dir: Option<PathBuf>,
+    ) -> std::io::Result<Self> {
+        store.refresh_from_disk();
+
+        let std_listener = std::net::TcpListener::bind(config.bind_address)?;
+        std_listener.set_nonblocking(true)?;
+        let listener = TcpListener::from_std(std_listener)?;
+        let router = Self::build_router_with_config(
+            config,
+            store.clone(),
+            reload_handle,
+            reload_scope,
+            allowed_local_log_dir,
+        );
+
+        Ok(Self {
+            listener,
+            router,
+            store,
+            poll_interval_ms: config.poll_interval_ms,
+        })
+    }
+
     pub(crate) fn bind_with_reload_scope(
         address: SocketAddr,
         store: LogStore,
@@ -184,20 +233,13 @@ impl TerminalServer {
         reload_handle: Option<LogReloadHandle>,
         reload_scope: LogLevelScope,
     ) -> std::io::Result<Self> {
-        store.refresh_from_disk();
-
-        let std_listener = std::net::TcpListener::bind(address)?;
-        std_listener.set_nonblocking(true)?;
-        let listener = TcpListener::from_std(std_listener)?;
-        let router =
-            Self::build_router_with_reload_scope(store.clone(), reload_handle, reload_scope);
-
-        Ok(Self {
-            listener,
-            router,
-            store,
+        let config = ServiceConfig {
+            bind_address: address,
             poll_interval_ms,
-        })
+            ..ServiceConfig::default()
+        };
+
+        Self::bind_with_config(&config, store, reload_handle, reload_scope, None)
     }
 
     /// Builds the Axum router with all routes and middleware (useful for integration tests).
@@ -210,27 +252,49 @@ impl TerminalServer {
         store: LogStore,
         reload_handle: Option<LogReloadHandle>,
     ) -> Router {
-        Self::build_router_with_reload_scope(store, reload_handle, LogLevelScope::Local)
+        let config = ServiceConfig::default();
+
+        Self::build_router_with_config(&config, store, reload_handle, LogLevelScope::Local, None)
     }
 
-    pub(crate) fn build_router_with_reload_scope(
+    pub(crate) fn build_router_with_config(
+        config: &ServiceConfig,
         store: LogStore,
         reload_handle: Option<LogReloadHandle>,
         reload_scope: LogLevelScope,
+        allowed_local_log_dir: Option<PathBuf>,
     ) -> Router {
         let security = LoopbackSecurity::new(CONTENT_SECURITY_POLICY);
+        let health_targets = config.resolved_health_targets();
+        let policy = ExecutionPolicy::WebConsole {
+            health_targets: health_targets.clone(),
+            allowed_local_log_dir,
+            allow_skip_confirm: false,
+        };
+        let admin_engine = Arc::new(AdminEngine::from_env_optional(policy));
         let state = ServerState {
             store,
             reload_handle,
             reload_scope,
+            bind_address: config.bind_address.to_string(),
+            admin_engine,
+            health_targets: Arc::new(health_targets),
+            health_cache: HealthMetricsCache::default(),
+            prometheus_url: config.prometheus_url.clone(),
+            grafana_url: config.grafana_url.clone(),
         };
 
         Router::new()
             .route("/", get(Self::handle_page))
             .route("/health/live", get(Self::handle_health))
             .route("/health/ready", get(Self::handle_health))
-            .route("/assets/app.css", get(Self::handle_css))
-            .route("/assets/app.js", get(Self::handle_js))
+            .route("/assets/{*path}", get(Self::handle_asset))
+            .route("/api/v1/capabilities", get(Self::handle_capabilities))
+            .route("/api/v1/cli/schema", get(Self::handle_cli_schema))
+            .route("/ws/v1/cli", get(Self::handle_cli_ws))
+            .route("/api/v1/health/services", get(Self::handle_health_services))
+            .route("/api/v1/metrics/alerts", get(Self::handle_metrics_alerts))
+            .route("/api/v1/fleet/terminals", get(Self::handle_fleet_terminals))
             .route("/api/v1/status", get(Self::handle_status))
             .route("/api/v1/toggle", post(Self::handle_toggle))
             .route("/api/v1/logs", get(Self::handle_logs))
@@ -308,22 +372,86 @@ impl TerminalServer {
         std::future::ready(response)
     }
 
-    fn handle_css() -> std::future::Ready<Response> {
-        let mut response = (StatusCode::OK, APP_CSS).into_response();
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static(CONTENT_TYPE_CSS),
-        );
+    fn handle_asset(AxumPath(path): AxumPath<String>) -> std::future::Ready<Response> {
+        let response = match lookup_asset(&path) {
+            Some((content_type, bytes)) => {
+                let mut resp = (StatusCode::OK, bytes).into_response();
+                resp.headers_mut()
+                    .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+                resp
+            }
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+
         std::future::ready(response)
     }
 
-    fn handle_js() -> std::future::Ready<Response> {
-        let mut response = (StatusCode::OK, APP_JS).into_response();
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static(CONTENT_TYPE_JS),
-        );
-        std::future::ready(response)
+    fn handle_capabilities(
+        State(state): State<ServerState>
+    ) -> std::future::Ready<Json<CapabilitiesResponse>> {
+        let response = build_capabilities(CapabilitiesInput {
+            bind_address: state.bind_address,
+            admin_api_configured: state.admin_engine.is_admin_api_configured(),
+            default_tenant_id: state
+                .admin_engine
+                .base_config()
+                .tenant_id
+                .map(|id| id.to_string()),
+            prometheus_configured: state
+                .prometheus_url
+                .as_deref()
+                .is_some_and(|url| !url.trim().is_empty()),
+            grafana_url: state.grafana_url,
+            targets_count: state.health_targets.len(),
+        });
+
+        std::future::ready(Json(response))
+    }
+
+    fn handle_cli_schema(State(state): State<ServerState>) -> std::future::Ready<Json<CliSchema>> {
+        std::future::ready(Json(export_cli_schema(
+            state.admin_engine.is_admin_api_configured(),
+        )))
+    }
+
+    #[allow(clippy::needless_pass_by_value)]
+    fn handle_cli_ws(
+        State(state): State<ServerState>,
+        headers: HeaderMap,
+        ws: WebSocketUpgrade,
+    ) -> std::future::Ready<Response> {
+        if !is_allowed_loopback_origin(&headers) {
+            tracing::warn!("rejected cross-origin WebSocket upgrade on /ws/v1/cli");
+            return std::future::ready(
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({
+                        "error": "cross-origin WebSocket upgrade rejected"
+                    })),
+                )
+                    .into_response(),
+            );
+        }
+
+        let engine = Arc::clone(&state.admin_engine);
+        std::future::ready(ws.on_upgrade(move |socket| handle_cli_socket(socket, engine)))
+    }
+
+    async fn handle_health_services(
+        State(state): State<ServerState>
+    ) -> Json<HealthServicesResponse> {
+        Json(probe_services_cached(&state.health_cache, &state.health_targets).await)
+    }
+
+    async fn handle_metrics_alerts(State(state): State<ServerState>) -> Json<AlertsResponse> {
+        Json(fetch_prometheus_alerts(state.prometheus_url, state.grafana_url).await)
+    }
+
+    async fn handle_fleet_terminals(
+        State(state): State<ServerState>,
+        Query(query): Query<FleetTerminalsQuery>,
+    ) -> Json<FleetTerminalsResponse> {
+        Json(load_fleet_terminals(Arc::clone(&state.admin_engine), &state.store, query).await)
     }
 
     async fn handle_status(State(state): State<ServerState>) -> Json<StatusResponse> {
@@ -540,7 +668,7 @@ impl TerminalServer {
         State(state): State<ServerState>,
         headers: HeaderMap,
     ) -> std::future::Ready<Response> {
-        if !is_allowed_clear_origin(&headers) {
+        if !is_allowed_loopback_origin(&headers) {
             tracing::warn!("rejected cross-origin POST /api/v1/simulate/clear");
             return std::future::ready(
                 (
@@ -602,24 +730,4 @@ impl TerminalServer {
             version: env!("CARGO_PKG_VERSION"),
         }))
     }
-}
-
-fn is_allowed_clear_origin(headers: &HeaderMap) -> bool {
-    let Some(origin_val) = headers.get(header::ORIGIN) else {
-        return true;
-    };
-
-    let Ok(origin) = origin_val.to_str() else {
-        return false;
-    };
-
-    let Some(rest) = origin
-        .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"))
-    else {
-        return false;
-    };
-
-    let authority = rest.trim_end_matches('/');
-    !authority.contains('/') && is_loopback_host(authority)
 }

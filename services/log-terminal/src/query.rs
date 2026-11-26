@@ -2,6 +2,7 @@
 
 use crate::model::LogCategory;
 use crate::model::LogEntry;
+use crate::model::Severity;
 use crate::source::CategoryCountView;
 use crate::source::LogQuery;
 use crate::source::QueryStats;
@@ -40,9 +41,16 @@ pub(crate) fn matches_query(
     if let Some(lvl) = &query.level
         && !lvl.trim().is_empty()
         && !lvl.trim().eq_ignore_ascii_case(FILTER_ALL)
-        && !entry.level.eq_ignore_ascii_case(lvl.trim())
     {
-        return false;
+        let matches_level = if query.min_level.unwrap_or(false) {
+            Severity::parse_lossy(&entry.level) >= Severity::parse_lossy(lvl)
+        } else {
+            entry.level.eq_ignore_ascii_case(lvl.trim())
+        };
+
+        if !matches_level {
+            return false;
+        }
     }
 
     if let Some(req) = &query.request_id

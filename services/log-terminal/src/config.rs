@@ -17,6 +17,15 @@ const OUT_DIR_ENV: &str = "FACEPAY_OUT_DIR";
 
 const DEFAULT_OUT_DIR: &str = "out";
 
+const DEFAULT_GRAFANA_URL: &str = "http://127.0.0.1:3000";
+
+/// Named service health/metrics endpoint target (`NAME` + base URL).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthTargetConfig {
+    pub name: String,
+    pub url: String,
+}
+
 /// Settings for the interactive log terminal service (`FACEPAY_LOG_TERMINAL__*`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceConfig {
@@ -30,6 +39,12 @@ pub struct ServiceConfig {
     pub poll_interval_ms: u64,
     #[serde(default = "default_max_entries_per_query")]
     pub max_entries_per_query: usize,
+    #[serde(default)]
+    pub prometheus_url: Option<String>,
+    #[serde(default = "default_grafana_url")]
+    pub grafana_url: String,
+    #[serde(default)]
+    pub health_targets: Vec<HealthTargetConfig>,
 }
 
 impl Default for ServiceConfig {
@@ -40,7 +55,33 @@ impl Default for ServiceConfig {
             enabled: default_enabled(),
             poll_interval_ms: default_poll_interval_ms(),
             max_entries_per_query: default_max_entries_per_query(),
+            prometheus_url: None,
+            grafana_url: default_grafana_url(),
+            health_targets: Vec::new(),
         }
+    }
+}
+
+impl ServiceConfig {
+    /// Returns the configured health targets, or `facepay_admin::DEFAULT_HEALTH_TARGETS` if empty.
+    pub fn resolved_health_targets(&self) -> Vec<(String, String)> {
+        if self.health_targets.is_empty() {
+            return facepay_admin::DEFAULT_HEALTH_TARGETS
+                .iter()
+                .map(|(name, url)| ((*name).to_owned(), (*url).to_owned()))
+                .collect();
+        }
+
+        self.health_targets
+            .iter()
+            .map(|target| {
+                (
+                    target.name.trim().to_owned(),
+                    target.url.trim().trim_end_matches('/').to_owned(),
+                )
+            })
+            .filter(|(name, url)| !name.is_empty() && !url.is_empty())
+            .collect()
     }
 }
 
@@ -62,4 +103,8 @@ const fn default_poll_interval_ms() -> u64 {
 
 const fn default_max_entries_per_query() -> usize {
     DEFAULT_MAX_ENTRIES_PER_QUERY
+}
+
+fn default_grafana_url() -> String {
+    DEFAULT_GRAFANA_URL.to_owned()
 }
