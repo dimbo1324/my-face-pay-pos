@@ -14,6 +14,7 @@ pub enum AdminErrorKind {
     NotFound,
     DuplicateFingerprint,
     InvalidTransition,
+    AttestationFailed,
     RateLimited,
     TemporarilyUnavailable,
 }
@@ -23,7 +24,7 @@ impl ProblemKind for AdminErrorKind {
         match self {
             Self::InvalidRequest => StatusCode::BAD_REQUEST,
             Self::Unauthenticated => StatusCode::UNAUTHORIZED,
-            Self::OperatorUnknown => StatusCode::FORBIDDEN,
+            Self::OperatorUnknown | Self::AttestationFailed => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::DuplicateFingerprint | Self::InvalidTransition => StatusCode::CONFLICT,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -39,6 +40,7 @@ impl ProblemKind for AdminErrorKind {
             Self::NotFound => "not_found",
             Self::DuplicateFingerprint => "duplicate_fingerprint",
             Self::InvalidTransition => "invalid_transition",
+            Self::AttestationFailed => "attestation_failed",
             Self::RateLimited => "rate_limited",
             Self::TemporarilyUnavailable => "temporarily_unavailable",
         }
@@ -52,6 +54,7 @@ impl ProblemKind for AdminErrorKind {
             Self::NotFound => "The requested resource was not found",
             Self::DuplicateFingerprint => "The certificate is already registered",
             Self::InvalidTransition => "The terminal cannot move to that state",
+            Self::AttestationFailed => "Hardware key attestation failed",
             Self::RateLimited => "Too many requests",
             Self::TemporarilyUnavailable => "A dependency is unavailable",
         }

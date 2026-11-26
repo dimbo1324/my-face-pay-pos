@@ -118,15 +118,15 @@
 
 ## 7. Безопасность бэкенда и инфраструктуры (банковский контур)
 
-**Статус:** идея, после MVP (пилот и промышленное внедрение в банке). Записано 2026-11-26.
+**Статус:** реализовано 2026-11-26 в ветке `main_dev_1` (код, тесты, инфраструктурные конфиги и документация `docs/architecture/banking-security.md`).
 
-Не писать собственный сервис криптографии и управления секретами с нуля — закрыть открытые пробелы из `docs/architecture/threat-model.md` промышленными open-source инструментами с коммерчески совместимыми лицензиями:
+Закрыты открытые пробелы из `docs/architecture/threat-model.md` промышленными open-source инструментами с коммерчески совместимыми лицензиями:
 
-- **OpenBao (MPL-2.0).** Промышленный PKI (выпуск, авторотация, CRL/OCSP для терминалов, сервисов и операторов), динамические короткоживущие пароли к PostgreSQL, прикладное шифрование ПДн (`customer_ref`, `display_name`) через Transit Engine и прозрачное подключение к банковскому **HSM (PKCS#11)**.
-- **SPIFFE / SPIRE (Apache-2.0).** Автоматическая выдача и ротация короткоживущих mTLS-сертификатов (SVID) между микросервисами без хранения статических ключей в файлах.
-- **Android Hardware Key Attestation.** Криптографическая проверка на шлюзе при регистрации терминала, что ключ создан в аппаратном TEE/StrongBox устройства.
-- **Falco (Apache-2.0).** eBPF-контроль контейнеров, файлов секретов и сетевой активности на хосте в реальном времени.
-- **Защита биометрических шаблонов (ISO/IEC 24745).** Привязка векторов Qdrant к секрету тенанта в OpenBao/HSM с возможностью перевыпуска при гипотетической компрометации.
+- **Сделано — OpenBao (MPL-2.0):** `deploy/openbao/` (`config.hcl` с заготовкой `seal "pkcs11"` для банковского HSM, `bootstrap-openbao` для 3 изолированных PKI-монтирований `pki_service`/`pki_terminal`/`pki_admin` с CRL/OCSP, динамических паролей PostgreSQL и ключей Transit), клиент `crates/facepay-platform/src/openbao.rs` (`OpenBaoClient` на `ureq` + `rustls`, без OpenSSL), прикладное шифрование ПДн `crates/facepay-store/src/pii_cipher.rs` (`PiiCipher`, `OpenBaoTransitPiiCipher` в `PostgresDirectory` для `display_name` и `customer_ref`) и подпись якорей аудита `services/audit-service/src/chain/openbao_signer.rs` (`OpenBaoTransitAnchorSigner`).
+- **Сделано — SPIFFE / SPIRE (Apache-2.0):** `deploy/spire/` (`server.conf`, `agent.conf`, `register-workloads` для всех 5 сервисов, SVID TTL 1 ч) + горячая ротация mTLS-сертификатов без перезапуска в `crates/facepay-platform/src/svid_reloader.rs` (`ReloadableTlsIdentity`, fail-closed при битой записи, метрика Prometheus `facepay_tls_cert_expiry_seconds`).
+- **Сделано — Android Hardware Key Attestation:** криптографический верификатор расширения X.509 OID `1.3.6.1.4.1.11129.2.1.17` (`crates/facepay-platform/src/attestation.rs`: проверка цепочки до доверенного корня, отпечатка, `challenge`, уровня TEE/StrongBox и `RootOfTrust`), интеграция в `POST /admin/v1/tenants/{tenantId}/terminals` (`admin.require_hardware_attestation`, `contracts/openapi/admin-v1.yaml`) и клиентский модуль `mobile-app/.../KeyAttestationProvider.kt`.
+- **Сделано — Falco (Apache-2.0):** `deploy/falco/falco.yaml` (`modern_ebpf`) и правила `deploy/falco/facepay_rules.yaml` (несанкционированный shell, чтение файлов секретов, доступ к `/qdrant/storage/`, неожиданный исходящий трафик) + общий overlay `docker-compose.security.yml` (`profiles: ["security"]`).
+- **Сделано — Защита биометрических шаблонов (ISO/IEC 24745):** `services/identity-service/src/template_protection.rs` (`CancelableOrthogonalProtector` на 16 ключевых отражениях Хаусхолдера по `(master_key, tenant_id, key_version)`), встроенный в `IdentityEngine` (`enroll`, `identify`): 0% потерь косинусного сходства, несвязываемость между тенантами и мгновенный перевыпуск при ротации ключа.
 
 ## 8. Точечное усиление и профилирование PostgreSQL (`db/`)
 

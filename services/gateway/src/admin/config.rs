@@ -3,7 +3,10 @@ use crate::admin::operator::OperatorRegistry;
 use crate::tls::TlsConfig;
 use crate::tls::TlsEndpoint;
 use crate::tls::TlsError;
+use facepay_platform::AndroidKeyAttestationVerifier;
+use facepay_platform::AttestationPolicy;
 use std::path::Path;
+use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdminConfigError {
@@ -54,6 +57,18 @@ pub struct AdminConfig {
     /// Total time one request may take, in seconds (5 to 600).
     #[serde(default = "crate::bank::default_request_timeout_seconds")]
     pub request_timeout_seconds: u64,
+    /// When true, `POST /admin/v1/tenants/{tenantId}/terminals` requires a verified Android
+    /// Hardware Key Attestation chain (TEE or `StrongBox`) bound to the terminal's fingerprint.
+    #[serde(default)]
+    pub require_hardware_attestation: bool,
+    /// PEM bundle of trusted Android Hardware Attestation root CAs (required when
+    /// `require_hardware_attestation = true`).
+    #[serde(default)]
+    pub attestation_roots_file: Option<PathBuf>,
+    /// When true alongside `require_hardware_attestation`, demands a `StrongBox` secure element
+    /// instead of TEE.
+    #[serde(default)]
+    pub require_strongbox: bool,
 }
 
 impl AdminConfig {
@@ -104,6 +119,32 @@ impl AdminConfig {
             OperatorRegistry::from_entries(&self.operators).map_err(AdminConfigError::Operators)?;
 
         Ok((self.tls.endpoint()?, registry))
+    }
+
+    /// Builds an [`AndroidKeyAttestationVerifier`] when `require_hardware_attestation` is true.
+    pub(crate) fn attestation_verifier(
+        &self
+    ) -> Result<Option<AndroidKeyAttestationVerifier>, AdminConfigError> {
+        if !self.require_hardware_attestation {
+            return Ok(None);
+        }
+
+        let Some(roots_path) = &self.attestation_roots_file else {
+            return Err(AdminConfigError::Setting("attestation_roots_file"));
+        };
+        let roots = Self::der_blobs(roots_path)?;
+
+        if roots.is_empty() {
+            return Err(AdminConfigError::Setting("attestation_roots_file"));
+        }
+
+        let policy = if self.require_strongbox {
+            AttestationPolicy::strongbox(roots)
+        } else {
+            AttestationPolicy::hardware_tee(roots)
+        };
+
+        Ok(Some(AndroidKeyAttestationVerifier::new(policy)))
     }
 
     /// Compares CA files by the certificates inside, so a bundle, a re-encoded copy or a DER

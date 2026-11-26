@@ -169,11 +169,20 @@ API — название, используемая версия, сайт (от�
 
 ## Стандарты и спецификации
 
-| Название              | Версия | Сайт                                             | Исходники                                    |
-| --------------------- | ------ | ------------------------------------------------ | -------------------------------------------- |
-| OpenAPI               | 3.1.0  | https://spec.openapis.org/oas/v3.1.0             | https://github.com/OAI/OpenAPI-Specification |
-| Protocol Buffers      | proto3 | https://protobuf.dev                             | https://github.com/protocolbuffers/protobuf  |
-| ISO 8583              | —      | https://www.iso.org/standard/31628.html          | —                                            |
-| ISO 4217 (коды валют) | —      | https://www.iso.org/iso-4217-currency-codes.html | —                                            |
-| RFC 3339 (время)      | —      | https://www.rfc-editor.org/rfc/rfc3339           | —                                            |
-| TLS 1.3 (RFC 8446)    | —      | https://www.rfc-editor.org/rfc/rfc8446           | —                                            |
+| Название                                       | Версия | Сайт                                             | Исходники                                    |
+| ---------------------------------------------- | ------ | ------------------------------------------------ | -------------------------------------------- |
+| OpenAPI                                        | 3.1.0  | https://spec.openapis.org/oas/v3.1.0             | https://github.com/OAI/OpenAPI-Specification |
+| Protocol Buffers                               | proto3 | https://protobuf.dev                             | https://github.com/protocolbuffers/protobuf  |
+| ISO 8583                                       | —      | https://www.iso.org/standard/31628.html          | —                                            |
+| ISO 4217 (коды валют)                          | —      | https://www.iso.org/iso-4217-currency-codes.html | —                                            |
+| ISO/IEC 24745 (защита биометрических шаблонов) | —      | https://www.iso.org/standard/75302.html          | —                                            |
+| RFC 3339 (время)                               | —      | https://www.rfc-editor.org/rfc/rfc3339           | —                                            |
+| TLS 1.3 (RFC 8446)                             | —      | https://www.rfc-editor.org/rfc/rfc8446           | —                                            |
+
+## Инфраструктура безопасности банковского контура (Idea #7)
+
+| Название                  | Версия | Лицензия   | Сайт                | Исходники                              |
+| ------------------------- | ------ | ---------- | ------------------- | -------------------------------------- |
+| OpenBao                   | 2.1.0  | MPL-2.0    | https://openbao.org | https://github.com/openbao/openbao     |
+| SPIFFE / SPIRE            | 1.11.2 | Apache-2.0 | https://spiffe.io   | https://github.com/spiffe/spire        |
+| Falco (`falco-no-driver`) | 0.39.2 | Apache-2.0 | https://falco.org   | https://github.com/falcosecurity/falco |

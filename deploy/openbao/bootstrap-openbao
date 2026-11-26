@@ -1,0 +1,6 @@
+#!/bin/sh
+# -----------
+# entry point
+# -----------
+set -eu
+exec sh "$(dirname "$0")/lib/bootstrap.sh" "$@"

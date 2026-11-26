@@ -57,8 +57,9 @@ impl OperatorNote {
     }
 }
 
-/// `POST /admin/v1/tenants/{tenantId}/terminals`. Only what the schema has: the label, the
-/// certificate fingerprint, the enrollment permission and an optional operator reason.
+/// `POST /admin/v1/tenants/{tenantId}/terminals`. Carries the label, certificate fingerprint,
+/// enrollment permission, optional operator reason, and optional Android Hardware Key Attestation
+/// PEM chain + challenge (required when `admin.require_hardware_attestation` is enabled).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RegisterTerminalJson {
@@ -68,6 +69,10 @@ pub(crate) struct RegisterTerminalJson {
     pub can_enroll: bool,
     #[serde(default)]
     pub reason: Option<String>,
+    #[serde(default)]
+    pub attestation_chain_pem: Option<String>,
+    #[serde(default)]
+    pub attestation_challenge: Option<String>,
 }
 
 /// Optional body carrying an operator reason for `block`, `unblock`, `revoke` and `erase`.

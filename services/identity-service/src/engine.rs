@@ -2,6 +2,8 @@ use crate::SERVICE;
 use crate::config::IdentityConfig;
 use crate::metrics::IdentityMetrics;
 use crate::metrics::Operation;
+use crate::template_protection::NoopTemplateProtector;
+use crate::template_protection::TemplateProtector;
 use facepay_proto::facepay::common::v1::Decision;
 use facepay_proto::facepay::common::v1::Envelope;
 use facepay_proto::facepay::common::v1::LivenessResult;
@@ -40,6 +42,7 @@ pub struct IdentityEngine {
     index: Arc<dyn VectorIndex>,
     config: IdentityConfig,
     metrics: IdentityMetrics,
+    protector: Arc<dyn TemplateProtector>,
     /// Set once the configured collection has been verified or created, so enrollments do not
     /// pay a redundant network round-trip on every call.
     collection_ready: AtomicBool,
@@ -84,6 +87,7 @@ impl IdentityEngine {
             index,
             config,
             metrics: IdentityMetrics::detached(),
+            protector: Arc::new(NoopTemplateProtector),
             collection_ready: AtomicBool::new(false),
             enrollments: Mutex::new(()),
         }
@@ -96,6 +100,17 @@ impl IdentityEngine {
         metrics: IdentityMetrics,
     ) -> Self {
         self.metrics = metrics;
+        self
+    }
+
+    /// Attaches an ISO/IEC 24745 [`TemplateProtector`] applied before every Qdrant upsert and
+    /// search.
+    #[must_use]
+    pub fn with_template_protector(
+        mut self,
+        protector: Arc<dyn TemplateProtector>,
+    ) -> Self {
+        self.protector = protector;
         self
     }
 
@@ -450,11 +465,15 @@ impl IdentityEngine {
             })
             .await?;
 
+        let protected_vector = self
+            .protector
+            .protect(tenant_id, &request.embedding)
+            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
         let point = IndexedPoint {
             template_id,
             user_id,
             tenant_id,
-            vector: request.embedding.clone(),
+            vector: protected_vector,
         };
 
         if let Err(error) = self.index.upsert(&collection, &point).await {
@@ -650,9 +669,13 @@ impl IdentityEngine {
         embedding: &[f32],
         limit: u64,
     ) -> Result<Vec<VectorHit>, StoreError> {
+        let protected = self
+            .protector
+            .protect(tenant_id, embedding)
+            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
         let hits = self
             .index
-            .search(&self.config.collection(), tenant_id, embedding, limit)
+            .search(&self.config.collection(), tenant_id, &protected, limit)
             .await?;
 
         if hits.is_empty() {

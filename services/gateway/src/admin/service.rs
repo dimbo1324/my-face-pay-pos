@@ -19,6 +19,8 @@ use crate::shared::RATE_LIMIT_WINDOW;
 use crate::shared::audit_event_base;
 use crate::shared::fingerprint_prefix;
 use facepay_messaging::Bus;
+use facepay_platform::AndroidKeyAttestationVerifier;
+use facepay_platform::CertFingerprint;
 use facepay_proto::facepay::audit::v1::AuditEvent;
 use facepay_proto::facepay::audit::v1::EventKind;
 use facepay_store::Directory;
@@ -169,6 +171,7 @@ pub struct AdminService {
     unknown_limiter: RateLimiter<String>,
     clock: Clock,
     request_timeout: Duration,
+    attestation: Option<Arc<AndroidKeyAttestationVerifier>>,
 }
 
 impl std::fmt::Debug for AdminService {
@@ -193,7 +196,18 @@ impl AdminService {
             unknown_limiter: RateLimiter::new(Self::UNKNOWN_AUDITS_PER_WINDOW, RATE_LIMIT_WINDOW),
             clock: parts.clock,
             request_timeout: parts.request_timeout,
+            attestation: None,
         }
+    }
+
+    /// Requires Android Hardware Key Attestation on terminal registration using `verifier`.
+    #[must_use]
+    pub(crate) fn with_attestation(
+        mut self,
+        verifier: Option<AndroidKeyAttestationVerifier>,
+    ) -> Self {
+        self.attestation = verifier.map(Arc::new);
+        self
     }
 
     /// How many `ADMIN_OPERATOR_UNKNOWN` events one certificate may write per minute: the
@@ -293,6 +307,41 @@ impl AdminService {
         ) else {
             return Err(self.invalid(call).await);
         };
+
+        if let Some(verifier) = &self.attestation {
+            let (Some(chain_pem), Some(challenge)) = (
+                request.attestation_chain_pem.as_deref(),
+                request.attestation_challenge.as_deref(),
+            ) else {
+                tracing::warn!(
+                    request_id = %call.request_id,
+                    operator_id = %call.operator,
+                    "terminal registration missing required hardware attestation"
+                );
+                self.deny(call.request_id, "ADMIN_ATTESTATION_MISSING")
+                    .await;
+
+                return Err(call.error(AdminErrorKind::AttestationFailed));
+            };
+            let Ok(expected_fp) = CertFingerprint::parse(&request.certificate_fingerprint) else {
+                return Err(self.invalid(call).await);
+            };
+
+            if let Err(error) =
+                verifier.verify_pem_chain(chain_pem, &expected_fp, challenge.as_bytes())
+            {
+                tracing::warn!(
+                    request_id = %call.request_id,
+                    operator_id = %call.operator,
+                    %error,
+                    "terminal hardware attestation verification failed"
+                );
+                self.deny(call.request_id, "ADMIN_ATTESTATION_FAILED").await;
+
+                return Err(call.error(AdminErrorKind::AttestationFailed));
+            }
+        }
+
         let target = Target {
             fingerprint: Some(request.certificate_fingerprint.clone()),
             note: note.clone(),

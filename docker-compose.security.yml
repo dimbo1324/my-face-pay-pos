@@ -1,0 +1,74 @@
+# Banking-perimeter security infrastructure overlay (Idea #7).
+# Adds OpenBao (MPL-2.0), SPIFFE/SPIRE (Apache-2.0), and Falco (Apache-2.0)
+# under the opt-in `security` profile.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.secure.yml \
+#     -f docker-compose.security.yml --profile security up -d
+#
+# All images are open source with commercially compatible licences (MPL-2.0 / Apache-2.0).
+
+services:
+  openbao:
+    image: quay.io/openbao/openbao:2.1.0
+    profiles: ["security"]
+    restart: unless-stopped
+    command: ["server", "-config=/etc/openbao/config.hcl"]
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - "127.0.0.1:8200:8200"
+    volumes:
+      - openbao_data:/openbao/file
+      - ./deploy/openbao/config.hcl:/etc/openbao/config.hcl:ro
+      - ./out/pki/ca.crt:/etc/openbao/pki/ca.crt:ro
+      - ./out/pki/server-openbao.crt:/etc/openbao/pki/server.crt:ro
+      - ./out/pki/server-openbao.key:/etc/openbao/pki/server.key:ro
+    healthcheck:
+      test: ["CMD", "bao", "status", "-tls-skip-verify"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  spire-server:
+    image: ghcr.io/spiffe/spire-server:1.11.2
+    profiles: ["security"]
+    restart: unless-stopped
+    command: ["-config", "/opt/spire/conf/server/server.conf"]
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:9988:9988"
+    volumes:
+      - spire_server_data:/opt/spire/data/server
+      - ./deploy/spire/server/server.conf:/opt/spire/conf/server/server.conf:ro
+      - ./deploy/spire/register-workloads:/opt/spire/bin/register-workloads:ro
+      - ./deploy/spire/lib:/opt/spire/bin/lib:ro
+
+  spire-agent:
+    image: ghcr.io/spiffe/spire-agent:1.11.2
+    profiles: ["security"]
+    restart: unless-stopped
+    depends_on:
+      - spire-server
+    command: ["-config", "/opt/spire/conf/agent/agent.conf"]
+    pid: host
+    volumes:
+      - spire_agent_socket:/run/spire/sockets
+      - ./deploy/spire/agent/agent.conf:/opt/spire/conf/agent/agent.conf:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  falco:
+    image: falcosecurity/falco-no-driver:0.39.2
+    profiles: ["security"]
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/host/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /etc:/host/etc:ro
+      - ./deploy/falco/falco.yaml:/etc/falco/falco.yaml:ro
+      - ./deploy/falco/facepay_rules.yaml:/etc/falco/rules.d/facepay_rules.yaml:ro
+
+volumes:
+  openbao_data:
+  spire_server_data:
+  spire_agent_socket:

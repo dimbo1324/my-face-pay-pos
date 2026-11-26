@@ -1,3 +1,5 @@
+//! Unit tests for audit-chain external anchoring.
+
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use super::AnchorSink;

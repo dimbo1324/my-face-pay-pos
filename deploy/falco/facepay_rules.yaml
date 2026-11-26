@@ -1,0 +1,86 @@
+# Falco runtime security rules tailored to the FacePay POS banking perimeter.
+# License: Proprietary (runs on Falco, Apache-2.0).
+
+- list: facepay_core_containers
+  items:
+    - gateway
+    - identity-service
+    - biometric-worker
+    - audit-service
+    - payment-adapter
+    - postgres
+    - qdrant
+    - nats
+    - openbao
+
+- list: facepay_secret_paths
+  items:
+    - /etc/facepay/credentials.toml
+    - /etc/facepay/pki/tls.key
+    - /run/facepay/enrollment_digest_key
+    - /run/secrets/
+    - /etc/openbao/pki/server.key
+
+- macro: in_facepay_container
+  condition: >
+    container and (
+      container.name startswith "facepay" or
+      container.name in (facepay_core_containers)
+    )
+
+- macro: facepay_secret_file
+  condition: >
+    fd.name startswith "/etc/facepay/pki/" or
+    fd.name startswith "/run/secrets/" or
+    fd.name = "/etc/facepay/credentials.toml" or
+    fd.name = "/run/facepay/enrollment_digest_key"
+
+- rule: FacePay Unexpected Shell In Container
+  desc: Detect interactive shell spawned inside a FacePay backend or data container.
+  condition: >
+    spawned_process and in_facepay_container and
+    proc.name in (sh, bash, dash, ash, zsh, ksh) and
+    not proc.pname in (docker-entrypoint.sh, entrypoint.sh)
+  output: >
+    Unexpected shell spawned in FacePay container
+    (container=%container.name proc=%proc.cmdline parent=%proc.pname user=%user.name)
+  priority: CRITICAL
+  tags: [facepay, container, shell, T7]
+
+- rule: FacePay Secret File Read By Unexpected Process
+  desc: Detect reads of FacePay credential or private-key files by non-service binaries.
+  condition: >
+    open_read and in_facepay_container and facepay_secret_file and
+    not proc.name in (
+      gateway, identity-service, biometric-worker, audit-service,
+      payment-adapter, postgres, nats-server, qdrant, bao
+    )
+  output: >
+    Unexpected process read FacePay secret file
+    (container=%container.name proc=%proc.cmdline file=%fd.name user=%user.name)
+  priority: CRITICAL
+  tags: [facepay, secrets, A6, T7]
+
+- rule: FacePay Biometric Storage Access Violation
+  desc: Detect non-qdrant processes reading Qdrant biometric vector storage files.
+  condition: >
+    open_read and in_facepay_container and
+    fd.name startswith "/qdrant/storage/" and
+    proc.name != "qdrant"
+  output: >
+    Unauthorized process accessed Qdrant biometric storage
+    (container=%container.name proc=%proc.cmdline file=%fd.name user=%user.name)
+  priority: CRITICAL
+  tags: [facepay, biometrics, A1, T7]
+
+- rule: FacePay Unexpected Outbound Network From Internal Service
+  desc: Detect unexpected outbound connections from biometric-worker or audit-service to public IPs.
+  condition: >
+    outbound and in_facepay_container and
+    container.name in (biometric-worker, audit-service, identity-service) and
+    not (fd.sip.name in (localhost, 127.0.0.1) or fd.net in (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16))
+  output: >
+    Unexpected public outbound connection from internal FacePay service
+    (container=%container.name proc=%proc.cmdline connection=%fd.name)
+  priority: ERROR
+  tags: [facepay, network, exfiltration, T6]

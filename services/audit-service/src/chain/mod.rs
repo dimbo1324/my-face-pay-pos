@@ -7,6 +7,7 @@ mod anchor;
 #[cfg(test)]
 mod anchor_tests;
 mod export;
+mod openbao_signer;
 mod segment;
 mod verify;
 
@@ -25,11 +26,14 @@ pub use anchor::MIN_ANCHOR_KEY_BYTES;
 pub use export::ChainExporter;
 pub use export::ExportReport;
 pub use export::MicrosClock;
+use facepay_platform::OpenBaoClient;
+use facepay_platform::OpenBaoConfig;
 use facepay_platform::PlatformConfig;
 use facepay_platform::Telemetry;
 use facepay_store::PostgresAuditChain;
 use facepay_store::PostgresSecurity;
 use facepay_store::StoreError;
+pub use openbao_signer::OpenBaoTransitAnchorSigner;
 pub use segment::SegmentDirectory;
 pub use segment::SegmentInfo;
 pub use segment::SegmentState;
@@ -133,6 +137,13 @@ pub struct ChainToolConfig {
     /// Path to the >=32-byte HMAC anchor signing key file (local substitute until OpenBao/HSM).
     #[serde(default)]
     pub anchor_key_file: Option<PathBuf>,
+    /// Optional `OpenBao` connection for Transit HMAC audit-chain anchoring. When set, takes
+    /// precedence over `anchor_key_file`.
+    #[serde(default)]
+    pub anchor_openbao: Option<OpenBaoConfig>,
+    /// `OpenBao` Transit key name used when `anchor_openbao` is configured.
+    #[serde(default = "default_openbao_anchor_key")]
+    pub anchor_openbao_key_name: String,
     /// Logical key identifier recorded inside each signed anchor record.
     #[serde(default = "default_anchor_key_id")]
     pub anchor_key_id: String,
@@ -140,6 +151,10 @@ pub struct ChainToolConfig {
 
 const fn default_segment_rows() -> i64 {
     DEFAULT_SEGMENT_ROWS
+}
+
+fn default_openbao_anchor_key() -> String {
+    "facepay-audit-anchor".to_owned()
 }
 
 fn default_anchor_key_id() -> String {
@@ -317,7 +332,7 @@ impl ChainTool {
             i64::try_from(OffsetDateTime::now_utc().unix_timestamp_nanos() / NANOS_PER_MICRO)
                 .unwrap_or(0)
         });
-        let report = ChainAnchorer::new(source, &signer, &sink, clock)
+        let report = ChainAnchorer::new(source, signer.as_ref(), &sink, clock)
             .anchor()
             .await?;
 
@@ -337,7 +352,9 @@ impl ChainTool {
         config: &ChainToolConfig,
     ) -> Result<ExitCode, ChainError> {
         let (signer, sink) = Self::anchor_parts(config)?;
-        let summary = AnchorVerifier::new(source, &signer, &sink).verify().await?;
+        let summary = AnchorVerifier::new(source, signer.as_ref(), &sink)
+            .verify()
+            .await?;
 
         tracing::info!(
             anchors_checked = summary.anchors_checked,
@@ -351,14 +368,30 @@ impl ChainTool {
 
     fn anchor_parts(
         config: &ChainToolConfig
-    ) -> Result<(HmacSha256AnchorSigner, AppendOnlyFileAnchorSink), ChainError> {
+    ) -> Result<(Box<dyn AnchorSigner>, AppendOnlyFileAnchorSink), ChainError> {
         let anchor_dir = config.anchor_directory.clone().ok_or_else(|| {
             ChainError::Configuration("FACEPAY_AUDIT_CHAIN__ANCHOR_DIRECTORY is not set".to_owned())
         })?;
-        let key_file = config.anchor_key_file.as_deref().ok_or_else(|| {
-            ChainError::Configuration("FACEPAY_AUDIT_CHAIN__ANCHOR_KEY_FILE is not set".to_owned())
-        })?;
-        let signer = HmacSha256AnchorSigner::from_key_file(&config.anchor_key_id, key_file)?;
+        let signer: Box<dyn AnchorSigner> = if let Some(openbao_cfg) = &config.anchor_openbao {
+            let client = Arc::new(OpenBaoClient::from_config(openbao_cfg).map_err(|error| {
+                ChainError::Configuration(format!("OpenBao config error: {error}"))
+            })?);
+            Box::new(OpenBaoTransitAnchorSigner::new(
+                client,
+                &config.anchor_openbao_key_name,
+                &config.anchor_key_id,
+            )?)
+        } else {
+            let key_file = config.anchor_key_file.as_deref().ok_or_else(|| {
+                ChainError::Configuration(
+                    "FACEPAY_AUDIT_CHAIN__ANCHOR_KEY_FILE or ANCHOR_OPENBAO must be set".to_owned(),
+                )
+            })?;
+            Box::new(HmacSha256AnchorSigner::from_key_file(
+                &config.anchor_key_id,
+                key_file,
+            )?)
+        };
         let sink = AppendOnlyFileAnchorSink::in_directory(anchor_dir);
 
         Ok((signer, sink))

@@ -17,6 +17,7 @@ impl CustomerRegistry for PostgresDirectory {
         tenant_id: Uuid,
         customer_ref: &str,
     ) -> Result<Option<CustomerRecord>, StoreError> {
+        let protected_ref = self.pii_cipher().encrypt(tenant_id, customer_ref)?;
         let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
         let row = sqlx::query(
             "SELECT c.user_id, c.created_at, (u.status = 'erased') AS user_erased, \
@@ -30,7 +31,7 @@ impl CustomerRegistry for PostgresDirectory {
              WHERE c.tenant_id = $1 AND c.customer_ref = $2",
         )
         .bind(tenant_id)
-        .bind(customer_ref)
+        .bind(&protected_ref)
         .fetch_optional(&mut *tx)
         .await?;
 
@@ -61,6 +62,7 @@ impl CustomerRegistry for PostgresDirectory {
         user_id: Uuid,
         consent: &Consent,
     ) -> Result<bool, StoreError> {
+        let protected_ref = self.pii_cipher().encrypt(tenant_id, customer_ref)?;
         let granted_at = Self::instant(consent.granted_at_unix)?;
         let mut transaction = begin_tenant_tx(self.pool(), tenant_id).await?;
 
@@ -70,7 +72,7 @@ impl CustomerRegistry for PostgresDirectory {
                AND c.tenant_id = $1 AND c.customer_ref = $2",
         )
         .bind(tenant_id)
-        .bind(customer_ref)
+        .bind(&protected_ref)
         .execute(&mut *transaction)
         .await?;
 
@@ -79,7 +81,7 @@ impl CustomerRegistry for PostgresDirectory {
              VALUES ($1, $2, $3) ON CONFLICT (tenant_id, customer_ref) DO NOTHING",
         )
         .bind(tenant_id)
-        .bind(customer_ref)
+        .bind(&protected_ref)
         .bind(user_id)
         .execute(&mut *transaction)
         .await?;
@@ -107,11 +109,12 @@ impl CustomerRegistry for PostgresDirectory {
         tenant_id: Uuid,
         customer_ref: &str,
     ) -> Result<bool, StoreError> {
+        let protected_ref = self.pii_cipher().encrypt(tenant_id, customer_ref)?;
         let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
         let removed =
             sqlx::query("DELETE FROM bank_customers WHERE tenant_id = $1 AND customer_ref = $2")
                 .bind(tenant_id)
-                .bind(customer_ref)
+                .bind(&protected_ref)
                 .execute(&mut *tx)
                 .await?;
 

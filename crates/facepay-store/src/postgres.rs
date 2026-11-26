@@ -2,6 +2,8 @@ use crate::AuditRecord;
 use crate::AuditWrite;
 use crate::Directory;
 use crate::NewTemplate;
+use crate::PiiCipher;
+use crate::PlaintextPiiCipher;
 use crate::PostgresSecurity;
 use crate::StoreError;
 use crate::SystemScope;
@@ -13,6 +15,7 @@ use crate::rls::begin_tenant_tx;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
+use std::sync::Arc;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -22,6 +25,7 @@ const DIRECTORY_MAX_CONNECTIONS: u32 = 10;
 #[derive(Debug, Clone)]
 pub struct PostgresDirectory {
     pool: PgPool,
+    pii_cipher: Arc<dyn PiiCipher>,
 }
 
 impl PostgresDirectory {
@@ -37,11 +41,33 @@ impl PostgresDirectory {
 
         tracing::info!("connected to PostgreSQL");
 
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            pii_cipher: Arc::new(PlaintextPiiCipher),
+        })
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            pii_cipher: Arc::new(PlaintextPiiCipher),
+        }
+    }
+
+    /// Attaches an application-level [`PiiCipher`] (such as [`crate::OpenBaoTransitPiiCipher`])
+    /// to encrypt `users.display_name` and `bank_customers.customer_ref` before writing to
+    /// PostgreSQL.
+    #[must_use]
+    pub fn with_pii_cipher(
+        mut self,
+        pii_cipher: Arc<dyn PiiCipher>,
+    ) -> Self {
+        self.pii_cipher = pii_cipher;
+        self
+    }
+
+    pub(crate) fn pii_cipher(&self) -> &dyn PiiCipher {
+        self.pii_cipher.as_ref()
     }
 
     pub fn pool(&self) -> &PgPool {
@@ -161,10 +187,14 @@ impl Directory for PostgresDirectory {
 
         tx.commit().await?;
 
-        Ok(row
+        let stored: Option<String> = row
             .map(|row| row.try_get("display_name"))
             .transpose()?
-            .flatten())
+            .flatten();
+
+        stored
+            .map(|value| self.pii_cipher.decrypt(tenant_id, &value))
+            .transpose()
     }
 
     #[tracing::instrument(skip_all, fields(user_id = %user_id))]
@@ -193,11 +223,14 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
+        let protected = display_name
+            .map(|name| self.pii_cipher.encrypt(tenant_id, name))
+            .transpose()?;
         let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row =
             sqlx::query("INSERT INTO users (tenant_id, display_name) VALUES ($1, $2) RETURNING id")
                 .bind(tenant_id)
-                .bind(display_name)
+                .bind(protected.as_deref())
                 .fetch_one(&mut *tx)
                 .await?;
 
@@ -213,13 +246,16 @@ impl Directory for PostgresDirectory {
         terminal_id: Uuid,
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
+        let protected = display_name
+            .map(|name| self.pii_cipher.encrypt(tenant_id, name))
+            .transpose()?;
         let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row = sqlx::query(
             "INSERT INTO users (tenant_id, display_name, created_by_terminal) \
              VALUES ($1, $2, $3) RETURNING id",
         )
         .bind(tenant_id)
-        .bind(display_name)
+        .bind(protected.as_deref())
         .bind(terminal_id)
         .fetch_one(&mut *tx)
         .await?;

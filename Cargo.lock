@@ -1414,10 +1414,15 @@ name = "facepay-platform"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "figment",
  "prometheus-client",
+ "rcgen",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
  "thiserror",
  "time",
  "tokio",
@@ -1426,6 +1431,9 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "ureq",
+ "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -2154,18 +2162,22 @@ name = "identity-service"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "bytes",
  "facepay-messaging",
  "facepay-platform",
  "facepay-proto",
  "facepay-store",
  "futures",
+ "hmac",
  "prost",
  "serde",
+ "sha2 0.11.1",
  "thiserror",
  "tokio",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
