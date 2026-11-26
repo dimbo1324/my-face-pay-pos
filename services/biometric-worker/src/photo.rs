@@ -5,18 +5,16 @@ use crate::NormalizeError;
 use crate::NormalizedFace;
 use crate::align::FaceAligner;
 use crate::align::SIDE;
+use crate::context::BoundedDecodeError;
+use crate::context::BoundedImageDecoder;
 use facepay_proto::facepay::biometrics::v1::FaceSelection;
 use facepay_proto::facepay::biometrics::v1::PhotoFormat;
 use facepay_proto::facepay::biometrics::v1::PhotoRefusal;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::QualityReport;
 use facepay_proto::facepay::common::v1::face_crop::PixelFormat;
-use image::ImageDecoder;
 use image::ImageFormat;
-use image::ImageReader;
-use image::Limits;
 use image::RgbImage;
-use std::io::Cursor;
 use std::sync::Arc;
 
 /// No side of an accepted photo may exceed this, whatever the pixel limit says.
@@ -24,6 +22,12 @@ const MAX_SIDE: u32 = 16_384;
 
 /// Bytes a decoder may allocate per pixel in the worst case (16-bit RGBA).
 const BYTES_PER_PIXEL: u64 = 8;
+
+/// BT.601 luma weights and 4-neighbour Laplacian centre weight for sharpness estimation.
+const LUMA_WEIGHT_R: f32 = 0.299;
+const LUMA_WEIGHT_G: f32 = 0.587;
+const LUMA_WEIGHT_B: f32 = 0.114;
+const LAPLACIAN_CENTER_WEIGHT: f32 = 4.0;
 
 /// What a photo must satisfy before any model runs on it. They come from configuration.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,41 +101,21 @@ impl PhotoNormalizer {
             return Err(invalid("size out of bounds"));
         }
 
-        let mut limits = Limits::default();
+        let max_alloc = self
+            .limits
+            .max_pixels
+            .saturating_mul(BYTES_PER_PIXEL)
+            .saturating_add(photo.len() as u64);
 
-        limits.max_image_width = Some(MAX_SIDE);
-        limits.max_image_height = Some(MAX_SIDE);
-        limits.max_alloc = Some(
-            self.limits
-                .max_pixels
-                .saturating_mul(BYTES_PER_PIXEL)
-                .saturating_add(photo.len() as u64),
-        );
-
-        let mut reader = ImageReader::with_format(Cursor::new(photo), format);
-
-        reader.limits(limits);
-
-        let mut decoder = reader
-            .into_decoder()
-            .map_err(|_| invalid("undecodable header"))?;
-        let (width, height) = decoder.dimensions();
-
-        if u64::from(width) * u64::from(height) > self.limits.max_pixels {
-            return Err(invalid("too many pixels"));
-        }
-
-        let orientation = decoder.orientation().unwrap_or_else(|_| {
-            tracing::debug!("orientation metadata unreadable; the photo is used as is");
-
-            image::metadata::Orientation::NoTransforms
-        });
-        let mut picture =
-            image::DynamicImage::from_decoder(decoder).map_err(|_| invalid("undecodable data"))?;
-
-        picture.apply_orientation(orientation);
-
-        Ok(picture.into_rgb8())
+        BoundedImageDecoder::new(MAX_SIDE, max_alloc)
+            .decode_rgb(photo, format, |width, height| {
+                u64::from(width) * u64::from(height) <= self.limits.max_pixels
+            })
+            .map_err(|error| match error {
+                BoundedDecodeError::Header => invalid("undecodable header"),
+                BoundedDecodeError::Dimensions => invalid("too many pixels"),
+                BoundedDecodeError::Data => invalid("undecodable data"),
+            })
     }
 
     fn choose(
@@ -165,9 +149,9 @@ impl PhotoNormalizer {
         let grey: Vec<f32> = crop
             .pixels()
             .map(|pixel| {
-                0.299 * f32::from(pixel[0])
-                    + 0.587 * f32::from(pixel[1])
-                    + 0.114 * f32::from(pixel[2])
+                LUMA_WEIGHT_R * f32::from(pixel[0])
+                    + LUMA_WEIGHT_G * f32::from(pixel[1])
+                    + LUMA_WEIGHT_B * f32::from(pixel[2])
             })
             .collect();
         let (mut sum, mut squares, mut count) = (0.0_f64, 0.0_f64, 0_u32);
@@ -177,7 +161,7 @@ impl PhotoNormalizer {
                 let index = y * width + x;
                 let laplacian = f64::from(
                     grey[index - 1] + grey[index + 1] + grey[index - width] + grey[index + width]
-                        - 4.0 * grey[index],
+                        - LAPLACIAN_CENTER_WEIGHT * grey[index],
                 );
 
                 sum += laplacian;
@@ -257,6 +241,7 @@ mod tests {
     use super::*;
     use crate::ModelError;
     use facepay_platform::testing::TestLogging;
+    use std::io::Cursor;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
 

@@ -1,10 +1,10 @@
 use crate::Embedder;
 use crate::ModelError;
+use facepay_platform::hex_lower;
 use facepay_proto::facepay::common::v1::FaceCrop;
 use facepay_proto::facepay::common::v1::ModelRef;
 use sha2::Digest;
 use sha2::Sha256;
-use std::fmt::Write;
 use std::path::Path;
 use std::sync::Arc;
 use tract_onnx::prelude::DatumExt;
@@ -16,6 +16,8 @@ use tract_onnx::prelude::TypedRunnableModel;
 use tract_onnx::prelude::tvec;
 
 const SIDE: usize = 112;
+pub(crate) const RGB_CHANNELS: usize = 3;
+pub(crate) const PROBE_PIXEL_VALUE: f32 = 128.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -63,10 +65,9 @@ impl SfaceEmbedder {
         expected_sha256: &str,
         model: ModelRef,
     ) -> Result<Self, LoadError> {
-        let bytes = verified_model_bytes(path, expected_sha256)?;
-        let plan = Self::prepare(&bytes).map_err(|error| LoadError::Invalid(error.to_string()))?;
+        let plan = load_verified_nchw_model(path, expected_sha256, SIDE)?;
         let embedder = Self { plan, model };
-        let probe = embedder.run(&vec![128.0; SIDE * SIDE * 3])?;
+        let probe = embedder.run(&vec![PROBE_PIXEL_VALUE; SIDE * SIDE * RGB_CHANNELS])?;
 
         if probe.len() != embedder.model.dimension as usize {
             return Err(LoadError::DimensionMismatch {
@@ -80,19 +81,11 @@ impl SfaceEmbedder {
         Ok(embedder)
     }
 
-    fn prepare(bytes: &[u8]) -> tract_onnx::prelude::TractResult<Arc<TypedRunnableModel>> {
-        tract_onnx::onnx()
-            .model_for_read(&mut &bytes[..])?
-            .with_input_fact(0, f32::fact([1, 3, SIDE, SIDE]).into())?
-            .into_optimized()?
-            .into_runnable()
-    }
-
     fn run(
         &self,
         planar: &[f32],
     ) -> Result<Vec<f32>, LoadError> {
-        let input = Tensor::from_shape(&[1, 3, SIDE, SIDE], planar)
+        let input = Tensor::from_shape(&[1, RGB_CHANNELS, SIDE, SIDE], planar)
             .map_err(|error| LoadError::Invalid(error.to_string()))?;
         let outputs = self
             .plan
@@ -116,9 +109,16 @@ impl Embedder for SfaceEmbedder {
         crop: &FaceCrop,
     ) -> Result<Vec<f32>, ModelError> {
         let pixels = SIDE * SIDE;
-        let mut planar = vec![0_f32; pixels * 3];
+        let mut planar = vec![0_f32; pixels * RGB_CHANNELS];
 
-        for (index, pixel) in crop.data.as_chunks::<3>().0.iter().take(pixels).enumerate() {
+        for (index, pixel) in crop
+            .data
+            .as_chunks::<RGB_CHANNELS>()
+            .0
+            .iter()
+            .take(pixels)
+            .enumerate()
+        {
             planar[index] = f32::from(pixel[0]);
             planar[pixels + index] = f32::from(pixel[1]);
             planar[2 * pixels + index] = f32::from(pixel[2]);
@@ -129,13 +129,30 @@ impl Embedder for SfaceEmbedder {
     }
 }
 
+/// Reads a model file, checks its SHA-256 against `expected_sha256`, and compiles it for a
+/// fixed `1x3x{side}x{side}` float input.
+pub(crate) fn load_verified_nchw_model(
+    path: &Path,
+    expected_sha256: &str,
+    side: usize,
+) -> Result<Arc<TypedRunnableModel>, LoadError> {
+    let bytes = verified_model_bytes(path, expected_sha256)?;
+
+    tract_onnx::onnx()
+        .model_for_read(&mut &bytes[..])
+        .and_then(|model| model.with_input_fact(0, f32::fact([1, RGB_CHANNELS, side, side]).into()))
+        .and_then(InferenceModelExt::into_optimized)
+        .and_then(IntoRunnable::into_runnable)
+        .map_err(|error| LoadError::Invalid(error.to_string()))
+}
+
 /// Reads a model file and returns its bytes only if their SHA-256 equals `expected_sha256`.
 pub(crate) fn verified_model_bytes(
     path: &Path,
     expected_sha256: &str,
 ) -> Result<Vec<u8>, LoadError> {
     let bytes = std::fs::read(path)?;
-    let actual = hex(&Sha256::digest(&bytes));
+    let actual = hex_lower(&Sha256::digest(&bytes));
 
     if !actual.eq_ignore_ascii_case(expected_sha256) {
         return Err(LoadError::ChecksumMismatch {
@@ -145,12 +162,4 @@ pub(crate) fn verified_model_bytes(
     }
 
     Ok(bytes)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut text, byte| {
-        let _ = write!(text, "{byte:02x}");
-
-        text
-    })
 }

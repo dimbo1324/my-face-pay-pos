@@ -4,6 +4,9 @@ use crate::ModelError;
 use facepay_proto::facepay::common::v1::LivenessResult;
 use facepay_proto::facepay::common::v1::LivenessVerdict;
 
+const UNDECIDED_MODEL_ID: &str = "none";
+const UNDECIDED_MODEL_VERSION: &str = "0";
+
 /// Stands in until a presentation-attack model with a cleared weights licence exists (see
 /// `models-storage/README.md`). It never says `LIVE`, so the chain refuses every attempt
 /// that depends on the server's liveness verdict: fail closed.
@@ -24,8 +27,8 @@ impl LivenessChecker for UndecidedLiveness {
         Ok(LivenessResult {
             verdict: LivenessVerdict::Uncertain as i32,
             score: 0.0,
-            model_id: "none".to_owned(),
-            model_version: "0".to_owned(),
+            model_id: UNDECIDED_MODEL_ID.to_owned(),
+            model_version: UNDECIDED_MODEL_VERSION.to_owned(),
         })
     }
 }

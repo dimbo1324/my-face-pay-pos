@@ -17,6 +17,12 @@ use tokio::sync::TryAcquireError;
 /// The limit of an engine nobody configured: high enough never to hold anything back, so a
 /// worker built without gate settings behaves as it did before the gate existed.
 const UNCONFIGURED_LIMIT: usize = 4096;
+const UNCONFIGURED_TIMEOUT: Duration = Duration::from_secs(1);
+const DIRECTION_UP: &str = "up";
+const DIRECTION_DOWN: &str = "down";
+const REFUSAL_FULL: &str = "full";
+const REFUSAL_TIMEOUT: &str = "timeout";
+const REFUSAL_CLOSED: &str = "closed";
 
 /// Why a model run was not admitted. Every one of them is a refusal; none can be read as a pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +135,7 @@ impl InferenceGate {
             1,
             UNCONFIGURED_LIMIT,
             UNCONFIGURED_LIMIT,
-            Duration::from_secs(1),
+            UNCONFIGURED_TIMEOUT,
         )
     }
 
@@ -251,8 +257,11 @@ impl InferenceGate {
         self.metrics.limit().set_count(to);
 
         if to != from {
-            self.metrics
-                .limit_changed(if to > from { "up" } else { "down" });
+            self.metrics.limit_changed(if to > from {
+                DIRECTION_UP
+            } else {
+                DIRECTION_DOWN
+            });
             tracing::info!(from, to, "inference limit changed");
         }
 
@@ -280,9 +289,9 @@ impl InferenceGate {
         refusal: GateRefusal,
     ) -> GateRefusal {
         let reason = match refusal {
-            GateRefusal::Full => "full",
-            GateRefusal::TimedOut => "timeout",
-            GateRefusal::Closed => "closed",
+            GateRefusal::Full => REFUSAL_FULL,
+            GateRefusal::TimedOut => REFUSAL_TIMEOUT,
+            GateRefusal::Closed => REFUSAL_CLOSED,
         };
 
         if refusal == GateRefusal::TimedOut {

@@ -65,12 +65,26 @@ pub use onnx::LoadError;
 pub use onnx::SfaceEmbedder;
 pub use photo::PhotoLimits;
 pub use photo::PhotoNormalizer;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 pub const SERVICE: &str = "biometric-worker";
 
 /// Fewest model runs in one regulator interval that are enough to judge the latency by.
 const ADAPTIVE_MIN_SAMPLES: usize = 20;
+const DEFAULT_ADAPTIVE_INTERVAL_MS: u64 = 2_000;
+const DEFAULT_ADAPTIVE_MIN_CONCURRENCY: usize = 1;
+const DEFAULT_PHOTO_QUEUE_TIMEOUT_MS: u64 = 800;
+const DEFAULT_INFERENCE_QUEUE_TIMEOUT_MS: u64 = 800;
+const QUEUE_TIMEOUT_RANGE_MS: RangeInclusive<u64> = 1..=60_000;
+const ADAPTIVE_INTERVAL_RANGE_MS: RangeInclusive<u64> = 100..=60_000;
+const DEFAULT_PHOTO_CPU_DIVISOR: usize = 2;
+const DEFAULT_WAITING_INFERENCES_MULTIPLIER: usize = 2;
+const FRAME_INFERENCE_STAGES: u64 = 2;
+const PHOTO_INFERENCE_STAGES: u64 = 3;
+const NATS_PAYLOAD_PHOTO_DIVISOR: usize = 2;
 
 /// The lowest latency target worth aiming at, in milliseconds.
 const MIN_TARGET_MS: u64 = 50;
@@ -180,8 +194,8 @@ impl Default for AdaptiveConfig {
             enabled: true,
             calibrate: true,
             target_p90_ms: None,
-            interval_ms: 2_000,
-            min_concurrency: 1,
+            interval_ms: DEFAULT_ADAPTIVE_INTERVAL_MS,
+            min_concurrency: DEFAULT_ADAPTIVE_MIN_CONCURRENCY,
         }
     }
 }
@@ -217,11 +231,11 @@ const fn default_max_waiting_photos() -> usize {
 }
 
 const fn default_photo_queue_timeout_ms() -> u64 {
-    800
+    DEFAULT_PHOTO_QUEUE_TIMEOUT_MS
 }
 
 const fn default_inference_queue_timeout_ms() -> u64 {
-    800
+    DEFAULT_INFERENCE_QUEUE_TIMEOUT_MS
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -262,7 +276,7 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("photo_concurrency"));
         }
 
-        if !(1..=60_000).contains(&self.photo_queue_timeout_ms) {
+        if !QUEUE_TIMEOUT_RANGE_MS.contains(&self.photo_queue_timeout_ms) {
             return Err(ConfigError::Setting("photo_queue_timeout_ms"));
         }
 
@@ -274,7 +288,7 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("inference_max_concurrency"));
         }
 
-        if !(1..=60_000).contains(&self.inference_queue_timeout_ms) {
+        if !QUEUE_TIMEOUT_RANGE_MS.contains(&self.inference_queue_timeout_ms) {
             return Err(ConfigError::Setting("inference_queue_timeout_ms"));
         }
 
@@ -286,7 +300,7 @@ impl ServiceConfig {
             return Err(ConfigError::Setting("adaptive.target_p90_ms"));
         }
 
-        if !(100..=60_000).contains(&self.adaptive.interval_ms) {
+        if !ADAPTIVE_INTERVAL_RANGE_MS.contains(&self.adaptive.interval_ms) {
             return Err(ConfigError::Setting("adaptive.interval_ms"));
         }
 
@@ -341,13 +355,13 @@ impl ServiceConfig {
         Ok(ResolvedLimits {
             photo_concurrency: self
                 .photo_concurrency
-                .unwrap_or_else(|| (budget.cpus().get() / 2).max(1)),
+                .unwrap_or_else(|| (budget.cpus().get() / DEFAULT_PHOTO_CPU_DIVISOR).max(1)),
             inference_start: start,
             inference_min: min,
             inference_max: max,
             max_waiting_inferences: self
                 .max_waiting_inferences
-                .unwrap_or_else(|| start.saturating_mul(2)),
+                .unwrap_or_else(|| start.saturating_mul(DEFAULT_WAITING_INFERENCES_MULTIPLIER)),
             max_target: std::time::Duration::from_millis(max_target_ms),
             machine_cpus: budget.cpus().get(),
         })
@@ -362,14 +376,14 @@ impl ServiceConfig {
         // 2Q + 2T < B  ⇔  T ≤ (B − 1 − 2Q) / 2
         let frame_cap = budget_ms
             .saturating_sub(1)
-            .checked_sub(queue.saturating_mul(2))
-            .map(|left| left / 2);
+            .checked_sub(queue.saturating_mul(FRAME_INFERENCE_STAGES))
+            .map(|left| left / FRAME_INFERENCE_STAGES);
         // P + 3Q + 3T < B  ⇔  T ≤ (B − 1 − P − 3Q) / 3
         let photo_cap = budget_ms
             .saturating_sub(1)
             .checked_sub(self.photo_queue_timeout_ms)
-            .and_then(|left| left.checked_sub(queue.saturating_mul(3)))
-            .map(|left| left / 3);
+            .and_then(|left| left.checked_sub(queue.saturating_mul(PHOTO_INFERENCE_STAGES)))
+            .map(|left| left / PHOTO_INFERENCE_STAGES);
         let wanted = self.adaptive.target_p90_ms.unwrap_or(MIN_TARGET_MS);
 
         if frame_cap.is_none_or(|cap| cap < wanted) {
@@ -512,9 +526,9 @@ impl ServiceConfig {
         gate: &Arc<InferenceGate>,
         target: std::time::Duration,
         shutdown: &facepay_platform::ShutdownSignal,
-    ) {
+    ) -> Option<JoinHandle<()>> {
         if !self.adaptive.enabled {
-            return;
+            return None;
         }
 
         let rules = inference_tuner::TunerRules {
@@ -524,14 +538,14 @@ impl ServiceConfig {
             min_samples: ADAPTIVE_MIN_SAMPLES,
         };
 
-        tokio::spawn(
+        Some(tokio::spawn(
             inference_tuner::InferenceTuner::new(
                 Arc::clone(gate),
                 rules,
                 std::time::Duration::from_millis(self.adaptive.interval_ms),
             )
             .run(shutdown.clone()),
-        );
+        ))
     }
 
     /// `MiniFASNet` on `detector` when the liveness models are configured; otherwise a check
@@ -560,7 +574,7 @@ impl ServiceConfig {
         max_payload: usize,
     ) -> Result<(), ConfigError> {
         let half = max_payload
-            .checked_div(2)
+            .checked_div(NATS_PAYLOAD_PHOTO_DIVISOR)
             .ok_or(ConfigError::Setting("max_payload"))?;
 
         if self.max_photo_bytes > half {
@@ -635,16 +649,64 @@ pub async fn run(
         .with_max_concurrent_handlers(handlers_per_subject)
         .with_metrics(facepay_messaging::DispatcherMetrics::new(&registry));
 
+    let mut handler_tasks = JoinSet::new();
+
     for (subject, handler) in handlers(engine) {
-        transport.serve(subject.name(), handler).await?;
+        let subject_name = subject.name();
+        let handle = transport.serve(subject_name, handler).await?;
+
+        handler_tasks.spawn(async move { (subject_name, handle.await) });
     }
 
-    config.start_tuner(&limits, &gate, plan.target, &shutdown);
+    let (stop_trigger, local_shutdown) = facepay_platform::ShutdownSignal::manual();
+    let tuner = config.start_tuner(&limits, &gate, plan.target, &local_shutdown);
 
     tracing::info!("biometric-worker is serving");
-    shutdown.wait().await;
+
+    let handler_exit_error = await_shutdown_or_handler_exit(shutdown, &mut handler_tasks).await;
+
+    stop_trigger.fire();
+    handler_tasks.abort_all();
+
+    if let Some(task) = tuner
+        && let Err(error) = task.await
+    {
+        tracing::error!(%error, "inference tuner task failed");
+    }
+
+    if let Some(detail) = handler_exit_error {
+        return Err(detail.into());
+    }
 
     Ok(())
+}
+
+async fn await_shutdown_or_handler_exit(
+    shutdown: facepay_platform::ShutdownSignal,
+    handler_tasks: &mut JoinSet<(&'static str, Result<(), tokio::task::JoinError>)>,
+) -> Option<String> {
+    tokio::select! {
+        () = shutdown.wait() => None,
+        exited = handler_tasks.join_next() => {
+            let detail = match exited {
+                Some(Ok((subject, Ok(())))) => {
+                    format!("NATS handler for `{subject}` exited unexpectedly")
+                }
+                Some(Ok((subject, Err(error)))) => {
+                    format!("NATS handler for `{subject}` failed: {error}")
+                }
+                Some(Err(error)) => format!("NATS handler supervisor failed: {error}"),
+                None => "all NATS handlers exited unexpectedly".to_owned(),
+            };
+
+            tracing::error!(
+                detail = %detail,
+                "stopping biometric-worker after unexpected handler exit"
+            );
+
+            Some(detail)
+        }
+    }
 }
 
 /// The subjects this service answers, with their handlers.

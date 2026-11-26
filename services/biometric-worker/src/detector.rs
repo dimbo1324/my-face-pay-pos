@@ -2,15 +2,12 @@ use crate::Detection;
 use crate::Detector;
 use crate::LoadError;
 use crate::ModelError;
-use crate::onnx::verified_model_bytes;
+use crate::onnx::RGB_CHANNELS;
+use crate::onnx::load_verified_nchw_model;
 use image::RgbImage;
 use image::imageops::FilterType;
 use std::path::Path;
 use std::sync::Arc;
-use tract_onnx::prelude::DatumExt;
-use tract_onnx::prelude::Framework;
-use tract_onnx::prelude::InferenceModelExt;
-use tract_onnx::prelude::IntoRunnable;
 use tract_onnx::prelude::Tensor;
 use tract_onnx::prelude::TypedRunnableModel;
 use tract_onnx::prelude::tvec;
@@ -19,6 +16,12 @@ use tract_onnx::prelude::tvec;
 const INPUT: usize = 640;
 
 const STRIDES: [usize; 3] = [8, 16, 32];
+const BBOX_COORDS: usize = 4;
+const LANDMARK_COORDS: usize = 10;
+const HEAD_CLS: &str = "cls";
+const HEAD_OBJ: &str = "obj";
+const HEAD_BBOX: &str = "bbox";
+const HEAD_KPS: &str = "kps";
 
 /// Score and overlap limits of the detector; they come from configuration.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,8 +92,8 @@ impl YuNetDecoder {
 
             if head.cls.len() != cells
                 || head.obj.len() != cells
-                || head.bbox.len() != cells * 4
-                || head.kps.len() != cells * 10
+                || head.bbox.len() != cells * BBOX_COORDS
+                || head.kps.len() != cells * LANDMARK_COORDS
             {
                 return Err(ModelError::Inference(format!(
                     "unexpected detector head size for stride {}",
@@ -109,15 +112,15 @@ impl YuNetDecoder {
                 }
 
                 let (row, column) = ((cell / columns) as f32, (cell % columns) as f32);
-                let bbox = &head.bbox[cell * 4..cell * 4 + 4];
+                let bbox = &head.bbox[cell * BBOX_COORDS..cell * BBOX_COORDS + BBOX_COORDS];
                 let centre_x = (column + bbox[0]) * stride;
                 let centre_y = (row + bbox[1]) * stride;
                 let width = bbox[2].exp() * stride;
                 let height = bbox[3].exp() * stride;
-                let mut landmarks = [0_f32; 10];
+                let mut landmarks = [0_f32; LANDMARK_COORDS];
 
                 for (index, landmark) in landmarks.iter_mut().enumerate() {
-                    let offset = head.kps[cell * 10 + index];
+                    let offset = head.kps[cell * LANDMARK_COORDS + index];
 
                     *landmark = if index % 2 == 0 {
                         (offset + column) * stride
@@ -248,14 +251,7 @@ impl YuNetDetector {
             ));
         }
 
-        let bytes = verified_model_bytes(path, expected_sha256)?;
-        let invalid = |error: &dyn std::fmt::Display| LoadError::Invalid(error.to_string());
-        let plan = tract_onnx::onnx()
-            .model_for_read(&mut &bytes[..])
-            .and_then(|model| model.with_input_fact(0, f32::fact([1, 3, INPUT, INPUT]).into()))
-            .and_then(InferenceModelExt::into_optimized)
-            .and_then(IntoRunnable::into_runnable)
-            .map_err(|error| invalid(&error))?;
+        let plan = load_verified_nchw_model(path, expected_sha256, INPUT)?;
         let slots = Self::slots(&plan)?;
         let detector = Self {
             plan,
@@ -264,8 +260,8 @@ impl YuNetDetector {
         };
 
         detector
-            .infer(&vec![0.0; 3 * INPUT * INPUT])
-            .map_err(|error| invalid(&error))?;
+            .infer(&vec![0.0; RGB_CHANNELS * INPUT * INPUT])
+            .map_err(|error| LoadError::Invalid(error.to_string()))?;
 
         tracing::info!("face detector loaded");
 
@@ -299,10 +295,10 @@ impl YuNetDetector {
             .map(|&stride| {
                 Ok(HeadSlots {
                     stride,
-                    cls: find("cls", stride)?,
-                    obj: find("obj", stride)?,
-                    bbox: find("bbox", stride)?,
-                    kps: find("kps", stride)?,
+                    cls: find(HEAD_CLS, stride)?,
+                    obj: find(HEAD_OBJ, stride)?,
+                    bbox: find(HEAD_BBOX, stride)?,
+                    kps: find(HEAD_KPS, stride)?,
                 })
             })
             .collect()
@@ -313,7 +309,8 @@ impl YuNetDetector {
         planes: &[f32],
     ) -> Result<Vec<Detection>, ModelError> {
         let failed = |error: &dyn std::fmt::Display| ModelError::Inference(error.to_string());
-        let input = Tensor::from_shape(&[1, 3, INPUT, INPUT], planes).map_err(|e| failed(&e))?;
+        let input =
+            Tensor::from_shape(&[1, RGB_CHANNELS, INPUT, INPUT], planes).map_err(|e| failed(&e))?;
         let outputs = self.plan.run(tvec!(input.into())).map_err(|e| failed(&e))?;
         let flat = |slot: usize| -> Result<Vec<f32>, ModelError> {
             let view = outputs[slot]

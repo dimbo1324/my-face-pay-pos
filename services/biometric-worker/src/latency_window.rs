@@ -5,6 +5,8 @@ use std::time::Duration;
 
 /// How many durations the window keeps; older ones are dropped first.
 pub(crate) const WINDOW_CAPACITY: usize = 256;
+const P90_NUMERATOR: usize = 9;
+const P90_DENOMINATOR: usize = 10;
 
 /// What a window held when it was emptied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,8 +63,8 @@ impl LatencyWindow {
 
         let samples = taken.len();
         let p90 = samples
-            .checked_mul(9)
-            .map(|nine_tenths| nine_tenths.div_ceil(10).saturating_sub(1))
+            .checked_mul(P90_NUMERATOR)
+            .map(|nine_tenths| nine_tenths.div_ceil(P90_DENOMINATOR).saturating_sub(1))
             .and_then(|index| taken.get(index))
             .map(|micros| Duration::from_micros(*micros));
 

@@ -13,6 +13,9 @@ const TEMPLATE: [f32; 10] = [
 
 /// Below this scale a plain bilinear warp would alias, so the photo is shrunk first.
 const SAFE_SCALE: f64 = 0.5;
+const LANDMARK_COUNT: f64 = 5.0;
+const PIXEL_CENTER_OFFSET: f64 = 0.5;
+const MAX_PIXEL_VALUE: f64 = 255.0;
 
 /// Least-squares similarity transform (rotation, uniform scale, translation) in 2D:
 /// `destination = [a -b; b a] * source + (tx, ty)`.
@@ -44,7 +47,7 @@ impl SimilarityTransform {
                 .iter()
                 .map(|point| f64::from(point[axis]))
                 .sum::<f64>()
-                / 5.0
+                / LANDMARK_COUNT
         };
         let (source_x, source_y) = (mean(source, 0), mean(source, 1));
         let (destination_x, destination_y) = (mean(destination, 0), mean(destination, 1));
@@ -168,9 +171,16 @@ impl FaceAligner {
         let mut crop = RgbImage::new(SIDE, SIDE);
 
         for (x, y, pixel) in crop.enumerate_pixels_mut() {
-            let (source_x, source_y) = transform.invert(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let (source_x, source_y) = transform.invert(
+                f64::from(x) + PIXEL_CENTER_OFFSET,
+                f64::from(y) + PIXEL_CENTER_OFFSET,
+            );
 
-            *pixel = Self::sample(image, source_x - 0.5, source_y - 0.5);
+            *pixel = Self::sample(
+                image,
+                source_x - PIXEL_CENTER_OFFSET,
+                source_y - PIXEL_CENTER_OFFSET,
+            );
         }
 
         crop
@@ -213,6 +223,6 @@ impl FaceAligner {
             }
         }
 
-        Rgb(total.map(|value| value.round().clamp(0.0, 255.0) as u8))
+        Rgb(total.map(|value| value.round().clamp(0.0, MAX_PIXEL_VALUE) as u8))
     }
 }

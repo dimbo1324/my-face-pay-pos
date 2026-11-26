@@ -1,5 +1,6 @@
 use facepay_proto::facepay::common::v1::EncodedImage;
 use facepay_proto::facepay::common::v1::encoded_image::Encoding;
+use image::ImageDecoder;
 use image::ImageFormat;
 use image::ImageReader;
 use image::Limits;
@@ -9,6 +10,77 @@ use std::io::Cursor;
 /// Longest side of a context image; the gateway enforces the same limit
 /// (`CONTEXT_MAX_SIDE`), the worker checks it again because the bytes came from a terminal.
 pub(crate) const MAX_SIDE: u32 = 512;
+const RGB_CHANNELS: u64 = 3;
+const DECODER_MAX_BYTES_PER_PIXEL: u64 = 4;
+
+/// Failure stage while decoding a compressed image under memory and dimension bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BoundedDecodeError {
+    Header,
+    Dimensions,
+    Data,
+}
+
+/// Decodes a compressed image under explicit width, height and allocation caps and applies EXIF
+/// orientation when present.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BoundedImageDecoder {
+    max_side: u32,
+    max_alloc: u64,
+}
+
+impl BoundedImageDecoder {
+    pub(crate) const fn new(
+        max_side: u32,
+        max_alloc: u64,
+    ) -> Self {
+        Self {
+            max_side,
+            max_alloc,
+        }
+    }
+
+    pub(crate) fn decode_rgb<F>(
+        self,
+        data: &[u8],
+        format: ImageFormat,
+        accept_dimensions: F,
+    ) -> Result<RgbImage, BoundedDecodeError>
+    where
+        F: FnOnce(u32, u32) -> bool,
+    {
+        let mut limits = Limits::default();
+
+        limits.max_image_width = Some(self.max_side);
+        limits.max_image_height = Some(self.max_side);
+        limits.max_alloc = Some(self.max_alloc);
+
+        let mut reader = ImageReader::with_format(Cursor::new(data), format);
+
+        reader.limits(limits);
+
+        let mut decoder = reader
+            .into_decoder()
+            .map_err(|_| BoundedDecodeError::Header)?;
+        let (width, height) = decoder.dimensions();
+
+        if !accept_dimensions(width, height) {
+            return Err(BoundedDecodeError::Dimensions);
+        }
+
+        let orientation = decoder.orientation().unwrap_or_else(|_| {
+            tracing::debug!("orientation metadata unreadable; the image is used as is");
+
+            image::metadata::Orientation::NoTransforms
+        });
+        let mut picture =
+            image::DynamicImage::from_decoder(decoder).map_err(|_| BoundedDecodeError::Data)?;
+
+        picture.apply_orientation(orientation);
+
+        Ok(picture.into_rgb8())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum ContextError {
@@ -39,7 +111,7 @@ impl ContextImage {
 
         match Encoding::try_from(image.encoding) {
             Ok(Encoding::Rgb24) => {
-                let expected = u64::from(width) * u64::from(height) * 3;
+                let expected = u64::from(width) * u64::from(height) * RGB_CHANNELS;
 
                 if u64::try_from(image.data.len()).ok() != Some(expected) {
                     return Err(ContextError::Length);
@@ -57,35 +129,19 @@ impl ContextImage {
         width: u32,
         height: u32,
     ) -> Result<RgbImage, ContextError> {
-        let mut limits = Limits::default();
+        let max_alloc = u64::from(MAX_SIDE)
+            .saturating_mul(u64::from(MAX_SIDE))
+            .saturating_mul(DECODER_MAX_BYTES_PER_PIXEL)
+            .saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
 
-        limits.max_image_width = Some(MAX_SIDE);
-        limits.max_image_height = Some(MAX_SIDE);
-        limits.max_alloc = Some(
-            u64::from(MAX_SIDE) * u64::from(MAX_SIDE) * 4
-                + u64::try_from(data.len()).unwrap_or(u64::MAX),
-        );
-
-        let mut reader = ImageReader::with_format(Cursor::new(data), ImageFormat::Jpeg);
-
-        reader.limits(limits);
-
-        let mut decoder = reader
-            .into_decoder()
-            .map_err(|_| ContextError::Undecodable)?;
-
-        if image::ImageDecoder::dimensions(&decoder) != (width, height) {
-            return Err(ContextError::Length);
-        }
-
-        let orientation = image::ImageDecoder::orientation(&mut decoder)
-            .unwrap_or(image::metadata::Orientation::NoTransforms);
-        let mut picture =
-            image::DynamicImage::from_decoder(decoder).map_err(|_| ContextError::Undecodable)?;
-
-        picture.apply_orientation(orientation);
-
-        Ok(picture.into_rgb8())
+        BoundedImageDecoder::new(MAX_SIDE, max_alloc)
+            .decode_rgb(data, ImageFormat::Jpeg, |decoded_width, decoded_height| {
+                (decoded_width, decoded_height) == (width, height)
+            })
+            .map_err(|error| match error {
+                BoundedDecodeError::Header | BoundedDecodeError::Data => ContextError::Undecodable,
+                BoundedDecodeError::Dimensions => ContextError::Length,
+            })
     }
 }
 
