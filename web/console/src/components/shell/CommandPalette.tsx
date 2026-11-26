@@ -220,7 +220,7 @@ export function CommandPalette() {
                   return (
                     <Command.Item
                       key={cmdText}
-                      value={`cli ${cmdText} ${cmd.summary}`}
+                      value={`cli ${cmdText} ${cmd.about}`}
                       onSelect={() => closeAndRun(() => openCommandInCli(cmdText))}
                       className={itemClass}
                     >
@@ -230,7 +230,7 @@ export function CommandPalette() {
                           {cmdText}
                         </span>
                         <span className="truncate text-[11px] text-[var(--fg-muted)]">
-                          {cmd.summary}
+                          {cmd.about}
                         </span>
                       </span>
                     </Command.Item>

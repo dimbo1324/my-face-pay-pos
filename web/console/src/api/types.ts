@@ -78,12 +78,13 @@ export interface LogQuery {
   category?: string;
   service?: string;
   level?: string;
+  min_level?: string;
   request_id?: string;
   search?: string;
   file?: string;
   limit?: number;
   after_id?: number;
-  format?: "json" | "jsonl" | "csv" | "text";
+  format?: "json" | "jsonl" | "csv" | "text" | "log";
 }
 
 export interface QueryStats {
@@ -206,24 +207,27 @@ export interface SimulateResponse {
 }
 
 export interface CapabilitiesModules {
-  overview: boolean;
   logs: boolean;
-  pipeline: boolean;
-  fleet: boolean;
-  cli: boolean;
+  traces: boolean;
+  simulation: boolean;
+  domainCli: boolean;
   pty: boolean;
+  fleet: boolean;
+  health: boolean;
 }
 
 export interface CapabilitiesCli {
-  enabled: boolean;
   wsPath: string;
   schemaPath: string;
+  adminApiConfigured: boolean;
+  defaultTenantId: string | null;
+  allowSkipConfirm: boolean;
 }
 
 export interface CapabilitiesHealth {
-  servicesPath: string;
-  alertsPath: string;
-  fleetPath: string;
+  prometheusConfigured: boolean;
+  grafanaUrl: string;
+  targetsCount: number;
 }
 
 export interface CapabilitiesResponse {
@@ -237,72 +241,100 @@ export interface CapabilitiesResponse {
   health: CapabilitiesHealth;
 }
 
-export interface CliOptionSchema {
+export interface CliPositionalSchema {
   name: string;
-  short?: string;
-  valueHint?: string;
-  required?: boolean;
-  description: string;
+  required: boolean;
+  help: string;
+}
+
+export interface CliOptionSchema {
+  long: string | null;
+  short: string | null;
+  valueName: string | null;
+  help: string;
+  possibleValues: string[];
+  required: boolean;
+}
+
+export interface CliMutationMeta {
+  requiresReason: boolean;
+  supportsDryRun: boolean;
+  irreversible: boolean;
 }
 
 export interface CliCommandSchema {
   path: string[];
-  summary: string;
-  description?: string;
-  destructive?: boolean;
-  requiresReason?: boolean;
-  supportsDryRun?: boolean;
+  actionId: string;
+  group: string;
+  about: string;
+  usage: string;
+  positionals: CliPositionalSchema[];
   options: CliOptionSchema[];
-  examples?: string[];
+  executionMode: "local" | "health_probe" | "admin_api";
+  gatewayImplemented: boolean;
+  risk: "read" | "mut" | "confirm";
+  mutation: CliMutationMeta | null;
+  webAllowed: boolean;
+  webBlockedFlags: string[];
 }
 
 export interface CliSchema {
-  version: string;
   binary: string;
+  version: string;
+  adminApiConfigured: boolean;
+  globalOptions: CliOptionSchema[];
   commands: CliCommandSchema[];
 }
 
 export type CliWsClientMsg =
-  | { type: "exec"; id: string; argv: string[]; dryRun?: boolean }
-  | { type: "confirm"; id: string; token: string; targetShortId: string }
-  | { type: "cancel"; id: string }
-  | { type: "ping"; ts: number };
+  | { type: "exec"; execId: string; line: string; dryRun?: boolean }
+  | { type: "confirm"; execId: string; token: string; answer: string }
+  | { type: "cancel"; execId: string };
 
 export type CliWsServerMsg =
-  | { type: "ready"; operatorId: string; mode: "local" | "remote" }
-  | { type: "stdout"; id: string; chunk: string }
-  | { type: "stderr"; id: string; chunk: string }
+  | { type: "started"; execId: string }
+  | { type: "chunk"; execId: string; stream: "stdout" | "stderr"; data: string }
   | {
-      type: "confirm_required";
-      id: string;
+      type: "prompt";
+      execId: string;
       token: string;
-      expiresAtMs: number;
-      targetShortId: string;
-      summary: string;
+      kind: "short_id" | "confirm";
+      expectedPrefix: string;
+      target: string;
+      action: string;
       reason: string;
+      irreversible: boolean;
+      timeoutSecs: number;
+      message: string;
     }
-  | { type: "exit"; id: string; code: number; durationMs: number }
-  | { type: "error"; id?: string; code: string; message: string }
-  | { type: "pong"; ts: number };
+  | { type: "exit"; execId: string; code: number; durationMs: number; error: string | null };
 
 export interface ServiceHealthEntry {
-  id: string;
   name: string;
-  status: "healthy" | "degraded" | "down" | "unknown";
-  latencyMs: number | null;
-  uptimeSecs: number | null;
+  baseUrl: string;
+  healthy: boolean;
+  live: boolean;
+  ready: boolean;
+  latencyMs: number;
   version: string | null;
-  checkedAt: string;
-  endpoint?: string;
-  message?: string;
+  metricsReachable: boolean;
+  metricsCount: number;
 }
 
 export interface HealthSummary {
-  total: number;
-  healthy: number;
-  degraded: number;
-  down: number;
-  avgLatencyMs: number;
+  servicesUp: number;
+  servicesTotal: number;
+  identificationsTotal: number;
+  matchRatePct: number;
+  paymentsTotal: number;
+  paymentsApproved: number;
+  paymentsDeclined: number;
+  paymentsUnknown: number;
+  paymentsStuck: number;
+  livenessRefusals: number;
+  auditOutboxPending: number;
+  workerQueueDepth: number;
+  gatewayP90Ms: number | null;
 }
 
 export interface HealthServicesResponse {
@@ -312,43 +344,38 @@ export interface HealthServicesResponse {
 }
 
 export interface AlertItem {
-  id: string;
-  severity: "critical" | "warning" | "info";
-  source: string;
-  title: string;
-  message: string;
-  createdAt: string;
-  acknowledged?: boolean;
-  requestId?: string;
+  name: string;
+  state: string;
+  severity: string;
+  summary: string;
+  activeAt: string | null;
 }
 
 export interface AlertsResponse {
-  generatedAt: string;
-  total: number;
+  prometheusConfigured: boolean;
+  prometheusConnected: boolean;
+  grafanaUrl: string;
   alerts: AlertItem[];
 }
 
 export interface FleetTerminalEntry {
-  terminalId: string;
-  label: string;
-  merchantId?: string;
-  status: "online" | "degraded" | "offline" | "revoked";
-  appVersion?: string;
-  osVersion?: string;
-  ipAddress?: string;
-  lastSeenAt: string;
-  activeSession?: boolean;
-  errorRatePct?: number;
-  avgLatencyMs?: number;
-  certExpiresAt?: string;
+  id: string;
+  tenantId: string | null;
+  name: string;
+  certificateFingerprint: string | null;
+  status: "active" | "blocked" | "revoked" | "observed";
+  canEnroll: boolean;
+  createdAt: string | null;
+  source: "admin_api" | "logs_inferred";
+  lastSeenAt: string | null;
+  requestsCount: number;
+  errorCount: number;
+  avgLatencyMs: number | null;
 }
 
 export interface FleetTerminalsResponse {
-  updatedAt: string;
-  total: number;
-  online: number;
-  degraded: number;
-  offline: number;
-  revoked: number;
+  adminApiConfigured: boolean;
+  tenantId: string | null;
+  error: string | null;
   terminals: FleetTerminalEntry[];
 }

@@ -186,13 +186,18 @@ export class ConsoleApiClient {
   }
 
   public async getAlerts(signal?: AbortSignal): Promise<AlertsResponse> {
-    return this.requestJson<AlertsResponse>("/api/v1/alerts", { signal });
+    return this.requestJson<AlertsResponse>("/api/v1/metrics/alerts", { signal });
   }
 
-  public async getFleetTerminals(signal?: AbortSignal): Promise<FleetTerminalsResponse> {
-    return this.requestJson<FleetTerminalsResponse>("/api/v1/fleet/terminals", {
-      signal,
-    });
+  public async getFleetTerminals(
+    tenantId?: string,
+    signal?: AbortSignal,
+  ): Promise<FleetTerminalsResponse> {
+    const trimmed = tenantId?.trim();
+    const path = trimmed
+      ? `/api/v1/fleet/terminals?tenant_id=${encodeURIComponent(trimmed)}`
+      : "/api/v1/fleet/terminals";
+    return this.requestJson<FleetTerminalsResponse>(path, { signal });
   }
 
   private buildQueryParams(query: LogQuery): URLSearchParams {
@@ -205,6 +210,9 @@ export class ConsoleApiClient {
     }
     if (query.level && query.level !== "all") {
       params.set("level", query.level);
+    }
+    if (query.min_level && query.min_level !== "all") {
+      params.set("min_level", query.min_level);
     }
     if (query.request_id) {
       params.set("request_id", query.request_id);
