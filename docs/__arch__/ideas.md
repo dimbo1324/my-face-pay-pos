@@ -130,15 +130,14 @@
 
 ## 8. Точечное усиление и профилирование PostgreSQL (`db/`)
 
-**Статус:** `pg_stat_statements` — можно включить уже на этапе MVP (для замеров M7); остальное — после MVP. Записано 2026-11-26.
+**Статус:** пункты 1–4 реализованы 2026-11-26 в ветке `main_dev_1`; пункт 5 (партиционирование по времени) осознанно отложен (причина ниже).
 
 Текущие триггеры-охранники (`payments_guard`, `terminals_guard`, `audit_events_chain`) и колоночные права ролей оставляем как жёсткий слой инвариантов. Бизнес-логику в триггеры и сложные хранимые процедуры не переносим.
 
-- **`pg_stat_statements`.** Включить на стенде для фактического профилирования времени и планов SQL-запросов под нагрузкой.
-- **Row-Level Security (RLS) + `FORCE ROW LEVEL SECURITY`.** Жёсткая изоляция `tenant_id` на уровне движка БД через `SET LOCAL app.tenant_id` в начале каждой транзакции (без `BYPASSRLS` у сервисных ролей).
-- **Партиционирование по времени (`PARTITION BY RANGE`).** Помесячное партиционирование для `audit_events` и `payments` для быстрых выборок и безболезненной архивации/удаления по срокам хранения.
-- **`pgaudit`.** Аудит DDL и привилегированных операций в БД с отправкой в SIEM.
-- **Автоматическое якорение хеш-цепочки аудита.** Периодическая подпись `row_hash` головы цепочки через OpenBao/HSM и выгрузка во внешнее WORM-хранилище (S3 Object Lock / SIEM).
+- **Сделано — `pg_stat_statements` и `pgaudit`:** собран multi-stage образ `deploy/docker/postgres.Dockerfile` (`postgres:18.6-alpine` + `pgaudit 18.1`, PostgreSQL License), включены `shared_preload_libraries=pg_stat_statements,pgaudit` и `pgaudit.log=ddl,role` (`pgaudit.log_parameter=off`, без утечки ПДн и паролей) в `docker-compose.yml` и `docker-compose.secure.yml` + миграция `20261126120000_pg_stat_statements_and_pgaudit`.
+- **Сделано — Row-Level Security (RLS) + `FORCE ROW LEVEL SECURITY`:** миграция `20261126120100_row_level_security` включила принудительную изоляцию `tenant_id` на `users`, `templates`, `bank_customers`, `consents`, `terminals`, `payments`, `audit_events` (fail-closed при неустановленном `app.tenant_id`, узкие системные области `terminal_lookup`, `reconciler`, `audit_writer`, `audit_verifier` и чтение для `facepay_backup` без `BYPASSRLS`); в `crates/facepay-store` (`rls.rs`) все транзакции выставляют `SET LOCAL app.tenant_id` / `app.system_scope`.
+- **Сделано — Автоматическое якорение хеш-цепочки аудита:** в `services/audit-service/src/chain/anchor.rs` добавлены трейты `AnchorSigner` и `AnchorSink`, реализации `HmacSha256AnchorSigner` (ключ из файла в `Zeroizing`-буфере, >=32 байт) и `AppendOnlyFileAnchorSink` (`audit-anchors.jsonl`), `ChainAnchorer` / `AnchorVerifier`, команды `audit-chain anchor|verify-anchors` и `cargo xtask audit-anchor|audit-verify-anchors` (готово к подключению OpenBao Transit / PKCS#11 HSM и S3 Object Lock без переписывания).
+- **Осознанно НЕ делалось сейчас — Партиционирование по времени (`PARTITION BY RANGE`) для `audit_events` и `payments`:** в PostgreSQL каждый `PRIMARY KEY` и `UNIQUE` на партиционированной таблице обязан включать ключ партиционирования (`created_at` / `occurred_at`). В текущей схеме используются глобальные ограничения без времени — `UNIQUE (tenant_id, idempotency_key)` и `PRIMARY KEY (id)` в `payments`, `UNIQUE (event_id)` и `UNIQUE (chain_seq)` в `audit_events`. Внедрение партиционирования сейчас потребовало бы вспомогательных таблиц-реестров ключей и усложнило бы схему без практической пользы на пилотном масштабе; отложено до этапа масштабирования (>10 млн строк).
 
 ## 9. Микросервис антифрода и AI-безопасности (`services/risk-engine`)
 

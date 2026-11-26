@@ -87,6 +87,16 @@ services:
     command:
       - postgres
       - -c
+      - shared_preload_libraries=pg_stat_statements,pgaudit
+      - -c
+      - pg_stat_statements.track=top
+      - -c
+      - pgaudit.log=ddl,role
+      - -c
+      - pgaudit.log_catalog=off
+      - -c
+      - pgaudit.log_parameter=off
+      - -c
       - ssl=on
       - -c
       - ssl_cert_file=/run/postgres-tls/server.crt

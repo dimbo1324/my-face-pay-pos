@@ -283,12 +283,14 @@ version = "0.1.0"
 dependencies = [
  "async-nats",
  "async-trait",
+ "base64 0.23.1",
  "bytes",
  "facepay-messaging",
  "facepay-platform",
  "facepay-proto",
  "facepay-store",
  "futures",
+ "hmac",
  "prost",
  "serde",
  "serde_json",
@@ -299,6 +301,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

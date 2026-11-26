@@ -3,10 +3,25 @@
 //! and `cargo xtask audit-export` in development), never by the audit-service process:
 //! reading the table needs a role the INSERT-only audit-service role must not have.
 
+mod anchor;
+#[cfg(test)]
+mod anchor_tests;
 mod export;
 mod segment;
 mod verify;
 
+pub use anchor::ANCHOR_FILE_NAME;
+pub use anchor::ANCHOR_FORMAT;
+pub use anchor::AnchorRecord;
+pub use anchor::AnchorReport;
+pub use anchor::AnchorSigner;
+pub use anchor::AnchorSink;
+pub use anchor::AnchorVerificationSummary;
+pub use anchor::AnchorVerifier;
+pub use anchor::AppendOnlyFileAnchorSink;
+pub use anchor::ChainAnchorer;
+pub use anchor::HmacSha256AnchorSigner;
+pub use anchor::MIN_ANCHOR_KEY_BYTES;
 pub use export::ChainExporter;
 pub use export::ExportReport;
 pub use export::MicrosClock;
@@ -65,6 +80,12 @@ pub enum ChainError {
     )]
     DivergesFromExport(String),
 
+    #[error("anchor record is corrupt or failed signature verification: {0}")]
+    AnchorCorrupt(String),
+
+    #[error("audit chain diverged from signed external anchor: {0}")]
+    AnchorDivergence(String),
+
     #[error("configuration: {0}")]
     Configuration(String),
 }
@@ -106,10 +127,23 @@ pub struct ChainToolConfig {
     /// Rows per segment file, 1 to 100000.
     #[serde(default = "default_segment_rows")]
     pub segment_rows: i64,
+    /// Directory where signed chain-head anchors (`audit-anchors.jsonl`) are appended.
+    #[serde(default)]
+    pub anchor_directory: Option<PathBuf>,
+    /// Path to the >=32-byte HMAC anchor signing key file (local substitute until OpenBao/HSM).
+    #[serde(default)]
+    pub anchor_key_file: Option<PathBuf>,
+    /// Logical key identifier recorded inside each signed anchor record.
+    #[serde(default = "default_anchor_key_id")]
+    pub anchor_key_id: String,
 }
 
 const fn default_segment_rows() -> i64 {
     DEFAULT_SEGMENT_ROWS
+}
+
+fn default_anchor_key_id() -> String {
+    "local-hmac-v1".to_owned()
 }
 
 /// What the tool was asked to do.
@@ -117,6 +151,8 @@ const fn default_segment_rows() -> i64 {
 pub enum ChainCommand {
     Verify,
     Export,
+    Anchor,
+    VerifyAnchors,
 }
 
 impl ChainCommand {
@@ -124,6 +160,8 @@ impl ChainCommand {
         match argument? {
             "verify" => Some(Self::Verify),
             "export" => Some(Self::Export),
+            "anchor" => Some(Self::Anchor),
+            "verify-anchors" => Some(Self::VerifyAnchors),
             _ => None,
         }
     }
@@ -143,7 +181,7 @@ impl ChainTool {
 
         let code = match command {
             None => {
-                tracing::error!("usage: audit-chain verify | audit-chain export");
+                tracing::error!("usage: audit-chain verify | export | anchor | verify-anchors");
 
                 ExitCode::from(EXIT_TOOL_ERROR)
             }
@@ -186,6 +224,8 @@ impl ChainTool {
 
                     Self::export(&source, directory, config.segment_rows).await
                 }
+                ChainCommand::Anchor => Self::anchor(&source, &config).await,
+                ChainCommand::VerifyAnchors => Self::verify_anchors(&source, &config).await,
             }
         }
         .await;
@@ -197,8 +237,13 @@ impl ChainTool {
 
                 ExitCode::from(EXIT_CHAIN_BROKEN)
             }
-            Err(error @ (ChainError::DivergesFromExport(_) | ChainError::DamagedSegment(_))) => {
-                tracing::error!(%error, "audit chain export refused");
+            Err(
+                error @ (ChainError::DivergesFromExport(_)
+                | ChainError::DamagedSegment(_)
+                | ChainError::AnchorCorrupt(_)
+                | ChainError::AnchorDivergence(_)),
+            ) => {
+                tracing::error!(%error, "audit chain integrity check failed");
 
                 ExitCode::from(EXIT_CHAIN_BROKEN)
             }
@@ -261,6 +306,62 @@ impl ChainTool {
         );
 
         Ok(ExitCode::SUCCESS)
+    }
+
+    async fn anchor(
+        source: &PostgresAuditChain,
+        config: &ChainToolConfig,
+    ) -> Result<ExitCode, ChainError> {
+        let (signer, sink) = Self::anchor_parts(config)?;
+        let clock: MicrosClock = Arc::new(|| {
+            i64::try_from(OffsetDateTime::now_utc().unix_timestamp_nanos() / NANOS_PER_MICRO)
+                .unwrap_or(0)
+        });
+        let report = ChainAnchorer::new(source, &signer, &sink, clock)
+            .anchor()
+            .await?;
+
+        tracing::info!(
+            chain_seq = report.chain_seq,
+            row_hash = report.row_hash,
+            key_id = report.key_id,
+            already_anchored = report.already_anchored,
+            "audit chain head anchored"
+        );
+
+        Ok(ExitCode::SUCCESS)
+    }
+
+    async fn verify_anchors(
+        source: &PostgresAuditChain,
+        config: &ChainToolConfig,
+    ) -> Result<ExitCode, ChainError> {
+        let (signer, sink) = Self::anchor_parts(config)?;
+        let summary = AnchorVerifier::new(source, &signer, &sink).verify().await?;
+
+        tracing::info!(
+            anchors_checked = summary.anchors_checked,
+            latest_seq = ?summary.latest_seq,
+            latest_row_hash = ?summary.latest_row_hash,
+            "audit chain anchors verified: intact"
+        );
+
+        Ok(ExitCode::SUCCESS)
+    }
+
+    fn anchor_parts(
+        config: &ChainToolConfig
+    ) -> Result<(HmacSha256AnchorSigner, AppendOnlyFileAnchorSink), ChainError> {
+        let anchor_dir = config.anchor_directory.clone().ok_or_else(|| {
+            ChainError::Configuration("FACEPAY_AUDIT_CHAIN__ANCHOR_DIRECTORY is not set".to_owned())
+        })?;
+        let key_file = config.anchor_key_file.as_deref().ok_or_else(|| {
+            ChainError::Configuration("FACEPAY_AUDIT_CHAIN__ANCHOR_KEY_FILE is not set".to_owned())
+        })?;
+        let signer = HmacSha256AnchorSigner::from_key_file(&config.anchor_key_id, key_file)?;
+        let sink = AppendOnlyFileAnchorSink::in_directory(anchor_dir);
+
+        Ok((signer, sink))
     }
 
     fn report_break(broken: &ChainBreak) {

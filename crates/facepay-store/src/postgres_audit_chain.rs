@@ -3,6 +3,8 @@ use crate::ChainHead;
 use crate::ChainedAuditRow;
 use crate::PostgresSecurity;
 use crate::StoreError;
+use crate::SystemScope;
+use crate::rls::begin_system_tx;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
@@ -102,6 +104,7 @@ impl AuditChainSource for PostgresAuditChain {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<ChainedAuditRow>, StoreError> {
+        let mut tx = begin_system_tx(&self.pool, SystemScope::AuditVerifier).await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM audit_events \
              WHERE chain_seq IS NULL AND ($1::uuid IS NULL OR id > $1) \
@@ -109,8 +112,9 @@ impl AuditChainSource for PostgresAuditChain {
         )))
         .bind(after)
         .bind(limit)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         Self::rows(&rows)
     }
@@ -121,14 +125,16 @@ impl AuditChainSource for PostgresAuditChain {
         after_seq: i64,
         limit: i64,
     ) -> Result<Vec<ChainedAuditRow>, StoreError> {
+        let mut tx = begin_system_tx(&self.pool, SystemScope::AuditVerifier).await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM audit_events \
              WHERE chain_seq > $1 ORDER BY chain_seq LIMIT $2"
         )))
         .bind(after_seq)
         .bind(limit)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         Self::rows(&rows)
     }
@@ -138,12 +144,14 @@ impl AuditChainSource for PostgresAuditChain {
         &self,
         seq: i64,
     ) -> Result<Option<ChainedAuditRow>, StoreError> {
+        let mut tx = begin_system_tx(&self.pool, SystemScope::AuditVerifier).await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM audit_events WHERE chain_seq = $1"
         )))
         .bind(seq)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         row.as_ref().map(Self::row).transpose()
     }

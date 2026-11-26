@@ -405,7 +405,20 @@ questions). The threat model with every finding and its status is
   trigger under a lock on the one-row `audit_chain_head`, so any number of audit-service
   instances write one chain. `cargo xtask audit-verify` (the `audit-chain` binary of
   audit-service, owner connection) walks it and reports the first broken link; `audit-export`
-  writes JSON-lines segments to a write-once directory incrementally (threat model 7.7).
+  writes JSON-lines segments to a write-once directory incrementally (threat model 7.7);
+  `audit-anchor` and `audit-verify-anchors` sign and verify external chain-head checkpoints via
+  the `AnchorSigner` (`HmacSha256AnchorSigner`, ready for OpenBao/HSM) and `AnchorSink`
+  (`AppendOnlyFileAnchorSink`, ready for S3 Object Lock/SIEM) traits.
+- PostgreSQL hardening (idea #8): `deploy/docker/postgres.Dockerfile` builds `pgaudit 18.1` on
+  `postgres:18.6-alpine`, and Compose enables `shared_preload_libraries=pg_stat_statements,pgaudit`
+  (`pgaudit.log=ddl,role`, `pgaudit.log_parameter=off`, migration `20261126120000`). Migration
+  `20261126120100` enables `ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` on `users`,
+  `templates`, `bank_customers`, `consents`, `terminals`, `payments`, and `audit_events`, with
+  `facepay-store` setting transaction-local `app.tenant_id` / `app.system_scope` (`SET LOCAL`)
+  and `facepay_backup` keeping read-only SELECT access without `BYPASSRLS`. Time partitioning
+  (`PARTITION BY RANGE`) is intentionally deferred because PostgreSQL requires the partition key
+  in every `PRIMARY KEY` and `UNIQUE` constraint, which conflicts with global uniqueness of
+  `payments(tenant_id, idempotency_key)` and `audit_events(event_id, chain_seq)`.
 - Ownership: `users.created_by_terminal` (migration `20261108120100`) records which terminal
   enrolled a user; a terminal may add a template to or erase only such a user. Users of the
   bank channel have no creator and are out of reach of every terminal.
