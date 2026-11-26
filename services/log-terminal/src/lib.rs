@@ -6,6 +6,7 @@
 //! credentials, and raw biometric blobs.
 
 pub mod capabilities;
+pub mod cli_session;
 pub mod cli_ws;
 pub mod config;
 pub mod correlator;

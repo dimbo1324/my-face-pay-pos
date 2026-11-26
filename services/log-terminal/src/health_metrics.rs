@@ -29,6 +29,8 @@ const MAX_ALERTS_BYTES: u64 = 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct HealthSummary {
     pub services_up: usize,
+    /// Services counted in `services_up` whose probe latency exceeded the degraded threshold.
+    pub services_degraded: usize,
     pub services_total: usize,
     pub identifications_total: u64,
     pub match_rate_pct: Option<f64>,
@@ -43,6 +45,36 @@ pub struct HealthSummary {
     pub gateway_p90_ms: Option<f64>,
 }
 
+/// Honest service state: `healthy` alone cannot say that a ready answer took seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServiceHealthState {
+    /// Live and ready within the latency threshold.
+    Ok,
+    /// Live and ready, but the probe took longer than the latency threshold.
+    Degraded,
+    /// Not live or not ready.
+    Down,
+}
+
+impl ServiceHealthState {
+    /// Classifies one probe; `latency_ms > threshold_ms` on a healthy service means degraded.
+    pub const fn classify(
+        live_ok: bool,
+        ready_ok: bool,
+        latency_ms: u64,
+        threshold_ms: u64,
+    ) -> Self {
+        if !(live_ok && ready_ok) {
+            Self::Down
+        } else if latency_ms > threshold_ms {
+            Self::Degraded
+        } else {
+            Self::Ok
+        }
+    }
+}
+
 /// Per-service health and metrics scrape snapshot.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +82,7 @@ pub struct ServiceHealthSnapshot {
     pub name: String,
     pub base_url: String,
     pub healthy: bool,
+    pub status: ServiceHealthState,
     pub live: HealthProbeOutcome,
     pub ready: HealthProbeOutcome,
     pub latency_ms: u64,
@@ -63,6 +96,7 @@ pub struct ServiceHealthSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct HealthServicesResponse {
     pub checked_at: String,
+    pub degraded_threshold_ms: u64,
     pub summary: HealthSummary,
     pub services: Vec<ServiceHealthSnapshot>,
 }
@@ -147,10 +181,12 @@ struct ParsedMetrics {
 }
 
 /// Probes `/health/live`, `/health/ready`, and `/metrics` across `targets` in parallel with a
-/// 3-second cache.
+/// 3-second cache; a ready service slower than `degraded_threshold_ms` is reported `degraded`.
+#[tracing::instrument(skip_all, fields(targets = targets.len(), degraded_threshold_ms = degraded_threshold_ms))]
 pub async fn probe_services_cached(
     cache: &HealthMetricsCache,
     targets: &[(String, String)],
+    degraded_threshold_ms: u64,
 ) -> HealthServicesResponse {
     if let Some(cached) = cache.get_fresh() {
         return cached;
@@ -163,7 +199,7 @@ pub async fn probe_services_cached(
         let base_url = base_url.trim_end_matches('/').to_owned();
 
         handles.push(tokio::task::spawn_blocking(move || {
-            probe_single_service(&name, &base_url)
+            probe_single_service(&name, &base_url, degraded_threshold_ms)
         }));
     }
 
@@ -179,6 +215,18 @@ pub async fn probe_services_cached(
 
     let services_total = services.len();
     let services_up = services.iter().filter(|svc| svc.healthy).count();
+    let services_degraded = services
+        .iter()
+        .filter(|svc| svc.status == ServiceHealthState::Degraded)
+        .count();
+
+    if services_degraded > 0 {
+        tracing::warn!(
+            services_degraded,
+            degraded_threshold_ms,
+            "ready services answered slower than the degraded threshold"
+        );
+    }
     #[allow(clippy::cast_precision_loss)]
     let match_rate_pct = if totals.identifications_total > 0 {
         Some((totals.identifications_matched as f64 / totals.identifications_total as f64) * 100.0)
@@ -192,8 +240,10 @@ pub async fn probe_services_cached(
 
     let response = HealthServicesResponse {
         checked_at,
+        degraded_threshold_ms,
         summary: HealthSummary {
             services_up,
+            services_degraded,
             services_total,
             identifications_total: totals.identifications_total,
             match_rate_pct,
@@ -253,6 +303,7 @@ pub async fn fetch_prometheus_alerts(
 fn probe_single_service(
     name: &str,
     base_url: &str,
+    degraded_threshold_ms: u64,
 ) -> (ServiceHealthSnapshot, ParsedMetrics) {
     let started = Instant::now();
     let probe_client = HttpAdminClient::for_health(2, None);
@@ -282,10 +333,12 @@ fn probe_single_service(
     let (metrics_reachable, parsed_metrics) = scrape_metrics(&format!("{base_url}/metrics"));
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
+    let status = ServiceHealthState::classify(live.ok, ready.ok, latency_ms, degraded_threshold_ms);
     let snapshot = ServiceHealthSnapshot {
         name: name.to_owned(),
         base_url: base_url.to_owned(),
         healthy,
+        status,
         live,
         ready,
         latency_ms,

@@ -1,8 +1,9 @@
 //! WebSocket domain CLI bridge (`GET /ws/v1/cli`) and schema endpoint (`GET /api/v1/cli/schema`).
 //!
-//! Protects WebSocket upgrades against Cross-Site WebSocket Hijacking (CSWSH) via strict loopback
-//! `Origin` validation, limits each session to one active command of at most 4 KiB, and executes
-//! `facepay-admin` in-process via [`AdminEngine`] without ever spawning an OS shell.
+//! Protects WebSocket upgrades against Cross-Site WebSocket Hijacking (CSWSH) via a mandatory
+//! loopback `Origin` and the per-process session cookie (`cli_session`), limits each session to one
+//! active command of at most 4 KiB, and executes `facepay-admin` in-process via [`AdminEngine`]
+//! without ever spawning an OS shell.
 
 use axum::extract::ws::Message;
 use axum::extract::ws::WebSocket;
@@ -34,10 +35,17 @@ const EXIT_OPERATIONAL_ERROR: i32 = 1;
 
 const EXIT_USAGE_ERROR: i32 = 2;
 
+const MAX_EXEC_ID_BYTES: usize = 64;
+
+/// Largest WebSocket message or frame a CLI session accepts (a command line plus JSON framing).
+pub const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024;
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum ClientMessage {
     Exec {
+        #[serde(default, rename = "execId")]
+        exec_id: Option<String>,
         line: String,
         #[serde(default, rename = "dryRun")]
         dry_run: bool,
@@ -215,6 +223,7 @@ struct SessionState {
 }
 
 /// Handles a single authenticated loopback WebSocket session for `facepay-admin`.
+#[tracing::instrument(skip_all, name = "cli_ws_session")]
 pub async fn handle_cli_socket(
     mut socket: WebSocket,
     engine: Arc<AdminEngine>,
@@ -249,6 +258,21 @@ pub async fn handle_cli_socket(
             }
             event = recv_worker_event(&mut session.worker_rx) => {
                 let Some(event) = event else {
+                    session.worker_rx = None;
+                    session.pending_prompt = None;
+                    let Some(exec_id) = session.active_exec_id.take() else {
+                        continue;
+                    };
+                    tracing::error!(%exec_id, "cli command worker stopped without an exit message");
+                    let exit_msg = ServerMessage::Exit {
+                        exec_id,
+                        code: EXIT_OPERATIONAL_ERROR,
+                        duration_ms: 0,
+                        error: Some("command worker stopped unexpectedly".to_owned()),
+                    };
+                    if !send_json(&mut socket, &exit_msg).await {
+                        break;
+                    }
                     continue;
                 };
 
@@ -309,51 +333,17 @@ async fn handle_client_text(
     };
 
     match parsed {
-        ClientMessage::Exec { line, dry_run } => {
-            let exec_id = Uuid::new_v4().to_string();
-
-            if session.active_exec_id.is_some() {
-                let msg = ServerMessage::Exit {
-                    exec_id,
-                    code: EXIT_USAGE_ERROR,
-                    duration_ms: 0,
-                    error: Some("another command is already running in this session".to_owned()),
-                };
-                return send_json(socket, &msg).await;
-            }
-
-            if line.len() > MAX_COMMAND_LINE_BYTES {
-                let msg = ServerMessage::Exit {
-                    exec_id,
-                    code: EXIT_USAGE_ERROR,
-                    duration_ms: 0,
-                    error: Some(format!(
-                        "command line exceeds maximum length of {MAX_COMMAND_LINE_BYTES} bytes"
-                    )),
-                };
-                return send_json(socket, &msg).await;
-            }
-
-            let started_msg = ServerMessage::Started {
-                exec_id: exec_id.clone(),
-                line: line.clone(),
+        ClientMessage::Exec {
+            exec_id,
+            line,
+            dry_run,
+        } => {
+            let request = ExecRequest {
+                exec_id: accept_client_exec_id(exec_id.as_deref()),
+                line,
                 dry_run,
             };
-
-            if !send_json(socket, &started_msg).await {
-                return false;
-            }
-
-            let (tx, rx) = mpsc::channel(WS_EVENT_BUFFER);
-            session.active_exec_id = Some(exec_id.clone());
-            session.worker_rx = Some(rx);
-
-            let engine_clone = Arc::clone(engine);
-            tokio::task::spawn_blocking(move || {
-                run_blocking_command(&engine_clone, exec_id, &line, dry_run, &tx);
-            });
-
-            true
+            start_exec(socket, engine, session, request).await
         }
         ClientMessage::Confirm {
             exec_id,
@@ -381,6 +371,86 @@ async fn handle_client_text(
     }
 }
 
+struct ExecRequest {
+    exec_id: String,
+    line: String,
+    dry_run: bool,
+}
+
+async fn start_exec(
+    socket: &mut WebSocket,
+    engine: &Arc<AdminEngine>,
+    session: &mut SessionState,
+    request: ExecRequest,
+) -> bool {
+    let ExecRequest {
+        exec_id,
+        line,
+        dry_run,
+    } = request;
+
+    if session.active_exec_id.is_some() {
+        let msg = ServerMessage::Exit {
+            exec_id,
+            code: EXIT_USAGE_ERROR,
+            duration_ms: 0,
+            error: Some("another command is already running in this session".to_owned()),
+        };
+        return send_json(socket, &msg).await;
+    }
+
+    if line.len() > MAX_COMMAND_LINE_BYTES {
+        let msg = ServerMessage::Exit {
+            exec_id,
+            code: EXIT_USAGE_ERROR,
+            duration_ms: 0,
+            error: Some(format!(
+                "command line exceeds maximum length of {MAX_COMMAND_LINE_BYTES} bytes"
+            )),
+        };
+        return send_json(socket, &msg).await;
+    }
+
+    let started_msg = ServerMessage::Started {
+        exec_id: exec_id.clone(),
+        line: line.clone(),
+        dry_run,
+    };
+
+    if !send_json(socket, &started_msg).await {
+        return false;
+    }
+
+    let (tx, rx) = mpsc::channel(WS_EVENT_BUFFER);
+    session.active_exec_id = Some(exec_id.clone());
+    session.worker_rx = Some(rx);
+
+    let engine_clone = Arc::clone(engine);
+    tokio::task::spawn_blocking(move || {
+        run_blocking_command(&engine_clone, exec_id, &line, dry_run, &tx);
+    });
+
+    true
+}
+
+/// Keeps the browser's own execution id when it is a short token of `[A-Za-z0-9._-]`, so every
+/// reply can be matched to the command block that sent it; anything else gets a server UUID.
+pub(crate) fn accept_client_exec_id(raw: Option<&str>) -> String {
+    match raw {
+        Some(id)
+            if !id.is_empty()
+                && id.len() <= MAX_EXEC_ID_BYTES
+                && id.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                }) =>
+        {
+            id.to_owned()
+        }
+        _ => Uuid::new_v4().to_string(),
+    }
+}
+
+#[tracing::instrument(skip_all, fields(exec_id = %exec_id, dry_run))]
 fn run_blocking_command(
     engine: &AdminEngine,
     exec_id: String,
@@ -425,6 +495,10 @@ fn run_blocking_command(
         }
     };
 
+    if let ServerMessage::Exit { code, .. } = &exit_msg {
+        tracing::info!(code, duration_ms, "domain cli command finished");
+    }
+
     let _ = tx.blocking_send(WorkerEvent::Finished { exit_msg });
 }
 
@@ -454,13 +528,15 @@ async fn send_json(
 }
 
 /// Validates that an `Origin` header, when present, refers strictly to a loopback host (prevents
-/// cross-origin CSRF and Cross-Site WebSocket Hijacking).
+/// cross-origin CSRF on body-less POSTs).
 pub(crate) fn is_allowed_loopback_origin(headers: &HeaderMap) -> bool {
-    let Some(origin_val) = headers.get(header::ORIGIN) else {
-        return true;
-    };
+    headers.get(header::ORIGIN).is_none() || is_present_loopback_origin(headers)
+}
 
-    let Ok(origin) = origin_val.to_str() else {
+/// Requires an `Origin` header naming a loopback host. Browsers always send it on WebSocket
+/// upgrades, so its absence means a non-browser client (prevents Cross-Site WebSocket Hijacking).
+pub(crate) fn is_present_loopback_origin(headers: &HeaderMap) -> bool {
+    let Some(Ok(origin)) = headers.get(header::ORIGIN).map(|value| value.to_str()) else {
         return false;
     };
 

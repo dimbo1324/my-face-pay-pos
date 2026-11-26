@@ -611,3 +611,65 @@ async fn simulate_clear_wipes_simulated_entries_and_blocks_cross_origin_csrf() {
 
     assert_eq!(store.query_logs(&LogQuery::default()).total_matched, 8);
 }
+
+#[tokio::test]
+async fn page_and_capabilities_hand_out_one_strict_cli_session_cookie_and_bodies_are_capped() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let store = LogStore::new(temp.path().to_path_buf(), true, 500);
+    let app = TerminalServer::build_router(store);
+
+    let page = app
+        .clone()
+        .oneshot(get_req("/", "127.0.0.1:8086"))
+        .await
+        .expect("page response");
+    let page_cookie = page
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .expect("page sets the CLI session cookie")
+        .to_owned();
+    assert!(page_cookie.starts_with("facepay_cli_session_8086="));
+    assert!(page_cookie.contains("HttpOnly"));
+    assert!(page_cookie.contains("SameSite=Strict"));
+
+    let capabilities = app
+        .clone()
+        .oneshot(get_req("/api/v1/capabilities", "127.0.0.1:8086"))
+        .await
+        .expect("capabilities response");
+    assert_eq!(
+        capabilities
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok()),
+        Some(page_cookie.as_str())
+    );
+    let payload = read_body_json(capabilities).await;
+    assert_eq!(payload["health"]["degradedLatencyMs"], 1500);
+    assert!(!payload.to_string().contains("facepay_cli_session"));
+
+    let oversized = format!(r#"{{"scenario":"{}"}}"#, "x".repeat(32 * 1024));
+    let too_big = app
+        .clone()
+        .oneshot(post_json("/api/v1/simulate", "127.0.0.1:8086", &oversized))
+        .await
+        .expect("oversized response");
+    assert_eq!(too_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let not_json = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/toggle")
+                .header(header::HOST, "127.0.0.1:8086")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .body(Body::from(r#"{"enabled":false}"#))
+                .expect("text/plain request"),
+        )
+        .await
+        .expect("text/plain response");
+    assert_eq!(not_json.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
