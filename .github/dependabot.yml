@@ -18,11 +18,11 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: npm
-    directory: /web/log-terminal
+    directory: /web/console
     schedule:
       interval: weekly
     groups:
-      web-log-terminal:
+      web-console:
         patterns: ["*"]
 
   - package-ecosystem: github-actions

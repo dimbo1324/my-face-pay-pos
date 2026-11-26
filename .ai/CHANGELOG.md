@@ -4,12 +4,15 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-26
 
+- `10-project-map.md`: renamed `web/log-terminal/` to `web/console/` (unified operator console
+  covering logs/traces, Android POS fleet, service KPIs, and Domain CLI) and removed the retired
+  legacy `docs/__arch__/proj/web-terminal/` archive reference. Why: owner instruction 2026-11-26
+  to unify the web console under one directory name before frontend implementation. Decided by:
+  owner.
 - `10-project-map.md` and `14-logging.md`: documented `services/log-terminal`, `web/`
-  (`web/log-terminal/` React/TypeScript scaffold and archived legacy prototype in
-  `docs/__arch__/proj/web-terminal/`), `out/logs/admin/` for `facepay-admin` logs, and the
+  (initial React/TypeScript scaffold), `out/logs/admin/` for `facepay-admin` logs, and the
   actual `DEFAULT_LOG_FILTER` value. Why: keep shared assistant rules synced with the current
-  repository layout after the project audit and `web/log-terminal/` scaffold. Decided by: executor,
-  factual addition.
+  repository layout after the project audit. Decided by: executor, factual addition.
 
 ## 2026-11-25
 

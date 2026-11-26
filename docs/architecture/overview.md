@@ -36,9 +36,8 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   (`GET /api/v1/traces`, SSE `GET /api/v1/stream`), exports (`jsonl`, `json`, `csv`, `log`) and
   controls runtime ingestion (`POST /api/v1/toggle`) and `out/logs/log-level`
   (`POST /api/v1/log-level`, with live `LogReloadHandle`), protected by a loopback `Host` guard
-  (`421 Misdirected Request`) and strict CSP. The legacy reference UI source is archived in
-  `docs/__arch__/proj/web-terminal/`, while the next-generation React/TypeScript frontend
-  infrastructure scaffold lives in `web/log-terminal/`.
+  (`421 Misdirected Request`) and strict CSP. The next-generation unified React/TypeScript
+  operator console scaffold lives in `web/console/`.
 
 ## Contracts (stage S1)
 

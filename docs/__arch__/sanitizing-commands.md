@@ -272,8 +272,8 @@ finally {
 cargo xtask gate
 
 # 2. Веб-консоль (установка зависимостей из lockfile, проверки и сборка)
-pnpm --dir web/log-terminal install --frozen-lockfile
-pnpm --dir web/log-terminal run check
+pnpm --dir web/console install --frozen-lockfile
+pnpm --dir web/console run check
 
 # 3. Установка git-хуков (если сбрасывались)
 cargo xtask install-hooks

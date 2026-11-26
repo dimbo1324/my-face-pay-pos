@@ -8,7 +8,7 @@ API — название, используемая версия, сайт (от�
 добавьте строку сюда; обновили версию или убрали — исправьте строку. Только эти четыре колонки, без
 описаний. Источник версий — файлы проекта: `rust-toolchain.toml`, `Cargo.toml`
 (`[workspace.dependencies]`), `mobile-app/gradle/libs.versions.toml`,
-`mobile-app/gradle/wrapper/gradle-wrapper.properties`, `web/log-terminal/package.json`,
+`mobile-app/gradle/wrapper/gradle-wrapper.properties`, `web/console/package.json`,
 `docker-compose*.yml`, `deploy/docker/`, `.github/workflows/ci.yml`,
 `models-storage/models.json`. Лицензии моделей —
 `models-storage/README.md`, лицензии крейтов проверяет `cargo xtask deny`.
@@ -17,16 +17,16 @@ API — название, используемая версия, сайт (от�
 
 ## Языки и платформы
 
-| Название                   | Версия                                                  | Сайт                                    | Исходники                                   |
-| -------------------------- | ------------------------------------------------------- | --------------------------------------- | ------------------------------------------- |
-| Rust                       | 1.99.1; форматирование nightly-2026-11-05               | https://www.rust-lang.org/tools/install | https://github.com/rust-lang/rust           |
-| Kotlin                     | 2.4.21                                                  | https://kotlinlang.org                  | https://github.com/JetBrains/kotlin         |
-| Java (JDK, Temurin)        | 25 (байт-код приложения — 21)                           | https://adoptium.net                    | https://github.com/adoptium/temurin-build   |
-| Android SDK                | compileSdk/targetSdk 37, minSdk 29                      | https://developer.android.com/studio    | https://android.googlesource.com            |
-| Python                     | 3.14.7 (скрипты моделей)                                | https://www.python.org/downloads        | https://github.com/python/cpython           |
-| Bash (Git Bash на Windows) | системный                                               | https://git-scm.com/downloads           | https://git.savannah.gnu.org/cgit/bash.git  |
-| Protocol Buffers (protoc)  | из пакета ОС (`protobuf-compiler`)                      | https://protobuf.dev                    | https://github.com/protocolbuffers/protobuf |
-| TypeScript / Node.js       | TypeScript 7.0.2, Node.js >=20.11 (`web/log-terminal/`) | https://www.typescriptlang.org          | https://github.com/microsoft/TypeScript     |
+| Название                   | Версия                                             | Сайт                                    | Исходники                                   |
+| -------------------------- | -------------------------------------------------- | --------------------------------------- | ------------------------------------------- |
+| Rust                       | 1.99.1; форматирование nightly-2026-11-05          | https://www.rust-lang.org/tools/install | https://github.com/rust-lang/rust           |
+| Kotlin                     | 2.4.21                                             | https://kotlinlang.org                  | https://github.com/JetBrains/kotlin         |
+| Java (JDK, Temurin)        | 25 (байт-код приложения — 21)                      | https://adoptium.net                    | https://github.com/adoptium/temurin-build   |
+| Android SDK                | compileSdk/targetSdk 37, minSdk 29                 | https://developer.android.com/studio    | https://android.googlesource.com            |
+| Python                     | 3.14.7 (скрипты моделей)                           | https://www.python.org/downloads        | https://github.com/python/cpython           |
+| Bash (Git Bash на Windows) | системный                                          | https://git-scm.com/downloads           | https://git.savannah.gnu.org/cgit/bash.git  |
+| Protocol Buffers (protoc)  | из пакета ОС (`protobuf-compiler`)                 | https://protobuf.dev                    | https://github.com/protocolbuffers/protobuf |
+| TypeScript / Node.js       | TypeScript 7.0.2, Node.js >=20.11 (`web/console/`) | https://www.typescriptlang.org          | https://github.com/microsoft/TypeScript     |
 
 ## Инструменты сборки и проверки
 
@@ -134,7 +134,7 @@ API — название, используемая версия, сайт (от�
 | AndroidX Test Core / JUnit            | 1.7.0 / 1.3.0  | https://developer.android.com/training/testing                    | https://github.com/android/android-test                      |
 | Шрифт Manrope                         | variable       | https://fonts.google.com/specimen/Manrope                         | https://github.com/google/fonts/tree/main/ofl/manrope        |
 
-## Web: библиотеки (`web/log-terminal/`)
+## Web: библиотеки (`web/console/`)
 
 | Название                                         | Версия                               | Сайт                         | Исходники                                                |
 | ------------------------------------------------ | ------------------------------------ | ---------------------------- | -------------------------------------------------------- |

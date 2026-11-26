@@ -350,8 +350,7 @@ authoritative reference embedding.
 ## Repository map
 
 - `mobile-app/` — Android app (Gradle, `gradle/libs.versions.toml`).
-- `web/` — web apps: `web/log-terminal/` (React/TS/Vite scaffold; legacy archive in
-  `docs/__arch__/proj/web-terminal/`).
+- `web/` — web apps: `web/console/` (unified operator console React/TS/Vite scaffold).
 - `services/<name>/` — Rust services (thin `main.rs`, logic in `lib.rs`).
 - `crates/` — `facepay-platform`, `facepay-proto`, `facepay-messaging`, `facepay-store`,
   `facepay-admin` (ops CLI), `facepay-e2e`.

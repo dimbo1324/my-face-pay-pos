@@ -1,32 +1,16 @@
-# Task: multi-agent codebase audit, cleanup, decomposition, and logging
+# Task: rename web/log-terminal to web/console, remove legacy archive, and create dev branches
 
-Owner instruction 2026-11-25: act as tech lead with helper agents to audit and remediate the
-repository across six areas (zero new business features), plus remove `customer-questions-mvp.md`
-and format ideas 3-4 in `docs/__arch__/ideas.md`.
+Owner instruction 2026-11-26: review and remove legacy `docs/__arch__/proj/web-terminal/`,
+rename `web/log-terminal/` to `web/console/` across code/configs/docs (without starting frontend
+feature implementation), work directly on `main`, push to `origin/main`, verify `main` is the
+sole up-to-date branch locally and remotely, then create and push `main_dev_1` and `main_dev_2`
+from the latest commit of `main`.
 `+` done, `-` not done / partially done.
 
-## Preparation
+## Execution
 
-[+] Orient on git state, branch from `main` (`refactor/audit-cleanup-and-logging`), and commit this checklist before main work
-[+] Run 5 parallel read-only audit agents (dedup/dead-code, security/concurrency/perf, >750-line decomposition, magic values, logging & web-terminal) and synthesize a non-overlapping execution plan
-[+] Remove `docs/__arch__/customer-questions-mvp.md` and format ideas 3-4 in `docs/__arch__/ideas.md`
-
-## Remediation
-
-[+] Deduplicate repeated business logic/helpers and remove verified dead/unused code across Rust workspace, Android POS, web-terminal, and xtask
-[+] Eliminate magic numbers, magic strings, and unexplained literals into clear named constants
-[+] Fix audited security, fail-closed, concurrency/collision, and performance issues across all services, crates, mobile-app, and web-terminal
-[+] Split every code file over 750 lines into 2+ clean cohesive modules (0 files over 750 lines remain)
-[+] Complete structured controllable logging (`off` / `important` / `all`, `out/logs/`, `facepay-admin`, `gateway`, `identity-service`, `biometric-worker`, `payment-adapter`, `audit-service`, `log-terminal`, `web-terminal`)
-
-## Verification
-
-[+] Keep `facepay-admin` CLI docs (`cargo xtask sync-admin-docs`), assistant rules (`cargo xtask sync-agents`), `web-terminal` checks, and architecture docs in sync
-[+] Run `cargo xtask fmt` and full `cargo xtask gate` until 100% green with zero errors
-
-## Completion
-
-[+] Archive `web-terminal/` (source only, without `node_modules`/lockfile) to `docs/__arch__/proj/web-terminal/`
-[+] Scaffold `web/log-terminal/` with the modern React/TypeScript stack from `docs/__arch__/ideas.md` (#4) and placeholder UI (`TERMINAL`), and update repo configs/docs
-[+] Run two additional full-repository audit agents (backend/tooling + mobile/web/docs/config) and remediate all confirmed bugs, file-size overages, and doc/config drift
-[+] Run full `cargo xtask gate` (11/11 stages PASS) and `pnpm --dir web/log-terminal run check` (PASS), fast-forward merge into `main`, push `origin/main`, and clean up the task branch
+[+] Review `docs/__arch__/proj/ui-ux-prototypes-collection/` and legacy `docs/__arch__/proj/web-terminal/`
+[+] Remove `docs/__arch__/proj/web-terminal/` after capturing full feature inventory
+[+] Rename `web/log-terminal/` to `web/console/` (`@facepay/web-console`) and update all configs, rules, and docs
+[+] Regenerate `AGENTS.md` (`cargo xtask sync-agents`), verify `pnpm --dir web/console run check` (PASS) and formatting
+[+] Commit and push directly to `origin/main`, verify `main` is the sole up-to-date branch locally and remotely, and create/push `main_dev_1` and `main_dev_2`
