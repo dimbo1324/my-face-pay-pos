@@ -1,8 +1,10 @@
 use crate::cli::MutationArgs;
 use crate::cli::PaymentCommand;
 use crate::client::ApiRequest;
+use crate::commands::ADMIN_API_PREFIX;
 use crate::commands::ADMIN_REASON_HEADER;
 use crate::commands::CommandContext;
+use crate::commands::EMPTY_CELL_PLACEHOLDER;
 use crate::error::AdminCliError;
 use crate::safety::MutationPlan;
 use serde::Deserialize;
@@ -72,7 +74,7 @@ fn status(
     tenant_override: Option<Uuid>,
 ) -> Result<(), AdminCliError> {
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/payments/{payment_id}");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/payments/{payment_id}");
     let mut request = ApiRequest::get(path);
 
     if let Some(terminal) = terminal_id {
@@ -90,7 +92,7 @@ fn stuck(
     older_than_secs: Option<u64>,
     limit: Option<u32>,
 ) -> Result<(), AdminCliError> {
-    let mut request = ApiRequest::get("/admin/v1/payments/stuck");
+    let mut request = ApiRequest::get(format!("{ADMIN_API_PREFIX}/payments/stuck"));
 
     if let Some(seconds) = older_than_secs {
         request = request.with_query("older_than_secs", seconds.to_string());
@@ -116,8 +118,12 @@ fn stuck(
                 item.payment_id.clone(),
                 item.status.clone(),
                 format_amount(item.amount_minor, item.currency.as_deref()),
-                item.terminal_id.clone().unwrap_or_else(|| "—".to_owned()),
-                item.created_at.clone().unwrap_or_else(|| "—".to_owned()),
+                item.terminal_id
+                    .clone()
+                    .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
+                item.created_at
+                    .clone()
+                    .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
             ]
         })
         .collect();
@@ -135,7 +141,7 @@ fn void_payment(
 ) -> Result<(), AdminCliError> {
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
     let guard = mutation.build_guard()?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/payments/{payment_id}/void");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/payments/{payment_id}/void");
     let mut body = json!({ "reason": guard.reason().as_str() });
 
     if let Some(terminal) = terminal_id
@@ -177,14 +183,17 @@ fn write_payment(
         ("Payment ID", payment.payment_id.clone()),
         (
             "Tenant",
-            payment.tenant_id.clone().unwrap_or_else(|| "—".to_owned()),
+            payment
+                .tenant_id
+                .clone()
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         (
             "Terminal",
             payment
                 .terminal_id
                 .clone()
-                .unwrap_or_else(|| "—".to_owned()),
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         ("Status", payment.status.clone()),
         (
@@ -193,22 +202,31 @@ fn write_payment(
         ),
         (
             "Reason",
-            payment.reason.clone().unwrap_or_else(|| "—".to_owned()),
+            payment
+                .reason
+                .clone()
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         (
             "Processor Ref",
             payment
                 .processor_reference
                 .clone()
-                .unwrap_or_else(|| "—".to_owned()),
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         (
             "Created At",
-            payment.created_at.clone().unwrap_or_else(|| "—".to_owned()),
+            payment
+                .created_at
+                .clone()
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         (
             "Updated At",
-            payment.updated_at.clone().unwrap_or_else(|| "—".to_owned()),
+            payment
+                .updated_at
+                .clone()
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
     ];
 
@@ -223,6 +241,6 @@ fn format_amount(
     match (minor, currency) {
         (Some(amount), Some(code)) => format!("{amount} {code}"),
         (Some(amount), None) => amount.to_string(),
-        (None, _) => "—".to_owned(),
+        (None, _) => EMPTY_CELL_PLACEHOLDER.to_owned(),
     }
 }

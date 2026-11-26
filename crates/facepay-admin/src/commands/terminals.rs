@@ -1,6 +1,7 @@
 use crate::cli::MutationArgs;
 use crate::cli::TerminalCommand;
 use crate::client::ApiRequest;
+use crate::commands::ADMIN_API_PREFIX;
 use crate::commands::ADMIN_REASON_HEADER;
 use crate::commands::CommandContext;
 use crate::error::AdminCliError;
@@ -11,6 +12,8 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
+
+const FINGERPRINT_DISPLAY_PREFIX_LEN: usize = 12;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,7 +103,7 @@ fn list(
     tenant_override: Option<Uuid>,
 ) -> Result<(), AdminCliError> {
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/terminals");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/terminals");
     let response = ctx.send_read(ApiRequest::get(path))?;
     let payload: TerminalListDto = response.parse_json()?;
 
@@ -141,7 +144,7 @@ fn show(
     tenant_override: Option<Uuid>,
 ) -> Result<(), AdminCliError> {
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/terminals/{terminal_id}");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/terminals/{terminal_id}");
     let response = ctx.send_read(ApiRequest::get(path))?;
     let terminal: TerminalDto = response.parse_json()?;
 
@@ -160,7 +163,7 @@ fn register(
     let name = TerminalName::parse(raw_name)?;
     let fingerprint = Fingerprint::parse(raw_fingerprint)?;
     let guard = mutation.build_guard()?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/terminals");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/terminals");
     let body = json!({
         "name": name.as_str(),
         "certificateFingerprint": fingerprint.as_str(),
@@ -198,7 +201,7 @@ fn change_status(
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
     let guard = mutation.build_guard()?;
     let path = format!(
-        "/admin/v1/tenants/{tenant_id}/terminals/{terminal_id}/{}",
+        "{ADMIN_API_PREFIX}/tenants/{tenant_id}/terminals/{terminal_id}/{}",
         action.path_segment()
     );
     let body = json!({ "reason": guard.reason().as_str() });
@@ -247,9 +250,9 @@ fn write_terminal(
 }
 
 fn short_fingerprint(value: &str) -> String {
-    let prefix: String = value.chars().take(12).collect();
+    let prefix: String = value.chars().take(FINGERPRINT_DISPLAY_PREFIX_LEN).collect();
 
-    if value.chars().count() > 12 {
+    if value.chars().count() > FINGERPRINT_DISPLAY_PREFIX_LEN {
         format!("{prefix}...")
     } else {
         prefix

@@ -1,6 +1,8 @@
 use crate::cli::AuditCommand;
 use crate::client::ApiRequest;
+use crate::commands::ADMIN_API_PREFIX;
 use crate::commands::CommandContext;
+use crate::commands::EMPTY_CELL_PLACEHOLDER;
 use crate::error::AdminCliError;
 use serde::Deserialize;
 use serde::Serialize;
@@ -70,8 +72,17 @@ pub fn handle(
 }
 
 fn verify(ctx: &mut CommandContext<'_>) -> Result<(), AdminCliError> {
-    let response = ctx.send_read(ApiRequest::post("/admin/v1/audit/verify"))?;
+    let response = ctx.send_read(ApiRequest::post(format!("{ADMIN_API_PREFIX}/audit/verify")))?;
     let report: AuditVerifyDto = response.parse_json()?;
+
+    tracing::info!(
+        action = "audit.verify",
+        valid = report.valid,
+        checked_events = report.checked_events,
+        request_id = response.request_id.as_deref().unwrap_or(""),
+        outcome = if report.valid { "ok" } else { "broken" },
+        "audit chain verified"
+    );
 
     if ctx.is_json() {
         return ctx.write_api_json(response.request_id.as_deref(), &report);
@@ -87,15 +98,20 @@ fn verify(ctx: &mut CommandContext<'_>) -> Result<(), AdminCliError> {
             "Last Sequence",
             report
                 .last_sequence
-                .map_or_else(|| "—".to_owned(), |seq| seq.to_string()),
+                .map_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned(), |seq| seq.to_string()),
         ),
         (
             "Broken At",
             report
                 .broken_at_sequence
-                .map_or_else(|| "—".to_owned(), |seq| seq.to_string()),
+                .map_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned(), |seq| seq.to_string()),
         ),
-        ("Detail", report.detail.unwrap_or_else(|| "—".to_owned())),
+        (
+            "Detail",
+            report
+                .detail
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
+        ),
     ];
 
     ctx.formatter
@@ -108,7 +124,7 @@ fn export(
     limit: Option<u32>,
     out_path: Option<&Path>,
 ) -> Result<(), AdminCliError> {
-    let mut request = ApiRequest::get("/admin/v1/audit/export");
+    let mut request = ApiRequest::get(format!("{ADMIN_API_PREFIX}/audit/export"));
 
     if let Some(seq) = since_seq {
         request = request.with_query("since_seq", seq.to_string());
@@ -120,6 +136,15 @@ fn export(
 
     let response = ctx.send_read(request)?;
     let payload: AuditExportDto = response.parse_json()?;
+
+    tracing::info!(
+        action = "audit.export",
+        events = payload.events.len(),
+        exported_to_file = out_path.is_some(),
+        request_id = response.request_id.as_deref().unwrap_or(""),
+        outcome = "ok",
+        "audit events exported"
+    );
 
     if let Some(path) = out_path {
         write_export_file(path, &payload)?;
@@ -141,7 +166,7 @@ fn export(
                 "Next Sequence",
                 summary
                     .next_sequence
-                    .map_or_else(|| "—".to_owned(), |seq| seq.to_string()),
+                    .map_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned(), |seq| seq.to_string()),
             ),
         ];
 
@@ -161,9 +186,13 @@ fn export(
         .map(|item| {
             vec![
                 item.sequence.to_string(),
-                item.occurred_at.clone().unwrap_or_else(|| "—".to_owned()),
+                item.occurred_at
+                    .clone()
+                    .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
                 item.kind.clone(),
-                item.tenant_id.clone().unwrap_or_else(|| "—".to_owned()),
+                item.tenant_id
+                    .clone()
+                    .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
                 item.reason.clone(),
             ]
         })

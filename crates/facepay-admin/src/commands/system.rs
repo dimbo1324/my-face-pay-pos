@@ -5,8 +5,11 @@ use crate::cli::LogLevelCommand;
 use crate::cli::MutationArgs;
 use crate::client::ApiRequest;
 use crate::client::HealthProbeOutcome;
+use crate::commands::ADMIN_API_PREFIX;
 use crate::commands::ADMIN_REASON_HEADER;
 use crate::commands::CommandContext;
+use crate::commands::EMPTY_CELL_PLACEHOLDER;
+use crate::commands::elapsed_ms;
 use crate::docs;
 use crate::error::AdminCliError;
 use crate::safety::MutationDecision;
@@ -17,6 +20,10 @@ use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use std::path::Path;
+use std::time::Instant;
+
+const HEALTH_LIVE_PATH: &str = "/health/live";
+const HEALTH_READY_PATH: &str = "/health/ready";
 
 const DEFAULT_HEALTH_TARGETS: [(&str, &str); 6] = [
     ("gateway", "http://127.0.0.1:8080"),
@@ -59,13 +66,16 @@ pub fn health(
     ctx: &mut CommandContext<'_>,
     args: &HealthArgs,
 ) -> Result<(), AdminCliError> {
+    let started = Instant::now();
     let targets = parse_health_targets(&args.targets)?;
     let mut reports = Vec::with_capacity(targets.len());
 
     for (name, base_url) in targets {
         let base = base_url.trim_end_matches('/');
-        let live = ctx.health_probe.probe(&format!("{base}/health/live"));
-        let ready = ctx.health_probe.probe(&format!("{base}/health/ready"));
+        let live = ctx.health_probe.probe(&format!("{base}{HEALTH_LIVE_PATH}"));
+        let ready = ctx
+            .health_probe
+            .probe(&format!("{base}{HEALTH_READY_PATH}"));
         let healthy = live.ok && ready.ok;
 
         reports.push(ServiceHealthReport {
@@ -78,6 +88,15 @@ pub fn health(
     }
 
     let unhealthy = reports.iter().filter(|item| !item.healthy).count();
+
+    tracing::info!(
+        action = "system.health",
+        targets = reports.len(),
+        unhealthy,
+        outcome = if unhealthy == 0 { "ok" } else { "degraded" },
+        elapsed_ms = elapsed_ms(started),
+        "health check finished"
+    );
 
     if ctx.is_json() {
         ctx.formatter.write_json(
@@ -101,7 +120,7 @@ pub fn health(
                         .version
                         .clone()
                         .or_else(|| item.live.version.clone())
-                        .unwrap_or_else(|| "—".to_owned()),
+                        .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
                 ]
             })
             .collect();
@@ -123,7 +142,9 @@ pub fn health(
 /// Fetches active biometric matching and liveness thresholds from `GET
 /// /admin/v1/system/thresholds`.
 pub fn thresholds(ctx: &mut CommandContext<'_>) -> Result<(), AdminCliError> {
-    let response = ctx.send_read(ApiRequest::get("/admin/v1/system/thresholds"))?;
+    let response = ctx.send_read(ApiRequest::get(format!(
+        "{ADMIN_API_PREFIX}/system/thresholds"
+    )))?;
     let payload: Value = response.parse_json()?;
 
     if ctx.is_json() {
@@ -228,10 +249,20 @@ fn get_log_level(
             problem: resolved.problem,
         };
 
+        tracing::info!(
+            action = "log-level.get-local",
+            level = %dto.level,
+            path = %file.display(),
+            outcome = "ok",
+            "read local log-level file"
+        );
+
         return write_log_level(ctx, &dto, None);
     }
 
-    let response = ctx.send_read(ApiRequest::get("/admin/v1/system/log-level"))?;
+    let response = ctx.send_read(ApiRequest::get(format!(
+        "{ADMIN_API_PREFIX}/system/log-level"
+    )))?;
     let dto: LogLevelDto = response.parse_json()?;
 
     write_log_level(ctx, &dto, response.request_id.as_deref())
@@ -246,55 +277,10 @@ fn set_log_level(
     let guard = mutation.build_guard()?;
 
     if let Some(dir) = local_dir {
-        let file = LogLevel::default_file(dir);
-        let plan = MutationPlan {
-            action: "log-level.set-local".to_owned(),
-            method: "WRITE".to_owned(),
-            path: file.display().to_string(),
-            target: level.as_str().to_owned(),
-            reason: guard.reason().clone(),
-            irreversible: false,
-            body_preview: json!({
-                "level": level.as_str(),
-                "file": file.display().to_string(),
-                "reason": guard.reason().as_str(),
-            }),
-        };
-
-        if guard.evaluate(&plan, ctx.prompt)? == MutationDecision::DryRun {
-            return ctx.formatter.write_dry_run(ctx.stdout, &plan);
-        }
-
-        std::fs::create_dir_all(dir).map_err(|error| {
-            AdminCliError::io(
-                format!("failed creating local log directory {}", dir.display()),
-                error,
-            )
-        })?;
-        std::fs::write(&file, format!("{}\n", level.as_str())).map_err(|error| {
-            AdminCliError::io(
-                format!("failed writing log-level file {}", file.display()),
-                error,
-            )
-        })?;
-
-        tracing::info!(
-            level = level.as_str(),
-            reason = %guard.reason(),
-            path = %file.display(),
-            "updated local log-level file"
-        );
-
-        let dto = LogLevelDto {
-            level: level.as_str().to_owned(),
-            source: Some(file.display().to_string()),
-            problem: None,
-        };
-
-        return write_log_level(ctx, &dto, None);
+        return set_local_log_level(ctx, level, dir, &guard);
     }
 
-    let path = "/admin/v1/system/log-level";
+    let path = format!("{ADMIN_API_PREFIX}/system/log-level");
     let body = json!({
         "level": level.as_str(),
         "reason": guard.reason().as_str(),
@@ -302,7 +288,7 @@ fn set_log_level(
     let plan = MutationPlan {
         action: "log-level.set".to_owned(),
         method: "POST".to_owned(),
-        path: path.to_owned(),
+        path: path.clone(),
         target: level.as_str().to_owned(),
         reason: guard.reason().clone(),
         irreversible: false,
@@ -318,6 +304,87 @@ fn set_log_level(
     let dto: LogLevelDto = response.parse_json()?;
 
     write_log_level(ctx, &dto, response.request_id.as_deref())
+}
+
+fn set_local_log_level(
+    ctx: &mut CommandContext<'_>,
+    level: CliLogLevel,
+    dir: &Path,
+    guard: &crate::safety::MutationGuard,
+) -> Result<(), AdminCliError> {
+    let started = Instant::now();
+    let file = LogLevel::default_file(dir);
+    let plan = MutationPlan {
+        action: "log-level.set-local".to_owned(),
+        method: "WRITE".to_owned(),
+        path: file.display().to_string(),
+        target: level.as_str().to_owned(),
+        reason: guard.reason().clone(),
+        irreversible: false,
+        body_preview: json!({
+            "level": level.as_str(),
+            "file": file.display().to_string(),
+            "reason": guard.reason().as_str(),
+        }),
+    };
+    let decision = match guard.evaluate(&plan, ctx.prompt) {
+        Ok(decision) => decision,
+        Err(error) => {
+            if matches!(error, AdminCliError::Cancelled) {
+                tracing::warn!(
+                    action = "log-level.set-local",
+                    target = level.as_str(),
+                    outcome = "cancelled",
+                    elapsed_ms = elapsed_ms(started),
+                    "local log-level update cancelled"
+                );
+            }
+
+            return Err(error);
+        }
+    };
+
+    if decision == MutationDecision::DryRun {
+        tracing::info!(
+            action = "log-level.set-local",
+            target = level.as_str(),
+            outcome = "dry_run",
+            elapsed_ms = elapsed_ms(started),
+            "local log-level dry-run rendered"
+        );
+
+        return ctx.formatter.write_dry_run(ctx.stdout, &plan);
+    }
+
+    std::fs::create_dir_all(dir).map_err(|error| {
+        AdminCliError::io(
+            format!("failed creating local log directory {}", dir.display()),
+            error,
+        )
+    })?;
+    std::fs::write(&file, format!("{}\n", level.as_str())).map_err(|error| {
+        AdminCliError::io(
+            format!("failed writing log-level file {}", file.display()),
+            error,
+        )
+    })?;
+
+    tracing::info!(
+        action = "log-level.set-local",
+        level = level.as_str(),
+        path = %file.display(),
+        outcome = "ok",
+        elapsed_ms = elapsed_ms(started),
+        "updated local log-level file"
+    );
+
+    let dto = LogLevelDto {
+        level: level.as_str().to_owned(),
+        source: Some(file.display().to_string()),
+        problem: None,
+    };
+
+    write_log_level(ctx, &dto, None)
 }
 
 fn write_log_level(

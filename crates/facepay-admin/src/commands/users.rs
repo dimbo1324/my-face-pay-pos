@@ -1,8 +1,10 @@
 use crate::cli::MutationArgs;
 use crate::cli::UserCommand;
 use crate::client::ApiRequest;
+use crate::commands::ADMIN_API_PREFIX;
 use crate::commands::ADMIN_REASON_HEADER;
 use crate::commands::CommandContext;
+use crate::commands::EMPTY_CELL_PLACEHOLDER;
 use crate::error::AdminCliError;
 use crate::safety::MutationPlan;
 use serde::Deserialize;
@@ -60,7 +62,7 @@ fn find(
     tenant_override: Option<Uuid>,
 ) -> Result<(), AdminCliError> {
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/users/{user_id}");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/users/{user_id}");
     let response = ctx.send_read(ApiRequest::get(path))?;
     let user: UserRecordDto = response.parse_json()?;
 
@@ -80,20 +82,25 @@ fn find(
         ),
         (
             "Templates",
-            user.template_count
-                .map_or_else(|| "—".to_owned(), |count| count.to_string()),
+            user.template_count.map_or_else(
+                || EMPTY_CELL_PLACEHOLDER.to_owned(),
+                |count| count.to_string(),
+            ),
         ),
         (
             "Model Version",
-            user.model_version.unwrap_or_else(|| "—".to_owned()),
+            user.model_version
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         (
             "Created At",
-            user.created_at.unwrap_or_else(|| "—".to_owned()),
+            user.created_at
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
         (
             "Erased At",
-            user.erased_at.unwrap_or_else(|| "—".to_owned()),
+            user.erased_at
+                .unwrap_or_else(|| EMPTY_CELL_PLACEHOLDER.to_owned()),
         ),
     ];
 
@@ -109,7 +116,7 @@ fn erase(
 ) -> Result<(), AdminCliError> {
     let tenant_id = ctx.config.require_tenant(tenant_override)?;
     let guard = mutation.build_guard()?;
-    let path = format!("/admin/v1/tenants/{tenant_id}/users/{user_id}/erase");
+    let path = format!("{ADMIN_API_PREFIX}/tenants/{tenant_id}/users/{user_id}/erase");
     let body = json!({ "reason": guard.reason().as_str() });
     let plan = MutationPlan {
         action: "users.erase".to_owned(),
