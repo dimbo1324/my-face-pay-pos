@@ -1,25 +1,43 @@
-# Task: PostgreSQL hardening, profiling, RLS, and audit chain anchoring (idea #8) on main_dev_1
+# Task Checklist: Banking-Grade Backend & Infrastructure Security (Idea #7)
 
-Owner instruction 2026-11-26: implement idea #8 items 1-4 end-to-end (code, Docker/Compose,
-migrations, tests, verification, docs) exclusively on `main_dev_1` in the Gemini working copy,
-and explicitly document why item 5 (`PARTITION BY RANGE`) is deferred.
-`+` done, `-` not done / partially done.
+Target branch: `main_dev_1` (working copy `my-face-pay-pos-for-gemini/my-face-pay-pos`).
+Scope: End-to-end implementation of all 5 pillars of Idea #7 from `docs/__arch__/ideas.md`
+(OpenBao, SPIFFE/SPIRE, Android Hardware Key Attestation, Falco, ISO/IEC 24745 Biometric
+Template Protection) with unit tests, infrastructure configs, and documentation.
 
 ## Preparation
 
-[+] Inspect migrations, `facepay-store`, `audit-service`, and Docker Compose overlays on `main_dev_1`
-[+] Commit this task checklist on `main_dev_1` before main work
+- [x] Verify clean `main_dev_1` branch and recent history
+- [x] Audit existing workspace dependencies, gateway admin API, identity-service, audit-service, store, and threat model
+- [x] Commit this task checklist before main implementation
 
-## Implementation
+## Infrastructure & Deployment Overlays
 
-[+] Add `deploy/docker/postgres.Dockerfile` (`postgres:18.6-alpine` + `pgaudit 18.1`), enable `pg_stat_statements` and `pgaudit` in Compose + migration `20261126120000`
-[+] Add migration `20261126120100` enabling RLS + `FORCE ROW LEVEL SECURITY` on all tenant-scoped tables and wire `SET LOCAL app.tenant_id` / `app.system_scope` across `facepay-store`
-[+] Implement audit hash-chain anchoring (`AnchorSigner`, `HmacSha256AnchorSigner`, `AnchorSink`, `AppendOnlyFileAnchorSink`, `ChainAnchorer`, `AnchorVerifier`) in `audit-service` and wire `audit-chain anchor|verify-anchors` + `xtask`
-[+] Add unit and PostgreSQL integration tests (RLS tenant isolation, fail-closed unset tenant, anchor signing/tamper/divergence detection)
-[+] Update `docs/__arch__/ideas.md`, `docs/__arch__/sources.md`, and `docs/architecture/overview.md` with explicit rationale for deferring `PARTITION BY RANGE`
+- [ ] Add `deploy/openbao/` (`config.hcl` with PKCS#11 HSM auto-unseal template, `bootstrap-openbao` entry point + `lib/bootstrap.sh` for 3 PKI mounts, dynamic PostgreSQL creds, and Transit keys)
+- [ ] Add `deploy/spire/` (`server/server.conf`, `agent/agent.conf`, `register-workloads` entry point + `lib/register.sh` for all FacePay services)
+- [ ] Add `deploy/falco/` (`falco.yaml` + `facepay_rules.yaml` for runtime secret, exec, biometric storage, and egress detection)
+- [ ] Add `docker-compose.security.yml` overlay (`profiles: ["security"]`) and validate merged Compose config
 
-## Verification
+## Rust Core: OpenBao, SVID Hot-Reload, PII Encryption & Audit Anchoring
 
-[+] Build `deploy/docker/postgres.Dockerfile` and verify `pg_stat_statements` + `pgaudit` load cleanly
-[+] Run `cargo xtask fmt`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo test` (including real PG `rls_hardening` + `infrastructure` E2E + anchor unit tests), `cargo deny check`, and `cargo xtask gate --quick`
-[+] Commit all verified work to `main_dev_1` (leaving `main` untouched)
+- [ ] Add `crates/facepay-platform/src/openbao.rs` (`OpenBaoClient`: Transit encrypt/decrypt/HMAC, PKI issue, dynamic DB creds) + unit tests
+- [ ] Add `crates/facepay-platform/src/svid_reloader.rs` (`ReloadableTlsIdentity` with atomic PEM hot-reload and `facepay_tls_cert_expiry_seconds` Prometheus gauge) + unit tests
+- [ ] Add `crates/facepay-store/src/pii_cipher.rs` (`PiiCipher` trait, `PlaintextPiiCipher`, `OpenBaoTransitPiiCipher`) wired into `PostgresDirectory` (`display_name`, `customer_ref`) + unit tests
+- [ ] Add `services/audit-service/src/chain/openbao_signer.rs` (`OpenBaoTransitAnchorSigner`) wired into `ChainToolConfig` + unit tests
+
+## Android Hardware Key Attestation (Backend + Mobile)
+
+- [ ] Add `crates/facepay-platform/src/attestation.rs` (ASN.1 X.509 extension `1.3.6.1.4.1.11129.2.1.17` verifier for TEE/StrongBox, challenge, verified boot, chain/fingerprint binding) + unit tests
+- [ ] Wire optional `attestationChainPem` and `attestationChallenge` into `contracts/openapi/admin-v1.yaml` and `services/gateway/src/admin/` (`require_hardware_attestation` policy) + unit tests
+- [ ] Add `mobile-app/app/src/main/java/com/company/pos/data/network/KeyAttestationProvider.kt` + JVM unit test
+
+## ISO/IEC 24745 Biometric Template Protection
+
+- [ ] Add `services/identity-service/src/template_protection.rs` (`TemplateProtector`, `CancelableOrthogonalProtector` via keyed Householder reflections) + math/security unit tests
+- [ ] Wire optional `template_protection` config into `IdentityEngine` (`enroll`, `identify`) and `ServiceConfig` + integration tests
+
+## Documentation, Verification & Completion
+
+- [ ] Update `docs/__arch__/ideas.md`, `docs/__arch__/sources.md`, `docs/architecture/overview.md`, `docs/architecture/threat-model.md`, and add `docs/architecture/banking-security.md`
+- [ ] Run formatting (`cargo xtask fmt`), unit/integration tests, `cargo deny check`, Compose config validation, Android tests/lint, and `cargo xtask gate --quick`
+- [ ] Fill checklist with `+`/`-`, commit to `main_dev_1`, push to `origin/main_dev_1` (keeping `main` untouched), and write final Russian report
