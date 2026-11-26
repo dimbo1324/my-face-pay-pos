@@ -177,6 +177,42 @@ pub trait HealthProbe {
     ) -> HealthProbeOutcome;
 }
 
+/// Defense-in-depth transport used for local-only commands and `--dry-run` previews: fails closed
+/// if any code path ever attempts to transmit an HTTP request.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BlockedTransport;
+
+impl AdminTransport for BlockedTransport {
+    fn send(
+        &self,
+        _request: ApiRequest,
+    ) -> Result<ApiResponse, AdminCliError> {
+        Err(AdminCliError::Transport(
+            "network transport is disabled for local or --dry-run execution".to_owned(),
+        ))
+    }
+}
+
+/// Defense-in-depth health probe for commands that never query `/health/*`, avoiding eager
+/// CA file I/O when running local-only commands such as `docs` or `log-level --local-dir`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DisabledHealthProbe;
+
+impl HealthProbe for DisabledHealthProbe {
+    fn probe(
+        &self,
+        _url: &str,
+    ) -> HealthProbeOutcome {
+        HealthProbeOutcome {
+            ok: false,
+            status_code: None,
+            service: None,
+            version: None,
+            detail: Some("health probe is disabled for this command".to_owned()),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct HealthBody {
     status: Option<String>,
@@ -237,6 +273,21 @@ impl HttpAdminClient {
             base_url: config.normalized_base_url().to_owned(),
             agent,
         })
+    }
+
+    /// Builds an infallible health probe client using default TLS roots and the given timeout.
+    pub fn default_health_probe(timeout_secs: u64) -> Self {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(timeout_secs.max(1))))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+
+        Self {
+            base_url: String::new(),
+            agent,
+        }
     }
 
     /// Builds a lightweight client for probing internal `/health/live` and `/health/ready`

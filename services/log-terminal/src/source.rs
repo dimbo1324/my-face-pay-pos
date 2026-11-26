@@ -59,6 +59,8 @@ pub struct LogQuery {
     pub category: Option<String>,
     pub service: Option<String>,
     pub level: Option<String>,
+    #[serde(default)]
+    pub min_level: Option<bool>,
     pub request_id: Option<String>,
     pub search: Option<String>,
     pub file: Option<String>,
@@ -362,6 +364,19 @@ impl LogStore {
                 line_count: cursor.line_count,
             })
             .collect()
+    }
+
+    /// Returns a snapshot of all stored entries (file + simulated) when enabled.
+    pub fn snapshot_entries(&self) -> Vec<LogEntry> {
+        let Ok(guard) = self.inner.read() else {
+            return Vec::new();
+        };
+
+        if !guard.enabled {
+            return Vec::new();
+        }
+
+        Self::merged_entries(&guard)
     }
 
     /// Computes aggregate counts for `GET /api/v1/status`.

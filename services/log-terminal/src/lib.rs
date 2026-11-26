@@ -5,10 +5,14 @@
 //! guard returning `421 Misdirected Request`), with strict redaction of sensitive fields,
 //! credentials, and raw biometric blobs.
 
+pub mod capabilities;
+pub mod cli_ws;
 pub mod config;
 pub mod correlator;
 mod discovery;
 pub mod export;
+pub mod fleet;
+pub mod health_metrics;
 pub mod launch;
 mod log_level;
 pub mod model;
@@ -22,6 +26,7 @@ pub mod source;
 mod tests;
 pub mod ui;
 
+pub use config::HealthTargetConfig;
 pub use config::ServiceConfig;
 pub use correlator::FlowCorrelator;
 pub use export::ExportFormat;
@@ -86,12 +91,12 @@ pub(crate) async fn run_with_log_directory(
         config.enabled,
         config.max_entries_per_query,
     );
-    let server = TerminalServer::bind_with_reload_scope(
-        config.bind_address,
+    let server = TerminalServer::bind_with_config(
+        &config,
         store,
-        config.poll_interval_ms,
         reload_handle,
         reload_scope,
+        Some(log_directory),
     )
     .map_err(|source| TerminalError::Bind {
         address: config.bind_address,

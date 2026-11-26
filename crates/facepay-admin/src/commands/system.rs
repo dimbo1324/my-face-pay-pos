@@ -25,7 +25,7 @@ use std::time::Instant;
 const HEALTH_LIVE_PATH: &str = "/health/live";
 const HEALTH_READY_PATH: &str = "/health/ready";
 
-const DEFAULT_HEALTH_TARGETS: [(&str, &str); 6] = [
+pub const DEFAULT_HEALTH_TARGETS: [(&str, &str); 6] = [
     ("gateway", "http://127.0.0.1:8080"),
     ("identity-service", "http://127.0.0.1:8081"),
     ("biometric-worker", "http://127.0.0.1:8082"),
@@ -36,12 +36,12 @@ const DEFAULT_HEALTH_TARGETS: [(&str, &str); 6] = [
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ServiceHealthReport {
-    name: String,
-    base_url: String,
-    healthy: bool,
-    live: HealthProbeOutcome,
-    ready: HealthProbeOutcome,
+pub struct ServiceHealthReport {
+    pub name: String,
+    pub base_url: String,
+    pub healthy: bool,
+    pub live: HealthProbeOutcome,
+    pub ready: HealthProbeOutcome,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -431,7 +431,9 @@ fn write_docs_status(
     ctx.formatter.write_key_values(ctx.stdout, &pairs, None)
 }
 
-fn parse_health_targets(raw_targets: &[String]) -> Result<Vec<(String, String)>, AdminCliError> {
+pub fn parse_health_targets(
+    raw_targets: &[String]
+) -> Result<Vec<(String, String)>, AdminCliError> {
     if raw_targets.is_empty() {
         return Ok(DEFAULT_HEALTH_TARGETS
             .iter()

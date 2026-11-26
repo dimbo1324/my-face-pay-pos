@@ -10,10 +10,15 @@ pub mod client;
 pub mod commands;
 pub mod config;
 pub mod docs;
+pub mod engine;
 pub mod error;
 pub mod launch;
 pub mod output;
+pub mod policy;
 pub mod safety;
+pub mod schema;
+
+pub use commands::system::DEFAULT_HEALTH_TARGETS;
 
 #[cfg(test)]
 mod tests;
