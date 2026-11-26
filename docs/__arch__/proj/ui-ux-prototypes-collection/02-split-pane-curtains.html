@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UI Pattern 01 — Split-Pane Resizable Curtains</title>
+  <style>
+    /* ==========================================================================
+       1. MONOCHROME DARK DESIGN TOKENS
+       ========================================================================== */
+    :root {
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --bg-void: #07080A;
+      --bg-canvas: #0B0D11;
+      --bg-panel: #101318;
+      --bg-card: #151921;
+      --bg-elevated: #1C212B;
+      --bg-hover: #222834;
+
+      --ink-primary: #F3F5F8;
+      --ink-secondary: #9CA3B2;
+      --ink-muted: #626A79;
+      --ink-inverse: #090A0D;
+
+      --line-subtle: rgba(255, 255, 255, 0.06);
+      --line-default: rgba(255, 255, 255, 0.11);
+      --line-strong: rgba(255, 255, 255, 0.24);
+      --line-active: rgba(255, 255, 255, 0.85);
+
+      --glow-soft: rgba(255, 255, 255, 0.08);
+      --glow-strong: rgba(255, 255, 255, 0.22);
+
+      --radius-xs: 6px;
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 18px;
+      --radius-full: 9999px;
+
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg-void);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+    }
+
+    /* ==========================================================================
+       2. APP CHROME & TOP CONTROL BAR
+       ========================================================================== */
+    .viewport {
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 14px;
+      gap: 12px;
+      background:
+        radial-gradient(900px 420px at 50% -10%, rgba(255, 255, 255, 0.045), transparent 65%),
+        var(--bg-void);
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(16, 19, 24, 0.82);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--line-subtle);
+      box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      flex-shrink: 0;
+    }
+
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, #272D3A 0%, #12151C 100%);
+      border: 1px solid var(--line-default);
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .title-text h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .title-text p {
+      margin: 1px 0 0;
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--bg-void);
+      border: 1px solid var(--line-subtle);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 160ms ease, color 160ms ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .seg-btn.is-active {
+      background: var(--bg-elevated);
+      color: var(--ink-primary);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.4);
+    }
+
+    .pill-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--line-subtle);
+      background: var(--bg-card);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      transition: all 160ms ease;
+    }
+
+    .pill-toggle:hover {
+      border-color: var(--line-default);
+      color: var(--ink-primary);
+    }
+
+    .pill-toggle[aria-pressed="true"] {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--line-strong);
+      color: var(--ink-primary);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ink-muted);
+      transition: background 180ms ease, box-shadow 180ms ease;
+    }
+
+    .pill-toggle[aria-pressed="true"] .status-dot {
+      background: #FFFFFF;
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+    }
+
+    /* ==========================================================================
+       3. SPLIT-PANE CURTAIN STAGE (THE CORE PATTERN)
+       ========================================================================== */
+    .split-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: row;
+      border-radius: var(--radius-lg);
+      background: var(--bg-canvas);
+      border: 1px solid var(--line-subtle);
+      padding: 8px;
+      gap: 0;
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    .split-stage[data-orientation="vertical"] {
+      flex-direction: column;
+    }
+
+    .split-stage.is-animating .pane {
+      transition: flex-basis 420ms var(--ease-out-expo), opacity 260ms ease;
+    }
+
+    .pane {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--radius-md);
+      background: var(--bg-panel);
+      border: 1px solid var(--line-subtle);
+      overflow: hidden;
+      container-type: inline-size;
+      container-name: pane;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      transition: border-color 200ms ease, background-color 200ms ease;
+    }
+
+    .split-stage.is-dragging .pane {
+      border-color: rgba(255, 255, 255, 0.11);
+    }
+
+    /* Collapsed Rail State */
+    .pane.is-collapsed .pane-body {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .pane-collapsed-rail {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: linear-gradient(180deg, #13171F 0%, #0E1117 100%);
+      cursor: pointer;
+      z-index: 5;
+      border: 0;
+      padding: 12px;
+      transition: background 180ms ease;
+    }
+
+    .pane-collapsed-rail:hover {
+      background: linear-gradient(180deg, #1B202C 0%, #13171F 100%);
+    }
+
+    .pane.is-collapsed .pane-collapsed-rail {
+      display: flex;
+    }
+
+    .rail-label {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    .split-stage[data-orientation="vertical"] .rail-label {
+      writing-mode: horizontal-tb;
+      transform: none;
+    }
+
+    .split-stage[data-orientation="vertical"] .pane-collapsed-rail {
+      flex-direction: row;
+    }
+
+    /* ==========================================================================
+       4. CURTAIN GUTTER / RESIZER HANDLE (TACTILE MICRO-INTERACTIONS)
+       ========================================================================== */
+    .gutter {
+      position: relative;
+      flex: 0 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: col-resize;
+      user-select: none;
+      touch-action: none;
+      z-index: 20;
+      outline: none;
+    }
+
+    .split-stage[data-orientation="vertical"] .gutter {
+      flex: 0 0 18px;
+      cursor: row-resize;
+    }
+
+    /* Continuous ambient light seam */
+    .gutter::before {
+      content: "";
+      position: absolute;
+      top: 12px;
+      bottom: 12px;
+      width: 2px;
+      border-radius: var(--radius-full);
+      background: linear-gradient(
+        180deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.10) 20%,
+        rgba(255, 255, 255, 0.16) 50%,
+        rgba(255, 255, 255, 0.10) 80%,
+        transparent 100%
+      );
+      transition: background 200ms ease, width 220ms var(--ease-out-expo), box-shadow 220ms ease;
+    }
+
+    .split-stage[data-orientation="vertical"] .gutter::before {
+      top: auto;
+      bottom: auto;
+      left: 12px;
+      right: 12px;
+      width: auto;
+      height: 2px;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.10) 20%,
+        rgba(255, 255, 255, 0.16) 50%,
+        rgba(255, 255, 255, 0.10) 80%,
+        transparent 100%
+      );
+    }
+
+    .gutter:hover::before,
+    .gutter:focus-visible::before,
+    .gutter.is-dragging::before {
+      background: linear-gradient(
+        180deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.35) 18%,
+        rgba(255, 255, 255, 0.85) 50%,
+        rgba(255, 255, 255, 0.35) 82%,
+        transparent 100%
+      );
+      box-shadow: 0 0 16px rgba(255, 255, 255, 0.25);
+    }
+
+    .split-stage[data-orientation="vertical"] .gutter:hover::before,
+    .split-stage[data-orientation="vertical"] .gutter:focus-visible::before,
+    .split-stage[data-orientation="vertical"] .gutter.is-dragging::before {
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.35) 18%,
+        rgba(255, 255, 255, 0.85) 50%,
+        rgba(255, 255, 255, 0.35) 82%,
+        transparent 100%
+      );
+    }
+
+    /* Sculpted Tactile Pill Grip */
+    .gutter-grip {
+      position: relative;
+      z-index: 2;
+      width: 6px;
+      height: 44px;
+      border-radius: var(--radius-full);
+      background: #232834;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+      transition:
+        width 220ms var(--ease-spring),
+        height 220ms var(--ease-spring),
+        background 180ms ease,
+        border-color 180ms ease,
+        box-shadow 220ms ease;
+    }
+
+    .split-stage[data-orientation="vertical"] .gutter-grip {
+      width: 44px;
+      height: 6px;
+      flex-direction: row;
+    }
+
+    .grip-dot {
+      width: 2px;
+      height: 2px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.45);
+      transition: background 180ms ease;
+    }
+
+    .gutter:hover .gutter-grip,
+    .gutter:focus-visible .gutter-grip {
+      width: 8px;
+      height: 58px;
+      background: #2E3544;
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+
+    .split-stage[data-orientation="vertical"] .gutter:hover .gutter-grip,
+    .split-stage[data-orientation="vertical"] .gutter:focus-visible .gutter-grip {
+      width: 58px;
+      height: 8px;
+    }
+
+    .gutter.is-dragging .gutter-grip {
+      width: 8px;
+      height: 68px;
+      background: #FFFFFF;
+      border-color: #FFFFFF;
+      box-shadow: 0 0 22px rgba(255, 255, 255, 0.45);
+    }
+
+    .split-stage[data-orientation="vertical"] .gutter.is-dragging .gutter-grip {
+      width: 68px;
+      height: 8px;
+    }
+
+    .gutter.is-dragging .grip-dot {
+      background: var(--ink-inverse);
+    }
+
+    /* Live Floating Drag HUD */
+    .drag-hud {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-6px) scale(0.96);
+      padding: 6px 12px;
+      border-radius: var(--radius-full);
+      background: rgba(11, 13, 17, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-primary);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 35;
+      transition: opacity 160ms ease, transform 220ms var(--ease-out-expo);
+      white-space: nowrap;
+    }
+
+    .drag-hud.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    .hud-snap-badge {
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #FFFFFF;
+      color: var(--ink-inverse);
+      font-weight: 700;
+      font-size: 10px;
+      display: none;
+    }
+
+    .drag-hud.is-snapped .hud-snap-badge {
+      display: inline-block;
+    }
+
+    /* ==========================================================================
+       5. ADAPTIVE CONTENT INSIDE BOTH PANES (RESPONDS VIA @CONTAINER)
+       ========================================================================== */
+    .pane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--line-subtle);
+      background: rgba(255, 255, 255, 0.015);
+      flex-shrink: 0;
+    }
+
+    .pane-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .pane-index {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--line-subtle);
+      color: var(--ink-secondary);
+    }
+
+    .pane-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pane-metrics {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .size-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-secondary);
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--bg-void);
+      border: 1px solid var(--line-subtle);
+    }
+
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--line-subtle);
+      color: var(--ink-primary);
+    }
+
+    .pane-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: opacity 200ms ease;
+    }
+
+    .pane-body::-webkit-scrollbar {
+      width: 6px;
+    }
+    .pane-body::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 99px;
+    }
+
+    /* Container-query driven responsive grids inside panes */
+    .adaptive-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    @container pane (max-width: 410px) {
+      .adaptive-grid {
+        grid-template-columns: 1fr;
+      }
+      .hide-on-narrow {
+        display: none;
+      }
+    }
+
+    @container pane (min-width: 720px) {
+      .adaptive-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .spec-card {
+      padding: 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-card);
+      border: 1px solid var(--line-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 180ms ease, transform 200ms var(--ease-out-expo);
+    }
+
+    .spec-card:hover {
+      border-color: var(--line-default);
+      transform: translateY(-1px);
+    }
+
+    .spec-label {
+      font-size: 11px;
+      color: var(--ink-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .spec-value {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+
+    .spec-sub {
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    /* List items inside Left Pane */
+    .layer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .layer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-card);
+      border: 1px solid var(--line-subtle);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+
+    .layer-row:hover {
+      background: var(--bg-elevated);
+      border-color: var(--line-default);
+    }
+
+    .layer-row.is-selected {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: var(--line-strong);
+    }
+
+    .layer-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .layer-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+
+    .tag-mono {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    /* Visual Canvas inside Right Pane */
+    .blueprint-box {
+      position: relative;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--line-subtle);
+      background-color: var(--bg-void);
+      background-image:
+        radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+      background-size: 20px 20px;
+      padding: 22px;
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      overflow: hidden;
+    }
+
+    .bars-stage {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      height: 110px;
+    }
+
+    .mono-bar {
+      flex: 1;
+      border-radius: 5px 5px 2px 2px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.16) 100%);
+      transition: height 360ms var(--ease-out-expo), opacity 180ms ease;
+      min-width: 6px;
+    }
+
+    .mono-bar:hover {
+      opacity: 0.72;
+    }
+
+    .code-snippet {
+      margin: 0;
+      padding: 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-void);
+      border: 1px solid var(--line-subtle);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+      overflow-x: auto;
+    }
+
+    .code-key { color: var(--ink-primary); font-weight: 600; }
+    .code-dim { color: var(--ink-muted); }
+
+    /* Footer hint */
+    .footer-hint {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 0 4px;
+      font-size: 11px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-card);
+      border: 1px solid var(--line-subtle);
+      color: var(--ink-secondary);
+    }
+  </style>
+</head>
+<body>
+  <div class="viewport">
+    <!-- TOP CONTROLS -->
+    <header class="topbar">
+      <div class="title-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F3F5F8" stroke-width="2" stroke-linecap="round">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <line x1="12" y1="4" x2="12" y2="20" />
+          </svg>
+        </div>
+        <div class="title-text">
+          <h1>Split-Pane Curtain Architecture</h1>
+          <p>Тяните разделитель, кликните дважды для 50/50 или сожмите панель до упора</p>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <div class="segmented" role="group" aria-label="Пресеты пропорций">
+          <button type="button" class="seg-btn" data-preset="28">28 / 72</button>
+          <button type="button" class="seg-btn is-active" data-preset="50">50 / 50</button>
+          <button type="button" class="seg-btn" data-preset="72">72 / 28</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Ориентация">
+          <button type="button" class="seg-btn is-active" data-orient="horizontal">Горизонтально</button>
+          <button type="button" class="seg-btn" data-orient="vertical">Вертикально</button>
+        </div>
+
+        <button type="button" class="pill-toggle" id="snapToggle" aria-pressed="true">
+          <span class="status-dot"></span>
+          Магнитный Snap
+        </button>
+      </div>
+    </header>
+
+    <!-- RESIZABLE CURTAIN STAGE -->
+    <main class="split-stage" id="splitStage" data-orientation="horizontal">
+      <!-- Live Drag HUD -->
+      <div class="drag-hud" id="dragHud" aria-live="polite">
+        <span id="hudRatio">50% / 50%</span>
+        <span style="opacity:0.35;">|</span>
+        <span id="hudPixels">640px · 640px</span>
+        <span class="hud-snap-badge">SNAP</span>
+      </div>
+
+      <!-- PANE A -->
+      <section class="pane" id="paneA" aria-label="Левая панель">
+        <button type="button" class="pane-collapsed-rail" id="expandA" title="Развернуть панель">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+          <span class="rail-label">Inspector · Развернуть</span>
+        </button>
+
+        <div class="pane-header">
+          <div class="pane-title-wrap">
+            <span class="pane-index">01</span>
+            <span class="pane-title">Architecture Inspector</span>
+          </div>
+          <div class="pane-metrics">
+            <span class="size-pill" id="pillA">50%</span>
+            <button type="button" class="icon-btn" id="collapseA" title="Свернуть панель">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="pane-body">
+          <div class="adaptive-grid">
+            <div class="spec-card">
+              <span class="spec-label">Container Width</span>
+              <span class="spec-value" id="widthReadoutA">—</span>
+              <span class="spec-sub">Адаптивная сетка (<code class="mono">@container</code>)</span>
+            </div>
+            <div class="spec-card">
+              <span class="spec-label">Active Nodes</span>
+              <span class="spec-value">12 / 12</span>
+              <span class="spec-sub">Zero dropped frames · 60fps</span>
+            </div>
+            <div class="spec-card hide-on-narrow">
+              <span class="spec-label">Pointer Capture</span>
+              <span class="spec-value">Locked</span>
+              <span class="spec-sub">Плавный захват вне окна</span>
+            </div>
+          </div>
+
+          <div class="layer-list" id="layerList">
+            <div class="layer-row is-selected" data-seed="1">
+              <div class="layer-left">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/></svg>
+                <span class="layer-name">gateway-edge-proxy</span>
+              </div>
+              <span class="tag-mono">14.2 ms</span>
+            </div>
+            <div class="layer-row" data-seed="2">
+              <div class="layer-left">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>
+                <span class="layer-name">auth-session-broker</span>
+              </div>
+              <span class="tag-mono">6.8 ms</span>
+            </div>
+            <div class="layer-row" data-seed="3">
+              <div class="layer-left">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/></svg>
+                <span class="layer-name">telemetry-stream-sink</span>
+              </div>
+              <span class="tag-mono">22.4 ms</span>
+            </div>
+            <div class="layer-row" data-seed="4">
+              <div class="layer-left">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                <span class="layer-name">billing-ledger-worker</span>
+              </div>
+              <span class="tag-mono">9.1 ms</span>
+            </div>
+          </div>
+
+          <pre class="code-snippet"><span class="code-dim">// Split-pane state synced in real time</span>
+<span class="code-key">layout</span>: {
+  orientation: <span id="codeOrient">"horizontal"</span>,
+  ratio: <span id="codeRatio">0.500</span>,
+  magneticSnap: <span id="codeSnap">true</span>
+}</pre>
+        </div>
+      </section>
+
+      <!-- INTERACTIVE CURTAIN GUTTER -->
+      <div
+        class="gutter"
+        id="gutter"
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="50"
+        aria-label="Изменить размер панелей"
+        title="Потяните для изменения размера · Двойной клик: 50/50"
+      >
+        <div class="gutter-grip" aria-hidden="true">
+          <span class="grip-dot"></span>
+          <span class="grip-dot"></span>
+          <span class="grip-dot"></span>
+          <span class="grip-dot"></span>
+        </div>
+      </div>
+
+      <!-- PANE B -->
+      <section class="pane" id="paneB" aria-label="Правая панель">
+        <button type="button" class="pane-collapsed-rail" id="expandB" title="Развернуть панель">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span class="rail-label">Viewport · Развернуть</span>
+        </button>
+
+        <div class="pane-header">
+          <div class="pane-title-wrap">
+            <span class="pane-index">02</span>
+            <span class="pane-title">Live Viewport &amp; Telemetry</span>
+          </div>
+          <div class="pane-metrics">
+            <span class="size-pill" id="pillB">50%</span>
+            <button type="button" class="icon-btn" id="collapseB" title="Свернуть панель">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="pane-body">
+          <div class="blueprint-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div class="spec-label">Responsive Distribution</div>
+                <div style="font-size:14px;font-weight:600;margin-top:2px;" id="selectedServiceTitle">gateway-edge-proxy</div>
+              </div>
+              <span class="size-pill" id="widthReadoutB">—</span>
+            </div>
+
+            <div class="bars-stage" id="barsStage"></div>
+          </div>
+
+          <div class="adaptive-grid">
+            <div class="spec-card">
+              <span class="spec-label">Throughput</span>
+              <span class="spec-value">48.2k</span>
+              <span class="spec-sub">Запросов в секунду</span>
+            </div>
+            <div class="spec-card">
+              <span class="spec-label">P99 Latency</span>
+              <span class="spec-value">19.4ms</span>
+              <span class="spec-sub">Стабильный коридор</span>
+            </div>
+            <div class="spec-card">
+              <span class="spec-label">Memory Footprint</span>
+              <span class="spec-value">412 MB</span>
+              <span class="spec-sub">Без фрагментации</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER SHORTCUTS -->
+    <footer class="footer-hint">
+      <span>Двойной клик по шторке — сброс на <code class="mono">50 / 50</code> · Потяните к краю — сворачивание в рельсу</span>
+      <span>Клавиатура на шторке: <span class="kbd">←</span> <span class="kbd">→</span> (±2%) · <span class="kbd">Shift</span> (±10%) · <span class="kbd">Enter</span> (50%)</span>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const stage = document.getElementById("splitStage");
+      const paneA = document.getElementById("paneA");
+      const paneB = document.getElementById("paneB");
+      const gutter = document.getElementById("gutter");
+      const dragHud = document.getElementById("dragHud");
+      const hudRatio = document.getElementById("hudRatio");
+      const hudPixels = document.getElementById("hudPixels");
+      const pillA = document.getElementById("pillA");
+      const pillB = document.getElementById("pillB");
+      const widthReadoutA = document.getElementById("widthReadoutA");
+      const widthReadoutB = document.getElementById("widthReadoutB");
+      const codeOrient = document.getElementById("codeOrient");
+      const codeRatio = document.getElementById("codeRatio");
+      const codeSnap = document.getElementById("codeSnap");
+      const snapToggle = document.getElementById("snapToggle");
+      const barsStage = document.getElementById("barsStage");
+
+      const GUTTER_SIZE = 18;
+      const PADDING_TOTAL = 16;
+      const MIN_OPEN_PCT = 14;
+      const COLLAPSE_THRESHOLD_PCT = 8;
+      const COLLAPSED_PX = 42;
+
+      const state = {
+        orientation: "horizontal", // 'horizontal' | 'vertical'
+        ratio: 50,                 // percentage 0..100
+        collapsed: null,           // null | 'A' | 'B'
+        lastOpenRatio: 50,
+        magneticSnap: true,
+        isDragging: false
+      };
+
+      const BAR_SETS = {
+        1: [42, 68, 54, 88, 76, 94, 62, 80, 70, 86, 58, 74],
+        2: [28, 36, 48, 52, 66, 58, 72, 64, 80, 62, 50, 44],
+        3: [84, 72, 92, 64, 88, 96, 78, 84, 90, 74, 86, 94],
+        4: [50, 56, 48, 62, 54, 68, 60, 72, 66, 58, 64, 70]
+      };
+
+      function renderBars(seed = 1) {
+        const vals = BAR_SETS[seed] || BAR_SETS[1];
+        barsStage.innerHTML = vals
+          .map(v => `<div class="mono-bar" style="height:${v}%;"></div>`)
+          .join("");
+      }
+
+      function getAvailableSpace() {
+        const rect = stage.getBoundingClientRect();
+        const total = state.orientation === "horizontal" ? rect.width : rect.height;
+        return Math.max(100, total - PADDING_TOTAL - GUTTER_SIZE);
+      }
+
+      function applyLayout(animate = false) {
+        stage.classList.toggle("is-animating", animate);
+        const avail = getAvailableSpace();
+
+        let sizeA, sizeB, pctA, pctB;
+
+        if (state.collapsed === "A") {
+          sizeA = COLLAPSED_PX;
+          sizeB = avail - COLLAPSED_PX;
+          pctA = 0;
+          pctB = 100;
+        } else if (state.collapsed === "B") {
+          sizeB = COLLAPSED_PX;
+          sizeA = avail - COLLAPSED_PX;
+          pctA = 100;
+          pctB = 0;
+        } else {
+          sizeA = (state.ratio / 100) * avail;
+          sizeB = avail - sizeA;
+          pctA = Math.round(state.ratio);
+          pctB = 100 - pctA;
+        }
+
+        paneA.style.flexBasis = `${sizeA.toFixed(1)}px`;
+        paneB.style.flexBasis = `${sizeB.toFixed(1)}px`;
+
+        paneA.classList.toggle("is-collapsed", state.collapsed === "A");
+        paneB.classList.toggle("is-collapsed", state.collapsed === "B");
+
+        pillA.textContent = state.collapsed === "A" ? "min" : `${pctA}%`;
+        pillB.textContent = state.collapsed === "B" ? "min" : `${pctB}%`;
+        widthReadoutA.textContent = `${Math.round(sizeA)} px`;
+        widthReadoutB.textContent = `${Math.round(sizeB)} px`;
+
+        hudRatio.textContent = `${pctA}% / ${pctB}%`;
+        hudPixels.textContent = `${Math.round(sizeA)}px · ${Math.round(sizeB)}px`;
+
+        gutter.setAttribute("aria-valuenow", String(pctA));
+        gutter.setAttribute("aria-orientation", state.orientation === "horizontal" ? "vertical" : "horizontal");
+
+        codeOrient.textContent = `"${state.orientation}"`;
+        codeRatio.textContent = (pctA / 100).toFixed(3);
+        codeSnap.textContent = String(state.magneticSnap);
+
+        /* Sync preset highlights */
+        document.querySelectorAll("[data-preset]").forEach(btn => {
+          const p = Number(btn.dataset.preset);
+          btn.classList.toggle("is-active", !state.collapsed && Math.abs(state.ratio - p) < 0.6);
+        });
+
+        if (animate) {
+          clearTimeout(applyLayout._t);
+          applyLayout._t = setTimeout(() => stage.classList.remove("is-animating"), 430);
+        }
+      }
+
+      /* --- Pointer Drag Mechanics --- */
+      let rafId = null;
+
+      function handlePointerMove(e) {
+        if (!state.isDragging) return;
+        const clientPos = state.orientation === "horizontal" ? e.clientX : e.clientY;
+
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          const rect = stage.getBoundingClientRect();
+          const start = (state.orientation === "horizontal" ? rect.left : rect.top) + PADDING_TOTAL / 2;
+          const avail = getAvailableSpace();
+          const rawOffset = clientPos - start - GUTTER_SIZE / 2;
+          let pct = (rawOffset / avail) * 100;
+          let snapped = false;
+
+          if (state.magneticSnap && pct < COLLAPSE_THRESHOLD_PCT) {
+            state.collapsed = "A";
+            snapped = true;
+          } else if (state.magneticSnap && pct > 100 - COLLAPSE_THRESHOLD_PCT) {
+            state.collapsed = "B";
+            snapped = true;
+          } else {
+            state.collapsed = null;
+            pct = Math.max(MIN_OPEN_PCT, Math.min(100 - MIN_OPEN_PCT, pct));
+
+            /* Soft magnetic center detent at 50% */
+            if (state.magneticSnap && Math.abs(pct - 50) <= 1.8) {
+              pct = 50;
+              snapped = true;
+            }
+            state.ratio = pct;
+            state.lastOpenRatio = pct;
+          }
+
+          dragHud.classList.toggle("is-snapped", snapped);
+          applyLayout(false);
+        });
+      }
+
+      function stopDrag(e) {
+        if (!state.isDragging) return;
+        state.isDragging = false;
+        gutter.classList.remove("is-dragging");
+        stage.classList.remove("is-dragging");
+        dragHud.classList.remove("is-visible", "is-snapped");
+        document.body.style.cursor = "";
+        if (e && gutter.hasPointerCapture(e.pointerId)) {
+          gutter.releasePointerCapture(e.pointerId);
+        }
+      }
+
+      gutter.addEventListener("pointerdown", e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        state.isDragging = true;
+        gutter.setPointerCapture(e.pointerId);
+        gutter.classList.add("is-dragging");
+        stage.classList.add("is-dragging");
+        dragHud.classList.add("is-visible");
+        document.body.style.cursor = state.orientation === "horizontal" ? "col-resize" : "row-resize";
+      });
+
+      gutter.addEventListener("pointermove", handlePointerMove);
+      gutter.addEventListener("pointerup", stopDrag);
+      gutter.addEventListener("pointercancel", stopDrag);
+
+      /* Double-click gutter to smoothly reset to 50/50 */
+      gutter.addEventListener("dblclick", () => {
+        state.collapsed = null;
+        state.ratio = 50;
+        state.lastOpenRatio = 50;
+        applyLayout(true);
+      });
+
+      /* Keyboard Accessibility on Gutter */
+      gutter.addEventListener("keydown", e => {
+        const step = e.shiftKey ? 10 : 2;
+        const decKey = state.orientation === "horizontal" ? "ArrowLeft" : "ArrowUp";
+        const incKey = state.orientation === "horizontal" ? "ArrowRight" : "ArrowDown";
+
+        if (e.key === decKey) {
+          e.preventDefault();
+          state.collapsed = null;
+          state.ratio = Math.max(MIN_OPEN_PCT, state.ratio - step);
+          applyLayout(true);
+        } else if (e.key === incKey) {
+          e.preventDefault();
+          state.collapsed = null;
+          state.ratio = Math.min(100 - MIN_OPEN_PCT, state.ratio + step);
+          applyLayout(true);
+        } else if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          state.collapsed = null;
+          state.ratio = 50;
+          applyLayout(true);
+        }
+      });
+
+      /* Toolbar Controls */
+      document.querySelectorAll("[data-preset]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.collapsed = null;
+          state.ratio = Number(btn.dataset.preset);
+          state.lastOpenRatio = state.ratio;
+          applyLayout(true);
+        });
+      });
+
+      document.querySelectorAll("[data-orient]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.orientation = btn.dataset.orient;
+          stage.dataset.orientation = state.orientation;
+          document.querySelectorAll("[data-orient]").forEach(b => b.classList.toggle("is-active", b === btn));
+          applyLayout(true);
+        });
+      });
+
+      snapToggle.addEventListener("click", () => {
+        state.magneticSnap = !state.magneticSnap;
+        snapToggle.setAttribute("aria-pressed", String(state.magneticSnap));
+        applyLayout(false);
+      });
+
+      /* Collapse / Expand Buttons */
+      document.getElementById("collapseA").addEventListener("click", () => {
+        state.collapsed = "A";
+        applyLayout(true);
+      });
+      document.getElementById("collapseB").addEventListener("click", () => {
+        state.collapsed = "B";
+        applyLayout(true);
+      });
+      document.getElementById("expandA").addEventListener("click", () => {
+        state.collapsed = null;
+        state.ratio = Math.max(25, Math.min(75, state.lastOpenRatio || 50));
+        applyLayout(true);
+      });
+      document.getElementById("expandB").addEventListener("click", () => {
+        state.collapsed = null;
+        state.ratio = Math.max(25, Math.min(75, state.lastOpenRatio || 50));
+        applyLayout(true);
+      });
+
+      /* Interactive list items inside Pane A */
+      document.getElementById("layerList").addEventListener("click", e => {
+        const row = e.target.closest(".layer-row");
+        if (!row) return;
+        document.querySelectorAll(".layer-row").forEach(r => r.classList.remove("is-selected"));
+        row.classList.add("is-selected");
+        document.getElementById("selectedServiceTitle").textContent = row.querySelector(".layer-name").textContent;
+        renderBars(Number(row.dataset.seed));
+      });
+
+      /* Keep pixel math crisp on window resize */
+      window.addEventListener("resize", () => applyLayout(false));
+
+      /* Init */
+      renderBars(1);
+      applyLayout(false);
+    })();
+  </script>
+</body>
+</html>
