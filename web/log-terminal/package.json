@@ -1,5 +1,5 @@
 {
-  "name": "@facepay/web-terminal",
+  "name": "@facepay/web-log-terminal",
   "version": "0.1.0",
   "private": true,
   "type": "module",

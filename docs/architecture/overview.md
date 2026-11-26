@@ -38,7 +38,7 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   (`POST /api/v1/log-level`, with live `LogReloadHandle`), protected by a loopback `Host` guard
   (`421 Misdirected Request`) and strict CSP. The legacy reference UI source is archived in
   `docs/__arch__/proj/web-terminal/`, while the next-generation React/TypeScript frontend
-  infrastructure scaffold lives in `web/terminal/`.
+  infrastructure scaffold lives in `web/log-terminal/`.
 
 ## Contracts (stage S1)
 

@@ -27,6 +27,6 @@ and format ideas 3-4 in `docs/__arch__/ideas.md`.
 ## Completion
 
 [+] Archive `web-terminal/` (source only, without `node_modules`/lockfile) to `docs/__arch__/proj/web-terminal/`
-[+] Scaffold `web/terminal/` with the modern React/TypeScript stack from `docs/__arch__/ideas.md` (#4) and placeholder UI (`TERMINAL`), and update repo configs/docs
+[+] Scaffold `web/log-terminal/` with the modern React/TypeScript stack from `docs/__arch__/ideas.md` (#4) and placeholder UI (`TERMINAL`), and update repo configs/docs
 [+] Run two additional full-repository audit agents (backend/tooling + mobile/web/docs/config) and remediate all confirmed bugs, file-size overages, and doc/config drift
 [-] Fast-forward merge into `main` (deferred per explicit owner instruction 2026-11-26: push `refactor/audit-cleanup-and-logging` without running the gate; merge decision follows owner review)
