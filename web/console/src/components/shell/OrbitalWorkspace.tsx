@@ -3,6 +3,16 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { useConsoleStore } from "@/store/useConsoleStore";
+import {
+  advanceRing,
+  canScrollHorizontally,
+  initialRingPosition,
+  isEditableTarget,
+  normalizeIndex,
+  type RingPosition,
+} from "./orbitalRing";
+
+export { shortestSignedDelta } from "./orbitalRing";
 
 export interface OrbitalSlideDescriptor {
   id: string;
@@ -20,71 +30,41 @@ export interface OrbitalWorkspaceProps {
   className?: string;
 }
 
-export function shortestSignedDelta(target: number, current: number, count: number): number {
-  if (count <= 0) return 0;
-  let diff = (((target - current) % count) + count) % count;
-  if (diff > count / 2) {
-    diff -= count;
-  }
-  return diff;
-}
+const ARROW_OWNER_SELECTOR =
+  "[role='listbox'],[role='tablist'],[role='slider'],[role='grid'],[role='menu'],[role='separator'],.react-flow";
 
-function normalizeIndex(value: number, count: number): number {
-  if (count <= 0) return 0;
-  return ((Math.round(value) % count) + count) % count;
-}
+const WHEEL_COOLDOWN_MS = 450;
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}
-
-function canScrollBoxConsumeWheel(target: EventTarget | null, deltaY: number): boolean {
-  let node = target instanceof HTMLElement ? target : null;
-  while (node) {
-    if (node.classList.contains("scroll-box")) {
-      const canScrollDown =
-        deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 1;
-      const canScrollUp = deltaY < 0 && node.scrollTop > 1;
-      if (canScrollDown || canScrollUp) {
-        return true;
-      }
-    }
-    node = node.parentElement;
-  }
-  return false;
+function slideAnimationClass(isActive: boolean, isLeaving: boolean, direction: number): string {
+  if (isActive) return direction > 0 ? "ring-enter-from-right" : "ring-enter-from-left";
+  if (isLeaving) return direction > 0 ? "ring-leave-to-left" : "ring-leave-to-right";
+  return "";
 }
 
 export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspaceProps) {
   const { t } = useI18n();
   const activeSlide = useConsoleStore((s) => s.activeSlide);
   const setActiveSlide = useConsoleStore((s) => s.setActiveSlide);
-  const orbitalMode = useConsoleStore((s) => s.orbitalMode);
-  const orbitalDepth = useConsoleStore((s) => s.orbitalDepth);
   const mapOpen = useConsoleStore((s) => s.mapOpen);
   const setMapOpen = useConsoleStore((s) => s.setMapOpen);
   const commandPaletteOpen = useConsoleStore((s) => s.commandPaletteOpen);
 
   const count = slides.length;
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const needleRef = useRef<SVGLineElement | null>(null);
-
-  const camRef = useRef(activeSlide);
-  const targetCamRef = useRef(activeSlide);
-  const draggingRef = useRef(false);
-  const dragStartXRef = useRef(0);
-  const dragStartCamRef = useRef(0);
+  const [ring, setRing] = useState<RingPosition>(() => initialRingPosition(activeSlide));
+  const pendingStepRef = useRef<number | undefined>(undefined);
   const wheelLockRef = useRef(0);
-  const [orbitLoops, setOrbitLoops] = useState(0);
 
-  const goToShortest = useCallback(
+  useEffect(() => {
+    const step = pendingStepRef.current;
+    pendingStepRef.current = undefined;
+    setRing((position) => advanceRing(position, activeSlide, count, step));
+  }, [activeSlide, count]);
+
+  const goTo = useCallback(
     (targetIndex: number) => {
       if (count <= 0) return;
-      const delta = shortestSignedDelta(targetIndex, targetCamRef.current, count);
-      targetCamRef.current += delta;
-      setActiveSlide(normalizeIndex(targetCamRef.current, count));
+      pendingStepRef.current = undefined;
+      setActiveSlide(normalizeIndex(targetIndex, count));
     },
     [count, setActiveSlide],
   );
@@ -92,74 +72,16 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
   const stepBy = useCallback(
     (step: number) => {
       if (count <= 0) return;
-      targetCamRef.current = Math.round(targetCamRef.current) + step;
-      setActiveSlide(normalizeIndex(targetCamRef.current, count));
+      pendingStepRef.current = step;
+      setActiveSlide(normalizeIndex(activeSlide + step, count));
     },
-    [count, setActiveSlide],
+    [activeSlide, count, setActiveSlide],
   );
 
-  // Sync external store changes (e.g., openServiceInLogs, CommandPalette) into shortest ring arc
-  useEffect(() => {
-    const currentNorm = normalizeIndex(targetCamRef.current, count);
-    if (currentNorm !== activeSlide) {
-      const delta = shortestSignedDelta(activeSlide, targetCamRef.current, count);
-      targetCamRef.current += delta;
-    }
-  }, [activeSlide, count]);
-
-  // 60fps requestAnimationFrame modulo ring camera physics
-  useEffect(() => {
-    let rafId = 0;
-
-    const renderFrame = () => {
-      const diff = targetCamRef.current - camRef.current;
-      if (Math.abs(diff) > 0.0005) {
-        camRef.current += diff * (draggingRef.current ? 0.35 : 0.14);
-      } else {
-        camRef.current = targetCamRef.current;
-      }
-
-      const stageWidth = stageRef.current?.clientWidth ?? window.innerWidth;
-      const spacing = Math.min(stageWidth * 0.92, stageWidth - 36);
-      const is3d = orbitalDepth === "3d";
-
-      for (let i = 0; i < count; i += 1) {
-        const el = slideRefs.current[i];
-        if (!el) continue;
-
-        const rel = shortestSignedDelta(i, camRef.current, count);
-        const absRel = Math.abs(rel);
-        const translateX = rel * spacing;
-        const scale = is3d ? Math.max(0.84, 1 - absRel * 0.085) : 1;
-        const rotateY = is3d ? Math.max(-24, Math.min(24, -rel * 15)) : 0;
-        const translateZ = is3d ? -absRel * 110 : 0;
-        const opacity = absRel > 1.45 ? 0 : Math.max(0.18, 1 - absRel * 0.56);
-
-        el.style.transform = `translate3d(${translateX.toFixed(2)}px, 0, ${translateZ.toFixed(1)}px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
-        el.style.opacity = opacity.toFixed(3);
-        el.style.zIndex = String(Math.round(20 - absRel * 5));
-        el.style.pointerEvents = absRel < 0.35 ? "auto" : "none";
-      }
-
-      if (needleRef.current && count > 0) {
-        const angleDeg = (camRef.current / count) * 360;
-        needleRef.current.style.transform = `rotate(${angleDeg.toFixed(2)}deg)`;
-      }
-
-      const nextLoops = Math.floor(camRef.current / Math.max(1, count));
-      setOrbitLoops((prev) => (prev === nextLoops ? prev : nextLoops));
-
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-
-    rafId = window.requestAnimationFrame(renderFrame);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [count, orbitalDepth]);
-
-  // Keyboard shortcuts (ArrowLeft/ArrowRight, 1-5, M, Esc)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (commandPaletteOpen || isEditableTarget(event.target)) return;
+      if (event.defaultPrevented || commandPaletteOpen || isEditableTarget(event.target)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
 
       if (event.key === "Escape" && mapOpen) {
         event.preventDefault();
@@ -167,7 +89,7 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
         return;
       }
 
-      if (event.key.toLowerCase() === "m" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key.toLowerCase() === "m") {
         event.preventDefault();
         setMapOpen(!mapOpen);
         return;
@@ -175,93 +97,60 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
 
       if (mapOpen) return;
 
-      if (event.key === "ArrowRight" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const ownsArrows =
+        event.target instanceof HTMLElement && event.target.closest(ARROW_OWNER_SELECTOR);
+
+      if (event.key === "ArrowRight" && !ownsArrows) {
         event.preventDefault();
         stepBy(1);
-      } else if (event.key === "ArrowLeft" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      } else if (event.key === "ArrowLeft" && !ownsArrows) {
         event.preventDefault();
         stepBy(-1);
-      } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      } else {
         const num = Number.parseInt(event.key, 10);
         if (num >= 1 && num <= count) {
           event.preventDefault();
-          goToShortest(num - 1);
+          goTo(num - 1);
         }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commandPaletteOpen, count, goToShortest, mapOpen, setMapOpen, stepBy]);
+  }, [commandPaletteOpen, count, goTo, mapOpen, setMapOpen, stepBy]);
 
-  // Smart wheel handler respecting .scroll-box
   const handleWheel = useCallback(
     (event: React.WheelEvent<HTMLDivElement>) => {
       if (mapOpen || commandPaletteOpen) return;
 
       const absX = Math.abs(event.deltaX);
-      const absY = Math.abs(event.deltaY);
-      const isHorizontalIntent = absX > absY || event.shiftKey;
+      if (absX < 24 || absX <= Math.abs(event.deltaY) * 1.5) return;
+      if (canScrollHorizontally(event.target, event.deltaX)) return;
 
-      if (!isHorizontalIntent && canScrollBoxConsumeWheel(event.target, event.deltaY)) {
-        return;
-      }
-
-      const rawDelta = absX > absY ? event.deltaX : event.deltaY;
-      if (Math.abs(rawDelta) < 4) return;
-
-      if (orbitalMode === "free") {
-        targetCamRef.current += rawDelta * 0.0022;
-        setActiveSlide(normalizeIndex(targetCamRef.current, count));
-      } else {
-        const now = performance.now();
-        if (now - wheelLockRef.current < 320) return;
-        wheelLockRef.current = now;
-        stepBy(rawDelta > 0 ? 1 : -1);
-      }
+      const now = performance.now();
+      if (now - wheelLockRef.current < WHEEL_COOLDOWN_MS) return;
+      wheelLockRef.current = now;
+      stepBy(event.deltaX > 0 ? 1 : -1);
     },
-    [commandPaletteOpen, count, mapOpen, orbitalMode, setActiveSlide, stepBy],
+    [commandPaletteOpen, mapOpen, stepBy],
   );
 
-  // Pointer drag-to-pan on background stage
-  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || mapOpen || commandPaletteOpen) return;
-    if (
-      event.target instanceof HTMLElement &&
-      event.target.closest("button, input, textarea, select, a, [role='separator'], .scroll-box")
-    ) {
-      return;
-    }
-    draggingRef.current = true;
-    dragStartXRef.current = event.clientX;
-    dragStartCamRef.current = targetCamRef.current;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
-    const width = stageRef.current?.clientWidth ?? window.innerWidth;
-    const dx = event.clientX - dragStartXRef.current;
-    targetCamRef.current = dragStartCamRef.current - dx / Math.max(320, width * 0.72);
-    setActiveSlide(normalizeIndex(targetCamRef.current, count));
-  };
-
-  const handlePointerUp = () => {
-    if (!draggingRef.current) return;
-    draggingRef.current = false;
-    if (orbitalMode === "snap") {
-      targetCamRef.current = Math.round(targetCamRef.current);
-      setActiveSlide(normalizeIndex(targetCamRef.current, count));
-    }
-  };
-
   const activeDescriptor = slides[activeSlide];
-  const prevIndex = normalizeIndex(activeSlide - 1, count);
-  const nextIndex = normalizeIndex(activeSlide + 1, count);
-  const prevSlide = slides[prevIndex];
-  const nextSlide = slides[nextIndex];
-  const isWrapPrev = activeSlide === 0;
-  const isWrapNext = activeSlide === count - 1;
+  const prevSlide = slides[normalizeIndex(activeSlide - 1, count)];
+  const nextSlide = slides[normalizeIndex(activeSlide + 1, count)];
+  const needleAngle = count > 0 ? (ring.turn / count) * 360 : 0;
+  const prevHint =
+    activeSlide === 0
+      ? t.orbital.wrapToLast
+      : prevSlide
+        ? `${prevSlide.index} · ${prevSlide.shortTitle}`
+        : "";
+  const nextHint =
+    activeSlide === count - 1
+      ? t.orbital.wrapToFirst
+      : nextSlide
+        ? `${nextSlide.index} · ${nextSlide.shortTitle}`
+        : "";
 
   return (
     <div
@@ -270,7 +159,6 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
         className,
       )}
     >
-      {/* Atmospheric backdrop */}
       <div className="atmosphere" aria-hidden="true">
         <div className="nebula-orb nebula-1" />
         <div className="nebula-orb nebula-2" />
@@ -279,88 +167,67 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
 
       {topBar}
 
-      {/* Main 360° Orbital Stage */}
       <div
-        ref={stageRef}
         onWheel={handleWheel}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        className="relative z-10 flex-1 overflow-hidden"
-        style={{ perspective: orbitalDepth === "3d" ? "1600px" : "none" }}
+        className="relative z-10 grid min-h-0 flex-1 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] gap-1.5 px-1.5 pt-2.5 sm:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]"
       >
-        <div
-          className="relative h-full w-full"
-          style={{ transformStyle: orbitalDepth === "3d" ? "preserve-3d" : "flat" }}
+        <RingWing
+          side="prev"
+          label={t.orbital.prevSlide}
+          hint={prevHint}
+          onClick={() => stepBy(-1)}
+        />
+
+        <main
+          className="relative min-h-0 min-w-0 overflow-hidden rounded-2xl"
+          aria-roledescription="carousel"
+          aria-label={activeDescriptor?.title}
         >
           {slides.map((slide, idx) => {
-            const isActive = idx === activeSlide;
+            const isActive = idx === ring.active;
+            const isLeaving = idx === ring.previous;
+            const visible = isActive || isLeaving;
             return (
               <section
                 key={slide.id}
-                ref={(el) => {
-                  slideRefs.current[idx] = el as HTMLDivElement | null;
-                }}
+                data-slide-id={slide.id}
+                aria-roledescription="slide"
+                aria-label={`${slide.index} · ${slide.title}`}
                 aria-hidden={!isActive}
+                inert={!isActive}
+                onAnimationEnd={(event) => {
+                  if (isLeaving && event.target === event.currentTarget) {
+                    setRing((position) =>
+                      position.previous === idx ? { ...position, previous: null } : position,
+                    );
+                  }
+                }}
                 className={cn(
-                  "absolute inset-x-4 top-2.5 bottom-2.5 flex flex-col overflow-hidden rounded-2xl border bg-[var(--bg-canvas)] shadow-2xl transition-colors duration-300",
-                  isActive
-                    ? "beam-border border-[var(--accent-border)]"
-                    : "border-[var(--border-subtle)]",
+                  "absolute inset-0 flex min-h-0 flex-col overflow-hidden rounded-2xl border bg-[var(--bg-canvas)] shadow-2xl",
+                  isActive ? "border-[var(--accent-border)]" : "border-[var(--border-subtle)]",
+                  ring.previous !== null &&
+                    slideAnimationClass(isActive, isLeaving, ring.direction),
                 )}
+                style={{ visibility: visible ? "visible" : "hidden", zIndex: isActive ? 2 : 1 }}
               >
                 {slide.content}
               </section>
             );
           })}
-        </div>
+        </main>
 
-        {/* Left Edge Wing */}
-        {prevSlide && (
-          <button
-            type="button"
-            onClick={() => stepBy(-1)}
-            className="group absolute top-1/2 left-1.5 z-30 flex -translate-y-1/2 items-center gap-2 rounded-r-xl border border-l-0 border-[var(--border-subtle)] bg-[var(--bg-glass)] px-1.5 py-4 text-[var(--fg-muted)] backdrop-blur-md transition-all hover:border-[var(--accent-border)] hover:px-2.5 hover:text-[var(--fg-primary)]"
-            title={t.orbital.prevSlide}
-            aria-label={t.orbital.prevSlide}
-          >
-            <ChevronLeft className="h-4 w-4 shrink-0" />
-            <span className="hidden flex-col items-start text-left group-hover:flex">
-              <span className="font-mono text-[9.5px] text-[var(--accent)]">
-                {isWrapPrev ? t.orbital.wrapToLast : `${prevSlide.index} · ${prevSlide.shortTitle}`}
-              </span>
-            </span>
-          </button>
-        )}
-
-        {/* Right Edge Wing */}
-        {nextSlide && (
-          <button
-            type="button"
-            onClick={() => stepBy(1)}
-            className="group absolute top-1/2 right-1.5 z-30 flex -translate-y-1/2 items-center gap-2 rounded-l-xl border border-r-0 border-[var(--border-subtle)] bg-[var(--bg-glass)] px-1.5 py-4 text-[var(--fg-muted)] backdrop-blur-md transition-all hover:border-[var(--accent-border)] hover:px-2.5 hover:text-[var(--fg-primary)]"
-            title={t.orbital.nextSlide}
-            aria-label={t.orbital.nextSlide}
-          >
-            <span className="hidden flex-col items-end text-right group-hover:flex">
-              <span className="font-mono text-[9.5px] text-[var(--accent)]">
-                {isWrapNext
-                  ? t.orbital.wrapToFirst
-                  : `${nextSlide.index} · ${nextSlide.shortTitle}`}
-              </span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0" />
-          </button>
-        )}
+        <RingWing
+          side="next"
+          label={t.orbital.nextSlide}
+          hint={nextHint}
+          onClick={() => stepBy(1)}
+        />
       </div>
 
-      {/* Bottom Orbital Compass HUD */}
-      <footer className="relative z-30 flex shrink-0 items-center justify-center px-4 pt-1 pb-2.5">
-        <div className="glass-strong flex items-center gap-3 rounded-2xl px-3 py-1.5 shadow-lg">
-          {/* 46x46 360° SVG Compass Dial */}
-          <div className="relative flex h-[46px] w-[46px] shrink-0 items-center justify-center">
-            <svg viewBox="0 0 46 46" className="h-[46px] w-[46px]" aria-hidden="true">
+      <footer className="relative z-30 flex shrink-0 items-center justify-center px-4 pt-2 pb-2.5">
+        <div className="glass-strong flex max-w-full items-center gap-3 rounded-2xl px-3 py-1.5 shadow-lg">
+          <div className="relative flex h-[42px] w-[42px] shrink-0 items-center justify-center">
+            <svg viewBox="0 0 46 46" className="h-[42px] w-[42px]" aria-hidden="true">
               <circle
                 cx="23"
                 cy="23"
@@ -371,17 +238,13 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
               />
               {slides.map((slide, idx) => {
                 const rad = ((idx / Math.max(1, count)) * 360 - 90) * (Math.PI / 180);
-                const x1 = 23 + Math.cos(rad) * 16.5;
-                const y1 = 23 + Math.sin(rad) * 16.5;
-                const x2 = 23 + Math.cos(rad) * 20;
-                const y2 = 23 + Math.sin(rad) * 20;
                 return (
                   <line
                     key={slide.id}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
+                    x1={23 + Math.cos(rad) * 16.5}
+                    y1={23 + Math.sin(rad) * 16.5}
+                    x2={23 + Math.cos(rad) * 20}
+                    y2={23 + Math.sin(rad) * 20}
                     stroke={idx === activeSlide ? "var(--accent)" : "var(--fg-muted)"}
                     strokeWidth={idx === activeSlide ? 2.2 : 1.2}
                     strokeLinecap="round"
@@ -389,7 +252,6 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
                 );
               })}
               <line
-                ref={needleRef}
                 x1="23"
                 y1="23"
                 x2="23"
@@ -397,40 +259,44 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
                 stroke="var(--accent)"
                 strokeWidth="2"
                 strokeLinecap="round"
-                style={{ transformOrigin: "23px 23px" }}
+                className="ring-needle"
+                style={{ transform: `rotate(${needleAngle}deg)`, transformOrigin: "23px 23px" }}
               />
               <circle cx="23" cy="23" r="3" fill="var(--accent)" />
             </svg>
           </div>
 
-          {/* Active slide meta + loop counter */}
           {activeDescriptor && (
-            <div className="hidden min-w-[140px] flex-col md:flex">
+            <div className="hidden w-[180px] min-w-0 flex-col lg:flex">
               <div className="flex items-center gap-1.5">
                 <span className="font-mono text-[10.5px] font-bold text-[var(--accent)]">
                   {activeDescriptor.index}
                 </span>
-                <span className="text-[12px] font-semibold text-[var(--fg-primary)]">
+                <span className="truncate text-[12px] font-semibold text-[var(--fg-primary)]">
                   {activeDescriptor.title}
                 </span>
               </div>
-              <span className="font-mono text-[10px] text-[var(--fg-muted)]">
-                {t.orbital.loopCount} #{orbitLoops >= 0 ? orbitLoops + 1 : orbitLoops}
+              <span className="truncate text-[10.5px] text-[var(--fg-muted)]">
+                {activeDescriptor.subtitle}
               </span>
             </div>
           )}
 
-          {/* Gliding pill rail */}
-          <nav className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+          <nav
+            aria-label={t.orbital.mapTitle}
+            className="flex min-w-0 items-center gap-1 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+          >
             {slides.map((slide, idx) => {
               const active = idx === activeSlide;
               return (
                 <button
                   key={slide.id}
                   type="button"
-                  onClick={() => goToShortest(idx)}
+                  onClick={() => goTo(idx)}
+                  aria-current={active ? "page" : undefined}
+                  title={`${slide.title} (${idx + 1})`}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-all",
+                    "flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors",
                     active
                       ? "bg-[var(--accent-soft)] text-[var(--fg-primary)] shadow-sm ring-1 ring-[var(--accent-border)]"
                       : "text-[var(--fg-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]",
@@ -442,28 +308,6 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
               );
             })}
           </nav>
-
-          {/* Prev / Next step buttons */}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => stepBy(-1)}
-              className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-default)] hover:text-[var(--fg-primary)]"
-              title={t.orbital.prevSlide}
-              aria-label={t.orbital.prevSlide}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => stepBy(1)}
-              className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-default)] hover:text-[var(--fg-primary)]"
-              title={t.orbital.nextSlide}
-              aria-label={t.orbital.nextSlide}
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
         </div>
       </footer>
 
@@ -509,7 +353,7 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
                     key={slide.id}
                     type="button"
                     onClick={() => {
-                      goToShortest(idx);
+                      goTo(idx);
                       setMapOpen(false);
                     }}
                     className={cn(
@@ -547,5 +391,30 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
         </div>
       )}
     </div>
+  );
+}
+
+interface RingWingProps {
+  side: "prev" | "next";
+  label: string;
+  hint: string;
+  onClick: () => void;
+}
+
+function RingWing({ side, label, hint, onClick }: RingWingProps) {
+  const Icon = side === "prev" ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={hint ? `${label}: ${hint}` : label}
+      aria-label={label}
+      className="group flex min-h-0 flex-col items-center justify-center gap-2 rounded-xl border border-transparent text-[var(--fg-muted)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-glass)] hover:text-[var(--fg-primary)] focus-visible:border-[var(--accent-border)] focus-visible:outline-none"
+    >
+      <Icon className="h-5 w-5 shrink-0" />
+      <span className="hidden font-mono text-[9.5px] text-[var(--accent)] [writing-mode:vertical-rl] group-hover:block">
+        {hint}
+      </span>
+    </button>
   );
 }

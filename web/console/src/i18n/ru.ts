@@ -21,10 +21,6 @@ export const ru: Translations = {
   topbar: {
     captureOn: "Сбор вкл",
     captureOff: "Сбор выкл",
-    snap: "По слайдам",
-    free: "Свободно",
-    depth3d: "3D",
-    depthFlat: "Плоско",
     commandPalette: "Команды",
     overviewMap: "Карта",
     toggleTheme: "Сменить тему",
@@ -72,7 +68,6 @@ export const ru: Translations = {
   orbital: {
     prevSlide: "Предыдущий экран",
     nextSlide: "Следующий экран",
-    loopCount: "Круг",
     wrapToFirst: "К 01 · Обзор",
     wrapToLast: "К 05 · Доменный CLI",
     mapTitle: "Карта орбитальных экранов",

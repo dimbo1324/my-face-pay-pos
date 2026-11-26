@@ -1,7 +1,5 @@
 import {
-  Box,
   Compass,
-  Layers,
   Moon,
   Pause,
   Play,
@@ -63,14 +61,10 @@ export function TopBar({ className, onOpenSettings }: TopBarProps) {
   const status = useConsoleStore((s) => s.status);
   const capabilities = useConsoleStore((s) => s.capabilities);
   const envPreviewMode = useConsoleStore((s) => s.envPreviewMode);
-  const orbitalMode = useConsoleStore((s) => s.orbitalMode);
-  const orbitalDepth = useConsoleStore((s) => s.orbitalDepth);
   const mapOpen = useConsoleStore((s) => s.mapOpen);
 
   const toggleDarkLight = useConsoleStore((s) => s.toggleDarkLight);
   const toggleCapture = useConsoleStore((s) => s.toggleCapture);
-  const setOrbitalMode = useConsoleStore((s) => s.setOrbitalMode);
-  const setOrbitalDepth = useConsoleStore((s) => s.setOrbitalDepth);
   const setMapOpen = useConsoleStore((s) => s.setMapOpen);
   const setCommandPaletteOpen = useConsoleStore((s) => s.setCommandPaletteOpen);
   const setSettingsOpen = useConsoleStore((s) => s.setSettingsOpen);
@@ -158,49 +152,6 @@ export function TopBar({ className, onOpenSettings }: TopBarProps) {
             <span className="hidden lg:inline">
               {captureEnabled ? t.topbar.captureOn : t.topbar.captureOff}
             </span>
-          </button>
-
-          {/* Snap / Free orbital mode */}
-          <div className="hidden items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 md:inline-flex">
-            <button
-              type="button"
-              onClick={() => setOrbitalMode("snap")}
-              className={cn(
-                "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
-                orbitalMode === "snap"
-                  ? "bg-[var(--bg-elevated)] text-[var(--fg-primary)]"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
-              )}
-            >
-              {t.topbar.snap}
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrbitalMode("free")}
-              className={cn(
-                "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
-                orbitalMode === "free"
-                  ? "bg-[var(--bg-elevated)] text-[var(--fg-primary)]"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
-              )}
-            >
-              {t.topbar.free}
-            </button>
-          </div>
-
-          {/* 3D / Flat depth toggle */}
-          <button
-            type="button"
-            onClick={() => setOrbitalDepth(orbitalDepth === "3d" ? "flat" : "3d")}
-            className="hidden h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-default)] hover:text-[var(--fg-primary)] md:inline-flex"
-            title={orbitalDepth === "3d" ? t.topbar.depth3d : t.topbar.depthFlat}
-          >
-            {orbitalDepth === "3d" ? (
-              <Box className="h-3.5 w-3.5" />
-            ) : (
-              <Layers className="h-3.5 w-3.5" />
-            )}
-            <span>{orbitalDepth === "3d" ? t.topbar.depth3d : t.topbar.depthFlat}</span>
           </button>
 
           {/* Command Palette trigger */}

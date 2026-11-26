@@ -21,10 +21,6 @@ export const esUY: Translations = {
   topbar: {
     captureOn: "Captura activa",
     captureOff: "Captura pausada",
-    snap: "Ajuste",
-    free: "Libre",
-    depth3d: "3D",
-    depthFlat: "Plano",
     commandPalette: "Comandos",
     overviewMap: "Mapa",
     toggleTheme: "Cambiá el tema",
@@ -73,7 +69,6 @@ export const esUY: Translations = {
   orbital: {
     prevSlide: "Pantalla anterior",
     nextSlide: "Pantalla siguiente",
-    loopCount: "Vuelta",
     wrapToFirst: "Saltá a 01 · Resumen",
     wrapToLast: "Saltá a 05 · CLI de Dominio",
     mapTitle: "Mapa Orbital de Pantallas",

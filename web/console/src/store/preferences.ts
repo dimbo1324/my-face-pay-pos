@@ -13,10 +13,6 @@ export type MonoFontId = "jetbrains" | "fira" | "ibm-plex" | "space";
 
 export type EnvPreviewMode = "local" | "remote";
 
-export type OrbitalMode = "snap" | "free";
-
-export type OrbitalDepth = "3d" | "flat";
-
 export interface ThemeMeta {
   id: ConsoleTheme;
   label: string;
@@ -106,8 +102,6 @@ export interface PersistedPreferences {
   monoFont: MonoFontId;
   blocksMode: boolean;
   envPreviewMode: EnvPreviewMode;
-  orbitalMode: OrbitalMode;
-  orbitalDepth: OrbitalDepth;
 }
 
 const STORAGE_KEY = "facepay.console.prefs.v1";
@@ -123,8 +117,6 @@ export const DEFAULT_PREFERENCES: PersistedPreferences = {
   monoFont: "jetbrains",
   blocksMode: true,
   envPreviewMode: "local",
-  orbitalMode: "snap",
-  orbitalDepth: "3d",
 };
 
 export function isDarkTheme(theme: ConsoleTheme): theme is DarkThemeId {
@@ -183,8 +175,6 @@ export function loadPreferences(): PersistedPreferences {
       blocksMode:
         typeof parsed.blocksMode === "boolean" ? parsed.blocksMode : DEFAULT_PREFERENCES.blocksMode,
       envPreviewMode: parsed.envPreviewMode === "remote" ? "remote" : "local",
-      orbitalMode: parsed.orbitalMode === "free" ? "free" : "snap",
-      orbitalDepth: parsed.orbitalDepth === "flat" ? "flat" : "3d",
     };
   } catch {
     return { ...DEFAULT_PREFERENCES };

@@ -29,10 +29,6 @@ export interface Translations {
   topbar: {
     captureOn: string;
     captureOff: string;
-    snap: string;
-    free: string;
-    depth3d: string;
-    depthFlat: string;
     commandPalette: string;
     overviewMap: string;
     toggleTheme: string;
@@ -49,7 +45,6 @@ export interface Translations {
   orbital: {
     prevSlide: string;
     nextSlide: string;
-    loopCount: string;
     wrapToFirst: string;
     wrapToLast: string;
     mapTitle: string;

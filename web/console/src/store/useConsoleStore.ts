@@ -27,8 +27,6 @@ import {
   type LightThemeId,
   loadPreferences,
   type MonoFontId,
-  type OrbitalDepth,
-  type OrbitalMode,
   savePreferences,
   THEME_LIST,
 } from "./preferences";
@@ -80,8 +78,6 @@ export interface ConsoleStoreState {
 
   // Orbital navigation
   activeSlide: number;
-  orbitalMode: OrbitalMode;
-  orbitalDepth: OrbitalDepth;
   mapOpen: boolean;
   commandPaletteOpen: boolean;
 
@@ -124,8 +120,6 @@ export interface ConsoleStoreState {
 
   // Orbital actions
   setActiveSlide: (index: number) => void;
-  setOrbitalMode: (mode: OrbitalMode) => void;
-  setOrbitalDepth: (depth: OrbitalDepth) => void;
   setMapOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
 
@@ -173,8 +167,6 @@ function persistCurrentPrefs(state: ConsoleStoreState): void {
     monoFont: state.monoFont,
     blocksMode: state.blocksMode,
     envPreviewMode: state.envPreviewMode,
-    orbitalMode: state.orbitalMode,
-    orbitalDepth: state.orbitalDepth,
   });
   applyPreferencesToDocument(state, state.capabilities?.mode ?? state.envPreviewMode);
 }
@@ -456,22 +448,6 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
 
     setActiveSlide: (index) => set({ activeSlide: normalizeSlide(index) }),
-
-    setOrbitalMode: (orbitalMode) => {
-      set((state) => {
-        const next = { ...state, orbitalMode };
-        persistCurrentPrefs(next);
-        return next;
-      });
-    },
-
-    setOrbitalDepth: (orbitalDepth) => {
-      set((state) => {
-        const next = { ...state, orbitalDepth };
-        persistCurrentPrefs(next);
-        return next;
-      });
-    },
 
     setMapOpen: (mapOpen) => set({ mapOpen }),
     setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),

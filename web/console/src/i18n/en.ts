@@ -21,10 +21,6 @@ export const en: Translations = {
   topbar: {
     captureOn: "Capture On",
     captureOff: "Capture Off",
-    snap: "Snap",
-    free: "Free",
-    depth3d: "3D",
-    depthFlat: "Flat",
     commandPalette: "Commands",
     overviewMap: "Map",
     toggleTheme: "Switch theme",
@@ -76,7 +72,6 @@ export const en: Translations = {
   orbital: {
     prevSlide: "Previous workspace",
     nextSlide: "Next workspace",
-    loopCount: "Orbit",
     wrapToFirst: "Wrap to 01 · Overview",
     wrapToLast: "Wrap to 05 · Domain CLI",
     mapTitle: "Orbital Workspace Map",

@@ -280,6 +280,70 @@
   background: var(--scrollbar-thumb-hover);
 }
 
+@keyframes ringEnterFromRight {
+  from {
+    transform: translate3d(calc(100% + 24px), 0, 0);
+  }
+
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ringEnterFromLeft {
+  from {
+    transform: translate3d(calc(-100% - 24px), 0, 0);
+  }
+
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ringLeaveToLeft {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+
+  to {
+    transform: translate3d(calc(-100% - 24px), 0, 0);
+    opacity: 0.35;
+  }
+}
+
+@keyframes ringLeaveToRight {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+
+  to {
+    transform: translate3d(calc(100% + 24px), 0, 0);
+    opacity: 0.35;
+  }
+}
+
+.ring-enter-from-right {
+  animation: ringEnterFromRight 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ring-enter-from-left {
+  animation: ringEnterFromLeft 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ring-leave-to-left {
+  animation: ringLeaveToLeft 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ring-leave-to-right {
+  animation: ringLeaveToRight 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ring-needle {
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nebula-1,
   .nebula-2,
@@ -288,6 +352,17 @@
   .shimmer-box,
   .modal-pop {
     animation: none;
+  }
+
+  .ring-enter-from-right,
+  .ring-enter-from-left,
+  .ring-leave-to-left,
+  .ring-leave-to-right {
+    animation-duration: 1ms;
+  }
+
+  .ring-needle {
+    transition: none;
   }
 
   * {
