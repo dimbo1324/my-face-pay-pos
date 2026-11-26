@@ -8,8 +8,9 @@ API — название, используемая версия, сайт (от�
 добавьте строку сюда; обновили версию или убрали — исправьте строку. Только эти четыре колонки, без
 описаний. Источник версий — файлы проекта: `rust-toolchain.toml`, `Cargo.toml`
 (`[workspace.dependencies]`), `mobile-app/gradle/libs.versions.toml`,
-`mobile-app/gradle/wrapper/gradle-wrapper.properties`, `docker-compose*.yml`, `deploy/docker/`,
-`.github/workflows/ci.yml`, `models-storage/models.json`. Лицензии моделей —
+`mobile-app/gradle/wrapper/gradle-wrapper.properties`, `web/terminal/package.json`,
+`docker-compose*.yml`, `deploy/docker/`, `.github/workflows/ci.yml`,
+`models-storage/models.json`. Лицензии моделей —
 `models-storage/README.md`, лицензии крейтов проверяет `cargo xtask deny`.
 
 Сверено с файлами проекта 2026-11-26.

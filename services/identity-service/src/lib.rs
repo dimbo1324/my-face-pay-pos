@@ -1,12 +1,13 @@
 //! Who is this face? Enrollment, 1:N identification, revocation and erasure over the
 //! PostgreSQL directory and the Qdrant vector index.
 
+mod config;
 mod engine;
 pub mod launch;
 mod metrics;
 
-pub use engine::ConfigError;
-pub use engine::IdentityConfig;
+pub use config::ConfigError;
+pub use config::IdentityConfig;
 pub use engine::IdentityEngine;
 use facepay_messaging::Handler;
 use facepay_messaging::typed_handler;

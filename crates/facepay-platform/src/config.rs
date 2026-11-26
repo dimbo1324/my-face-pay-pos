@@ -26,7 +26,7 @@ pub const DEFAULT_LOG_FILTER: &str =
 ///
 /// Sources, later ones winning: built-in defaults, the TOML file named by
 /// `FACEPAY_CONFIG_FILE`, then `FACEPAY_*` environment variables with `__` as the nesting
-/// separator (`FACEPAY_LOG__LEVEL=debug`).
+/// separator (`FACEPAY_LOG__LEVEL=important`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlatformConfig {
     pub log: LogConfig,

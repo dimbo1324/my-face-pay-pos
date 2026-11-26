@@ -13,6 +13,7 @@ afterwards by a human or an assistant.
 
 ```text
 out/logs/services/<service>/<service>.<date>.jsonl   backend services (JSON lines, daily)
+out/logs/admin/facepay-admin.<date>.jsonl            `facepay-admin` CLI runs (JSON lines)
 out/logs/tests/<crate>.jsonl                         Rust tests (one line per event)
 out/logs/android/<device>/pos-<date>.jsonl           POS app, via `cargo xtask android-logs`
 out/logs/xtask/<command>-<UTC stamp>.log             every xtask run, including the gate
@@ -49,7 +50,8 @@ fact and the size (`embedding_dimension = 512`), never the value. `#[instrument]
 
 ## Levels and configuration
 
-- Services: `FACEPAY_LOG__FILTER` (default `info,facepay=debug`),
+- Services: `FACEPAY_LOG__FILTER` (default
+  `info,facepay_platform=debug,facepay_messaging=debug,facepay_store=debug`),
   `FACEPAY_LOG__CONSOLE_FORMAT` (`pretty` | `compact` | `json`),
   `FACEPAY_LOG__DIRECTORY` (default `$FACEPAY_OUT_DIR/logs`).
 - Files are JSON lines in UTC with RFC 3339 timestamps; they rotate daily and keep 14

@@ -100,6 +100,11 @@ impl ServiceRuntime {
         self.metrics.clone()
     }
 
+    /// Platform settings loaded at startup (logging, health listener).
+    pub fn config(&self) -> &PlatformConfig {
+        &self.config
+    }
+
     /// Handle for changing the service's active [`crate::LogLevel`] at runtime.
     pub fn reload_handle(&self) -> LogReloadHandle {
         self.telemetry.reload_handle()

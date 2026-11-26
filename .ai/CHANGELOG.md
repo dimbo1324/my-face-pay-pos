@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-26
+
+- `10-project-map.md` and `14-logging.md`: documented `services/log-terminal`, `web/`
+  (`web/terminal/` React/TypeScript scaffold and archived legacy prototype in
+  `docs/__arch__/proj/web-terminal/`), `out/logs/admin/` for `facepay-admin` logs, and the
+  actual `DEFAULT_LOG_FILTER` value. Why: keep shared assistant rules synced with the current
+  repository layout after the project audit and `web/terminal/` scaffold. Decided by: executor,
+  factual addition.
+
 ## 2026-11-25
 
 - `13-progress-tracking.md`, `11-commands.md`, `10-project-map.md`, and

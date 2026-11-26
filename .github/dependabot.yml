@@ -17,6 +17,14 @@ updates:
       android:
         patterns: ["*"]
 
+  - package-ecosystem: npm
+    directory: /web/terminal
+    schedule:
+      interval: weekly
+    groups:
+      web-terminal:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -37,7 +37,8 @@ type BoxedLayer = Box<dyn Layer<FilteredRegistry> + Send + Sync>;
 /// Obtained from [`Telemetry::reload_handle`] or [`crate::ServiceRuntime::reload_handle`].
 /// Note that if a process booted at [`LogLevel::Off`], no log file appender was created at
 /// startup so switching later updates the active filter and console sink without creating a
-/// new file appender mid-flight.
+/// new file appender mid-flight. Span-close timing (`FmtSpan::CLOSE`) on the file layer is
+/// also fixed at startup based on the boot level and does not toggle on live reloads.
 #[derive(Clone)]
 pub struct LogReloadHandle {
     service: Arc<str>,

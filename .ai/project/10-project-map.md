@@ -22,32 +22,31 @@ the customer's processing joins later over ISO 8583 (D-22, open question 39). Al
   liveness; scales independently.
 - `services/identity-service` (Rust): enrollment, 1:N identification, thresholds,
   `matched` / `not_found` / `ambiguous`.
-- `services/audit-service` (Rust): audit trail of decisions; never stores raw biometrics.
-- `services/payment-adapter` (Rust): sale, void and status behind `PaymentProcessor`.
-- Qdrant: face vectors, one collection per model version. PostgreSQL: users, terminals,
-  template metadata, audit. NATS + JetStream: every service-to-service call and event;
-  JetStream KV for nonces and idempotency.
+- `services/audit-service` (Rust): decision audit trail; never stores raw biometrics.
+- `services/payment-adapter` (Rust): sale, void, status behind `PaymentProcessor`.
+- `services/log-terminal` (Rust): localhost log console and flow correlator.
+- Stores & bus: Qdrant (vectors per model version), PostgreSQL (users, terminals, metadata,
+  audit), NATS + JetStream (service calls/events; KV for nonces and idempotency).
 
 Transport rules: terminal → gateway is HTTPS REST with mTLS; service ↔ service is NATS
-(request-reply and JetStream) with Protobuf payloads from `proto/`. No gRPC of our own.
-The terminal's embedding is never authoritative — the server computes the reference one.
+(request-reply/JetStream) with `proto/` Protobufs. No custom gRPC. Server computes the
+authoritative reference embedding.
 
 ## Repository map
 
-- `mobile-app/` — Android app (Gradle, version catalog `gradle/libs.versions.toml`).
-- `services/<name>/` — one Rust binary per service (thin `main.rs`, logic in `lib.rs`).
-- `crates/` — `facepay-platform` (runtime, logging), `facepay-proto` (Protobuf, NATS
-  subjects), `facepay-messaging` (bus), `facepay-store` (PG/Qdrant), `facepay-admin`
-  (ops CLI), `facepay-e2e` (stack tests).
-- `proto/` — Protobuf contracts (buf module); `contracts/` — OpenAPI; `db/` — migrations.
-- `xtask/` — the task runner and quality gate (`cargo xtask …`).
-- `deploy/` — Dockerfiles, NATS config, observability; `docker-compose.yml` at the root.
-- `demo/` — demo-only assets, never in a release build.
-- `models-storage/` — model conversion scripts; model binaries are never committed.
-- `docs/` — internal (`docs/__arch__/`, Russian) and external (`docs/architecture/`,
-  English) documents.
+- `mobile-app/` — Android app (Gradle, `gradle/libs.versions.toml`).
+- `web/` — web apps: `web/terminal/` (React/TS/Vite scaffold; legacy archive in
+  `docs/__arch__/proj/web-terminal/`).
+- `services/<name>/` — Rust services (thin `main.rs`, logic in `lib.rs`).
+- `crates/` — `facepay-platform`, `facepay-proto`, `facepay-messaging`, `facepay-store`,
+  `facepay-admin` (ops CLI), `facepay-e2e`.
+- `proto/` — Protobuf (buf); `contracts/` — OpenAPI; `db/` — migrations.
+- `xtask/` — task runner and quality gate (`cargo xtask …`).
+- `deploy/` — Dockerfiles, NATS config, observability; root `docker-compose.yml`.
+- `demo/` — demo-only assets (never in release); `models-storage/` — model scripts (no binaries).
+- `docs/` — internal (`docs/__arch__/`, Russian) and external (`docs/architecture/`, English).
 - `.ai/`, `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` — assistant rules.
-- `out/` — git-ignored output of every run: logs, test results, reports; `dist/` — build results.
+- `out/` — git-ignored run output (logs, tests, reports); `dist/` — build artifacts.
 
 ## Language policy
 

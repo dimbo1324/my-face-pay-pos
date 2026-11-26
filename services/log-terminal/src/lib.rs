@@ -68,16 +68,30 @@ pub async fn run(
     reload_handle: Option<LogReloadHandle>,
     shutdown: ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let default_log_dir = config.out_directory.join("logs");
+
+    run_with_log_directory(config, metrics, reload_handle, default_log_dir, shutdown).await
+}
+
+pub(crate) async fn run_with_log_directory(
+    config: ServiceConfig,
+    metrics: MetricsRegistry,
+    reload_handle: Option<LogReloadHandle>,
+    log_directory: std::path::PathBuf,
+    shutdown: ShutdownSignal,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let reload_scope = log_level::own_reload_scope(&log_directory, &config.out_directory);
     let store = LogStore::new(
         config.out_directory.clone(),
         config.enabled,
         config.max_entries_per_query,
     );
-    let server = TerminalServer::bind_with_reload(
+    let server = TerminalServer::bind_with_reload_scope(
         config.bind_address,
         store,
         config.poll_interval_ms,
         reload_handle,
+        reload_scope,
     )
     .map_err(|source| TerminalError::Bind {
         address: config.bind_address,

@@ -10,6 +10,8 @@ const LOGS_SUBDIR: &str = "logs";
 
 const DOCKER_SUBDIR: &str = "docker";
 
+const CONTAINER_LOG_DIR: &str = "/var/log/facepay";
+
 const FALLBACK_SOURCE: &str = "fallback";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,36 @@ impl LogLevelScope {
     pub(crate) const fn includes_docker(self) -> bool {
         matches!(self, Self::Docker | Self::Both)
     }
+
+    pub(crate) const fn matches(
+        self,
+        own: Self,
+    ) -> bool {
+        match own {
+            Self::Local => self.includes_local(),
+            Self::Docker => self.includes_docker(),
+            Self::Both => true,
+        }
+    }
+}
+
+pub(crate) fn own_reload_scope(
+    log_dir: &Path,
+    out_dir: &Path,
+) -> LogLevelScope {
+    let local_logs = out_dir.join(LOGS_SUBDIR);
+    let docker_logs = local_logs.join(DOCKER_SUBDIR);
+
+    if log_dir == docker_logs
+        || log_dir == Path::new(CONTAINER_LOG_DIR)
+        || log_dir
+            .file_name()
+            .is_some_and(|name| name == DOCKER_SUBDIR)
+    {
+        return LogLevelScope::Docker;
+    }
+
+    LogLevelScope::Local
 }
 
 #[derive(Debug, Clone, Serialize)]

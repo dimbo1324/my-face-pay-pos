@@ -33,8 +33,7 @@
     "Cargo.lock",
     "task-checklist.md",
     "docs/__arch__/reference",
-    "docs/__arch__/proj",
-    "доп инфо"
+    "docs/__arch__/proj"
   ],
   "plugins": [
     "https://plugins.dprint.dev/markdown-0.28.2.wasm",

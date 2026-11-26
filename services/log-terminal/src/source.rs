@@ -445,6 +445,12 @@ impl LogStore {
             return;
         };
 
+        if start_offset == 0 {
+            guard
+                .file_entries
+                .retain(|entry| entry.file_path != target.rel_path);
+        }
+
         for (offset, raw_line) in lines[skip_in_chunk..].iter().enumerate() {
             let next_id = guard.next_id + 1;
             let ctx = ParseContext {

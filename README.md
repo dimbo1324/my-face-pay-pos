@@ -24,7 +24,8 @@ invariants: [docs/architecture/invariants.md](docs/architecture/invariants.md).
 | Path              | Contents                                                                                                                                              |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI                                                                            |
-| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`                                                  |
+| `web/`            | Web applications: `web/terminal/` (React/TypeScript/Vite terminal web UI scaffold)                                                                    |
+| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `log-terminal`                                  |
 | `crates/`         | Shared Rust crates (`facepay-platform`, `facepay-proto`, `facepay-messaging`, `facepay-store`, `facepay-e2e`) and the operational CLI `facepay-admin` |
 | `proto/`          | Protobuf contracts for service-to-service messages (buf module)                                                                                       |
 | `xtask/`          | Task runner and quality gate (`cargo xtask …`)                                                                                                        |

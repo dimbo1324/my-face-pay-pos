@@ -5,6 +5,8 @@ use crate::cli::Command;
 use crate::client::AdminTransport;
 use crate::client::ApiRequest;
 use crate::client::ApiResponse;
+use crate::client::HealthProbe;
+use crate::client::HealthProbeOutcome;
 use crate::client::HttpAdminClient;
 use crate::config::ConnectionConfig;
 use crate::error::AdminCliError;
@@ -33,6 +35,26 @@ impl AdminTransport for BlockedTransport {
         Err(AdminCliError::Transport(
             "network transport is disabled for local or --dry-run execution".to_owned(),
         ))
+    }
+}
+
+/// Defense-in-depth health probe for commands that never query `/health/*`, avoiding eager
+/// CA file I/O when running local-only commands such as `docs` or `log-level --local-dir`.
+#[derive(Debug)]
+struct DisabledHealthProbe;
+
+impl HealthProbe for DisabledHealthProbe {
+    fn probe(
+        &self,
+        _url: &str,
+    ) -> HealthProbeOutcome {
+        HealthProbeOutcome {
+            ok: false,
+            status_code: None,
+            service: None,
+            version: None,
+            detail: Some("health probe is disabled for this command".to_owned()),
+        }
     }
 }
 
@@ -75,11 +97,21 @@ pub fn run() -> ExitCode {
 
 fn execute_cli(cli: &Cli) -> Result<(), AdminCliError> {
     let config = ConnectionConfig::load(&cli.global.to_overrides())?;
-    let health_probe = HttpAdminClient::for_health(config.timeout_secs, config.ca_file.as_deref())?;
     let mut stdin = std::io::stdin().lock();
     let mut prompt_stderr = std::io::stderr().lock();
     let mut stdout = std::io::stdout().lock();
     let mut prompt = InteractivePrompt::new(&mut stdin, &mut prompt_stderr);
+
+    if matches!(cli.command, Command::Health(_)) {
+        let health_probe =
+            HttpAdminClient::for_health(config.timeout_secs, config.ca_file.as_deref())?;
+        let blocked = BlockedTransport;
+        let mut app = AdminApp::new(&config, &blocked, &health_probe, &mut prompt, &mut stdout);
+
+        return app.execute(cli);
+    }
+
+    let health_probe = DisabledHealthProbe;
 
     if requires_admin_transport(&cli.command) {
         let client = HttpAdminClient::from_config(&config)?;

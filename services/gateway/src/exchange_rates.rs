@@ -330,6 +330,9 @@ pub struct ExchangeRateBook {
     live: Mutex<Option<RateTable>>,
     /// When the source was last asked, successfully or not.
     asked_at: Mutex<Option<Instant>>,
+    /// Serializes reloads so concurrent cold-start requests wait for the first fetch instead of
+    /// returning a degraded fallback while the initial read is still in flight.
+    reload_lock: tokio::sync::Mutex<()>,
     history: Mutex<RateHistory>,
     reference: Option<RateTable>,
 }
@@ -360,6 +363,7 @@ impl ExchangeRateBook {
             reload_every: FILE_RELOAD_EVERY,
             live: Mutex::new(None),
             asked_at: Mutex::new(None),
+            reload_lock: tokio::sync::Mutex::new(()),
             history: Mutex::new(RateHistory::open("UYU", None)),
             reference: None,
         }
@@ -400,8 +404,14 @@ impl ExchangeRateBook {
         &self,
         now: OffsetDateTime,
     ) -> Result<RatesJson, ApiErrorKind> {
-        if self.try_claim_read() {
-            self.read(now).await;
+        if self.reload_due() {
+            let _guard = self.reload_lock.lock().await;
+
+            if self.reload_due() {
+                self.read(now).await;
+                *self.asked_at.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(Instant::now());
+            }
         }
 
         if let Some(live) = self
@@ -441,17 +451,9 @@ impl ExchangeRateBook {
         Err(ApiErrorKind::TemporarilyUnavailable)
     }
 
-    /// Atomically checks whether a reload is due and stamps `asked_at` under one lock so
-    /// concurrent requests cannot both claim the same reload window.
-    fn try_claim_read(&self) -> bool {
-        let mut asked_at = self.asked_at.lock().unwrap_or_else(PoisonError::into_inner);
-        let due = asked_at.is_none_or(|asked| asked.elapsed() >= self.reload_every);
-
-        if due {
-            *asked_at = Some(Instant::now());
-        }
-
-        due
+    fn reload_due(&self) -> bool {
+        let asked_at = self.asked_at.lock().unwrap_or_else(PoisonError::into_inner);
+        asked_at.is_none_or(|asked| asked.elapsed() >= self.reload_every)
     }
 
     async fn read(

@@ -410,6 +410,9 @@ cmd_log_level() {
 
   tools log-level "$level" --no-device
   compose --profile app restart gateway identity-service biometric-worker audit-service payment-adapter
+  if compose --profile app ps --status running --services 2>/dev/null | grep -qx 'log-terminal'; then
+    compose --profile app restart log-terminal
+  fi
   say "the stand's services log at level '$level' (the audit trail is unaffected)"
 }
 

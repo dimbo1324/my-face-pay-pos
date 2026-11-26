@@ -71,6 +71,7 @@ const HEALTH_STATUS_OK: &str = "ok";
 struct ServerState {
     store: LogStore,
     reload_handle: Option<LogReloadHandle>,
+    reload_scope: LogLevelScope,
 }
 
 /// Bound HTTP server for the log terminal.
@@ -167,12 +168,29 @@ impl TerminalServer {
         poll_interval_ms: u64,
         reload_handle: Option<LogReloadHandle>,
     ) -> std::io::Result<Self> {
+        Self::bind_with_reload_scope(
+            address,
+            store,
+            poll_interval_ms,
+            reload_handle,
+            LogLevelScope::Local,
+        )
+    }
+
+    pub(crate) fn bind_with_reload_scope(
+        address: SocketAddr,
+        store: LogStore,
+        poll_interval_ms: u64,
+        reload_handle: Option<LogReloadHandle>,
+        reload_scope: LogLevelScope,
+    ) -> std::io::Result<Self> {
         store.refresh_from_disk();
 
         let std_listener = std::net::TcpListener::bind(address)?;
         std_listener.set_nonblocking(true)?;
         let listener = TcpListener::from_std(std_listener)?;
-        let router = Self::build_router_with_reload(store.clone(), reload_handle);
+        let router =
+            Self::build_router_with_reload_scope(store.clone(), reload_handle, reload_scope);
 
         Ok(Self {
             listener,
@@ -192,10 +210,19 @@ impl TerminalServer {
         store: LogStore,
         reload_handle: Option<LogReloadHandle>,
     ) -> Router {
+        Self::build_router_with_reload_scope(store, reload_handle, LogLevelScope::Local)
+    }
+
+    pub(crate) fn build_router_with_reload_scope(
+        store: LogStore,
+        reload_handle: Option<LogReloadHandle>,
+        reload_scope: LogLevelScope,
+    ) -> Router {
         let security = LoopbackSecurity::new(CONTENT_SECURITY_POLICY);
         let state = ServerState {
             store,
             reload_handle,
+            reload_scope,
         };
 
         Router::new()
@@ -458,7 +485,7 @@ impl TerminalServer {
             }
         }
 
-        if scope.includes_local()
+        if scope.matches(state.reload_scope)
             && let Some(handle) = &state.reload_handle
             && let Err(error) = handle.apply(level)
         {

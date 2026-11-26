@@ -15,11 +15,20 @@ pub const SERVICE: ServiceDescriptor =
 /// Runs the log-terminal until a shutdown signal; an error stops the process with it.
 pub async fn start() -> Result<(), PlatformError> {
     let runtime = ServiceRuntime::bootstrap(SERVICE)?;
-    let config = load_service_config::<ServiceConfig>(SERVICE.name()).unwrap_or_default();
+    let config = load_service_config::<ServiceConfig>(SERVICE.name())?;
     let metrics = runtime.metrics();
     let reload_handle = runtime.reload_handle();
+    let log_directory = runtime.config().log.directory.clone();
 
     runtime
-        .run_with(move |shutdown| crate::run(config, metrics, Some(reload_handle), shutdown))
+        .run_with(move |shutdown| {
+            crate::run_with_log_directory(
+                config,
+                metrics,
+                Some(reload_handle),
+                log_directory,
+                shutdown,
+            )
+        })
         .await
 }
