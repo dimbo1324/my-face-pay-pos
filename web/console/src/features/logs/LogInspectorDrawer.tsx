@@ -1,10 +1,32 @@
 import { Copy, FileCode2, Filter, GitBranch, Server, Star, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { HighlighterCore } from "shiki/core";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { isDarkTheme } from "@/store/preferences";
 import { useConsoleStore } from "@/store/useConsoleStore";
+
+let jsonHighlighterPromise: Promise<HighlighterCore> | null = null;
+
+function getJsonHighlighter(): Promise<HighlighterCore> {
+  if (!jsonHighlighterPromise) {
+    jsonHighlighterPromise = Promise.all([
+      import("shiki/core"),
+      import("shiki/engine/javascript"),
+      import("shiki/langs/json.mjs"),
+      import("shiki/themes/github-dark-default.mjs"),
+      import("shiki/themes/github-light-default.mjs"),
+    ]).then(([core, jsEngine, jsonLang, darkTheme, lightTheme]) =>
+      core.createHighlighterCore({
+        engine: jsEngine.createJavaScriptRegexEngine(),
+        langs: [jsonLang.default],
+        themes: [darkTheme.default, lightTheme.default],
+      }),
+    );
+  }
+  return jsonHighlighterPromise;
+}
 
 export function LogInspectorDrawer() {
   const { t } = useI18n();
@@ -45,9 +67,9 @@ export function LogInspectorDrawer() {
     setHighlightedHtml(null);
     const shikiTheme = isDarkTheme(theme) ? "github-dark-default" : "github-light-default";
 
-    void import("shiki")
-      .then((shiki) =>
-        shiki.codeToHtml(rawJson, {
+    void getJsonHighlighter()
+      .then((highlighter) =>
+        highlighter.codeToHtml(rawJson, {
           lang: "json",
           theme: shikiTheme,
         }),

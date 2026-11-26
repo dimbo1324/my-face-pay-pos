@@ -465,26 +465,26 @@ async fn root_page_and_static_assets_serve_three_languages_two_themes_and_strict
     );
 
     let html = read_body_text(resp).await;
-    assert!(html.contains("data-theme=\"dark\""));
-    assert!(html.contains("data-lang=\"en\""));
-    assert!(html.contains("data-lang=\"ru\""));
-    assert!(html.contains("data-lang=\"es-UY\""));
-    assert!(html.contains("./assets/app.css"));
-    assert!(html.contains("./assets/app.js"));
+    assert!(html.contains("id=\"root\""));
     assert!(!html.contains("onclick="));
+
+    let css_href = extract_asset_path(&html, "href=\"", ".css\"")
+        .expect("index.html must reference a built CSS asset");
+    let js_src = extract_asset_path(&html, "src=\"", ".js\"")
+        .expect("index.html must reference a built JS asset");
 
     let css_resp = app
         .clone()
-        .oneshot(get_req("/assets/app.css", "127.0.0.1:8086"))
+        .oneshot(get_req(&css_href, "127.0.0.1:8086"))
         .await
         .expect("css response");
     assert_eq!(css_resp.status(), StatusCode::OK);
     assert_header(&css_resp, header::CONTENT_TYPE, "text/css; charset=utf-8");
     let css = read_body_text(css_resp).await;
-    assert!(css.contains("[data-theme=light]") || css.contains("[data-theme=\"light\"]"));
+    assert!(css.contains("daylight-eng") && css.contains("carbon-emerald"));
 
     let js_resp = app
-        .oneshot(get_req("/assets/app.js", "127.0.0.1:8086"))
+        .oneshot(get_req(&js_src, "127.0.0.1:8086"))
         .await
         .expect("js response");
     assert_eq!(js_resp.status(), StatusCode::OK);
@@ -495,6 +495,32 @@ async fn root_page_and_static_assets_serve_three_languages_two_themes_and_strict
     );
     let js = read_body_text(js_resp).await;
     assert!(js.contains("es-UY"));
+}
+
+fn extract_asset_path(
+    html: &str,
+    prefix: &str,
+    suffix: &str,
+) -> Option<String> {
+    let mut rest = html;
+    while let Some(idx) = rest.find(prefix) {
+        let after = &rest[idx + prefix.len()..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        let candidate = &after[..end];
+        if candidate.ends_with(&suffix[..suffix.len() - 1]) {
+            let normalized = candidate.strip_prefix('.').unwrap_or(candidate);
+            let with_slash = if normalized.starts_with('/') {
+                normalized.to_owned()
+            } else {
+                format!("/{normalized}")
+            };
+            return Some(with_slash);
+        }
+        rest = &after[end + 1..];
+    }
+    None
 }
 
 #[tokio::test]
