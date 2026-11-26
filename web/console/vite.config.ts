@@ -17,10 +17,9 @@ export default defineConfig({
     },
   },
   build: {
-    // Outputs to local `dist/` while the placeholder UI is in place.
-    // Once the React terminal replaces the legacy bundle, switch `outDir` to
-    // `../../services/log-terminal/src/ui/dist`.
-    outDir: resolve(rootDir, "dist"),
+    outDir: process.env.VITE_OUT_DIR
+      ? resolve(rootDir, process.env.VITE_OUT_DIR)
+      : resolve(rootDir, "dist"),
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
@@ -30,6 +29,11 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: LOG_TERMINAL_BACKEND_URL,
+        changeOrigin: false,
+      },
+      "/ws": {
+        target: LOG_TERMINAL_BACKEND_URL,
+        ws: true,
         changeOrigin: false,
       },
     },
