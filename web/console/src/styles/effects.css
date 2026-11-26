@@ -1,0 +1,296 @@
+@keyframes spinBeam {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+@keyframes driftA {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(55px, 35px, 0) scale(1.12);
+  }
+}
+
+@keyframes driftB {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  to {
+    transform: translate3d(-65px, -35px, 0) scale(0.94);
+  }
+}
+
+@keyframes packetDash {
+  from {
+    stroke-dashoffset: 180;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes popModal {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* Indelible environment accent strip */
+.env-accent-strip {
+  height: 3px;
+  width: 100%;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition:
+    background 320ms ease,
+    height 200ms ease;
+}
+
+[data-env="remote"] .env-accent-strip {
+  height: 4px;
+  background: var(--env-remote-strip);
+}
+
+/* Atmospheric backdrop with nebula orbs and 48px micro-grid */
+.atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.nebula-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(115px);
+  transition: background 700ms var(--ease-out-expo);
+  opacity: 0.9;
+}
+
+.nebula-1 {
+  width: 680px;
+  height: 520px;
+  top: -210px;
+  left: 8%;
+  background: var(--accent-soft);
+  animation: driftA 20s ease-in-out infinite alternate;
+}
+
+.nebula-2 {
+  width: 580px;
+  height: 460px;
+  bottom: -200px;
+  right: 6%;
+  background: var(--accent-soft);
+  animation: driftB 24s ease-in-out infinite alternate;
+}
+
+.micro-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+}
+
+/* Glassmorphism surfaces */
+.glass-panel {
+  background: var(--bg-glass);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--border-subtle);
+}
+
+.glass-strong {
+  background: var(--bg-glass-strong);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--border-default);
+}
+
+/* Conic animated border beam */
+.beam-border {
+  position: relative;
+}
+
+.beam-border::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg,
+    transparent 245deg,
+    var(--accent) 305deg,
+    var(--accent-2) 338deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: spinBeam 6.5s linear infinite;
+}
+
+/* Cursor-tracking spotlight card */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  --spot-x: 50%;
+  --spot-y: 50%;
+}
+
+.spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    360px circle at var(--spot-x) var(--spot-y),
+    var(--accent-spotlight),
+    transparent 65%
+  );
+}
+
+.spotlight-card:hover::after {
+  opacity: 1;
+}
+
+/* Sliding segmented control */
+.segmented-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-xs);
+  transition:
+    transform 280ms var(--ease-out-expo),
+    width 280ms var(--ease-out-expo);
+  pointer-events: none;
+}
+
+.pulse-dot {
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+
+.modal-pop {
+  animation: popModal 220ms var(--ease-out-expo) both;
+}
+
+.shimmer-box {
+  background: linear-gradient(
+    90deg,
+    var(--shimmer-base) 25%,
+    var(--shimmer-highlight) 50%,
+    var(--shimmer-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSweep 1.6s ease-in-out infinite;
+}
+
+/* Split pane container query hook */
+.pane-container {
+  container-type: inline-size;
+  container-name: pane;
+}
+
+.widget-container {
+  container-type: inline-size;
+  container-name: widget;
+}
+
+/* Clean custom scrollbars */
+.scroll-box,
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nebula-1,
+  .nebula-2,
+  .beam-border::before,
+  .pulse-dot,
+  .shimmer-box,
+  .modal-pop {
+    animation: none;
+  }
+
+  * {
+    scroll-behavior: auto;
+  }
+}
