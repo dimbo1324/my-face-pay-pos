@@ -89,6 +89,7 @@ API — название, используемая версия, сайт (от�
 | tower / tower-http                              | 0.5.3 / 0.7.1           | https://docs.rs/tower             | https://github.com/tower-rs/tower-http              |
 | rustls / tokio-rustls                           | 0.23.46 / 0.26.6        | https://docs.rs/rustls            | https://github.com/rustls/rustls                    |
 | rcgen                                           | 0.14.10                 | https://docs.rs/rcgen             | https://github.com/rustls/rcgen                     |
+| regex (поиск `/шаблон/` в log-terminal)         | 1.13.1                  | https://docs.rs/regex             | https://github.com/rust-lang/regex                  |
 | x509-parser                                     | 0.18.1                  | https://docs.rs/x509-parser       | https://github.com/rusticata/x509-parser            |
 | p12-keystore                                    | 0.4.1                   | https://docs.rs/p12-keystore      | https://github.com/ancwrd1/p12-keystore             |
 | async-nats                                      | 0.51.0                  | https://docs.rs/async-nats        | https://github.com/nats-io/nats.rs                  |

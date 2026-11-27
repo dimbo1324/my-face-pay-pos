@@ -691,7 +691,7 @@ impl TerminalServer {
 
         tracing::info!(
             scenario = %body.scenario,
-            request_id = %request_id,
+            simulated_request_id = %request_id,
             entries = entries.len(),
             "log-terminal generated simulated trace"
         );

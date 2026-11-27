@@ -3,6 +3,7 @@
 use crate::model::LogCategory;
 use crate::model::LogEntry;
 use crate::model::Severity;
+use crate::search::SearchMatcher;
 use crate::source::CategoryCountView;
 use crate::source::LogQuery;
 use crate::source::QueryStats;
@@ -14,6 +15,7 @@ const FILTER_ALL: &str = "all";
 pub(crate) fn matches_query(
     entry: &LogEntry,
     query: &LogQuery,
+    search: &SearchMatcher,
 ) -> bool {
     if let Some(after_id) = query.after_id
         && entry.id <= after_id
@@ -73,34 +75,25 @@ pub(crate) fn matches_query(
         return false;
     }
 
-    if let Some(search) = &query.search
-        && !search.trim().is_empty()
-        && !matches_search_text(entry, &search.trim().to_ascii_lowercase())
-    {
-        return false;
-    }
-
-    true
+    !search.is_active() || matches_search_text(entry, search)
 }
 
 fn matches_search_text(
     entry: &LogEntry,
-    needle: &str,
+    search: &SearchMatcher,
 ) -> bool {
-    entry.message.to_ascii_lowercase().contains(needle)
-        || entry.target.to_ascii_lowercase().contains(needle)
-        || entry.service.to_ascii_lowercase().contains(needle)
+    search.matches(&entry.message)
+        || search.matches(&entry.target)
+        || search.matches(&entry.service)
         || entry
             .request_id
             .as_ref()
-            .is_some_and(|id| id.to_ascii_lowercase().contains(needle))
+            .is_some_and(|id| search.matches(id))
+        || entry.span.as_ref().is_some_and(|sp| search.matches(sp))
         || entry
-            .span
-            .as_ref()
-            .is_some_and(|sp| sp.to_ascii_lowercase().contains(needle))
-        || entry.fields.iter().any(|(k, v)| {
-            k.to_ascii_lowercase().contains(needle) || v.to_ascii_lowercase().contains(needle)
-        })
+            .fields
+            .iter()
+            .any(|(k, v)| search.matches(k) || search.matches(v))
 }
 
 pub(crate) fn compute_query_stats(entries: &[LogEntry]) -> QueryStats {

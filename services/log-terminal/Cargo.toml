@@ -13,6 +13,7 @@ axum = { workspace = true, features = ["ws"] }
 facepay-admin.workspace = true
 facepay-platform.workspace = true
 futures.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -2407,6 +2407,7 @@ dependencies = [
  "facepay-admin",
  "facepay-platform",
  "futures",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

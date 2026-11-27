@@ -109,6 +109,10 @@ const ARCHITECTURE_LINKS: [(PipelineNode, PipelineNode, &str); 9] = [
     ),
 ];
 
+const OWN_TARGET_PREFIX: &str = "log_terminal::";
+
+const OWN_SERVICE_NAMES: [&str; 2] = ["log-terminal", "log_terminal"];
+
 /// Stateless correlator that constructs [`ProcessTrace`] items and the [`TopologyGraph`] from
 /// ingested [`LogEntry`] records.
 #[derive(Debug, Clone, Copy, Default)]
@@ -119,7 +123,7 @@ impl FlowCorrelator {
     pub fn correlate_all(entries: &[LogEntry]) -> Vec<ProcessTrace> {
         let mut grouped: BTreeMap<String, Vec<&LogEntry>> = BTreeMap::new();
 
-        for entry in entries {
+        for entry in entries.iter().filter(|entry| Self::joins_flow(entry)) {
             if let Some(req_id) = &entry.request_id
                 && !req_id.is_empty()
             {
@@ -143,7 +147,9 @@ impl FlowCorrelator {
     ) -> Option<(ProcessTrace, Vec<LogEntry>)> {
         let matched: Vec<LogEntry> = entries
             .iter()
-            .filter(|entry| entry.request_id.as_deref() == Some(request_id))
+            .filter(|entry| {
+                Self::joins_flow(entry) && entry.request_id.as_deref() == Some(request_id)
+            })
             .cloned()
             .collect();
 
@@ -173,6 +179,14 @@ impl FlowCorrelator {
             .collect();
 
         TopologyGraph { nodes, links }
+    }
+
+    /// The console's own log lines (its service log and its test log) only mention request ids
+    /// of flows they simulated or served; they are not a hop of the payment pipeline, and once
+    /// the in-memory simulation is cleared they would leave one-hop ghost traces behind.
+    fn joins_flow(entry: &LogEntry) -> bool {
+        !(entry.target.starts_with(OWN_TARGET_PREFIX)
+            || OWN_SERVICE_NAMES.contains(&entry.service.as_str()))
     }
 
     fn build_trace(
