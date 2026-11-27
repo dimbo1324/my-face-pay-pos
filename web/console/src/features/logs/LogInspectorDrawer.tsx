@@ -1,9 +1,10 @@
 import { Copy, FileCode2, Filter, GitBranch, Server, Star, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
+import { FOCUS_RING } from "@/shared/lib/controls";
 import { isDarkTheme } from "@/store/preferences";
 import { useConsoleStore } from "@/store/useConsoleStore";
 
@@ -43,6 +44,19 @@ export function LogInspectorDrawer() {
   const updateTabFilter = useConsoleStore((s) => s.updateTabFilter);
 
   const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const hasEntry = entry !== null;
+
+  useEffect(() => {
+    if (!hasEntry) return;
+    returnFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    return () => {
+      returnFocusRef.current?.focus({ preventScroll: true });
+    };
+  }, [hasEntry]);
 
   const rawJson = useMemo(() => (entry ? JSON.stringify(entry, null, 2) : ""), [entry]);
 
@@ -116,7 +130,7 @@ export function LogInspectorDrawer() {
       await navigator.clipboard.writeText(rawJson);
       toast.success(t.toasts.copied);
     } catch {
-      toast.error(`${t.toasts.errorPrefix}: Clipboard unavailable`);
+      toast.error(`${t.toasts.errorPrefix}: ${t.logs.clipboardUnavailable}`);
     }
   };
 
@@ -157,9 +171,10 @@ export function LogInspectorDrawer() {
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={() => setInspectedEntry(null)}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]"
+            className={`${FOCUS_RING} grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]`}
             aria-label={t.common.close}
           >
             <X className="h-4 w-4" />
@@ -171,10 +186,10 @@ export function LogInspectorDrawer() {
           <button
             type="button"
             onClick={() => void handleCopyJson()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-primary)] hover:border-[var(--accent-border)]"
+            className={`${FOCUS_RING} inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-primary)] hover:border-[var(--accent-border)]`}
           >
             <Copy className="h-3 w-3 text-[var(--accent)]" />
-            <span>Copy JSON</span>
+            <span>{t.logs.copyJson}</span>
           </button>
 
           {entry.request_id && (
@@ -187,10 +202,10 @@ export function LogInspectorDrawer() {
                     setInspectedEntry(null);
                   }
                 }}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-primary)] hover:border-[var(--accent-border)]"
+                className={`${FOCUS_RING} inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-primary)] hover:border-[var(--accent-border)]`}
               >
                 <GitBranch className="h-3 w-3 text-[var(--accent)]" />
-                <span>Inspect trace</span>
+                <span>{t.logs.inspectTrace}</span>
               </button>
 
               <button
@@ -201,10 +216,10 @@ export function LogInspectorDrawer() {
                     setInspectedEntry(null);
                   }
                 }}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
+                className={`${FOCUS_RING} inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]`}
               >
                 <Filter className="h-3 w-3" />
-                <span>Filter trace</span>
+                <span>{t.logs.filterTrace}</span>
               </button>
             </>
           )}
@@ -215,10 +230,10 @@ export function LogInspectorDrawer() {
               openServiceInLogs(entry.service);
               setInspectedEntry(null);
             }}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
+            className={`${FOCUS_RING} inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]`}
           >
             <Server className="h-3 w-3" />
-            <span>Filter service</span>
+            <span>{t.logs.filterService}</span>
           </button>
 
           {entry.file_path && (
@@ -228,10 +243,10 @@ export function LogInspectorDrawer() {
                 openFileInLogs(entry.file_path);
                 setInspectedEntry(null);
               }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
+              className={`${FOCUS_RING} inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]`}
             >
               <FileCode2 className="h-3 w-3" />
-              <span>Filter file</span>
+              <span>{t.logs.filterFile}</span>
             </button>
           )}
 
@@ -239,6 +254,7 @@ export function LogInspectorDrawer() {
             type="button"
             onClick={() => toggleBookmark(entry.id)}
             className={cn(
+              FOCUS_RING,
               "ml-auto inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium",
               isBookmarked
                 ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
@@ -246,7 +262,7 @@ export function LogInspectorDrawer() {
             )}
           >
             <Star className={cn("h-3 w-3", isBookmarked && "fill-current")} />
-            <span>{isBookmarked ? "Bookmarked" : "Bookmark"}</span>
+            <span>{isBookmarked ? t.logs.bookmarked : t.logs.bookmark}</span>
           </button>
         </div>
 
@@ -255,7 +271,7 @@ export function LogInspectorDrawer() {
           {/* 13-Field Metadata Grid */}
           <section>
             <h3 className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-              Metadata ({metaItems.length} fields)
+              {t.logs.metadata} ({metaItems.length})
             </h3>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               {metaItems.map((item) => (
@@ -278,7 +294,7 @@ export function LogInspectorDrawer() {
           {fieldEntries.length > 0 && (
             <section>
               <h3 className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                Structured Fields ({fieldEntries.length})
+                {t.logs.structuredFields} ({fieldEntries.length})
               </h3>
               <div className="flex flex-wrap gap-1.5">
                 {fieldEntries.map(([k, v]) => (
@@ -297,7 +313,7 @@ export function LogInspectorDrawer() {
           {/* Shiki Syntax-Highlighted JSON Payload */}
           <section>
             <h3 className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-              Raw JSON Payload (Shiki)
+              {t.logs.rawJson}
             </h3>
             {highlightedHtml ? (
               <div

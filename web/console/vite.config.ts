@@ -30,6 +30,15 @@ export default defineConfig({
       "/api": {
         target: LOG_TERMINAL_BACKEND_URL,
         changeOrigin: false,
+        configure: (proxy) => {
+          proxy.on("proxyRes", (proxyRes, _req, res) => {
+            const contentType = String(proxyRes.headers["content-type"] ?? "");
+            if (!contentType.startsWith("text/event-stream")) return;
+            // Node holds response headers until the first body chunk; an idle SSE
+            // stream would never fire EventSource.onopen behind the proxy.
+            process.nextTick(() => res.flushHeaders());
+          });
+        },
       },
       "/ws": {
         target: LOG_TERMINAL_BACKEND_URL,

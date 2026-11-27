@@ -15,7 +15,12 @@ import type {
   TopologyGraph,
 } from "@/api/types";
 import type { Locale } from "@/i18n/types";
-import { createDefaultTab, type LogTabState, mergeEntriesRingBuffer } from "./logFilter";
+import {
+  createDefaultTab,
+  type LogTabState,
+  mergeEntriesRingBuffer,
+  normalizeTabTitle,
+} from "./logFilter";
 import {
   applyPreferencesToDocument,
   type ConsoleBrand,
@@ -40,7 +45,9 @@ export const SLIDE_PIPELINE = 2;
 export const SLIDE_FLEET = 3;
 export const SLIDE_CLI = 4;
 
-const MAX_RING_ENTRIES = 6000;
+export const MAX_RING_ENTRIES = 6000;
+export const STREAM_URL = "/api/v1/stream";
+export const STREAM_EVENT_KINDS = ["entries", "simulation", "cleared"] as const;
 const SSE_RECONNECT_MS = 3000;
 const FALLBACK_POLL_MS = 2500;
 const AUX_POLL_MS = 5000;
@@ -51,6 +58,7 @@ interface RealtimeHandles {
   fallbackTimer: ReturnType<typeof setInterval> | null;
   auxTimer: ReturnType<typeof setInterval> | null;
   active: boolean;
+  streamOpen: boolean;
 }
 
 const handles: RealtimeHandles = {
@@ -59,6 +67,7 @@ const handles: RealtimeHandles = {
   fallbackTimer: null,
   auxTimer: null,
   active: false,
+  streamOpen: false,
 };
 
 let tabSequence = 2;
@@ -96,6 +105,8 @@ export interface ConsoleStoreState {
   alerts: AlertsResponse | null;
   fleetTerminals: FleetTerminalsResponse | null;
   lastError: string | null;
+  tracesError: string | null;
+  filesError: string | null;
 
   // Multi-tab logs & cross-workspace pointers
   tabs: LogTabState[];
@@ -127,6 +138,7 @@ export interface ConsoleStoreState {
   // Log tab & inspection actions
   addTab: (title?: string, overrides?: Partial<LogTabState>) => string;
   closeTab: (tabId: string) => void;
+  renameTab: (tabId: string, title: string) => boolean;
   setActiveTab: (tabId: string) => void;
   setSecondaryTab: (tabId: string | null) => void;
   setSplitMode: (enabled: boolean) => void;
@@ -170,6 +182,10 @@ function persistCurrentPrefs(state: ConsoleStoreState): void {
     envPreviewMode: state.envPreviewMode,
   });
   applyPreferencesToDocument(state, state.capabilities?.mode ?? state.envPreviewMode);
+}
+
+function describeFailure(reason: unknown): string {
+  return reason instanceof Error ? reason.message : "Request failed";
 }
 
 function normalizeSlide(index: number): number {
@@ -224,13 +240,21 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
 
     set((state) => {
       const nextStatus = statusRes.status === "fulfilled" ? statusRes.value : state.status;
-      const nextConn: ConnectionState =
-        nextStatus && !nextStatus.enabled ? "paused" : state.connectionState;
+      let nextConn: ConnectionState = state.connectionState;
+      if (nextStatus && !nextStatus.enabled) {
+        nextConn = "paused";
+      } else if (handles.streamOpen) {
+        nextConn = "live";
+      } else if (state.connectionState === "paused") {
+        nextConn = "polling";
+      }
       return {
         status: nextStatus,
         traces: tracesRes.status === "fulfilled" ? tracesRes.value.traces : state.traces,
         topology: tracesRes.status === "fulfilled" ? tracesRes.value.topology : state.topology,
         files: filesRes.status === "fulfilled" ? filesRes.value.files : state.files,
+        tracesError: tracesRes.status === "rejected" ? describeFailure(tracesRes.reason) : null,
+        filesError: filesRes.status === "rejected" ? describeFailure(filesRes.reason) : null,
         connectionState: nextConn,
       };
     });
@@ -248,18 +272,14 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
       }
       set((state) => ({
         latestId: Math.max(state.latestId, res.latest_id),
-        connectionState: !res.enabled
-          ? "paused"
-          : state.connectionState === "live"
-            ? "live"
-            : "polling",
+        connectionState: !res.enabled ? "paused" : handles.streamOpen ? "live" : "polling",
         lastError: null,
       }));
     } catch (err) {
-      set({
-        connectionState: "offline",
+      set((state) => ({
+        connectionState: handles.streamOpen ? state.connectionState : "offline",
         lastError: err instanceof Error ? err.message : "Failed to poll logs",
-      });
+      }));
     }
   };
 
@@ -278,56 +298,81 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     }
   };
 
+  const handleStreamPayload = (raw: string) => {
+    let payload: StreamEvent;
+    try {
+      payload = JSON.parse(raw) as StreamEvent;
+    } catch {
+      return;
+    }
+    if (payload.kind === "cleared") {
+      set((state) => ({
+        entries: state.entries.filter((entry) => !entry.simulated),
+        latestId: Math.max(state.latestId, payload.latest_id),
+      }));
+      void fetchCoreEndpoints();
+      return;
+    }
+    if (payload.new_entries && payload.new_entries.length > 0) {
+      ingestEntries(payload.new_entries);
+    }
+    if (payload.kind === "simulation") {
+      void fetchCoreEndpoints();
+    }
+  };
+
+  const markPollingUnlessPaused = () => {
+    set((state) => ({
+      connectionState:
+        state.connectionState === "paused" || (state.status && !state.status.enabled)
+          ? "paused"
+          : "polling",
+    }));
+  };
+
   const connectSse = () => {
-    if (!handles.active || typeof EventSource === "undefined") {
-      startFallbackPolling();
+    if (!handles.active) return;
+    startFallbackPolling();
+    if (typeof EventSource === "undefined") {
+      markPollingUnlessPaused();
       return;
     }
 
     if (handles.eventSource) {
       handles.eventSource.close();
       handles.eventSource = null;
+      handles.streamOpen = false;
     }
 
-    const es = new EventSource("/api/v1/stream");
+    const es = new EventSource(STREAM_URL);
     handles.eventSource = es;
 
     es.onopen = () => {
+      if (handles.eventSource !== es) return;
+      handles.streamOpen = true;
       stopFallbackPolling();
       set((state) => ({
         connectionState: state.status && !state.status.enabled ? "paused" : "live",
         lastError: null,
       }));
+      void pollIncrementalLogs();
     };
 
-    es.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data) as StreamEvent;
-        if (payload.kind === "cleared") {
-          set((state) => ({
-            entries: state.entries.filter((entry) => !entry.simulated),
-            latestId: payload.latest_id,
-          }));
-          void fetchCoreEndpoints();
-          return;
-        }
-        if (payload.new_entries && payload.new_entries.length > 0) {
-          ingestEntries(payload.new_entries);
-        }
-        if (payload.kind === "simulation") {
-          void fetchCoreEndpoints();
-        }
-      } catch {
-        // Ignore malformed SSE keep-alive frames.
-      }
+    const onFrame = (event: MessageEvent<string>) => {
+      if (handles.eventSource !== es) return;
+      handleStreamPayload(event.data);
     };
+    es.onmessage = onFrame;
+    for (const kind of STREAM_EVENT_KINDS) {
+      es.addEventListener(kind, onFrame as EventListener);
+    }
 
     es.onerror = () => {
+      if (handles.eventSource !== es) return;
       es.close();
       handles.eventSource = null;
-      set((state) => ({
-        connectionState: state.connectionState === "paused" ? "paused" : "polling",
-      }));
+      handles.streamOpen = false;
+      markPollingUnlessPaused();
       startFallbackPolling();
 
       if (handles.reconnectTimer) {
@@ -363,6 +408,8 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     alerts: null,
     fleetTerminals: null,
     lastError: null,
+    tracesError: null,
+    filesError: null,
 
     tabs: [createDefaultTab("tab-1", "All Logs")],
     activeTabId: "tab-1",
@@ -465,14 +512,26 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     closeTab: (tabId) => {
       set((state) => {
         if (state.tabs.length <= 1) return state;
+        const closingIndex = state.tabs.findIndex((t) => t.id === tabId);
+        if (closingIndex < 0) return state;
         const remaining = state.tabs.filter((t) => t.id !== tabId);
-        const fallbackId = remaining[0]?.id ?? state.activeTabId;
+        const neighbour = remaining[Math.min(closingIndex, remaining.length - 1)];
+        const fallbackId = neighbour?.id ?? state.activeTabId;
         return {
           tabs: remaining,
           activeTabId: state.activeTabId === tabId ? fallbackId : state.activeTabId,
           secondaryTabId: state.secondaryTabId === tabId ? null : state.secondaryTabId,
         };
       });
+    },
+
+    renameTab: (tabId, title) => {
+      const normalized = normalizeTabTitle(title);
+      if (!normalized) return false;
+      set((state) => ({
+        tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, title: normalized } : tab)),
+      }));
+      return true;
     },
 
     setActiveTab: (activeTabId) => set({ activeTabId }),
@@ -611,6 +670,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
 
     stopRealtime: () => {
       handles.active = false;
+      handles.streamOpen = false;
       if (handles.eventSource) {
         handles.eventSource.close();
         handles.eventSource = null;
@@ -639,11 +699,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
       const res = await consoleApi.toggleIngestion(!currentEnabled);
       set((state) => ({
         status: state.status ? { ...state.status, enabled: res.enabled } : state.status,
-        connectionState: res.enabled
-          ? handles.eventSource?.readyState === EventSource.OPEN
-            ? "live"
-            : "polling"
-          : "paused",
+        connectionState: res.enabled ? (handles.streamOpen ? "live" : "polling") : "paused",
       }));
       return res.enabled;
     },

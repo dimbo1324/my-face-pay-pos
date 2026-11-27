@@ -323,12 +323,20 @@ export type CliWsServerMsg =
     }
   | { type: "exit"; execId: string; code: number; durationMs: number; error: string | null };
 
+export interface HealthProbeOutcome {
+  ok: boolean;
+  statusCode: number | null;
+  service: string | null;
+  version: string | null;
+  detail: string | null;
+}
+
 export interface ServiceHealthEntry {
   name: string;
   baseUrl: string;
   healthy: boolean;
-  live: boolean;
-  ready: boolean;
+  live: HealthProbeOutcome;
+  ready: HealthProbeOutcome;
   latencyMs: number;
   version: string | null;
   metricsReachable: boolean;
@@ -343,7 +351,7 @@ export interface HealthSummary {
   servicesDegraded?: number;
   servicesTotal: number;
   identificationsTotal: number;
-  matchRatePct: number;
+  matchRatePct: number | null;
   paymentsTotal: number;
   paymentsApproved: number;
   paymentsDeclined: number;
@@ -363,28 +371,30 @@ export interface HealthServicesResponse {
   services: ServiceHealthEntry[];
 }
 
-export interface AlertItem {
-  name: string;
+export interface PrometheusAlert {
+  labels: Record<string, unknown> | null;
+  annotations: Record<string, unknown> | null;
   state: string;
-  severity: string;
-  summary: string;
   activeAt: string | null;
+  value: string | null;
 }
 
 export interface AlertsResponse {
   prometheusConfigured: boolean;
   prometheusConnected: boolean;
   grafanaUrl: string;
-  alerts: AlertItem[];
+  alerts: PrometheusAlert[];
 }
+
+export type FleetTerminalStatus = "active" | "blocked" | "revoked" | "observed";
 
 export interface FleetTerminalEntry {
   id: string;
   tenantId: string | null;
   name: string;
   certificateFingerprint: string | null;
-  status: "active" | "blocked" | "revoked" | "observed";
-  canEnroll: boolean;
+  status: string;
+  canEnroll: boolean | null;
   createdAt: string | null;
   source: "admin_api" | "logs_inferred";
   lastSeenAt: string | null;

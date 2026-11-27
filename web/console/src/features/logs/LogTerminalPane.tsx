@@ -1,86 +1,47 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDownToLine, Download, Pause, Play, RotateCcw, Search, Star, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  Star,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { consoleApi } from "@/api/client";
 import type { LogEntry } from "@/api/types";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
-import { filterEntriesForTab, type LogTabState, segmentHighlight } from "@/store/logFilter";
+import {
+  FOCUS_RING,
+  TOOLBAR_BUTTON,
+  TOOLBAR_BUTTON_ACTIVE,
+  TOOLBAR_BUTTON_IDLE,
+  TOOLBAR_CONTROL,
+} from "@/shared/lib/controls";
+import {
+  filterEntriesForTab,
+  hasActiveFilters,
+  type LogTabState,
+  searchQueryError,
+} from "@/store/logFilter";
 import { useConsoleStore } from "@/store/useConsoleStore";
+import { ExportMenu } from "./ExportMenu";
+import { LogRow, type LogRowLabels } from "./LogRow";
+import {
+  buildServiceOptions,
+  clampIndex,
+  type ExportFormat,
+  LOG_CATEGORIES,
+  nextRowIndex,
+  SEVERITY_OPTIONS,
+} from "./logFormat";
 
-const CATEGORIES = [
-  "all",
-  "services",
-  "docker",
-  "admin",
-  "android",
-  "xtask",
-  "stand",
-  "tests",
-  "reports",
-] as const;
-
-const PIPELINE_SERVICES = [
-  "android-pos",
-  "gateway",
-  "nats",
-  "biometric-worker",
-  "identity-service",
-  "qdrant",
-  "postgres",
-  "payment-adapter",
-  "audit-service",
-  "storage",
-] as const;
-
-const SEVERITY_OPTIONS = [
-  { value: "all", label: "ALL" },
-  { value: "ERROR", label: "ERROR" },
-  { value: "WARN", label: "WARN+" },
-  { value: "INFO", label: "INFO+" },
-  { value: "DEBUG", label: "DEBUG+" },
-  { value: "TRACE", label: "TRACE+" },
-] as const;
-
-function formatLogTime(ts: string): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts.slice(11, 23) || ts;
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const ss = String(d.getSeconds()).padStart(2, "0");
-  const ms = String(d.getMilliseconds()).padStart(3, "0");
-  return `${hh}:${mm}:${ss}.${ms}`;
-}
-
-function severityStyle(level: string): { bar: string; bg: string; fg: string } {
-  const up = level.toUpperCase();
-  if (up === "ERROR" || up === "FATAL") {
-    return {
-      bar: "var(--status-danger)",
-      bg: "var(--status-danger-bg)",
-      fg: "var(--status-danger)",
-    };
-  }
-  if (up === "WARN" || up === "WARNING") {
-    return {
-      bar: "var(--status-warning)",
-      bg: "var(--status-warning-bg)",
-      fg: "var(--status-warning)",
-    };
-  }
-  if (up === "INFO") {
-    return {
-      bar: "var(--status-info)",
-      bg: "var(--status-info-bg)",
-      fg: "var(--status-info)",
-    };
-  }
-  return {
-    bar: "var(--border-strong)",
-    bg: "var(--bg-elevated)",
-    fg: "var(--fg-muted)",
-  };
-}
+const ESTIMATED_ROW_HEIGHT = 38;
+const PAGE_ROWS = 12;
+const NAVIGATION_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"]);
 
 export interface LogTerminalPaneProps {
   tab: LogTabState;
@@ -98,17 +59,18 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
   const setInspectedEntry = useConsoleStore((s) => s.setInspectedEntry);
   const openTraceInTraces = useConsoleStore((s) => s.openTraceInTraces);
 
-  const [exportOpen, setExportOpen] = useState(false);
+  const searchId = useId();
+  const searchErrorId = useId();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
 
-  const serviceOptions = useMemo(() => {
-    const set = new Set<string>(PIPELINE_SERVICES);
-    for (const s of status?.services ?? []) {
-      if (s.service) set.add(s.service);
-    }
-    return ["all", ...Array.from(set)];
-  }, [status?.services]);
+  const serviceOptions = useMemo(
+    () => buildServiceOptions((status?.services ?? []).map((s) => s.service)),
+    [status?.services],
+  );
 
+  const searchError = useMemo(() => searchQueryError(tab.search), [tab.search]);
+  const sourceCount = tab.paused ? tab.pausedSnapshot.length : entries.length;
   const filtered = useMemo(
     () => filterEntriesForTab(entries, tab, bookmarks),
     [bookmarks, entries, tab],
@@ -117,8 +79,9 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 38,
+    estimateSize: () => ESTIMATED_ROW_HEIGHT,
     overscan: 18,
+    initialRect: { width: 960, height: 640 },
   });
 
   useEffect(() => {
@@ -127,8 +90,22 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
     }
   }, [filtered.length, tab.autoScroll, tab.paused, virtualizer]);
 
-  const triggerExport = (format: "jsonl" | "json" | "csv" | "log") => {
-    setExportOpen(false);
+  useEffect(() => {
+    setFocusedIndex((current) => (current >= filtered.length ? filtered.length - 1 : current));
+  }, [filtered.length]);
+
+  const handleTraceClick = useCallback(
+    (requestId: string) => {
+      if (onSelectTrace) {
+        onSelectTrace(requestId);
+      } else {
+        openTraceInTraces(requestId);
+      }
+    },
+    [onSelectTrace, openTraceInTraces],
+  );
+
+  const triggerExport = (format: ExportFormat) => {
     const url = consoleApi.buildExportUrl({
       category: tab.category,
       service: tab.service,
@@ -153,50 +130,93 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
     });
   };
 
-  const handleTraceClick = (requestId: string) => {
-    if (onSelectTrace) {
-      onSelectTrace(requestId);
-    } else {
-      openTraceInTraces(requestId);
+  const focusRow = (index: number) => {
+    if (index < 0) return;
+    setFocusedIndex(index);
+    virtualizer.scrollToIndex(index, { align: "auto" });
+    window.requestAnimationFrame(() => {
+      scrollRef.current
+        ?.querySelector<HTMLElement>(`[data-row-index="${index}"]`)
+        ?.focus({ preventScroll: true });
+    });
+  };
+
+  const onGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (NAVIGATION_KEYS.has(event.key)) {
+      event.preventDefault();
+      focusRow(nextRowIndex(event.key, focusedIndex, filtered.length, PAGE_ROWS));
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      const target = event.target as HTMLElement;
+      const index = Number(target.dataset.rowIndex);
+      const entry = Number.isInteger(index) ? filtered[index] : undefined;
+      if (entry) {
+        event.preventDefault();
+        setInspectedEntry(entry);
+      }
     }
   };
 
+  const rowLabels: LogRowLabels = useMemo(
+    () => ({ toggleBookmark: t.logs.toggleBookmark, openTrace: t.logs.openTrace }),
+    [t.logs.openTrace, t.logs.toggleBookmark],
+  );
+
+  const onInspect = useCallback((entry: LogEntry) => setInspectedEntry(entry), [setInspectedEntry]);
+
+  const filtersActive = hasActiveFilters(tab);
+  const rovingIndex = clampIndex(Math.max(0, focusedIndex), filtered.length);
+
+  let emptyMessage: string | null = null;
+  if (searchError) {
+    emptyMessage = t.logs.invalidRegex;
+  } else if (sourceCount === 0) {
+    emptyMessage = t.logs.noLogsYet;
+  } else if (filtered.length === 0) {
+    emptyMessage = t.logs.noEntries;
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-pane)]">
-      {/* Filter Toolbar */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
         <select
-          aria-label="Category filter"
+          aria-label={t.logs.categoryFilter}
+          title={t.logs.categoryFilter}
           value={tab.category}
           onChange={(e) => updateTabFilter(tab.id, { category: e.target.value })}
-          className="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--fg-primary)] outline-none focus:border-[var(--accent-border)]"
+          className={cn(TOOLBAR_CONTROL, FOCUS_RING)}
         >
-          {CATEGORIES.map((cat) => (
+          {LOG_CATEGORIES.map((cat) => (
             <option key={cat} value={cat}>
-              {cat === "all" ? "Cat: All" : cat}
+              {cat === "all" ? t.logs.allCategories : cat}
             </option>
           ))}
         </select>
 
         <select
-          aria-label="Service filter"
+          aria-label={t.logs.serviceFilter}
+          title={t.logs.serviceFilter}
           value={tab.service}
           onChange={(e) => updateTabFilter(tab.id, { service: e.target.value })}
-          className="h-7 max-w-[155px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--fg-primary)] outline-none focus:border-[var(--accent-border)]"
+          className={cn(TOOLBAR_CONTROL, FOCUS_RING, "max-w-[160px]")}
         >
+          <option value="all">{t.logs.allServices}</option>
           {serviceOptions.map((svc) => (
             <option key={svc} value={svc}>
-              {svc === "all" ? "Svc: All" : svc}
+              {svc}
             </option>
           ))}
         </select>
 
         <select
-          aria-label="Severity filter"
+          aria-label={t.logs.levelFilter}
+          title={t.logs.levelFilter}
           value={tab.level}
           onChange={(e) => updateTabFilter(tab.id, { level: e.target.value })}
-          className="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--fg-primary)] outline-none focus:border-[var(--accent-border)]"
+          className={cn(TOOLBAR_CONTROL, FOCUS_RING)}
         >
+          <option value="all">{t.logs.allLevels}</option>
           {SEVERITY_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
@@ -204,122 +224,159 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
           ))}
         </select>
 
-        <div className="relative flex min-w-[160px] flex-1 items-center">
-          <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[var(--fg-muted)]" />
+        <div className="relative flex min-w-[180px] flex-1 items-center">
+          <label htmlFor={searchId} className="sr-only">
+            {t.logs.searchLabel}
+          </label>
+          <Search
+            className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[var(--fg-muted)]"
+            aria-hidden="true"
+          />
           <input
-            type="text"
+            id={searchId}
+            type="search"
             value={tab.search}
             onChange={(e) => updateTabFilter(tab.id, { search: e.target.value })}
             placeholder={t.logs.filterPlaceholder}
-            className="h-7 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-6 pl-7 font-mono text-[11px] text-[var(--fg-primary)] outline-none placeholder:text-[var(--fg-muted)] focus:border-[var(--accent-border)]"
+            aria-invalid={searchError !== null}
+            aria-describedby={searchError ? searchErrorId : undefined}
+            spellCheck={false}
+            className={cn(
+              TOOLBAR_CONTROL,
+              FOCUS_RING,
+              "w-full pr-6 pl-7 placeholder:text-[var(--fg-muted)] [&::-webkit-search-cancel-button]:hidden",
+              searchError &&
+                "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] focus:border-[var(--status-danger)]",
+            )}
           />
           {tab.search && (
             <button
               type="button"
               onClick={() => updateTabFilter(tab.id, { search: "" })}
-              className="absolute right-1.5 text-[var(--fg-muted)] hover:text-[var(--fg-primary)]"
-              aria-label="Clear search"
+              className={cn(
+                "absolute right-1.5 rounded text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
+                FOCUS_RING,
+              )}
+              aria-label={t.logs.clearSearch}
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3" aria-hidden="true" />
             </button>
           )}
         </div>
 
         <button
           type="button"
+          aria-pressed={tab.bookmarksOnly}
+          aria-label={t.logs.bookmarksOnly}
+          title={t.logs.bookmarksOnly}
           onClick={() => updateTabFilter(tab.id, { bookmarksOnly: !tab.bookmarksOnly })}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors",
+            TOOLBAR_BUTTON,
+            FOCUS_RING,
+            "px-2",
             tab.bookmarksOnly
               ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
-              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]",
+              : TOOLBAR_BUTTON_IDLE,
           )}
-          title={t.logs.bookmarksOnly}
         >
-          <Star className={cn("h-3 w-3", tab.bookmarksOnly && "fill-current")} />
+          <Star
+            className={cn("h-3.5 w-3.5", tab.bookmarksOnly && "fill-current")}
+            aria-hidden="true"
+          />
         </button>
 
         <button
           type="button"
+          aria-pressed={tab.paused}
+          aria-label={tab.paused ? t.logs.resume : t.logs.pause}
+          title={tab.paused ? t.logs.resume : t.logs.pause}
           onClick={() => toggleTabPause(tab.id)}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-lg border px-2 font-mono text-[11px] font-medium transition-colors",
+            TOOLBAR_BUTTON,
+            FOCUS_RING,
+            "px-2 font-mono",
             tab.paused
               ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
-              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]",
+              : TOOLBAR_BUTTON_IDLE,
           )}
-          title={tab.paused ? t.logs.resume : t.logs.pause}
         >
-          {tab.paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+          {tab.paused ? (
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
           {tab.paused && tab.bufferedCount > 0 && <span>+{tab.bufferedCount}</span>}
         </button>
 
         <button
           type="button"
+          aria-pressed={tab.autoScroll}
+          aria-label={t.logs.autoScroll}
+          title={t.logs.autoScroll}
           onClick={() => updateTabFilter(tab.id, { autoScroll: !tab.autoScroll })}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors",
-            tab.autoScroll
-              ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
-              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
+            TOOLBAR_BUTTON,
+            FOCUS_RING,
+            "px-2",
+            tab.autoScroll ? TOOLBAR_BUTTON_ACTIVE : TOOLBAR_BUTTON_IDLE,
           )}
-          title="Auto-scroll"
         >
-          <ArrowDownToLine className="h-3 w-3" />
+          <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
-        {/* Export Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setExportOpen((v) => !v)}
-            className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-[11px] text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
-            title="Export filtered logs"
-          >
-            <Download className="h-3 w-3" />
-          </button>
-          {exportOpen && (
-            <div className="glass-strong absolute top-8 right-0 z-30 flex min-w-[116px] flex-col rounded-lg border border-[var(--border-default)] p-1 shadow-xl">
-              {(["jsonl", "json", "csv", "log"] as const).map((fmt) => (
-                <button
-                  key={fmt}
-                  type="button"
-                  onClick={() => triggerExport(fmt)}
-                  className="rounded-md px-2.5 py-1 text-left font-mono text-[11px] text-[var(--fg-primary)] hover:bg-[var(--accent-soft)]"
-                >
-                  Export .{fmt}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <ExportMenu disabled={searchError !== null} onExport={triggerExport} />
 
         <button
           type="button"
+          disabled={!filtersActive}
           onClick={resetFilters}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg-primary)]"
+          aria-label={t.logs.clearFilters}
           title={t.logs.clearFilters}
+          className={cn(TOOLBAR_BUTTON, TOOLBAR_BUTTON_IDLE, FOCUS_RING, "px-2")}
         >
-          <RotateCcw className="h-3 w-3" />
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
-        <span className="ml-auto font-mono text-[10.5px] text-[var(--fg-muted)]">
-          {filtered.length} / {entries.length}
-        </span>
+        <output
+          aria-label={t.logs.countLabel}
+          title={t.logs.countLabel}
+          className="ml-auto font-mono text-[10.5px] text-[var(--fg-muted)] tabular-nums"
+        >
+          {filtered.length} / {sourceCount}
+        </output>
       </div>
 
-      {/* Active removable req: and file: chips */}
-      {(tab.requestId || tab.file) && (
+      {searchError && (
+        <p
+          id={searchErrorId}
+          role="alert"
+          className="flex items-center gap-1.5 border-b border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2.5 py-1 font-mono text-[10.5px] text-[var(--status-danger)]"
+        >
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {t.logs.invalidRegex}: {searchError}
+          </span>
+        </p>
+      )}
+
+      {(tab.requestId || tab.file || tab.paused) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1">
+          {tab.paused && (
+            <span className="font-mono text-[10.5px] text-[var(--status-warning)]">
+              {t.logs.pausedNotice}
+              {tab.bufferedCount > 0 ? ` (+${tab.bufferedCount})` : ""}
+            </span>
+          )}
           {tab.requestId && (
             <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--accent)]">
               req:{tab.requestId}
               <button
                 type="button"
+                className={cn("rounded-full", FOCUS_RING)}
                 onClick={() => updateTabFilter(tab.id, { requestId: "" })}
-                aria-label="Remove request filter"
+                aria-label={t.logs.removeRequestFilter}
               >
-                <X className="h-3 w-3" />
+                <X className="h-3 w-3" aria-hidden="true" />
               </button>
             </span>
           )}
@@ -328,28 +385,44 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
               file:{tab.file}
               <button
                 type="button"
+                className={cn("rounded-full", FOCUS_RING)}
                 onClick={() => updateTabFilter(tab.id, { file: "" })}
-                aria-label="Remove file filter"
+                aria-label={t.logs.removeFileFilter}
               >
-                <X className="h-3 w-3" />
+                <X className="h-3 w-3" aria-hidden="true" />
               </button>
             </span>
           )}
         </div>
       )}
 
-      {/* Virtualized Log List */}
       <div
         ref={scrollRef}
         className="scroll-box min-h-0 flex-1 overflow-y-auto font-mono"
         style={{ fontSize: "var(--term-size)", fontFamily: "var(--font-term)" }}
       >
-        {filtered.length === 0 ? (
-          <div className="flex h-full items-center justify-center p-6 text-[12.5px] text-[var(--fg-muted)]">
-            {t.logs.noEntries}
+        {emptyMessage ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-[12.5px] text-[var(--fg-muted)]">
+            <p>{emptyMessage}</p>
+            {!searchError && sourceCount > 0 && filtersActive && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className={cn(TOOLBAR_BUTTON, TOOLBAR_BUTTON_IDLE, FOCUS_RING)}
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>{t.logs.clearFilters}</span>
+              </button>
+            )}
           </div>
         ) : (
+          // biome-ignore lint/a11y/useSemanticElements: virtualised rows are absolutely positioned divs, a <table> cannot host them
           <div
+            role="grid"
+            aria-label={t.logs.logListLabel}
+            aria-rowcount={filtered.length}
+            aria-readonly="true"
+            onKeyDown={onGridKeyDown}
             style={{
               height: `${virtualizer.getTotalSize()}px`,
               width: "100%",
@@ -357,142 +430,24 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
             }}
           >
             {virtualizer.getVirtualItems().map((vRow) => {
-              const entry = filtered[vRow.index] as LogEntry | undefined;
+              const entry = filtered[vRow.index];
               if (!entry) return null;
-              const sev = severityStyle(entry.level);
-              const isStarred = bookmarks.has(entry.id);
-              const rawSegments = segmentHighlight(entry.message, tab.search);
-              let segOffset = 0;
-              const segments = rawSegments.map((seg) => {
-                const start = segOffset;
-                segOffset += seg.text.length;
-                return { ...seg, start };
-              });
-              const fields = Object.entries(entry.fields).slice(0, 6);
-
               return (
-                // biome-ignore lint/a11y/useSemanticElements: log row contains nested bookmark and trace buttons
-                <div
+                <LogRow
                   key={entry.id}
-                  data-index={vRow.index}
-                  ref={virtualizer.measureElement}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: "100%",
-                    transform: `translateY(${vRow.start}px)`,
-                    borderLeft: `3px solid ${sev.bar}`,
-                  }}
-                  className="group flex cursor-pointer items-start gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1.5 transition-colors hover:bg-[var(--bg-hover)]"
-                  onClick={() => setInspectedEntry(entry)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setInspectedEntry(entry);
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleBookmark(entry.id);
-                    }}
-                    className={cn(
-                      "mt-0.5 shrink-0 transition-colors",
-                      isStarred
-                        ? "text-[var(--status-warning)]"
-                        : "text-[var(--fg-muted)] opacity-35 group-hover:opacity-100",
-                    )}
-                    aria-label="Toggle bookmark"
-                  >
-                    <Star className={cn("h-3 w-3", isStarred && "fill-current")} />
-                  </button>
-
-                  <span className="shrink-0 text-[11px] text-[var(--fg-muted)]">
-                    {formatLogTime(entry.timestamp)}
-                  </span>
-
-                  <span
-                    className="shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold"
-                    style={{ background: sev.bg, color: sev.fg }}
-                  >
-                    {entry.level.slice(0, 5)}
-                  </span>
-
-                  <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--fg-secondary)]">
-                    {entry.service}
-                  </span>
-
-                  {entry.request_id && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (entry.request_id) handleTraceClick(entry.request_id);
-                      }}
-                      className="shrink-0 rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)] hover:underline"
-                    >
-                      {entry.request_id.slice(0, 12)}
-                    </button>
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--fg-primary)]">
-                      <span className="break-words">
-                        {segments.map((seg) =>
-                          seg.match ? (
-                            <mark
-                              key={`${entry.id}-s-${seg.start}`}
-                              className="rounded bg-[var(--status-warning-bg)] px-0.5 text-[var(--status-warning)]"
-                            >
-                              {seg.text}
-                            </mark>
-                          ) : (
-                            <span key={`${entry.id}-s-${seg.start}`}>{seg.text}</span>
-                          ),
-                        )}
-                      </span>
-
-                      {entry.simulated && (
-                        <span className="rounded bg-[var(--status-info-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--status-info)]">
-                          SIM
-                        </span>
-                      )}
-                      {entry.duration_ms !== null && (
-                        <span className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 text-[9.5px] text-[var(--fg-secondary)]">
-                          {entry.duration_ms}ms
-                        </span>
-                      )}
-                      {entry.decision && (
-                        <span className="rounded bg-[var(--accent-soft)] px-1 py-0.5 text-[9.5px] text-[var(--accent)]">
-                          {entry.decision}
-                        </span>
-                      )}
-                      {entry.outcome && (
-                        <span className="rounded bg-[var(--status-success-bg)] px-1 py-0.5 text-[9.5px] text-[var(--status-success)]">
-                          {entry.outcome}
-                        </span>
-                      )}
-                    </div>
-
-                    {fields.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {fields.map(([k, v]) => (
-                          <span
-                            key={k}
-                            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[9.5px] text-[var(--fg-muted)]"
-                          >
-                            {k}=<span className="text-[var(--fg-secondary)]">{v}</span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  entry={entry}
+                  rowIndex={vRow.index}
+                  start={vRow.start}
+                  search={tab.search}
+                  starred={bookmarks.has(entry.id)}
+                  focused={vRow.index === rovingIndex}
+                  labels={rowLabels}
+                  measureRef={virtualizer.measureElement}
+                  onInspect={onInspect}
+                  onToggleBookmark={toggleBookmark}
+                  onOpenTrace={handleTraceClick}
+                  onFocusRow={setFocusedIndex}
+                />
               );
             })}
           </div>

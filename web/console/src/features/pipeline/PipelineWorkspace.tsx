@@ -2,164 +2,63 @@ import {
   Background,
   Controls,
   type Edge,
-  Handle,
   MarkerType,
-  type Node,
-  type NodeProps,
-  Position,
   ReactFlow,
+  useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { GitBranch, Play, Square, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { GitBranch, Loader2, Play, Square, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { ProcessTrace, SimulationScenario, TopologyNodeView } from "@/api/types";
+import type { ProcessTrace, SimulationScenario } from "@/api/types";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
-import { useConsoleStore } from "@/store/useConsoleStore";
+import {
+  FOCUS_RING,
+  TOOLBAR_BUTTON,
+  TOOLBAR_BUTTON_IDLE,
+  TOOLBAR_CONTROL,
+  usePrefersReducedMotion,
+} from "@/shared/lib/controls";
+import { SLIDE_PIPELINE, useConsoleStore } from "@/store/useConsoleStore";
+import { type PipelineFlowNode, PipelineNodeCard } from "./PipelineNodeCard";
+import {
+  activeHopNode,
+  buildPipelineEdges,
+  buildPipelineNodes,
+  nextHopIndex,
+  traceNodeIds,
+} from "./pipelineGraph";
 
-interface PipelineNodeData extends Record<string, unknown> {
-  nodeId: string;
-  label: string;
-  role: string;
-  status: string;
-  requests: number;
-  avgMs: number;
-  p90Ms: number;
-  errors: number;
-  warns: number;
-  activePulse: boolean;
-  onSelect: (service: string) => void;
+type RunnableScenario = Exclude<SimulationScenario, "clear">;
+
+const NODE_TYPES = { pipelineNode: PipelineNodeCard };
+const HOP_INTERVAL_MS = 850;
+const FIT_VIEW_OPTIONS = { padding: "28px", maxZoom: 1.15 } as const;
+const RECENT_FLOW_COUNT = 10;
+
+function FitViewController({ active }: { active: boolean }) {
+  const { fitView } = useReactFlow();
+
+  useEffect(() => {
+    if (!active) return;
+    const frame = window.requestAnimationFrame(() => {
+      void fitView(FIT_VIEW_OPTIONS);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, fitView]);
+
+  return null;
 }
-
-type PipelineNode = Node<PipelineNodeData, "pipelineNode">;
-
-interface StaticNodeSpec {
-  id: string;
-  label: string;
-  role: string;
-  x: number;
-  y: number;
-}
-
-const STATIC_NODES: ReadonlyArray<StaticNodeSpec> = [
-  { id: "android-pos", label: "android-pos", role: "Terminal / CameraX", x: 30, y: 40 },
-  { id: "gateway", label: "gateway", role: "HTTPS REST + mTLS", x: 265, y: 40 },
-  { id: "nats", label: "nats", role: "JetStream Bus", x: 500, y: 40 },
-  { id: "biometric-worker", label: "biometric-worker", role: "ONNX Embedding", x: 735, y: 40 },
-  { id: "identity-service", label: "identity-service", role: "1:N Match Engine", x: 970, y: 40 },
-  { id: "qdrant", label: "qdrant", role: "Vector Store", x: 970, y: 225 },
-  { id: "postgres", label: "postgres", role: "Relational Store", x: 700, y: 225 },
-  { id: "payment-adapter", label: "payment-adapter", role: "Sale / Void / ISO", x: 430, y: 225 },
-  { id: "audit-service", label: "audit-service", role: "Hash-Chained Audit", x: 160, y: 225 },
-];
-
-const STATIC_EDGES: ReadonlyArray<{
-  id: string;
-  source: string;
-  target: string;
-  label: string;
-}> = [
-  { id: "e-pos-gw", source: "android-pos", target: "gateway", label: "HTTPS mTLS" },
-  { id: "e-gw-nats", source: "gateway", target: "nats", label: "Protobuf" },
-  { id: "e-nats-bio", source: "nats", target: "biometric-worker", label: "Extract" },
-  { id: "e-bio-id", source: "biometric-worker", target: "identity-service", label: "128-d Vec" },
-  { id: "e-id-qdrant", source: "identity-service", target: "qdrant", label: "1:N Match" },
-  { id: "e-id-pg", source: "identity-service", target: "postgres", label: "SQL" },
-  { id: "e-nats-pay", source: "nats", target: "payment-adapter", label: "Sale / Void" },
-  { id: "e-pay-audit", source: "payment-adapter", target: "audit-service", label: "SHA-256" },
-];
-
-function nodeStatusColor(status: string): string {
-  const s = status.toLowerCase();
-  if (s === "healthy" || s === "ok" || s === "active") return "var(--status-success)";
-  if (s === "warning" || s === "warn" || s === "degraded") return "var(--status-warning)";
-  if (s === "error" || s === "down" || s === "failed") return "var(--status-danger)";
-  return "var(--fg-muted)";
-}
-
-function PipelineGlassNode({ data }: NodeProps<PipelineNode>) {
-  const dot = nodeStatusColor(data.status);
-
-  return (
-    <button
-      type="button"
-      onClick={() => data.onSelect(data.nodeId)}
-      className={cn(
-        "relative flex w-[196px] flex-col rounded-xl border bg-[var(--bg-card)] px-3 py-2.5 text-left shadow-md backdrop-blur-md transition-all hover:border-[var(--accent-border)]",
-        data.activePulse
-          ? "border-[var(--accent)] ring-2 ring-[var(--accent-glow)]"
-          : "border-[var(--border-default)]",
-      )}
-    >
-      <Handle
-        type="target"
-        position={Position.Left}
-        className="!h-2 !w-2 !border-[var(--accent)] !bg-[var(--bg-card)]"
-      />
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="top"
-        className="!h-2 !w-2 !border-[var(--accent)] !bg-[var(--bg-card)]"
-      />
-
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={cn("h-2.5 w-2.5 shrink-0 rounded-full", data.activePulse && "pulse-dot")}
-            style={{ backgroundColor: dot }}
-          />
-          <span className="truncate font-mono text-[11.5px] font-bold text-[var(--fg-primary)]">
-            {data.label}
-          </span>
-        </div>
-        <span className="font-mono text-[9.5px] text-[var(--fg-muted)]">{data.requests} req</span>
-      </div>
-
-      <span className="mt-0.5 truncate text-[10px] text-[var(--fg-secondary)]">{data.role}</span>
-
-      <div className="mt-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 font-mono text-[9.5px]">
-        <span className="text-[var(--fg-secondary)]">
-          avg {Math.round(data.avgMs)}ms · p90 {Math.round(data.p90Ms)}ms
-        </span>
-        <span className="flex items-center gap-1">
-          {data.errors > 0 && (
-            <span className="rounded bg-[var(--status-danger-bg)] px-1 font-bold text-[var(--status-danger)]">
-              {data.errors}E
-            </span>
-          )}
-          {data.warns > 0 && (
-            <span className="rounded bg-[var(--status-warning-bg)] px-1 font-bold text-[var(--status-warning)]">
-              {data.warns}W
-            </span>
-          )}
-        </span>
-      </div>
-
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="!h-2 !w-2 !border-[var(--accent)] !bg-[var(--bg-card)]"
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="bottom"
-        className="!h-2 !w-2 !border-[var(--accent)] !bg-[var(--bg-card)]"
-      />
-    </button>
-  );
-}
-
-const NODE_TYPES = { pipelineNode: PipelineGlassNode };
 
 export function PipelineWorkspace() {
   const { t } = useI18n();
   const topology = useConsoleStore((s) => s.topology);
   const traces = useConsoleStore((s) => s.traces);
+  const hasSimulated = useConsoleStore((s) => s.entries.some((entry) => entry.simulated));
   const selectedTraceId = useConsoleStore((s) => s.selectedTraceId);
   const pendingReplayTraceId = useConsoleStore((s) => s.pendingReplayTraceId);
+  const slideActive = useConsoleStore((s) => s.activeSlide === SLIDE_PIPELINE);
 
   const setSelectedTraceId = useConsoleStore((s) => s.setSelectedTraceId);
   const consumePendingReplayTraceId = useConsoleStore((s) => s.consumePendingReplayTraceId);
@@ -168,12 +67,33 @@ export function PipelineWorkspace() {
   const openServiceInLogs = useConsoleStore((s) => s.openServiceInLogs);
   const openTraceInTraces = useConsoleStore((s) => s.openTraceInTraces);
 
-  const [scenario, setScenario] = useState<Exclude<SimulationScenario, "clear">>("happy_payment");
-  const [busy, setBusy] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [canvasSize, setCanvasSize] = useState("0x0");
+  const [scenario, setScenario] = useState<RunnableScenario>("happy_payment");
+  const [pending, setPending] = useState<"run" | "clear" | null>(null);
   const [animating, setAnimating] = useState(false);
   const [activeHopIdx, setActiveHopIdx] = useState(-1);
 
-  const recentTraces = useMemo(() => [...traces].reverse().slice(0, 10), [traces]);
+  const scenarios: ReadonlyArray<{ value: RunnableScenario; label: string }> = [
+    { value: "happy_payment", label: t.commandPalette.actions.simHappyPayment },
+    { value: "spoof_blocked", label: t.commandPalette.actions.simSpoofBlocked },
+    { value: "enrollment", label: t.commandPalette.actions.simEnrollment },
+    { value: "bank_decline", label: t.commandPalette.actions.simBankDecline },
+  ];
+
+  useEffect(() => {
+    const node = canvasRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((items) => {
+      const rect = items[0]?.contentRect;
+      if (rect) setCanvasSize(`${Math.round(rect.width)}x${Math.round(rect.height)}`);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const recentTraces = useMemo(() => [...traces].reverse().slice(0, RECENT_FLOW_COUNT), [traces]);
 
   const activeTrace: ProcessTrace | null = useMemo(() => {
     if (selectedTraceId) {
@@ -183,7 +103,6 @@ export function PipelineWorkspace() {
     return recentTraces[0] ?? null;
   }, [recentTraces, selectedTraceId, traces]);
 
-  // Auto-replay when pendingReplayTraceId is set from another workspace
   useEffect(() => {
     if (!pendingReplayTraceId) return;
     const reqId = consumePendingReplayTraceId();
@@ -194,128 +113,102 @@ export function PipelineWorkspace() {
     }
   }, [consumePendingReplayTraceId, pendingReplayTraceId, setSelectedTraceId]);
 
-  // Hop-by-hop animation ticker
+  const hopCount = activeTrace?.hops.length ?? 0;
+
   useEffect(() => {
-    if (!animating || !activeTrace || activeTrace.hops.length === 0) {
+    if (!animating || hopCount === 0) {
       if (!animating) setActiveHopIdx(-1);
       return;
     }
     const timer = setInterval(() => {
-      setActiveHopIdx((prev) => {
-        const next = prev + 1;
-        if (next >= activeTrace.hops.length) {
-          return 0;
-        }
-        return next;
-      });
-    }, 850);
+      setActiveHopIdx((prev) => nextHopIndex(prev, hopCount));
+    }, HOP_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [activeTrace, animating]);
+  }, [animating, hopCount]);
 
-  const activeHopNodeId =
-    animating && activeTrace && activeHopIdx >= 0
-      ? (activeTrace.hops[activeHopIdx]?.node ?? activeTrace.hops[activeHopIdx]?.service ?? "")
-      : "";
+  const pulseNode = animating ? activeHopNode(activeTrace, activeHopIdx) : "";
+  const traceNodes = useMemo(() => traceNodeIds(activeTrace), [activeTrace]);
 
-  const activeTraceNodes = useMemo(() => {
-    const set = new Set<string>();
-    if (activeTrace) {
-      for (const h of activeTrace.hops) {
-        set.add(h.node);
-        set.add(h.service);
-      }
-    }
-    return set;
-  }, [activeTrace]);
-
-  const topoById = useMemo(() => {
-    const map = new Map<string, TopologyNodeView>();
-    for (const n of topology?.nodes ?? []) {
-      map.set(n.id, n);
-    }
-    return map;
-  }, [topology?.nodes]);
-
-  const nodes = useMemo<PipelineNode[]>(() => {
-    return STATIC_NODES.map((spec) => {
-      const live = topoById.get(spec.id);
-      const isPulse =
-        activeHopNodeId === spec.id ||
-        (animating && activeHopIdx < 0 && activeTraceNodes.has(spec.id));
-      return {
-        id: spec.id,
+  const nodes = useMemo<PipelineFlowNode[]>(
+    () =>
+      buildPipelineNodes(topology).map((model) => ({
+        id: model.id,
         type: "pipelineNode",
-        position: { x: spec.x, y: spec.y },
+        position: model.position,
         data: {
-          nodeId: spec.id,
-          label: live?.label ?? spec.label,
-          role: live?.role ?? spec.role,
-          status: live?.status ?? "idle",
-          requests: live?.requests_processed ?? 0,
-          avgMs: live?.avg_latency_ms ?? 0,
-          p90Ms: live?.p90_latency_ms ?? 0,
-          errors: live?.error_count ?? 0,
-          warns: live?.warn_count ?? 0,
-          activePulse: isPulse,
+          nodeId: model.id,
+          label: model.label,
+          role: model.role,
+          status: model.status,
+          requests: model.requests,
+          avgMs: model.avgMs,
+          p90Ms: model.p90Ms,
+          errors: model.errors,
+          warns: model.warns,
+          activePulse:
+            pulseNode === model.id || (animating && pulseNode === "" && traceNodes.has(model.id)),
+          openLabel: t.pipeline.openNodeLogs,
+          requestsLabel: t.pipeline.requestsShort,
           onSelect: openServiceInLogs,
         },
-      };
-    });
-  }, [activeHopIdx, activeHopNodeId, activeTraceNodes, animating, openServiceInLogs, topoById]);
+      })),
+    [animating, openServiceInLogs, pulseNode, t.pipeline, topology, traceNodes],
+  );
 
-  const edges = useMemo<Edge[]>(() => {
-    const traceEdgeSet = new Set((activeTrace?.edges ?? []).map((e) => `${e.from}->${e.to}`));
-    return STATIC_EDGES.map((edge) => {
-      const isInTrace =
-        traceEdgeSet.has(`${edge.source}->${edge.target}`) ||
-        (activeTraceNodes.has(edge.source) && activeTraceNodes.has(edge.target));
-      const highlight = animating && isInTrace;
-      return {
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        label: edge.label,
-        animated: highlight,
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color: highlight ? "var(--accent)" : "var(--fg-muted)",
-        },
-        style: {
-          stroke: highlight ? "var(--accent)" : "var(--border-strong)",
-          strokeWidth: highlight ? 2.6 : 1.5,
-        },
-        labelStyle: {
-          fill: highlight ? "var(--accent)" : "var(--fg-secondary)",
-          fontSize: 10,
-          fontFamily: "var(--font-term)",
-          fontWeight: 600,
-        },
-        labelBgStyle: {
-          fill: "var(--bg-surface)",
-          fillOpacity: 0.9,
-        },
-      };
-    });
-  }, [activeTrace?.edges, activeTraceNodes, animating]);
+  const edges = useMemo<Edge[]>(
+    () =>
+      buildPipelineEdges(topology, activeTrace).map((model) => {
+        const highlight = animating && model.inTrace;
+        return {
+          id: model.id,
+          source: model.source,
+          target: model.target,
+          sourceHandle: model.sourceHandle,
+          targetHandle: model.targetHandle,
+          type: "smoothstep",
+          label: model.label,
+          ariaLabel: `${model.source} → ${model.target}: ${model.fullLabel}`,
+          animated: highlight && !reducedMotion,
+          focusable: false,
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: highlight ? "var(--accent)" : "var(--fg-muted)",
+          },
+          style: {
+            stroke: highlight ? "var(--accent)" : "var(--border-strong)",
+            strokeWidth: highlight ? 2.4 : 1.4,
+          },
+          labelStyle: {
+            fill: highlight ? "var(--accent)" : "var(--fg-secondary)",
+            fontSize: 10,
+            fontFamily: "var(--font-term)",
+            fontWeight: 600,
+          },
+          labelBgPadding: [5, 3] as [number, number],
+          labelBgBorderRadius: 4,
+          labelBgStyle: { fill: "var(--bg-surface)", fillOpacity: 0.95 },
+        };
+      }),
+    [activeTrace, animating, reducedMotion, topology],
+  );
 
   const handleRunSimulation = async () => {
-    setBusy(true);
+    setPending("run");
     try {
       await runSimulation(scenario);
       toast.success(`${t.toasts.simulationStarted}: ${scenario}`);
-      setAnimating(true);
+      setSelectedTraceId(null);
       setActiveHopIdx(0);
+      setAnimating(true);
     } catch (err) {
-      toast.error(
-        `${t.toasts.errorPrefix}: ${err instanceof Error ? err.message : "Simulation failed"}`,
-      );
+      toast.error(`${t.toasts.errorPrefix}: ${err instanceof Error ? err.message : scenario}`);
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const handleClearSim = async () => {
-    setBusy(true);
+    setPending("clear");
     try {
       await clearSimulation();
       setAnimating(false);
@@ -323,117 +216,177 @@ export function PipelineWorkspace() {
       toast.success(t.toasts.simulationCleared);
     } catch (err) {
       toast.error(
-        `${t.toasts.errorPrefix}: ${err instanceof Error ? err.message : "Clear failed"}`,
+        `${t.toasts.errorPrefix}: ${err instanceof Error ? err.message : t.pipeline.clearSimulated}`,
       );
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
+  const busy = pending !== null;
+  const animateDisabled = !activeTrace || hopCount === 0;
+  const legend = [
+    { label: t.pipeline.legendIdle, color: "var(--fg-muted)" },
+    { label: t.pipeline.legendHealthy, color: "var(--status-success)" },
+    { label: t.pipeline.legendWarning, color: "var(--status-warning)" },
+    { label: t.pipeline.legendError, color: "var(--status-danger)" },
+  ];
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 p-3.5">
-      {/* Toolbar */}
       <div className="glass-panel flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
-            aria-label="Simulation scenario"
+            aria-label={t.pipeline.scenarioLabel}
+            title={t.pipeline.scenarioLabel}
             value={scenario}
-            onChange={(e) => setScenario(e.target.value as Exclude<SimulationScenario, "clear">)}
-            className="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[11.5px] text-[var(--fg-primary)] outline-none focus:border-[var(--accent-border)]"
+            disabled={busy}
+            onChange={(e) => setScenario(e.target.value as RunnableScenario)}
+            className={cn(TOOLBAR_CONTROL, FOCUS_RING, "text-[11.5px]")}
           >
-            <option value="happy_payment">happy_payment</option>
-            <option value="spoof_blocked">spoof_blocked</option>
-            <option value="enrollment">enrollment</option>
-            <option value="bank_decline">bank_decline</option>
+            {scenarios.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
           </select>
 
           <button
             type="button"
             disabled={busy}
+            aria-busy={pending === "run"}
             onClick={() => void handleRunSimulation()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-semibold disabled:opacity-50"
+            className={cn(TOOLBAR_BUTTON, FOCUS_RING, "border-transparent font-semibold")}
             style={{ background: "var(--accent)", color: "var(--accent-on)" }}
           >
-            <Play className="h-3 w-3" />
-            <span>Run Simulation</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!activeTrace}
-            onClick={() => {
-              if (animating) {
-                setAnimating(false);
-              } else {
-                setActiveHopIdx(0);
-                setAnimating(true);
-              }
-            }}
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium disabled:opacity-40",
-              animating
-                ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]",
+            {pending === "run" ? (
+              <Loader2
+                className="h-3 w-3 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <Play className="h-3 w-3" aria-hidden="true" />
             )}
-          >
-            {animating ? <Square className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-            <span>{animating ? "Stop" : "Animate Flow"}</span>
+            <span>{pending === "run" ? t.pipeline.running : t.pipeline.runSimulation}</span>
           </button>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleClearSim()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] text-[var(--fg-secondary)] hover:border-[var(--status-danger-border)] hover:text-[var(--status-danger)]"
-          >
-            <Trash2 className="h-3 w-3" />
-            <span>Clear Simulated</span>
-          </button>
-        </div>
-
-        {/* Status Legend */}
-        <div className="flex items-center gap-3 font-mono text-[10.5px] text-[var(--fg-muted)]">
-          {[
-            { label: "Idle", color: "var(--fg-muted)" },
-            { label: "Healthy", color: "var(--status-success)" },
-            { label: "Warning", color: "var(--status-warning)" },
-            { label: "Error", color: "var(--status-danger)" },
-          ].map((item) => (
-            <span key={item.label} className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
-              <span>{item.label}</span>
+          <span title={animateDisabled ? t.pipeline.animateDisabled : undefined}>
+            <button
+              type="button"
+              disabled={animateDisabled}
+              aria-pressed={animating}
+              aria-describedby={animateDisabled ? "pipeline-animate-reason" : undefined}
+              onClick={() => {
+                if (animating) {
+                  setAnimating(false);
+                } else {
+                  setActiveHopIdx(0);
+                  setAnimating(true);
+                }
+              }}
+              className={cn(
+                TOOLBAR_BUTTON,
+                FOCUS_RING,
+                animating
+                  ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
+                  : TOOLBAR_BUTTON_IDLE,
+              )}
+            >
+              {animating ? (
+                <Square className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Play className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>{animating ? t.pipeline.stopAnimation : t.pipeline.animateFlow}</span>
+            </button>
+          </span>
+          {animateDisabled && (
+            <span id="pipeline-animate-reason" className="sr-only">
+              {t.pipeline.animateDisabled}
             </span>
-          ))}
+          )}
+
+          <span title={!hasSimulated && !busy ? t.pipeline.clearDisabled : undefined}>
+            <button
+              type="button"
+              disabled={busy || !hasSimulated}
+              aria-busy={pending === "clear"}
+              onClick={() => void handleClearSim()}
+              className={cn(
+                TOOLBAR_BUTTON,
+                TOOLBAR_BUTTON_IDLE,
+                FOCUS_RING,
+                "hover:border-[var(--status-danger-border)] hover:text-[var(--status-danger)]",
+              )}
+            >
+              {pending === "clear" ? (
+                <Loader2
+                  className="h-3 w-3 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>{pending === "clear" ? t.pipeline.clearing : t.pipeline.clearSimulated}</span>
+            </button>
+          </span>
         </div>
+
+        <ul className="flex items-center gap-3 font-mono text-[10.5px] text-[var(--fg-muted)]">
+          {legend.map((item) => (
+            <li key={item.label} className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: item.color }}
+                aria-hidden="true"
+              />
+              <span>{item.label}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
-      {/* Interactive @xyflow/react Architecture Graph */}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]">
+      <section
+        ref={canvasRef}
+        aria-label={t.pipeline.graphLabel}
+        className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]"
+      >
+        {!topology && (
+          <p className="absolute top-2 left-3 z-10 font-mono text-[10.5px] text-[var(--fg-muted)]">
+            {t.pipeline.topologyOffline}
+          </p>
+        )}
         <ReactFlow
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
           fitView
-          fitViewOptions={{ padding: 0.16 }}
+          fitViewOptions={FIT_VIEW_OPTIONS}
+          minZoom={0.3}
+          maxZoom={1.6}
           proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
           nodesConnectable={false}
+          elementsSelectable={false}
+          zoomOnScroll={false}
+          panOnScroll={false}
+          preventScrolling={false}
         >
+          <FitViewController key={canvasSize} active={slideActive} />
           <Background gap={22} size={1} color="var(--border-subtle)" />
           <Controls showInteractive={false} />
         </ReactFlow>
-      </div>
+      </section>
 
-      {/* Bottom Recent Flows Strip */}
       <div className="glass-panel flex items-center gap-2 rounded-xl px-3 py-2">
         <span className="shrink-0 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-          Recent Flows:
+          {t.pipeline.recentFlows}
         </span>
 
         <div className="scroll-box flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
           {recentTraces.length === 0 ? (
             <span className="text-[11.5px] text-[var(--fg-muted)]">
-              Run a simulation to visualize live trace hops across the FacePay pipeline.
+              {t.pipeline.recentFlowsEmpty}
             </span>
           ) : (
             recentTraces.map((tr) => {
@@ -442,6 +395,7 @@ export function PipelineWorkspace() {
                 <button
                   key={tr.request_id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => {
                     setSelectedTraceId(tr.request_id);
                     setActiveHopIdx(0);
@@ -449,6 +403,7 @@ export function PipelineWorkspace() {
                   }}
                   className={cn(
                     "flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] transition-colors",
+                    FOCUS_RING,
                     selected
                       ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--fg-primary)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] hover:border-[var(--border-default)]",
@@ -458,7 +413,9 @@ export function PipelineWorkspace() {
                     {tr.request_id.slice(0, 12)}
                   </span>
                   <span>{tr.flow_kind}</span>
-                  <span className="text-[var(--fg-muted)]">{tr.total_duration_ms}ms</span>
+                  <span className="text-[var(--fg-muted)] tabular-nums">
+                    {tr.total_duration_ms}ms
+                  </span>
                 </button>
               );
             })
@@ -469,10 +426,14 @@ export function PipelineWorkspace() {
           <button
             type="button"
             onClick={() => openTraceInTraces(activeTrace.request_id)}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 text-[11px] font-semibold text-[var(--accent)]"
+            className={cn(
+              TOOLBAR_BUTTON,
+              FOCUS_RING,
+              "shrink-0 border-[var(--accent-border)] bg-[var(--accent-soft)] font-semibold text-[var(--accent)]",
+            )}
           >
-            <GitBranch className="h-3.5 w-3.5" />
-            <span>Inspect Waterfall</span>
+            <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.pipeline.inspectWaterfall}</span>
           </button>
         )}
       </div>

@@ -9,9 +9,9 @@ import {
   ShieldAlert,
   Workflow,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
-import type { LogEntry, ProcessTrace, ServiceHealthEntry } from "@/api/types";
+import type { ProcessTrace } from "@/api/types";
 import {
   ConcentricRings,
   DonutChart,
@@ -22,8 +22,12 @@ import { SplitPaneCurtain } from "@/components/shell/SplitPaneCurtain";
 import { SpatialWidgetGrid, type SpatialWidgetSpec } from "@/components/spatial/SpatialWidgetGrid";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
+import { FOCUS_RING } from "@/shared/lib/focusRing";
 import { SLIDE_LOGS, SLIDE_PIPELINE, useConsoleStore } from "@/store/useConsoleStore";
-import { RecentActivityPanel, ServiceHealthMatrixPanel } from "./OverviewPanels";
+import { activeAlerts, selectRecentAlerts } from "./alertRows";
+import { EmptyNote, RecentActivityPanel, ServiceHealthMatrixPanel } from "./OverviewPanels";
+import { computeOverviewMetrics, formatMs, formatPercent, traceSeries } from "./overviewMetrics";
+import { classifyService } from "./serviceHealth";
 
 type OverviewMode = "executive" | "spatial";
 
@@ -38,26 +42,44 @@ const CATEGORY_COLORS: Record<string, string> = {
   reports: "#fb7185",
 };
 
-function formatShortTime(ts: string): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts.slice(11, 19) || ts;
-  return d.toISOString().slice(11, 19);
-}
+const TOOL_BUTTON = cn(
+  FOCUS_RING,
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]",
+);
 
-function buildMetricSeries(values: readonly number[], fallbackBase: number): number[] {
-  if (values.length >= 2) return values.slice(-14);
-  return [
-    Math.max(0, fallbackBase * 0.72),
-    Math.max(0, fallbackBase * 0.85),
-    Math.max(0, fallbackBase * 0.8),
-    Math.max(0, fallbackBase * 0.94),
-    Math.max(0, fallbackBase * 0.91),
-    Math.max(0, fallbackBase),
-  ];
+function Card({
+  title,
+  meta,
+  className,
+  children,
+}: {
+  title: string;
+  meta?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3",
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="truncate text-[12px] font-semibold text-[var(--fg-primary)]">{title}</h3>
+        {meta && (
+          <span className="shrink-0 font-mono text-[10px] text-[var(--fg-muted)]">{meta}</span>
+        )}
+      </div>
+      {children}
+    </section>
+  );
 }
 
 export function OverviewWorkspace() {
   const { t } = useI18n();
+  const o = t.overview;
   const [mode, setMode] = useState<OverviewMode>("executive");
   const [simulating, setSimulating] = useState(false);
 
@@ -76,168 +98,62 @@ export function OverviewWorkspace() {
 
   const grafanaUrl = capabilities?.health.grafanaUrl || alerts?.grafanaUrl || "";
 
-  const serviceRows = useMemo<ServiceHealthEntry[]>(() => {
-    if (healthServices && healthServices.services.length > 0) {
-      return healthServices.services;
-    }
-    return (status?.services ?? []).map((svc) => ({
-      name: svc.service,
-      baseUrl: "",
-      healthy: svc.error_count === 0 && svc.entry_count > 0,
-      live: svc.entry_count > 0,
-      ready: svc.error_count === 0 && svc.entry_count > 0,
-      latencyMs: 0,
-      version: null,
-      metricsReachable: false,
-      metricsCount: svc.entry_count,
-    }));
-  }, [healthServices, status?.services]);
+  const metrics = useMemo(
+    () => computeOverviewMetrics({ status, healthServices, traces, entries }),
+    [entries, healthServices, status, traces],
+  );
 
-  const metrics = useMemo(() => {
-    const summary = healthServices?.summary;
-    const totalServices = summary?.servicesTotal ?? serviceRows.length;
-    const healthyServices = summary?.servicesUp ?? serviceRows.filter((s) => s.healthy).length;
-    const servicesUpPct =
-      totalServices > 0 ? Math.round((healthyServices / totalServices) * 100) : 100;
-
-    const durations = traces
-      .map((tr) => tr.total_duration_ms)
-      .filter((d) => Number.isFinite(d) && d > 0)
-      .sort((a, b) => a - b);
-    const traceP90 =
-      durations.length > 0
-        ? (durations[Math.min(durations.length - 1, Math.floor(durations.length * 0.9))] ?? 0)
-        : 0;
-    const p90Latency = Math.round(summary?.gatewayP90Ms ?? traceP90);
-
-    const paymentTraces = traces.filter((tr) => tr.flow_kind.toLowerCase().includes("pay"));
-    const traceApproved = paymentTraces.filter((tr) => {
-      const out = (tr.outcome ?? tr.status).toLowerCase();
-      return out.includes("approv") || out === "ok" || out === "matched" || out === "success";
-    }).length;
-    const traceStuck = paymentTraces.filter((tr) => {
-      const st = tr.status.toLowerCase();
-      return st === "in_progress" || st === "pending" || st === "running";
-    }).length;
-
-    const paymentTotal =
-      summary && summary.paymentsTotal > 0 ? summary.paymentsTotal : paymentTraces.length;
-    const approvedPayments =
-      summary && summary.paymentsTotal > 0 ? summary.paymentsApproved : traceApproved;
-    const stuckPayments = summary && summary.paymentsTotal > 0 ? summary.paymentsStuck : traceStuck;
-    const paymentApprovalPct =
-      paymentTotal > 0 ? Math.round((approvedPayments / paymentTotal) * 100) : 100;
-
-    const matchedCount = entries.filter(
-      (e) => e.decision?.toLowerCase() === "matched" || e.outcome?.toLowerCase() === "approved",
-    ).length;
-    const decisionTotal = entries.filter((e) => Boolean(e.decision || e.outcome)).length;
-    const derivedMatchPct =
-      decisionTotal > 0 ? Math.round((matchedCount / decisionTotal) * 100) : servicesUpPct;
-    const matchRatePct =
-      summary && summary.identificationsTotal > 0
-        ? Math.round(summary.matchRatePct)
-        : derivedMatchPct;
-
-    const derivedRefusals = entries.filter((e) => {
-      const txt = `${e.decision ?? ""} ${e.outcome ?? ""} ${e.message}`.toLowerCase();
-      return txt.includes("spoof") || txt.includes("liveness_fail") || txt.includes("refus");
-    }).length;
-    const livenessRefusals =
-      summary && summary.livenessRefusals > 0 ? summary.livenessRefusals : derivedRefusals;
-
-    const errCount = status?.error_count ?? entries.filter((e) => e.level === "ERROR").length;
-    const warnCount = status?.warn_count ?? entries.filter((e) => e.level === "WARN").length;
-
+  const serviceCounts = useMemo(() => {
+    const states = (healthServices?.services ?? []).map((row) => classifyService(row).state);
     return {
-      totalServices,
-      healthyServices,
-      servicesUpPct,
-      p90Latency,
-      paymentTotal,
-      approvedPayments,
-      stuckPayments,
-      paymentApprovalPct,
-      matchRatePct,
-      livenessRefusals,
-      errCount,
-      warnCount,
+      degraded: states.filter((s) => s === "degraded").length,
+      down: states.filter((s) => s === "down").length,
     };
-  }, [entries, healthServices, serviceRows, status, traces]);
+  }, [healthServices]);
 
-  const splineData = useMemo(() => {
-    const recentTraces = traces.slice(-12);
-    const latencyValues =
-      recentTraces.length >= 2
-        ? recentTraces.map((tr) => Math.max(1, tr.total_duration_ms))
-        : buildMetricSeries([], Math.max(42, metrics.p90Latency || 68));
-    const hopValues =
-      recentTraces.length >= 2
-        ? recentTraces.map((tr) => tr.hops.length * 18)
-        : buildMetricSeries([], 54);
-    const labels =
-      recentTraces.length >= 2
-        ? recentTraces.map((tr) => formatShortTime(tr.updated_at))
-        : ["T-5", "T-4", "T-3", "T-2", "T-1", "Now"];
+  const latency = useMemo(() => traceSeries(traces), [traces]);
 
-    return {
-      labels,
-      series: [
-        {
-          id: "latency",
-          label: "Trace Latency (ms)",
-          color: "var(--accent)",
-          values: latencyValues,
-        },
-        {
-          id: "throughput",
-          label: "Pipeline Activity",
-          color: "var(--status-info)",
-          values: hopValues,
-        },
-      ],
-    };
-  }, [metrics.p90Latency, traces]);
+  const splineSeries = useMemo(
+    () => [
+      {
+        id: "latency",
+        label: o.latencySeries,
+        color: "var(--accent)",
+        values: latency.latency,
+      },
+    ],
+    [latency.latency, o.latencySeries],
+  );
 
   const donutSegments = useMemo(() => {
-    const cats = status?.categories ?? [];
-    if (cats.length > 0) {
-      const nonEmpty = cats
-        .filter((c) => c.entry_count > 0)
-        .map((c) => ({
-          id: c.category,
-          label: c.category,
-          value: c.entry_count,
-          color: CATEGORY_COLORS[c.category] ?? "var(--accent)",
-        }));
-      if (nonEmpty.length > 0) return nonEmpty;
-    }
+    const fromStatus = (status?.categories ?? []).map((c) => ({
+      id: c.category,
+      label: c.category,
+      value: c.entry_count,
+      color: CATEGORY_COLORS[c.category] ?? "var(--accent)",
+    }));
+    if (fromStatus.some((s) => s.value > 0)) return fromStatus;
     const counts = new Map<string, number>();
-    for (const e of entries) {
-      counts.set(e.category, (counts.get(e.category) ?? 0) + 1);
-    }
-    const derived = Array.from(counts.entries()).map(([cat, value]) => ({
+    for (const e of entries) counts.set(e.category, (counts.get(e.category) ?? 0) + 1);
+    return Array.from(counts, ([cat, value]) => ({
       id: cat,
       label: cat,
       value,
       color: CATEGORY_COLORS[cat] ?? "var(--accent)",
     }));
-    return derived.length > 0
-      ? derived
-      : [{ id: "services", label: "services", value: 1, color: "var(--accent)" }];
   }, [entries, status?.categories]);
 
-  const recentAlerts = useMemo<LogEntry[]>(() => {
-    return entries
-      .filter((e) => {
-        const lvl = e.level.toUpperCase();
-        return lvl === "ERROR" || lvl === "WARN" || lvl === "WARNING";
-      })
-      .slice(-16)
-      .reverse();
-  }, [entries]);
+  const recentAlerts = useMemo(() => selectRecentAlerts(entries), [entries]);
+  const promAlerts = useMemo(() => activeAlerts(alerts?.alerts), [alerts?.alerts]);
+  const recentFlows = useMemo<ProcessTrace[]>(
+    () => [...traces].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12),
+    [traces],
+  );
 
-  const recentFlows = useMemo<ProcessTrace[]>(() => traces.slice(-12).reverse(), [traces]);
+  const inspectAlert = (entryId: number) => {
+    const entry = entries.find((e) => e.id === entryId);
+    if (entry) setInspectedEntry(entry);
+  };
 
   const handleQuickSimulate = async () => {
     setSimulating(true);
@@ -246,395 +162,377 @@ export function OverviewWorkspace() {
       toast.success(`${t.toasts.simulationStarted}: happy_payment`);
     } catch (err) {
       toast.error(
-        `${t.toasts.errorPrefix}: ${err instanceof Error ? err.message : "Simulation failed"}`,
+        `${t.toasts.errorPrefix}: ${err instanceof Error ? err.message : o.simulationFailed}`,
       );
     } finally {
       setSimulating(false);
     }
   };
 
-  const spatialWidgets = useMemo<SpatialWidgetSpec[]>(
-    () => [
-      {
-        id: "kpi-pulse",
-        title: "KPI Pulse",
-        badge: `${metrics.servicesUpPct}% UP`,
-        defaultRect: { x: 0, y: 0, w: 6, h: 2 },
-        minW: 4,
-        minH: 2,
-        renderContent: () => (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
-              <div className="text-[10px] text-[var(--fg-muted)]">Services Healthy</div>
-              <div className="font-mono text-lg font-bold text-[var(--fg-primary)]">
-                {metrics.healthyServices}/{metrics.totalServices}
-              </div>
-            </div>
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
-              <div className="text-[10px] text-[var(--fg-muted)]">Traces / p90</div>
-              <div className="font-mono text-lg font-bold text-[var(--accent)]">
-                {traces.length} · {metrics.p90Latency}ms
-              </div>
-            </div>
+  const servicesCaption = metrics.probed
+    ? `${metrics.services.numerator}/${metrics.services.denominator} · ${serviceCounts.degraded} ${o.degraded} · ${serviceCounts.down} ${o.down}`
+    : o.awaitingProbes;
+  const p90Caption = `${o.p90} ${formatMs(metrics.p90LatencyMs)}${
+    metrics.p90Source === "gateway"
+      ? ` · ${o.sourceMetrics}`
+      : metrics.p90Source === "traces"
+        ? ` · ${o.sourceTraces}`
+        : ""
+  }`;
+  const paymentsCaption =
+    metrics.payments.pct === null
+      ? o.noData
+      : `${metrics.payments.numerator}/${metrics.payments.denominator} · ${metrics.paymentsStuck} ${o.stuck}`;
+
+  const rings = [
+    { label: o.servicesUp, value: metrics.services.pct, color: "var(--status-success)" },
+    { label: o.matchRate, value: metrics.matchPct, color: "var(--accent)" },
+    { label: o.paymentsApproved, value: metrics.payments.pct, color: "var(--status-info)" },
+  ];
+
+  const prometheusBanner =
+    promAlerts.length > 0 ? (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2"
+      >
+        <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--status-danger)]" aria-hidden="true" />
+        <span className="font-mono text-[11px] font-bold text-[var(--status-danger)]">
+          {o.prometheusAlerts} ({promAlerts.length})
+        </span>
+        <ul className="flex flex-wrap items-center gap-1.5">
+          {promAlerts.slice(0, 4).map((alert) => (
+            <li
+              key={alert.key}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--status-danger-border)] bg-[var(--bg-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--fg-primary)]"
+              title={alert.summary ?? undefined}
+            >
+              <AlertTriangle className="h-3 w-3 text-[var(--status-danger)]" aria-hidden="true" />
+              {alert.name}
+              {alert.severity && ` · ${alert.severity}`}
+              {` · ${alert.state}`}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : alerts?.prometheusConfigured && !alerts.prometheusConnected ? (
+      <div
+        role="status"
+        className="flex items-center gap-2 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3 py-2 text-[11.5px] text-[var(--status-warning)]"
+      >
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {o.prometheusDown}
+      </div>
+    ) : null;
+
+  const prometheusNote = !alerts?.prometheusConfigured
+    ? o.prometheusOff
+    : !alerts.prometheusConnected
+      ? o.prometheusDown
+      : o.noPrometheusAlerts;
+
+  const spatialWidgets: SpatialWidgetSpec[] = [
+    {
+      id: "kpi-pulse",
+      title: o.servicesHealthy,
+      badge: formatPercent(metrics.services.pct),
+      defaultRect: { x: 0, y: 0, w: 6, h: 2 },
+      minW: 4,
+      minH: 2,
+      renderContent: () => (
+        <dl className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+            <dt className="text-[10px] text-[var(--fg-muted)]">{o.servicesHealthy}</dt>
+            <dd className="font-mono text-lg font-bold text-[var(--fg-primary)]">
+              {metrics.probed
+                ? `${metrics.services.numerator}/${metrics.services.denominator}`
+                : "—"}
+            </dd>
           </div>
-        ),
-      },
-      {
-        id: "active-alerts",
-        title: "Active Alerts",
-        badge: String(alerts?.alerts.length ?? 0),
-        defaultRect: { x: 6, y: 0, w: 6, h: 2 },
-        minW: 4,
-        minH: 2,
-        renderContent: () =>
-          alerts && alerts.alerts.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {alerts.alerts.slice(0, 4).map((a) => (
-                <div
-                  key={`${a.name}-${a.activeAt ?? ""}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-1 text-[11px]"
-                >
-                  <span className="truncate font-semibold text-[var(--status-danger)]">
-                    {a.name}
-                  </span>
-                  <span className="font-mono text-[10px] text-[var(--fg-secondary)]">
-                    {a.severity} · {a.state}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="flex h-full items-center justify-center text-[11.5px] text-[var(--fg-muted)]">
-              No firing Prometheus alerts
-            </div>
-          ),
-      },
-      {
-        id: "latency-spline",
-        title: "Latency Spline",
-        badge: `${metrics.p90Latency}ms p90`,
-        defaultRect: { x: 0, y: 2, w: 7, h: 3 },
-        minW: 4,
-        minH: 2,
-        renderContent: () => (
-          <SplineAreaChart series={splineData.series} labels={splineData.labels} height={150} />
-        ),
-      },
-      {
-        id: "service-health",
-        title: "Service Health",
-        badge: `${metrics.healthyServices}/${metrics.totalServices}`,
-        defaultRect: { x: 7, y: 2, w: 5, h: 3 },
-        minW: 4,
-        minH: 2,
-        renderContent: () => (
-          <ServiceHealthMatrixPanel
-            serviceRows={serviceRows}
-            healthyServices={metrics.healthyServices}
-            totalServices={metrics.totalServices}
-            onSelectService={openServiceInLogs}
-          />
-        ),
-      },
-      {
-        id: "recent-alerts",
-        title: "Recent Alerts",
-        badge: String(recentAlerts.length),
-        defaultRect: { x: 0, y: 5, w: 6, h: 2 },
-        minW: 4,
-        minH: 2,
-        renderContent: () => (
-          <div className="flex flex-col gap-1">
-            {recentAlerts.slice(0, 5).map((e) => (
-              <button
-                key={e.id}
-                type="button"
-                onClick={() => setInspectedEntry(e)}
-                className="flex items-center gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-left font-mono text-[10.5px] hover:border-[var(--accent-border)]"
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+            <dt className="text-[10px] text-[var(--fg-muted)]">{o.traces}</dt>
+            <dd className="font-mono text-lg font-bold text-[var(--accent)]">
+              {metrics.traceCount} · {formatMs(metrics.p90LatencyMs)}
+            </dd>
+          </div>
+        </dl>
+      ),
+    },
+    {
+      id: "active-alerts",
+      title: o.prometheusAlerts,
+      badge: String(promAlerts.length),
+      defaultRect: { x: 6, y: 0, w: 6, h: 2 },
+      minW: 4,
+      minH: 2,
+      renderContent: () =>
+        promAlerts.length > 0 ? (
+          <ul className="flex flex-col gap-1.5">
+            {promAlerts.slice(0, 4).map((a) => (
+              <li
+                key={a.key}
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-1 text-[11px]"
               >
-                <span className="font-bold text-[var(--status-warning)]">{e.level}</span>
-                <span className="text-[var(--fg-secondary)]">{e.service}</span>
-                <span className="truncate text-[var(--fg-primary)]">{e.message}</span>
-              </button>
+                <span className="truncate font-semibold text-[var(--status-danger)]">{a.name}</span>
+                <span className="font-mono text-[10px] text-[var(--fg-secondary)]">
+                  {[a.severity, a.state].filter(Boolean).join(" · ")}
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
+        ) : (
+          <EmptyNote>{prometheusNote}</EmptyNote>
         ),
-      },
-      {
-        id: "recent-flows",
-        title: "Recent Flows",
-        badge: String(recentFlows.length),
-        defaultRect: { x: 6, y: 5, w: 6, h: 2 },
-        minW: 4,
-        minH: 2,
-        renderContent: () => (
-          <div className="flex flex-col gap-1">
-            {recentFlows.slice(0, 5).map((tr) => (
-              <button
-                key={tr.request_id}
-                type="button"
-                onClick={() => openTraceInTraces(tr.request_id)}
-                className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10.5px] hover:border-[var(--accent-border)]"
-              >
-                <span className="text-[var(--accent)]">{tr.request_id.slice(0, 14)}</span>
-                <span className="text-[var(--fg-secondary)]">{tr.flow_kind}</span>
-                <span className="text-[var(--fg-primary)]">{tr.total_duration_ms}ms</span>
-              </button>
-            ))}
-          </div>
-        ),
-      },
-    ],
-    [
-      alerts,
-      metrics.healthyServices,
-      metrics.p90Latency,
-      metrics.servicesUpPct,
-      metrics.totalServices,
-      openServiceInLogs,
-      openTraceInTraces,
-      recentAlerts,
-      recentFlows,
-      serviceRows,
-      setInspectedEntry,
-      splineData.labels,
-      splineData.series,
-      traces.length,
-    ],
-  );
+    },
+    {
+      id: "latency-spline",
+      title: o.latencyTrend,
+      badge: `${o.p90} ${formatMs(metrics.p90LatencyMs)}`,
+      defaultRect: { x: 0, y: 2, w: 7, h: 3 },
+      minW: 4,
+      minH: 2,
+      renderContent: () => (
+        <SplineAreaChart
+          series={splineSeries}
+          labels={latency.labels}
+          height={150}
+          ariaLabel={o.latencyTrend}
+          emptyLabel={o.notEnoughTraces}
+        />
+      ),
+    },
+    {
+      id: "service-health",
+      title: o.healthMatrix,
+      badge: formatPercent(metrics.services.pct),
+      defaultRect: { x: 7, y: 2, w: 5, h: 3 },
+      minW: 4,
+      minH: 2,
+      renderContent: () => (
+        <ServiceHealthMatrixPanel
+          serviceRows={healthServices?.services ?? null}
+          checkedAt={healthServices?.checkedAt ?? null}
+          onSelectService={openServiceInLogs}
+        />
+      ),
+    },
+    {
+      id: "recent-activity",
+      title: o.activityTitle,
+      badge: `${recentAlerts.length} · ${recentFlows.length}`,
+      defaultRect: { x: 0, y: 5, w: 12, h: 3 },
+      minW: 4,
+      minH: 2,
+      renderContent: () => (
+        <RecentActivityPanel
+          recentAlerts={recentAlerts}
+          recentFlows={recentFlows}
+          onInspectAlert={inspectAlert}
+          onSelectTrace={openTraceInTraces}
+        />
+      ),
+    },
+  ];
+
+  const outDirectory = status?.out_directory ?? "out/";
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3.5">
-      {/* Hero Status Strip */}
-      <div className="glass-panel flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--fg-secondary)]">
-            <FolderOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span className="max-w-[240px] truncate">{status?.out_directory ?? "out/"}</span>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--fg-secondary)]"
+            title={`${o.outDirectory}: ${outDirectory}`}
+          >
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <span className="sr-only">{o.outDirectory}:</span>
+            <span className="truncate">{outDirectory}</span>
           </span>
-
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[10.5px] text-[var(--fg-secondary)]">
-            <span className="text-[var(--fg-muted)]">local:</span>
+          <span
+            className="hidden shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10.5px] text-[var(--fg-secondary)] lg:inline-flex"
+            title={o.logLevel}
+          >
+            <span className="text-[var(--fg-muted)]">local</span>
             <strong className="text-[var(--fg-primary)]">{status?.log_level.local ?? "—"}</strong>
-            <span className="text-[var(--border-strong)]">|</span>
-            <span className="text-[var(--fg-muted)]">docker:</span>
+            <span className="text-[var(--fg-muted)]">· docker</span>
             <strong className="text-[var(--fg-primary)]">{status?.log_level.docker ?? "—"}</strong>
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             disabled={simulating}
+            aria-busy={simulating}
             onClick={() => void handleQuickSimulate()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-semibold transition-all disabled:opacity-50"
-            style={{
-              background: "var(--accent)",
-              color: "var(--accent-on)",
-            }}
+            title={o.simulateHint}
+            className={cn(
+              FOCUS_RING,
+              "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-[11.5px] font-semibold text-[var(--accent-on)] disabled:opacity-50",
+            )}
           >
-            <Play className="h-3 w-3" />
-            <span>Quick Simulate: happy_payment</span>
+            <Play className="h-3 w-3" aria-hidden="true" />
+            <span>{o.simulate}</span>
           </button>
-
           <button
             type="button"
             onClick={() => setActiveSlide(SLIDE_LOGS)}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
+            className={TOOL_BUTTON}
+            aria-label={o.openLogs}
           >
-            <Radio className="h-3 w-3 text-[var(--accent)]" />
-            <span>Open Logs</span>
+            <Radio className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
+            <span className="hidden xl:inline">{o.openLogs}</span>
           </button>
-
           <button
             type="button"
             onClick={() => setActiveSlide(SLIDE_PIPELINE)}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
+            className={TOOL_BUTTON}
+            aria-label={o.openPipeline}
           >
-            <Workflow className="h-3 w-3 text-[var(--accent)]" />
-            <span>Open Pipeline</span>
+            <Workflow className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
+            <span className="hidden xl:inline">{o.openPipeline}</span>
           </button>
-
           {grafanaUrl && (
             <a
               href={grafanaUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--fg-primary)]"
+              className={TOOL_BUTTON}
+              aria-label={o.openGrafana}
             >
-              <ExternalLink className="h-3 w-3" />
-              <span>Open Grafana</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              <span className="hidden xl:inline">{o.openGrafana}</span>
             </a>
           )}
-
-          {/* Executive vs Spatial Mode Toggle */}
-          <div className="ml-1 inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              onClick={() => setMode("executive")}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                mode === "executive"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
-              )}
-            >
-              <LayoutDashboard className="h-3 w-3" />
-              <span>Executive</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("spatial")}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                mode === "spatial"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
-              )}
-            >
-              <LayoutGrid className="h-3 w-3" />
-              <span>Spatial Board</span>
-            </button>
-          </div>
+          <fieldset
+            aria-label={o.viewMode}
+            className="ml-1 inline-flex shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+          >
+            {(
+              [
+                ["executive", o.modeExecutive, LayoutDashboard],
+                ["spatial", o.modeSpatial, LayoutGrid],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={mode === id}
+                aria-label={label}
+                onClick={() => setMode(id)}
+                className={cn(
+                  FOCUS_RING,
+                  "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium",
+                  mode === id
+                    ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
+                )}
+              >
+                <Icon className="h-3 w-3" aria-hidden="true" />
+                <span className="hidden 2xl:inline">{label}</span>
+              </button>
+            ))}
+          </fieldset>
         </div>
       </div>
 
       {mode === "spatial" ? (
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1 p-3">
           <SpatialWidgetGrid widgets={spatialWidgets} />
         </div>
       ) : (
-        <div className="scroll-box flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-          {/* Prometheus Alerts Banner when firing */}
-          {alerts && alerts.alerts.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--status-danger)]" />
-              <span className="font-mono text-[11px] font-bold text-[var(--status-danger)]">
-                PROMETHEUS ALERTS ({alerts.alerts.length})
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {alerts.alerts.slice(0, 4).map((alert) => (
-                  <span
-                    key={`${alert.name}-${alert.activeAt ?? ""}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--status-danger-border)] bg-[var(--bg-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--fg-primary)]"
-                    title={alert.summary}
-                  >
-                    <AlertTriangle className="h-3 w-3 text-[var(--status-danger)]" />
-                    {alert.name} ({alert.severity})
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+        <div className="scroll-box min-h-0 flex-1 overflow-auto" data-testid="overview-scroll">
+          <div className="flex flex-col gap-3 p-3">
+            {prometheusBanner}
 
-          {/* Top Row: 4 KPI Sparkline Cards */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiSparklineCard
-              label={`Services Healthy (${metrics.healthyServices}/${metrics.totalServices}) · Match ${metrics.matchRatePct}%`}
-              value={metrics.servicesUpPct}
-              unit="%"
-              deltaPct={metrics.servicesUpPct - 100}
-              series={buildMetricSeries([], metrics.servicesUpPct)}
-              color="var(--status-success)"
-            />
-            <KpiSparklineCard
-              label={`Correlated Traces · p90 ${metrics.p90Latency}ms`}
-              value={traces.length}
-              unit="flows"
-              series={buildMetricSeries(
-                traces.slice(-10).map((tr) => tr.total_duration_ms),
-                Math.max(10, traces.length),
-              )}
-              color="var(--accent)"
-            />
-            <KpiSparklineCard
-              label={`Payments Approved (${metrics.approvedPayments}/${metrics.paymentTotal}) · Stuck ${metrics.stuckPayments}`}
-              value={metrics.paymentApprovalPct}
-              unit="%"
-              series={buildMetricSeries([], metrics.paymentApprovalPct)}
-              color="var(--status-info)"
-            />
-            <KpiSparklineCard
-              label={`Errors/Warns (${metrics.errCount}/${metrics.warnCount}) · Liveness Refusals ${metrics.livenessRefusals}`}
-              value={metrics.errCount + metrics.warnCount}
-              unit="events"
-              series={buildMetricSeries([], metrics.errCount + metrics.warnCount + 1)}
-              color={metrics.errCount > 0 ? "var(--status-danger)" : "var(--status-warning)"}
-            />
-          </div>
-
-          {/* Middle Row: Spline + Concentric Rings + Donut */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 lg:col-span-5">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-[var(--fg-primary)]">
-                  Live Throughput &amp; Latency Trend
-                </span>
-                <span className="font-mono text-[10px] text-[var(--fg-muted)]">
-                  p90 {metrics.p90Latency}ms
-                </span>
-              </div>
-              <SplineAreaChart series={splineData.series} labels={splineData.labels} height={155} />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <KpiSparklineCard
+                label={o.servicesHealthy}
+                value={metrics.services.pct}
+                unit="%"
+                caption={servicesCaption}
+                series={[]}
+                color="var(--status-success)"
+              />
+              <KpiSparklineCard
+                label={o.traces}
+                value={metrics.traceCount}
+                caption={p90Caption}
+                series={latency.latency}
+                color="var(--accent)"
+              />
+              <KpiSparklineCard
+                label={o.paymentsApproved}
+                value={metrics.payments.pct}
+                unit="%"
+                caption={paymentsCaption}
+                series={[]}
+                color="var(--status-info)"
+              />
+              <KpiSparklineCard
+                label={o.errorsWarnings}
+                value={null}
+                valueText={`${metrics.errorCount} / ${metrics.warnCount}`}
+                caption={`${metrics.livenessRefusals} ${o.livenessRefusals}`}
+                series={[]}
+                color={metrics.errorCount > 0 ? "var(--status-danger)" : "var(--status-warning)"}
+              />
             </div>
 
-            <div className="flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 lg:col-span-3">
-              <span className="text-[12px] font-semibold text-[var(--fg-primary)]">
-                Health &amp; Approval SLA
-              </span>
-              <div className="flex flex-1 items-center justify-center py-2">
-                <ConcentricRings
-                  size={136}
-                  rings={[
-                    {
-                      label: "Services Up",
-                      value: metrics.servicesUpPct,
-                      color: "var(--status-success)",
-                    },
-                    { label: "Match Rate", value: metrics.matchRatePct, color: "var(--accent)" },
-                    {
-                      label: "Pay Approved",
-                      value: metrics.paymentApprovalPct,
-                      color: "var(--status-info)",
-                    },
-                  ]}
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+              <Card
+                title={o.latencyTrend}
+                meta={`${o.p90} ${formatMs(metrics.p90LatencyMs)}`}
+                className="lg:col-span-5"
+              >
+                <SplineAreaChart
+                  series={splineSeries}
+                  labels={latency.labels}
+                  height={150}
+                  ariaLabel={o.latencyTrend}
+                  emptyLabel={o.notEnoughTraces}
                 />
-              </div>
+              </Card>
+              <Card title={o.slaTitle} className="lg:col-span-3">
+                <div className="flex flex-1 items-center justify-center">
+                  <ConcentricRings size={124} rings={rings} ariaLabel={o.slaTitle} />
+                </div>
+              </Card>
+              <Card title={o.categoryTitle} className="lg:col-span-4">
+                <div className="flex flex-1 items-center justify-center">
+                  <DonutChart
+                    segments={donutSegments}
+                    size={124}
+                    centerLabel={o.logsCenter}
+                    emptyLabel={o.categoryEmpty}
+                  />
+                </div>
+              </Card>
             </div>
 
-            <div className="flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 lg:col-span-4">
-              <span className="text-[12px] font-semibold text-[var(--fg-primary)]">
-                Log Category Distribution
-              </span>
-              <div className="flex flex-1 items-center justify-center py-2">
-                <DonutChart segments={donutSegments} size={136} centerLabel="Logs" />
-              </div>
+            <div className="h-[340px] shrink-0">
+              <SplitPaneCurtain
+                storageKey="facepay.overview.split"
+                initialRatio={50}
+                firstLabel={o.healthMatrix}
+                secondLabel={o.activityTitle}
+                first={
+                  <ServiceHealthMatrixPanel
+                    serviceRows={healthServices?.services ?? null}
+                    checkedAt={healthServices?.checkedAt ?? null}
+                    onSelectService={openServiceInLogs}
+                  />
+                }
+                second={
+                  <RecentActivityPanel
+                    recentAlerts={recentAlerts}
+                    recentFlows={recentFlows}
+                    onInspectAlert={inspectAlert}
+                    onSelectTrace={openTraceInTraces}
+                  />
+                }
+              />
             </div>
-          </div>
-
-          {/* Bottom Row: SplitPaneCurtain (Service Health Matrix | Recent Alerts & Flows) */}
-          <div className="min-h-[260px] flex-1">
-            <SplitPaneCurtain
-              storageKey="facepay.overview.split"
-              initialRatio={46}
-              firstLabel="Service Health"
-              secondLabel="Alerts & Flows"
-              first={
-                <ServiceHealthMatrixPanel
-                  serviceRows={serviceRows}
-                  healthyServices={metrics.healthyServices}
-                  totalServices={metrics.totalServices}
-                  onSelectService={openServiceInLogs}
-                />
-              }
-              second={
-                <RecentActivityPanel
-                  recentAlerts={recentAlerts}
-                  recentFlows={recentFlows}
-                  onInspectEntry={setInspectedEntry}
-                  onSelectTrace={openTraceInTraces}
-                />
-              }
-            />
           </div>
         </div>
       )}
