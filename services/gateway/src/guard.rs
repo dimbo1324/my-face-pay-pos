@@ -45,7 +45,12 @@ impl ReplayGuard {
         terminal_unix: i64,
         now_unix: i64,
     ) -> Result<(), ApiErrorKind> {
-        if (now_unix - terminal_unix).abs() > self.window_seconds {
+        // `abs_diff` cannot overflow: a subtraction of an extreme timestamp would wrap in a
+        // release build and could land inside the window.
+        let within_window = u64::try_from(self.window_seconds)
+            .is_ok_and(|window| now_unix.abs_diff(terminal_unix) <= window);
+
+        if !within_window {
             return Err(ApiErrorKind::RequestReplayed);
         }
 
@@ -291,6 +296,39 @@ mod tests {
             Err(ApiErrorKind::RequestReplayed)
         );
         assert_eq!(guard.check(terminal, "c", 1_000, 1_060).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn extreme_timestamps_are_refused_without_overflow() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), 60);
+        let terminal = Uuid::new_v4();
+        let now: i64 = 1_700_000_000;
+
+        for (nonce, terminal_unix) in [
+            ("min", i64::MIN),
+            ("max", i64::MAX),
+            ("wrap", now.wrapping_sub(i64::MIN)),
+        ] {
+            assert_eq!(
+                guard.check(terminal, nonce, terminal_unix, now).await,
+                Err(ApiErrorKind::RequestReplayed),
+                "{nonce}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_negative_window_refuses_every_request() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let guard = ReplayGuard::new(Arc::new(InMemoryNonceStore::new()), -1);
+
+        assert_eq!(
+            guard.check(Uuid::new_v4(), "n", 1_000, 1_000).await,
+            Err(ApiErrorKind::RequestReplayed)
+        );
     }
 
     #[tokio::test]
