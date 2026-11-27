@@ -17,6 +17,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use x509_parser::prelude::FromDer as _;
 use x509_parser::prelude::X509Certificate;
+use zeroize::Zeroizing;
 
 /// Errors when loading or hot-reloading a SPIFFE/SPIRE or PKI X.509 identity.
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +34,10 @@ pub enum SvidReloadError {
     InvalidKey { path: String, reason: String },
     #[error("unsupported or mismatched private key: {0}")]
     SigningKey(String),
+    #[error("certificate in {path} is outside its validity period")]
+    OutsideValidity { path: String },
+    #[error("the active identity lock is poisoned")]
+    Poisoned,
 }
 
 /// Prometheus gauge exposing seconds remaining until the active TLS leaf certificate expires
@@ -122,10 +127,10 @@ impl ReloadableTlsIdentity {
     /// If reading or parsing fails, the previous valid identity remains untouched.
     pub fn reload(&self) -> Result<i64, SvidReloadError> {
         let (certified_key, expiry_unix) = Self::read_pair(&self.cert_path, &self.key_path)?;
+        let mut guard = self.active.write().map_err(|_| SvidReloadError::Poisoned)?;
 
-        if let Ok(mut guard) = self.active.write() {
-            *guard = Arc::new(certified_key);
-        }
+        *guard = Arc::new(certified_key);
+        drop(guard);
 
         let remaining = Self::update_metric(&self.metrics, expiry_unix);
 
@@ -195,10 +200,13 @@ impl ReloadableTlsIdentity {
             path: cert_path.display().to_string(),
             source,
         })?;
-        let key_bytes = std::fs::read(key_path).map_err(|source| SvidReloadError::Read {
-            path: key_path.display().to_string(),
-            source,
-        })?;
+        let key_bytes =
+            Zeroizing::new(
+                std::fs::read(key_path).map_err(|source| SvidReloadError::Read {
+                    path: key_path.display().to_string(),
+                    source,
+                })?,
+            );
 
         let certs = CertificateDer::pem_slice_iter(&cert_bytes)
             .collect::<Result<Vec<_>, _>>()
@@ -220,6 +228,12 @@ impl ReloadableTlsIdentity {
         })?;
         let expiry_unix = parsed_leaf.validity().not_after.timestamp();
 
+        if !parsed_leaf.validity().is_valid() {
+            return Err(SvidReloadError::OutsideValidity {
+                path: cert_path.display().to_string(),
+            });
+        }
+
         let key = PrivateKeyDer::from_pem_slice(&key_bytes).map_err(|error| {
             SvidReloadError::InvalidKey {
                 path: key_path.display().to_string(),
@@ -229,7 +243,13 @@ impl ReloadableTlsIdentity {
         let signing_key = any_supported_type(&key)
             .map_err(|error| SvidReloadError::SigningKey(error.to_string()))?;
 
-        Ok((CertifiedKey::new(certs, signing_key), expiry_unix))
+        let certified_key = CertifiedKey::new(certs, signing_key);
+
+        certified_key
+            .keys_match()
+            .map_err(|error| SvidReloadError::SigningKey(error.to_string()))?;
+
+        Ok((certified_key, expiry_unix))
     }
 }
 
@@ -259,6 +279,7 @@ impl ResolvesClientCert for ReloadableTlsIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TestLogging;
     use rcgen::generate_simple_self_signed;
     use tempfile::TempDir;
 
@@ -278,6 +299,8 @@ mod tests {
 
     #[test]
     fn loads_hot_reloads_and_preserves_previous_cert_on_corrupt_write() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let dir = TempDir::new().expect("tempdir");
         let (cert_path, key_path, first_der) = write_self_signed(dir.path(), "gateway.v1.local");
         let metrics = TlsExpiryMetrics::detached();
@@ -293,9 +316,29 @@ mod tests {
         identity.reload().expect("hot reload");
         assert_eq!(identity.current().cert[0].as_ref(), second_der.as_slice());
 
-        // Corrupt the PEM file and verify reload fails closed while keeping v2 active.
         std::fs::write(&cert_path, "NOT A PEM FILE").expect("corrupt cert");
         assert!(identity.reload().is_err());
         assert_eq!(identity.current().cert[0].as_ref(), second_der.as_slice());
+    }
+
+    #[test]
+    fn a_certificate_paired_with_another_key_is_refused_and_the_old_identity_stays() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let dir = TempDir::new().expect("tempdir");
+        let (cert_path, key_path, first_der) = write_self_signed(dir.path(), "gateway.v1.local");
+        let identity =
+            ReloadableTlsIdentity::load(&cert_path, &key_path, TlsExpiryMetrics::detached())
+                .expect("load");
+        let rotated = generate_simple_self_signed(vec!["gateway.v2.local".to_owned()])
+            .expect("generate cert");
+
+        std::fs::write(&cert_path, rotated.cert.pem()).expect("write only the certificate");
+
+        assert!(matches!(
+            identity.reload(),
+            Err(SvidReloadError::SigningKey(_))
+        ));
+        assert_eq!(identity.current().cert[0].as_ref(), first_der.as_slice());
     }
 }
