@@ -84,8 +84,11 @@ database account, ports on `127.0.0.1` only. Every "done" above refers to
 - Unresolved sale persisted before sending and resent with the same request id
   (`PendingPaymentStore`) — done; an unreadable stored attempt is dropped with an error log
   (fail-open, only app-storage tampering causes it) — accepted.
-- Hardware key attestation helper (`data/network/KeyAttestationProvider.kt`) — built, not run on
-  a terminal.
+- Hardware key attestation helper (`data/network/KeyAttestationProvider.kt`) — built, not wired
+  into the app and not run on a terminal; falls back from StrongBox to TEE only when StrongBox is
+  unavailable.
+- App data is excluded from cloud backup and device-to-device transfer (`allowBackup="false"`,
+  `data_extraction_rules.xml`) — done.
 - A2 injected or replayed frames from a rooted device — open: only server liveness on the wide
   view and, later, attestation and a server challenge address it.
 - J5 the release workflow attaches a **debug** APK; no signing pipeline — open.
@@ -259,8 +262,11 @@ All open source under MPL-2.0 or Apache-2.0. Deployed through `docker-compose.se
 Template protection applies 16 keyed Householder reflections per `(master key, tenant, key
 version)` before every upsert and search: cosine similarity is preserved, vectors of two tenants
 are unlinkable, and a new key version renders a leaked Qdrant dump useless. It does not protect
-against a compromise of identity-service itself, and a key-version change needs re-enrolment or a
-re-transformation of stored vectors.
+against a compromise of identity-service itself. Protected vectors live in their own Qdrant
+collection per key version (`face_templates__<model>__<version>__protected__<key_version>`), never
+next to raw vectors, so duplicate detection and matching compare like with like. Turning protection
+on or changing the key version therefore starts an empty collection: existing users must be
+re-enrolled (there is no automatic re-transformation).
 
 ### 3.12 Supply chain and operations
 

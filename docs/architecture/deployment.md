@@ -5,13 +5,13 @@ Certificates: [pki](pki.md). Backups, metrics and alerts: [operations](operation
 
 ## Compose files
 
-| File                             | What it is                                                                                                                                               |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-compose.yml`             | **development stack only**: anonymous plain NATS, plain PostgreSQL, one shared database account; every port on `127.0.0.1` except Prometheus and Grafana |
-| `docker-compose.secure.yml`      | overlay: TLS and authentication on every link, one NATS user and PostgreSQL role per service, gateway with mTLS on 8443, payment adapter                 |
-| `docker-compose.secure.bank.yml` | optional overlay on the secure one: the bank enrollment channel over TLS on 8090                                                                         |
-| `docker-compose.stand.yml`       | the owner's demo stand on top of the secure overlay (section "Demo stand")                                                                               |
-| `docker-compose.security.yml`    | profile `security`: OpenBao, SPIRE, Falco ([security](security.md), 3.11)                                                                                |
+| File                             | What it is                                                                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docker-compose.yml`             | **development stack only**: anonymous plain NATS, plain PostgreSQL, one shared database account; every port on `127.0.0.1` except Prometheus and Grafana                                   |
+| `docker-compose.secure.yml`      | overlay: TLS and authentication on every link, one NATS user and PostgreSQL role per service, gateway with mTLS on 8443, payment adapter                                                   |
+| `docker-compose.secure.bank.yml` | optional overlay on the secure one: the bank enrollment channel over TLS on 8090                                                                                                           |
+| `docker-compose.stand.yml`       | the owner's demo stand on top of the secure overlay (section "Demo stand")                                                                                                                 |
+| `docker-compose.security.yml`    | profile `security`: OpenBao, SPIRE (server API on `127.0.0.1:8091`), Falco ([security](security.md), 3.11); the SPIRE agent needs a bootstrap bundle and a join token, not provisioned yet |
 
 Profiles: `app` (the services), `observability` (Prometheus, Grafana), `backup` (scheduled
 backups). The overlays need Docker Compose 2.24 or newer (`!override`, `!reset`,

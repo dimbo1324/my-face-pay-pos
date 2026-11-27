@@ -77,7 +77,8 @@ bank systems ──/bank/v1──▶ gateway        operators ──/admin/v1 (m
 - `services/identity-service` — identify (`matched`, `not_found`, `ambiguous`), enroll with
   duplicate detection, revoke, erase; thresholds and model from configuration only, validated at
   start; blocked or erased users are no candidates. Optional cancelable template protection
-  (`template_protection.rs`, `FACEPAY_IDENTITY_SERVICE__TEMPLATE_PROTECTION__*`).
+  (`template_protection.rs`, `FACEPAY_IDENTITY_SERVICE__TEMPLATE_PROTECTION__*`) keeps protected
+  vectors in a collection of their own per key version.
 - `services/audit-service` — JetStream consumer writing the append-only, hash-chained
   `audit_events` (`ON CONFLICT DO NOTHING` by `event_id`; failed writes sorted by SQLSTATE: retried
   with back-off, stored without references, or terminated). The `audit-chain` binary verifies,
