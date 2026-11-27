@@ -1,31 +1,35 @@
-# Task: console polish, StreamPay brand, stand rehearsal (owner, 2026-11-27)
+# Task: shift-readiness screen and hardware monitoring (owner, 2026-11-27)
 
-Two rounds of owner feedback on the operator console (themes, maximise/restore, pinnable bars,
-perimeter scroll frames, curtain behaviour, calmer chrome, StreamPay brand and fonts), the
-StreamPay look of the Android app with the Uruguay flag behind the amount, then a rehearsal of the
-demo stand without the terminal, then closing the branch: checks, bundle, full gate, merge into
-`main`, push. Branches `feat/console-polish` and `test/stand-rehearsal` from `main`.
+Two items of `docs/__arch__/ideas.md`, ordered by the owner for the weekend before the NEW9220:
+
+1. Idea 11, "shift readiness": one tap on the terminal checks the connection and mTLS (with the
+   days left on the terminal and gateway certificates), the clock, the camera, the on-device face
+   model and the sound. A diagnostic screen of its own; the payment flow is not touched.
+2. Idea 6, first part: node_exporter, cAdvisor, postgres_exporter and the NATS exporter in
+   compose and Prometheus, plus a Grafana hardware dashboard. Configuration only, no business
+   code; the stand starts the monitoring with the services.
+
+Branch `feat/shift-readiness-and-hardware-monitoring` from `main`.
 `+` done, `-` not done / partially done.
 
-## Console and Android
+## Shift readiness (Android)
 
-[+] Yellow theme replaced; StreamPay Dark (default) and Light themes, logo, favicon, five fonts
-[+] Maximise / restore, pinnable top and bottom bars, perimeter frames on whole cards
-[+] Narrow panes without overlap, collapse hint, dimmed curtain drag, smoother motion
-[+] Android: StreamPay palettes and logo, the Uruguay flag behind the amount, the Sun of May kept
-[+] Brand and flag sources kept in the repository, unused round flag removed
+[ ] Readiness rules (pass / warn / fail per check, overall verdict) as plain types with tests
+[ ] Probes: certificate expiry (terminal and gateway), gateway admission, camera open, model
+    self-test, sound (speech engine, volume, test phrase)
+[ ] Screen and view model, opened from the settings sheet in every build, es / en / ru strings
+[ ] Unit and Compose tests; nothing biometric or secret shown or logged
 
-## Stand rehearsal without the terminal
+## Hardware monitoring (configuration)
 
-[+] `facepay-stand up` locally: all nine containers, five services live and ready
-[+] Terminals registered, APK built for the emulator (`--host 10.0.2.2`)
-[+] Emulator terminal imports its identity and passes mTLS to the gateway
-[+] Found and fixed: Android 10 cannot import a PBES2 `.p12`; `xtask pki` writes SHA-1 3DES
-[-] Enrolment, payment with a smile, photo attack and revocation of a real face: need the owner
-    at the webcam (planned for the next session); `revoke --list` checked with no people
+[ ] Exporters in docker-compose.yml (profile `observability`), the secure overlay and the stand
+[ ] A read-only PostgreSQL monitoring role over TLS; existing stand volumes get it on `up`
+[ ] Prometheus scrape jobs, resource alerts with promtool tests, Grafana hardware dashboard
+[ ] Stand: `up` starts the monitoring; compose configurations validate
 
 ## Verification and completion
 
-[+] Typecheck, Biome, Vitest (204), Playwright (16), embedded bundle rebuilt and matching
-[+] Full `cargo xtask gate` green (12 stages, 1046 Rust tests)
-[+] Merged into `main`, pushed
+[ ] Android unit tests, lint, ktlint; Rust tests of the stand env change
+[ ] Monitoring brought up locally on the stand: every target up, the dashboard shows data
+[ ] Docs: android.md, operations.md, deployment.md, sources.md, overview.md, ideas.md
+[ ] Full `cargo xtask gate` green; merged into `main`
