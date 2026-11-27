@@ -34,8 +34,10 @@ use std::sync::Arc;
 use tower_http::timeout::TimeoutLayer;
 use uuid::Uuid;
 
-/// A registration or operator-reason body is small JSON; anything larger is refused.
-const MAX_BODY_BYTES: usize = 4 * 1024;
+/// A registration or operator-reason body is small JSON; anything larger is refused. The bound
+/// leaves room for an Android key attestation chain (four to five PEM certificates, RSA-4096
+/// roots included), which a registration carries when hardware attestation is required.
+const MAX_BODY_BYTES: usize = 32 * 1024;
 
 type Shared = State<Arc<AdminService>>;
 

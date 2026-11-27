@@ -56,6 +56,39 @@ async fn a_certificate_no_operator_owns_is_refused_and_audited() {
 }
 
 #[tokio::test]
+async fn required_attestation_refuses_a_registration_without_a_bound_chain() {
+    let rig = Rig::new();
+    let service = Arc::try_unwrap(rig.service)
+        .ok()
+        .unwrap()
+        .with_attestation(Some(facepay_platform::AndroidKeyAttestationVerifier::new(
+            facepay_platform::AttestationPolicy::hardware_tee(vec![vec![0x30, 0x00]]),
+        )));
+    let rig = Rig {
+        service: Arc::new(service),
+        ..rig
+    };
+    let mut empty_challenge = Rig::registration();
+
+    empty_challenge["attestationChainPem"] = json!("not a chain");
+    empty_challenge["attestationChallenge"] = json!("");
+
+    for body in [Rig::registration(), empty_challenge] {
+        let (status, problem) = rig.call("POST", &rig.terminals_uri(), Some(body)).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(problem["code"], "attestation_failed", "{problem}");
+    }
+
+    assert!(!rig.lookup().await, "nothing was registered");
+    assert!(
+        rig.reasons()
+            .iter()
+            .any(|reason| reason.contains("ADMIN_ATTESTATION_MISSING"))
+    );
+}
+
+#[tokio::test]
 async fn a_request_without_a_verified_certificate_is_unauthenticated() {
     let rig = Rig::new();
     let (status, body) = rig

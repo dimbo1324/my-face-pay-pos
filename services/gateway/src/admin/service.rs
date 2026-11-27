@@ -36,6 +36,10 @@ use std::time::Duration;
 use std::time::Instant;
 use uuid::Uuid;
 
+/// Android Keystore accepts an attestation challenge of at most 128 bytes; an empty one binds
+/// the attestation to nothing.
+const ATTESTATION_CHALLENGE_BYTES: std::ops::RangeInclusive<usize> = 1..=128;
+
 /// What an audit event says about the target: the tenant, the terminal/user/payment once
 /// known, the certificate fingerprint prefix and any validated operator note.
 #[derive(Debug, Default, Clone)]
@@ -311,7 +315,10 @@ impl AdminService {
         if let Some(verifier) = &self.attestation {
             let (Some(chain_pem), Some(challenge)) = (
                 request.attestation_chain_pem.as_deref(),
-                request.attestation_challenge.as_deref(),
+                request
+                    .attestation_challenge
+                    .as_deref()
+                    .filter(|challenge| ATTESTATION_CHALLENGE_BYTES.contains(&challenge.len())),
             ) else {
                 tracing::warn!(
                     request_id = %call.request_id,
