@@ -6,6 +6,7 @@ use crate::model::LogEntry;
 use crate::model::ParseContext;
 use crate::model::PipelineNode;
 use crate::model::Severity;
+use crate::plain_level::PlainLevelDetector;
 use crate::redact::Redactor;
 use serde::Serialize;
 use serde_json::Map;
@@ -375,7 +376,7 @@ impl LogLineParser for PlainTranscriptParser {
         Redactor::redact_map(&mut fields);
 
         let (timestamp, rest) = split_leading_timestamp(&scrubbed);
-        let level = detect_plain_level(rest);
+        let level = PlainLevelDetector::detect(rest, &context.file_path, &fields);
         let request_id = extract_request_id(&fields, rest);
         let duration_ms = extract_duration_ms(&fields);
         let node = PipelineNode::from_service_or_target(
@@ -625,22 +626,6 @@ fn split_leading_timestamp(line: &str) -> (String, &str) {
     }
 
     (default_timestamp(), trimmed)
-}
-
-fn detect_plain_level(text: &str) -> Severity {
-    let upper = text.to_ascii_uppercase();
-
-    if upper.contains("ERROR") || upper.contains("[FAIL]") || upper.contains("FAILED") {
-        Severity::Error
-    } else if upper.contains("WARN") {
-        Severity::Warn
-    } else if upper.contains("DEBUG") {
-        Severity::Debug
-    } else if upper.contains("TRACE") {
-        Severity::Trace
-    } else {
-        Severity::Info
-    }
 }
 
 fn default_timestamp() -> String {

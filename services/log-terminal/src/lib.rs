@@ -18,6 +18,7 @@ pub mod launch;
 mod log_level;
 pub mod model;
 pub mod parser;
+pub mod plain_level;
 mod query;
 pub mod redact;
 pub mod server;
