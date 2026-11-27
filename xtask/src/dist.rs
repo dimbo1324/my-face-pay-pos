@@ -9,6 +9,7 @@ use crate::formatter::Formatter;
 use crate::shell::Invocation;
 use crate::shell::Shell;
 use crate::workspace::Workspace;
+use crate::workspace::hex_lower;
 use anyhow::Context;
 use anyhow::bail;
 use serde::Serialize;
@@ -91,16 +92,10 @@ impl Artifact {
         relative: &str,
         content: &[u8],
     ) -> Self {
-        let mut hex = String::with_capacity(64);
-
-        for byte in Sha256::digest(content) {
-            let _ = write!(hex, "{byte:02x}");
-        }
-
         Self {
             path: relative.to_owned(),
             bytes: content.len() as u64,
-            sha256: hex,
+            sha256: hex_lower(&Sha256::digest(content)),
         }
     }
 }
