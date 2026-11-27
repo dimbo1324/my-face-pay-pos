@@ -9,7 +9,7 @@ export function lerp(a: number, b: number, t: number): number {
 }
 
 export function lerpArray(from: readonly number[], to: readonly number[], t: number): number[] {
-  const len = Math.max(from.length, to.length);
+  const len = to.length;
   const out: number[] = [];
   for (let i = 0; i < len; i += 1) {
     const a = from[i] ?? from[from.length - 1] ?? 0;
@@ -19,13 +19,22 @@ export function lerpArray(from: readonly number[], to: readonly number[], t: num
   return out;
 }
 
+export function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
 export function useMorphNumber(target: number, durationMs = 460): number {
   const [value, setValue] = useState(target);
   const currentRef = useRef(target);
 
   useEffect(() => {
     const from = currentRef.current;
-    if (Math.abs(target - from) < 0.001) {
+    if (Math.abs(target - from) < 0.001 || prefersReducedMotion()) {
       currentRef.current = target;
       setValue(target);
       return;
@@ -59,6 +68,11 @@ export function useMorphArray(target: readonly number[], durationMs = 480): numb
   useEffect(() => {
     const parsedTarget = targetKey.length > 0 ? targetKey.split(",").map(Number) : [];
     const from = currentRef.current;
+    if (prefersReducedMotion()) {
+      currentRef.current = parsedTarget;
+      setValues(parsedTarget);
+      return;
+    }
     const start = performance.now();
     let rafId = 0;
 
@@ -82,6 +96,12 @@ export function useMorphArray(target: readonly number[], durationMs = 480): numb
 export interface Point2D {
   x: number;
   y: number;
+}
+
+export function buildLinePath(points: readonly Point2D[]): string {
+  return points
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
+    .join(" ");
 }
 
 export function buildSmoothPath(points: readonly Point2D[], tension = 0.2): string {
