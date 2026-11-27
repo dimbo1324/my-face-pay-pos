@@ -43,6 +43,8 @@ pub struct IdentityEngine {
     config: IdentityConfig,
     metrics: IdentityMetrics,
     protector: Arc<dyn TemplateProtector>,
+    /// The model's collection, suffixed with the protector's scheme when one is attached.
+    collection: String,
     /// Set once the configured collection has been verified or created, so enrollments do not
     /// pay a redundant network round-trip on every call.
     collection_ready: AtomicBool,
@@ -82,12 +84,15 @@ impl IdentityEngine {
         index: Arc<dyn VectorIndex>,
         config: IdentityConfig,
     ) -> Self {
+        let collection = config.collection();
+
         Self {
             directory,
             index,
             config,
             metrics: IdentityMetrics::detached(),
             protector: Arc::new(NoopTemplateProtector),
+            collection,
             collection_ready: AtomicBool::new(false),
             enrollments: Mutex::new(()),
         }
@@ -104,12 +109,17 @@ impl IdentityEngine {
     }
 
     /// Attaches an ISO/IEC 24745 [`TemplateProtector`] applied before every Qdrant upsert and
-    /// search.
+    /// search. Its scheme names the collection, so turning protection on or rotating its key
+    /// starts a new collection instead of mixing vectors that can never match.
     #[must_use]
     pub fn with_template_protector(
         mut self,
         protector: Arc<dyn TemplateProtector>,
     ) -> Self {
+        self.collection = protector.scheme().map_or_else(
+            || self.config.collection(),
+            |scheme| format!("{}__{scheme}", self.config.collection()),
+        );
         self.protector = protector;
         self
     }
@@ -117,7 +127,7 @@ impl IdentityEngine {
     /// Creates the collection of the accepted model, so searches never meet a missing one.
     pub async fn prepare(&self) -> Result<(), StoreError> {
         self.index
-            .ensure_collection(&self.config.collection(), self.config.dimension)
+            .ensure_collection(&self.collection, self.config.dimension)
             .await?;
         self.collection_ready.store(true, Ordering::Release);
 
@@ -412,7 +422,8 @@ impl IdentityEngine {
         tenant_id: Uuid,
         request: &EnrollRequest,
     ) -> Result<Result<(Uuid, Uuid), Option<Match>>, StoreError> {
-        let collection = self.config.collection();
+        let collection = self.collection.clone();
+        let protected = self.protect(tenant_id, &request.embedding)?;
         let _serialised = self.enrollments.lock().await;
 
         if !self.collection_ready.load(Ordering::Acquire) {
@@ -424,7 +435,7 @@ impl IdentityEngine {
 
         let existing = parse(&request.user_id);
         let hits = self
-            .active_hits(tenant_id, &request.embedding, self.config.search_limit)
+            .active_hits_of_protected(tenant_id, &protected, self.config.search_limit)
             .await?;
 
         if let Some(top) = hits.iter().find(|hit| {
@@ -465,15 +476,11 @@ impl IdentityEngine {
             })
             .await?;
 
-        let protected_vector = self
-            .protector
-            .protect(tenant_id, &request.embedding)
-            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
         let point = IndexedPoint {
             template_id,
             user_id,
             tenant_id,
-            vector: protected_vector,
+            vector: protected,
         };
 
         if let Err(error) = self.index.upsert(&collection, &point).await {
@@ -669,13 +676,31 @@ impl IdentityEngine {
         embedding: &[f32],
         limit: u64,
     ) -> Result<Vec<VectorHit>, StoreError> {
-        let protected = self
-            .protector
+        let protected = self.protect(tenant_id, embedding)?;
+
+        self.active_hits_of_protected(tenant_id, &protected, limit)
+            .await
+    }
+
+    fn protect(
+        &self,
+        tenant_id: Uuid,
+        embedding: &[f32],
+    ) -> Result<Vec<f32>, StoreError> {
+        self.protector
             .protect(tenant_id, embedding)
-            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
+            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))
+    }
+
+    async fn active_hits_of_protected(
+        &self,
+        tenant_id: Uuid,
+        protected: &[f32],
+        limit: u64,
+    ) -> Result<Vec<VectorHit>, StoreError> {
         let hits = self
             .index
-            .search(&self.config.collection(), tenant_id, &protected, limit)
+            .search(&self.collection, tenant_id, protected, limit)
             .await?;
 
         if hits.is_empty() {

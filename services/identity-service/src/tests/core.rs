@@ -554,3 +554,65 @@ async fn the_handlers_cover_every_identity_subject_and_answer_garbage_with_a_ref
         Outcome::Rejected as i32
     );
 }
+
+#[derive(Debug)]
+struct FailingProtector;
+
+impl TemplateProtector for FailingProtector {
+    fn scheme(&self) -> Option<String> {
+        Some("failing".to_owned())
+    }
+
+    fn protect(
+        &self,
+        _tenant_id: Uuid,
+        _embedding: &[f32],
+    ) -> Result<Vec<f32>, TemplateProtectionError> {
+        Err(TemplateProtectionError::InvalidEmbedding)
+    }
+}
+
+#[tokio::test]
+async fn protected_templates_live_in_their_own_collection_and_still_match() {
+    let f = fixture(true);
+    let key: Vec<u8> = (0_u8..32).collect();
+    let protector = CancelableOrthogonalProtector::new(key, "v1").unwrap();
+    let engine = IdentityEngine::new(f.directory.clone(), f.index.clone(), config())
+        .with_template_protector(Arc::new(protector));
+    let protected_collection = format!("{}__iso24745_v1", collection_name("m", "1"));
+
+    let enrolled = engine
+        .enroll(enroll(f.tenant, vec![1.0, 0.0, 0.0, 0.0], "Martina"))
+        .await;
+
+    assert_eq!(enrolled.outcome, Outcome::Ok as i32);
+    assert_eq!(f.index.len(&protected_collection), 1);
+    assert!(f.index.is_empty(&collection_name("m", "1")));
+
+    let matched = engine
+        .identify(identify(f.tenant, vec![0.99, 0.05, 0.0, 0.0]))
+        .await;
+
+    assert_eq!(matched.decision, Decision::Matched as i32);
+
+    let unprotected = f
+        .engine
+        .identify(identify(f.tenant, vec![1.0, 0.0, 0.0, 0.0]))
+        .await;
+
+    assert_eq!(unprotected.decision, Decision::NotFound as i32);
+}
+
+#[tokio::test]
+async fn a_protection_failure_writes_nothing_and_answers_unavailable() {
+    let f = fixture(true);
+    let engine = IdentityEngine::new(f.directory.clone(), f.index.clone(), config())
+        .with_template_protector(Arc::new(FailingProtector));
+
+    let response = engine
+        .enroll(enroll(f.tenant, vec![1.0, 0.0, 0.0, 0.0], "Martina"))
+        .await;
+
+    assert_eq!(response.outcome, Outcome::Unavailable as i32);
+    assert_eq!(f.directory.active_templates(), 0);
+}

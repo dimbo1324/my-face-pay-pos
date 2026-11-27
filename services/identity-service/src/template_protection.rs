@@ -12,17 +12,15 @@
 //! - Rotating `key_version` or the master key revokes compromised templates and issues fresh,
 //!   unlinkable protected templates (renewability / revocability).
 
-use base64::Engine as _;
+use facepay_platform::SymmetricKey;
 use hmac::Hmac;
 use hmac::KeyInit as _;
 use hmac::Mac as _;
 use sha2::Sha256;
 use std::path::Path;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
-/// Minimum length of the template protection master secret in bytes (256 bits).
-pub const MIN_PROTECTION_KEY_BYTES: usize = 32;
+const MAX_KEY_VERSION_CHARS: usize = 32;
 
 const HOUSEHOLDER_REFLECTIONS: u32 = 16;
 
@@ -42,7 +40,7 @@ pub enum TemplateProtectionError {
 /// Optional configuration for ISO/IEC 24745 template protection in `identity-service`.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct TemplateProtectionConfig {
-    /// Path to a >= 32-byte base64 or raw master key file (provisioned by `OpenBao` / HSM).
+    /// Path to a base64 file holding a >= 32-byte master key (provisioned by `OpenBao` / HSM).
     pub key_file: std::path::PathBuf,
     /// Monotonic key version (`v1`, `v2`, ...) rotated on compromise to revoke old templates.
     #[serde(default = "default_key_version")]
@@ -56,6 +54,11 @@ fn default_key_version() -> String {
 /// Boundary for transforming raw face embeddings into protected templates before Qdrant indexing
 /// and search.
 pub trait TemplateProtector: Send + Sync + std::fmt::Debug {
+    /// Names the transform and its key version, so the protected vectors live in a Qdrant
+    /// collection of their own and are never compared with raw or differently keyed ones.
+    /// `None` means vectors are stored as they come.
+    fn scheme(&self) -> Option<String>;
+
     fn protect(
         &self,
         tenant_id: Uuid,
@@ -68,6 +71,10 @@ pub trait TemplateProtector: Send + Sync + std::fmt::Debug {
 pub struct NoopTemplateProtector;
 
 impl TemplateProtector for NoopTemplateProtector {
+    fn scheme(&self) -> Option<String> {
+        None
+    }
+
     fn protect(
         &self,
         _tenant_id: Uuid,
@@ -79,7 +86,7 @@ impl TemplateProtector for NoopTemplateProtector {
 
 /// ISO/IEC 24745 cancelable orthogonal protector backed by a zeroized master key.
 pub struct CancelableOrthogonalProtector {
-    master_key: Zeroizing<Vec<u8>>,
+    master_key: SymmetricKey,
     key_version: String,
 }
 
@@ -97,31 +104,42 @@ impl std::fmt::Debug for CancelableOrthogonalProtector {
 }
 
 impl CancelableOrthogonalProtector {
-    /// Validates `master_key` (>= 32 bytes, non-uniform) and `key_version`.
+    /// Validates `master_key` (>= 32 bytes, non-uniform) and `key_version` (1 to 32 letters,
+    /// digits, `-`, `_` or `.`; it becomes part of the collection name).
     pub fn new(
         master_key: Vec<u8>,
         key_version: impl Into<String>,
     ) -> Result<Self, TemplateProtectionError> {
+        let master_key = SymmetricKey::new(master_key).map_err(|error| Self::refused(&error))?;
+
+        Self::with_key(master_key, key_version)
+    }
+
+    /// Loads a base64-encoded master key of at least 32 bytes from `path`.
+    pub fn from_key_file(
+        path: &Path,
+        key_version: impl Into<String>,
+    ) -> Result<Self, TemplateProtectionError> {
+        let master_key = SymmetricKey::from_file(path).map_err(|error| Self::refused(&error))?;
+
+        Self::with_key(master_key, key_version)
+    }
+
+    fn with_key(
+        master_key: SymmetricKey,
+        key_version: impl Into<String>,
+    ) -> Result<Self, TemplateProtectionError> {
         let key_version = key_version.into().trim().to_owned();
+        let valid = !key_version.is_empty()
+            && key_version.len() <= MAX_KEY_VERSION_CHARS
+            && key_version
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
 
-        if key_version.is_empty() || key_version.len() > 64 {
-            return Err(TemplateProtectionError::Configuration(
-                "key_version must be 1..=64 characters".to_owned(),
-            ));
-        }
-
-        let master_key = Zeroizing::new(master_key);
-
-        if master_key.len() < MIN_PROTECTION_KEY_BYTES {
+        if !valid {
             return Err(TemplateProtectionError::Configuration(format!(
-                "template protection key must be at least {MIN_PROTECTION_KEY_BYTES} bytes"
+                "key_version must be 1..={MAX_KEY_VERSION_CHARS} letters, digits, '-', '_' or '.'"
             )));
-        }
-
-        if master_key.iter().all(|byte| *byte == master_key[0]) {
-            return Err(TemplateProtectionError::Configuration(
-                "template protection key must not consist of identical bytes".to_owned(),
-            ));
         }
 
         Ok(Self {
@@ -130,28 +148,14 @@ impl CancelableOrthogonalProtector {
         })
     }
 
-    /// Loads a base64-encoded (or raw >= 32-byte) master key from `path`.
-    pub fn from_key_file(
-        path: &Path,
-        key_version: impl Into<String>,
-    ) -> Result<Self, TemplateProtectionError> {
-        let raw = std::fs::read_to_string(path).map_err(|error| {
-            TemplateProtectionError::Configuration(format!(
-                "cannot read template protection key_file {}: {error}",
-                path.display()
-            ))
-        })?;
-        let trimmed = raw.trim();
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(trimmed)
-            .unwrap_or_else(|_| trimmed.as_bytes().to_vec());
-
-        Self::new(decoded, key_version)
+    fn refused(error: &facepay_platform::SymmetricKeyError) -> TemplateProtectionError {
+        TemplateProtectionError::Configuration(format!("template protection key: {error}"))
     }
 
     #[allow(clippy::expect_used)]
     fn new_mac(&self) -> HmacSha256 {
-        HmacSha256::new_from_slice(&self.master_key).expect("HMAC-SHA256 accepts keys of any size")
+        HmacSha256::new_from_slice(self.master_key.expose())
+            .expect("HMAC-SHA256 accepts keys of any size")
     }
 
     /// Applies a keyed signed permutation (Fisher-Yates shuffle + keyed sign flips) so all `dim`
@@ -243,6 +247,10 @@ impl CancelableOrthogonalProtector {
 }
 
 impl TemplateProtector for CancelableOrthogonalProtector {
+    fn scheme(&self) -> Option<String> {
+        Some(format!("iso24745_{}", self.key_version))
+    }
+
     fn protect(
         &self,
         tenant_id: Uuid,
@@ -281,6 +289,7 @@ impl TemplateProtector for CancelableOrthogonalProtector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use facepay_platform::testing::TestLogging;
 
     fn cosine(
         a: &[f32],
@@ -312,6 +321,8 @@ mod tests {
 
     #[test]
     fn preserves_cosine_similarity_and_norm_to_machine_precision() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let protector = CancelableOrthogonalProtector::new(key_bytes(7), "v1").expect("protector");
         let tenant = Uuid::new_v4();
         let a = sample_vector(1.0);
@@ -333,6 +344,8 @@ mod tests {
 
     #[test]
     fn enforces_cross_tenant_unlinkability_and_key_version_renewability() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let protector_v1 =
             CancelableOrthogonalProtector::new(key_bytes(11), "v1").expect("protector v1");
         let protector_v2 =
@@ -353,7 +366,19 @@ mod tests {
 
     #[test]
     fn rejects_short_or_uniform_keys() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         assert!(CancelableOrthogonalProtector::new(vec![1; 16], "v1").is_err());
         assert!(CancelableOrthogonalProtector::new(vec![0xAA; 32], "v1").is_err());
+        assert!(CancelableOrthogonalProtector::new(key_bytes(1), "v1/../x").is_err());
+        assert!(CancelableOrthogonalProtector::new(key_bytes(1), "").is_err());
+        assert_eq!(
+            CancelableOrthogonalProtector::new(key_bytes(1), "v2")
+                .expect("protector")
+                .scheme()
+                .as_deref(),
+            Some("iso24745_v2")
+        );
+        assert_eq!(NoopTemplateProtector.scheme(), None);
     }
 }
