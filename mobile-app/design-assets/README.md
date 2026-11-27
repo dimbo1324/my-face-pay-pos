@@ -1,8 +1,11 @@
 # Design assets
 
-Source pictures that the app's resources are cut from; they are not packaged into the APK.
+Where the app's pictures come from. The source files are supplied by the owner and are not kept
+in the repository; the resources are cut from them with Pillow.
 
-- `uruguay-flag-source.png` — the round flag of Uruguay (1811 x 1811, transparent corners), supplied
-  by the owner. `res/drawable-nodpi/uruguay_flag.png` is this picture at 256 px;
-  `res/drawable-nodpi/uruguay_sun.png` is the Sun of May cut out of it (transparent background,
-  256 px). Both appear only when the language is Spanish (Uruguay) and the currency is the peso.
+- `res/drawable-nodpi/streampay_logo_color.webp` and `streampay_logo_white.webp` — the StreamPay
+  wordmark (`Logo_StreamPay_COL.png` and `Logo_StreamPay_WHITE.png`, 1786 x 361), trimmed to the
+  opaque pixels and scaled to 144 px high, lossless WebP with transparency.
+- `res/drawable-nodpi/uruguay_flag_field.webp` — the background of the amount card with Spanish
+  and the peso: `01_uruguay_flag_waving_closeup.jpg` (2752 x 1536) cropped to rows 40-1098 (the
+  sun and three stripes, about 2.6:1) and scaled to 1600 x 615, WebP quality 80.

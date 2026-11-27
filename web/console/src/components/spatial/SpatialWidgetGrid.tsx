@@ -1,5 +1,7 @@
 import { GripHorizontal, Maximize2, Minimize2, Minus, RotateCcw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -319,7 +321,8 @@ export function SpatialWidgetGrid({ widgets, className }: SpatialWidgetGridProps
           const isBlocked = isResizing && resizeState.blocked;
 
           return (
-            <article
+            <PerimeterFrame
+              as="article"
               key={item.id}
               className={cn(
                 "widget-container absolute flex flex-col overflow-hidden rounded-xl border bg-[var(--bg-card)] shadow-sm",
@@ -392,9 +395,9 @@ export function SpatialWidgetGrid({ widgets, className }: SpatialWidgetGridProps
               </div>
 
               {/* Widget Body */}
-              <div className="scroll-box min-h-0 flex-1 overflow-auto p-2.5">
+              <ScrollArea className="flex-1" viewportClassName="p-2.5">
                 {spec.renderContent()}
-              </div>
+              </ScrollArea>
 
               {/* 8-Way Resize Handles */}
               {RESIZE_HANDLES.map(({ edge, className: handleClass }) => (
@@ -416,7 +419,7 @@ export function SpatialWidgetGrid({ widgets, className }: SpatialWidgetGridProps
                   className={cn("absolute z-30", handleClass)}
                 />
               ))}
-            </article>
+            </PerimeterFrame>
           );
         })}
       </div>

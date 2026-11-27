@@ -44,7 +44,6 @@
     <string name="accent_blue_green">Blue and green</string>
     <string name="accent_blue_yellow">Blue and yellow</string>
     <string name="accent_green_yellow">Green and yellow</string>
-    <string name="cd_uruguay_flag">Flag of Uruguay</string>
     <string name="settings_exchange_hint">Approximate amount in other currencies</string>
     <string name="fx_caption">Approximate · %1$s · %2$s</string>
     <string name="fx_caption_average">Approximate · 30-day average</string>

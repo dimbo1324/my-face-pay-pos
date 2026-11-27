@@ -18,6 +18,7 @@ import {
   KpiSparklineCard,
   SplineAreaChart,
 } from "@/components/infographics/LiveInfographics";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { SplitPaneCurtain } from "@/components/shell/SplitPaneCurtain";
 import { SpatialWidgetGrid, type SpatialWidgetSpec } from "@/components/spatial/SpatialWidgetGrid";
 import { useI18n } from "@/i18n/useI18n";
@@ -32,14 +33,14 @@ import { classifyService } from "./serviceHealth";
 type OverviewMode = "executive" | "spatial";
 
 const CATEGORY_COLORS: Record<string, string> = {
-  services: "#10b981",
-  docker: "#38bdf8",
-  admin: "#f59e0b",
-  android: "#a78bfa",
-  xtask: "#f472b6",
-  stand: "#2dd4bf",
-  tests: "#60a5fa",
-  reports: "#fb7185",
+  services: "#2a9d8f",
+  docker: "#4f8fd6",
+  admin: "#8a7fd1",
+  android: "#5bb37f",
+  xtask: "#c77aa6",
+  stand: "#5fb0c4",
+  tests: "#7f8fb3",
+  reports: "#d07a6e",
 };
 
 const TOOL_BUTTON = cn(
@@ -62,14 +63,21 @@ function Card({
     <section
       aria-label={title}
       className={cn(
-        "flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3",
+        "card-hover flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5",
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="truncate text-[12px] font-semibold text-[var(--fg-primary)]">{title}</h3>
+      <div className="flex min-h-5 items-center justify-between gap-2">
+        <h3
+          className="truncate text-[11px] font-medium tracking-wide text-[var(--fg-secondary)] uppercase"
+          title={title}
+        >
+          {title}
+        </h3>
         {meta && (
-          <span className="shrink-0 font-mono text-[10px] text-[var(--fg-muted)]">{meta}</span>
+          <span className="shrink-0 font-mono text-[10.5px] text-[var(--fg-muted)] tabular-nums">
+            {meta}
+          </span>
         )}
       </div>
       {children}
@@ -441,11 +449,11 @@ export function OverviewWorkspace() {
           <SpatialWidgetGrid widgets={spatialWidgets} />
         </div>
       ) : (
-        <div className="scroll-box min-h-0 flex-1 overflow-auto" data-testid="overview-scroll">
-          <div className="flex flex-col gap-3 p-3">
+        <ScrollArea className="flex-1" data-testid="overview-scroll">
+          <div className="@container flex flex-col gap-3 p-3">
             {prometheusBanner}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @5xl:grid-cols-4">
               <KpiSparklineCard
                 label={o.servicesHealthy}
                 value={metrics.services.pct}
@@ -479,11 +487,11 @@ export function OverviewWorkspace() {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+            <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-12">
               <Card
                 title={o.latencyTrend}
                 meta={`${o.p90} ${formatMs(metrics.p90LatencyMs)}`}
-                className="lg:col-span-5"
+                className="@4xl:col-span-5"
               >
                 <SplineAreaChart
                   series={splineSeries}
@@ -493,12 +501,12 @@ export function OverviewWorkspace() {
                   emptyLabel={o.notEnoughTraces}
                 />
               </Card>
-              <Card title={o.slaTitle} className="lg:col-span-3">
+              <Card title={o.slaTitle} className="@4xl:col-span-3">
                 <div className="flex flex-1 items-center justify-center">
                   <ConcentricRings size={124} rings={rings} ariaLabel={o.slaTitle} />
                 </div>
               </Card>
-              <Card title={o.categoryTitle} className="lg:col-span-4">
+              <Card title={o.categoryTitle} className="@4xl:col-span-4">
                 <div className="flex flex-1 items-center justify-center">
                   <DonutChart
                     segments={donutSegments}
@@ -514,6 +522,8 @@ export function OverviewWorkspace() {
               <SplitPaneCurtain
                 storageKey="facepay.overview.split"
                 initialRatio={50}
+                minFirstPx={300}
+                minSecondPx={300}
                 firstLabel={o.healthMatrix}
                 secondLabel={o.activityTitle}
                 first={
@@ -534,7 +544,7 @@ export function OverviewWorkspace() {
               />
             </div>
           </div>
-        </div>
+        </ScrollArea>
       )}
     </div>
   );

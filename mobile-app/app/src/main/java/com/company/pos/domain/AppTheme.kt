@@ -14,10 +14,12 @@ enum class ThemeMode {
 }
 
 /**
- * The accent of a theme: one of three colours or a mix of two of them. Red is not offered, it
- * is the colour of a refusal. Together with [ThemeMode] they make twelve themes.
+ * The accent of a theme: the StreamPay brand palette, one of three colours or a mix of two of
+ * them. Red is not offered, it is the colour of a refusal. Together with [ThemeMode] they make
+ * fourteen themes. StreamPay also brings its own indigo base, the others share the neutral one.
  */
 enum class AccentPalette {
+    STREAMPAY,
     BLUE,
     GREEN,
     YELLOW,
@@ -27,7 +29,7 @@ enum class AccentPalette {
     ;
 
     companion object {
-        val DEFAULT: AccentPalette = BLUE
+        val DEFAULT: AccentPalette = STREAMPAY
 
         fun fromName(name: String?): AccentPalette = entries.firstOrNull { it.name == name } ?: DEFAULT
     }

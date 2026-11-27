@@ -14,6 +14,7 @@ import {
 import { useMemo } from "react";
 import { toast } from "sonner";
 import type { FleetTerminalEntry, FleetTerminalStatus } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { FOCUS_RING } from "@/shared/lib/focusRing";
@@ -148,9 +149,11 @@ export function FleetInspector({ terminal, adminConfigured, tenantId }: FleetIns
     : [];
 
   return (
-    <section
+    <ScrollArea
+      role="region"
       aria-label={`${f.inspectTerminal}: ${terminal.name}`}
-      className="scroll-box flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3"
+      className="h-full"
+      viewportClassName="flex flex-col gap-3 p-3"
     >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -302,6 +305,6 @@ export function FleetInspector({ terminal, adminConfigured, tenantId }: FleetIns
           })}
         </div>
       </section>
-    </section>
+    </ScrollArea>
   );
 }

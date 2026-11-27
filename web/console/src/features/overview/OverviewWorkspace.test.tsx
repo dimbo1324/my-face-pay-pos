@@ -39,7 +39,7 @@ function reducedMotion(): void {
 
 function card(name: string): HTMLElement {
   const label = screen.getAllByText(name)[0];
-  const element = label?.closest(".spotlight-card");
+  const element = label?.closest(".card-hover");
   if (!(element instanceof HTMLElement)) throw new Error(`card ${name} not found`);
   return element;
 }

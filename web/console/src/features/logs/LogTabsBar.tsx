@@ -87,7 +87,7 @@ export function LogTabsBar({
       <div
         role="tablist"
         aria-label={t.logs.tabsLabel}
-        className="scroll-box flex min-w-0 items-center gap-1 overflow-x-auto"
+        className="scroll-x flex min-w-0 items-center gap-1 overflow-x-auto"
       >
         {tabs.map((tab, index) => {
           const active = tab.id === activeTabId;

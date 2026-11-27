@@ -1,27 +1,24 @@
 package com.company.pos.ui.terminal
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,50 +32,38 @@ import com.company.pos.ui.designsystem.popIn
 import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
-/** Logo tile and wordmark. */
+/**
+ * The StreamPay wordmark: the white logo on a dark theme, the colour logo on a light one. With
+ * Uruguayan Spanish and the peso the Sun of May stands before it.
+ */
 @Composable
 fun BrandMark(
     modifier: Modifier = Modifier,
     uruguayanSun: Boolean = false,
 ) {
-    val colors = PosTheme.colors
+    val logo = if (PosTheme.colors.isLight) R.drawable.streampay_logo_color else R.drawable.streampay_logo_white
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (uruguayanSun) {
             UruguayanSun()
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(PosTheme.gradients.brand)
-                        .background(PosTheme.gradients.sheen),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.Face,
-                    contentDescription = null,
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Spacer(Modifier.width(10.dp))
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.brand_name),
-            style = PosTheme.type.title,
-            color = colors.textPrimary,
-            maxLines = 1,
-            softWrap = false,
+        Image(
+            painter = painterResource(logo),
+            contentDescription = stringResource(R.string.brand_name),
+            contentScale = ContentScale.Fit,
+            modifier =
+                Modifier
+                    .height(BRAND_HEIGHT)
+                    .aspectRatio(BRAND_ASPECT)
+                    .testTag("brand-logo"),
         )
     }
 }
 
 /**
- * The Sun of May in the place of the logo tile, straight on the terminal background. At night the
- * sun's dark outline would sink into the background, so a soft glow of the theme's highlight
- * colour sits behind it; by day the picture stands on its own.
+ * The Sun of May, straight on the terminal background. At night the sun's dark outline would sink
+ * into the background, so a soft glow of the theme's highlight colour sits behind it.
  */
 @Composable
 private fun UruguayanSun() {
@@ -105,6 +90,12 @@ private fun UruguayanSun() {
         )
     }
 }
+
+/** Logo height that reads as a header next to the 48 dp settings button. */
+private val BRAND_HEIGHT = 30.dp
+
+/** Width to height of the trimmed logo pictures (714 x 144 px). */
+private const val BRAND_ASPECT = 714f / 144f
 
 /** ES · EN · RU pill; customers and cashiers can switch at any moment. */
 @Composable

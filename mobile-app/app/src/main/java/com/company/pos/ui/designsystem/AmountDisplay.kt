@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +36,7 @@ import com.company.pos.ui.theme.PosTheme
 /**
  * The amount in display type: a small leading symbol, large whole part and a muted
  * fraction. Every character rolls vertically when it changes, like a mechanical counter.
+ * [shadow] lifts the digits off a picture behind them (the flag field).
  */
 @Composable
 fun AmountDisplay(
@@ -43,6 +45,7 @@ fun AmountDisplay(
     modifier: Modifier = Modifier,
     size: TextUnit = 64.sp,
     contentAlignment: Alignment = Alignment.Center,
+    shadow: Shadow? = null,
 ) {
     val colors = PosTheme.colors
     val formatted = remember(money, language) { MoneyFormatter(language).format(money) }
@@ -54,6 +57,7 @@ fun AmountDisplay(
                 fontSize = fitted,
                 lineHeight = fitted * 1.06f,
                 color = colors.textPrimary,
+                shadow = shadow,
             )
         val minorStyle = digitStyle.copy(fontSize = fitted * AmountSizing.MINOR_SCALE, color = colors.textSecondary)
 

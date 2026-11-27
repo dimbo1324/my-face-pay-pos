@@ -41,7 +41,7 @@ class AccentPickerTest {
     }
 
     @Test
-    fun `all six palettes are offered and the current one is selected`() {
+    fun `all seven palettes are offered and the current one is selected`() {
         show(ThemeMode.DARK, AccentPalette.GREEN_YELLOW) {}
 
         for (palette in AccentPalette.entries) {

@@ -146,6 +146,11 @@ API — название, используемая версия, сайт (от�
 | clsx / tailwind-merge                          | 2.1.1 / 3.7.1           | https://ui.shadcn.com        | https://github.com/dcastil/tailwind-merge                |
 | Lucide React                                   | 1.80.0                  | https://lucide.dev           | https://github.com/lucide-icons/lucide                   |
 | Fontsource Inter / JetBrains Mono (variable)   | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
+| Fontsource Manrope (variable, OFL-1.1)         | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
+| Fontsource IBM Plex Sans (variable, OFL-1.1)   | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
+| Fontsource Source Sans 3 (variable, OFL-1.1)   | 5.3.1                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
+| Fontsource Source Code Pro (variable, OFL-1.1) | 5.3.1                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
+| Fontsource Fira Code (variable, OFL-1.1)       | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
 | Sonner                                         | 2.0.8                   | https://sonner.emilkowal.ski | https://github.com/emilkowalski/sonner                   |
 | cmdk                                           | 1.1.1                   | https://cmdk.paco.me         | https://github.com/pacocoursey/cmdk                      |
 | Zustand                                        | 5.1.0                   | https://zustand.docs.pmnd.rs | https://github.com/pmndrs/zustand                        |

@@ -1,0 +1,356 @@
+/* Hover: the border grows from 1px to 2px through an inset ring, so nothing shifts */
+.card-hover {
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+.card-hover:hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-strong));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--border-strong));
+}
+
+/* Scrollbars: vertical scroll boxes draw a perimeter ring instead; horizontal strips keep a thin bar */
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+
+  .scroll-box::-webkit-scrollbar:vertical {
+    width: 0;
+  }
+
+  .scroll-x::-webkit-scrollbar {
+    height: 4px;
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .scroll-box {
+    scrollbar-width: none;
+  }
+}
+
+.scroll-perimeter {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-standard);
+}
+
+.scroll-perimeter[data-overflow="true"] {
+  opacity: 1;
+}
+
+.scroll-perimeter rect {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-opacity: 0.85;
+  transition: stroke-dasharray 90ms linear;
+}
+
+/* React Flow follows the active theme in both modes */
+.react-flow {
+  --xy-background-color: var(--canvas-bg);
+  --xy-background-pattern-color: var(--canvas-dot);
+  --xy-edge-stroke: var(--border-strong);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-connectionline-stroke: var(--accent);
+  --xy-edge-label-background-color: var(--bg-card);
+  --xy-edge-label-color: var(--fg-secondary);
+  --xy-node-color: var(--fg-primary);
+  --xy-node-background-color: var(--node-bg);
+  --xy-node-border: 1px solid var(--node-border);
+  --xy-handle-background-color: var(--node-bg);
+  --xy-handle-border-color: var(--accent);
+  --xy-minimap-background-color: var(--bg-card);
+  --xy-minimap-mask-background-color: var(--bg-hover);
+  --xy-minimap-node-background-color: var(--bg-muted);
+  --xy-controls-button-background-color: var(--bg-card);
+  --xy-controls-button-background-color-hover: var(--bg-elevated);
+  --xy-controls-button-color: var(--fg-secondary);
+  --xy-controls-button-color-hover: var(--fg-primary);
+  --xy-controls-button-border-color: var(--border-subtle);
+  --xy-controls-box-shadow: var(--shadow-sm);
+  --xy-attribution-background-color: transparent;
+  background-color: var(--canvas-bg);
+}
+
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+/* Chrome folds: the top bar slides up and the dock slides down; the stage grows into the space.
+   Maximise closes both; an unpinned chrome closes after scrolling and idling. */
+.orbital-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: clip;
+  overflow-clip-margin: 8px;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out-expo),
+    opacity var(--dur-base) var(--ease-standard);
+}
+
+.orbital-fold > * {
+  min-height: 0;
+  transition: transform var(--dur-slow) var(--ease-out-expo);
+}
+
+.orbital-fold[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.orbital-fold-top[data-open="false"] > * {
+  transform: translateY(-40%);
+}
+
+.orbital-fold-bottom[data-open="false"] > * {
+  transform: translateY(40%);
+}
+
+.orbital-stage {
+  overflow-anchor: auto;
+  transition:
+    grid-template-columns var(--dur-base) var(--ease-out-expo),
+    padding var(--dur-base) var(--ease-out-expo),
+    gap var(--dur-base) var(--ease-out-expo);
+}
+
+[data-dock="closed"][data-maximized="false"] .orbital-stage {
+  padding-bottom: 8px;
+}
+
+[data-maximized="true"] .orbital-stage {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+  gap: 0;
+  padding: 0;
+}
+
+[data-maximized="true"] .orbital-wing {
+  visibility: hidden;
+}
+
+.orbital-main,
+.orbital-slide {
+  transition: border-radius var(--dur-base) var(--ease-out-expo);
+}
+
+[data-maximized="true"] .orbital-main,
+[data-maximized="true"] .orbital-slide {
+  border-radius: 0;
+}
+
+/* Curtain: dim both panes while dragging, hint before a pane collapses */
+.curtain-pane-body {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    filter var(--dur-fast) var(--ease-standard);
+}
+
+[data-dragging="true"] .curtain-pane-body {
+  opacity: 0.22;
+  filter: blur(1.5px) saturate(0.6);
+}
+
+@keyframes collapseHintPulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+
+  50% {
+    box-shadow: inset 0 0 0 2px var(--accent-border);
+  }
+}
+
+@keyframes collapseHintEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.curtain-collapse-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--bg-void) 55%, transparent);
+  color: var(--fg-primary);
+  pointer-events: none;
+  text-align: center;
+  animation:
+    collapseHintEnter var(--dur-fast) var(--ease-out-expo) both,
+    collapseHintPulse 1.1s ease-in-out infinite;
+}
+
+/* Curtain collapse: panes, handle and rails animate their size instead of swapping */
+.curtain-handle {
+  width: 18px;
+  transition:
+    width var(--dur-slow) var(--ease-out-expo),
+    height var(--dur-slow) var(--ease-out-expo),
+    opacity var(--dur-base) var(--ease-standard);
+}
+
+[data-orientation="vertical"] > .curtain-handle {
+  width: auto;
+  height: 18px;
+}
+
+.curtain-handle[data-open="false"] {
+  width: 0;
+  opacity: 0;
+}
+
+[data-orientation="vertical"] > .curtain-handle[data-open="false"] {
+  height: 0;
+}
+
+[data-pane][data-collapsed="true"] {
+  opacity: 0;
+  border-width: 0;
+}
+
+.curtain-rail {
+  width: 42px;
+  opacity: 1;
+  transition:
+    width var(--dur-slow) var(--ease-out-expo),
+    height var(--dur-slow) var(--ease-out-expo),
+    margin var(--dur-slow) var(--ease-out-expo),
+    opacity var(--dur-base) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+.curtain-rail[data-side="first"] {
+  margin-right: 6px;
+}
+
+.curtain-rail[data-side="second"] {
+  margin-left: 6px;
+}
+
+[data-orientation="vertical"] > .curtain-rail {
+  width: auto;
+  height: 42px;
+  margin: 0;
+}
+
+[data-orientation="vertical"] > .curtain-rail[data-side="first"] {
+  margin-bottom: 6px;
+}
+
+[data-orientation="vertical"] > .curtain-rail[data-side="second"] {
+  margin-top: 6px;
+}
+
+.curtain-rail[data-open="false"] {
+  width: 0;
+  margin: 0;
+  padding: 0;
+  border-width: 0;
+  opacity: 0;
+}
+
+[data-orientation="vertical"] > .curtain-rail[data-open="false"] {
+  height: 0;
+  margin: 0;
+}
+
+/* Theme swatches stay visible on any surface, including white on white */
+.theme-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.brand-logo {
+  image-rendering: auto;
+}
+
+.curtain-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 30;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbital-fold,
+  .orbital-fold > *,
+  .curtain-handle,
+  .curtain-rail,
+  .orbital-stage,
+  .orbital-main,
+  .orbital-slide,
+  .card-hover,
+  .curtain-pane-body,
+  .scroll-perimeter,
+  .scroll-perimeter rect {
+    transition: none;
+  }
+
+  .curtain-collapse-hint {
+    animation: none;
+    box-shadow: inset 0 0 0 2px var(--accent-border);
+  }
+}

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">FacePay POS</string>
-    <string name="brand_name" translatable="false">FacePay</string>
+    <string name="brand_name" translatable="false">StreamPay</string>
     <string name="action_charge">Cobrar con rostro</string>
     <string name="cd_backspace">Borrar último dígito</string>
     <string name="cd_settings">Ajustes</string>
@@ -40,13 +40,13 @@
     <string name="settings_accent">Color de acento</string>
     <string name="theme_dark">Oscuro</string>
     <string name="theme_light">Claro</string>
+    <string name="accent_streampay" translatable="false">StreamPay</string>
     <string name="accent_blue">Azul</string>
     <string name="accent_green">Verde</string>
     <string name="accent_yellow">Amarillo</string>
     <string name="accent_blue_green">Azul y verde</string>
     <string name="accent_blue_yellow">Azul y amarillo</string>
     <string name="accent_green_yellow">Verde y amarillo</string>
-    <string name="cd_uruguay_flag">Bandera de Uruguay</string>
     <string name="settings_exchange_hint">Monto aproximado en otras monedas</string>
     <string name="fx_caption">Aproximado · %1$s · %2$s</string>
     <string name="fx_caption_average">Aproximado · promedio de 30 días</string>

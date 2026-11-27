@@ -21,7 +21,7 @@ export interface PipelineNodeData extends Record<string, unknown> {
 
 export type PipelineFlowNode = Node<PipelineNodeData, "pipelineNode">;
 
-const HANDLE_CLASS = "!h-2 !w-2 !border-[var(--accent)] !bg-[var(--bg-card)]";
+const HANDLE_CLASS = "!h-2 !w-2 !border-[var(--node-border)] !bg-[var(--node-bg)]";
 
 export function PipelineNodeCard({ data }: NodeProps<PipelineFlowNode>) {
   const dot = nodeStatusColor(data.status);
@@ -35,11 +35,11 @@ export function PipelineNodeCard({ data }: NodeProps<PipelineFlowNode>) {
       title={`${data.label} — ${data.role}`}
       style={{ width: NODE_WIDTH }}
       className={cn(
-        "relative flex flex-col rounded-xl border bg-[var(--bg-card)] px-3 py-2.5 text-left shadow-md transition-colors hover:border-[var(--accent-border)]",
+        "card-hover relative flex flex-col rounded-lg border bg-[var(--node-bg)] px-3 py-2.5 text-left shadow-[var(--shadow-sm)]",
         FOCUS_RING,
         data.activePulse
           ? "border-[var(--accent)] ring-2 ring-[var(--accent-glow)]"
-          : "border-[var(--border-default)]",
+          : "border-[var(--node-border)]",
       )}
     >
       <Handle id="in-left" type="target" position={Position.Left} className={HANDLE_CLASS} />

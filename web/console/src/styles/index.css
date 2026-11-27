@@ -1,9 +1,15 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/manrope/wght.css";
+@import "@fontsource-variable/ibm-plex-sans/wght.css";
+@import "@fontsource-variable/source-sans-3/wght.css";
+@import "@fontsource-variable/source-code-pro/wght.css";
+@import "@fontsource-variable/fira-code/wght.css";
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./themes.css";
 @import "./effects.css";
+@import "./surfaces.css";
 
 @theme {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;

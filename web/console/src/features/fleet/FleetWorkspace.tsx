@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { consoleApi } from "@/api/client";
 import type { FleetTerminalEntry, FleetTerminalsResponse } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { SplitPaneCurtain } from "@/components/shell/SplitPaneCurtain";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
@@ -220,7 +221,7 @@ export function FleetWorkspace() {
         </label>
       </div>
 
-      <div className="scroll-box min-h-0 flex-1 overflow-auto">
+      <ScrollArea className="flex-1" axis="both">
         {terminals.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 p-6 text-center">
             <Cpu className="h-6 w-6 text-[var(--fg-muted)]" aria-hidden="true" />
@@ -289,7 +290,7 @@ export function FleetWorkspace() {
             </tbody>
           </table>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 
@@ -380,6 +381,8 @@ export function FleetWorkspace() {
           <SplitPaneCurtain
             storageKey="facepay.fleet.split"
             initialRatio={56}
+            minFirstPx={420}
+            minSecondPx={300}
             firstLabel={f.tableLabel}
             secondLabel={f.inspectTerminal}
             first={tablePane}

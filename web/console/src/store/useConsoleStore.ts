@@ -33,6 +33,7 @@ import {
   loadPreferences,
   type MonoFontId,
   savePreferences,
+  type UiFontId,
   THEME_LIST,
 } from "./preferences";
 
@@ -81,14 +82,17 @@ export interface ConsoleStoreState {
   locale: Locale;
   fontSize: number;
   monoFont: MonoFontId;
+  uiFont: UiFontId;
   blocksMode: boolean;
   envPreviewMode: EnvPreviewMode;
+  barsPinned: boolean;
   settingsOpen: boolean;
 
   // Orbital navigation
   activeSlide: number;
   mapOpen: boolean;
   commandPaletteOpen: boolean;
+  maximized: boolean;
 
   // Real-time data
   connectionState: ConnectionState;
@@ -126,6 +130,8 @@ export interface ConsoleStoreState {
   setLocale: (locale: Locale) => void;
   setFontSize: (size: number) => void;
   setMonoFont: (font: MonoFontId) => void;
+  setUiFont: (font: UiFontId) => void;
+  setBarsPinned: (pinned: boolean) => void;
   setBlocksMode: (enabled: boolean) => void;
   setEnvPreviewMode: (mode: EnvPreviewMode) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -134,6 +140,8 @@ export interface ConsoleStoreState {
   setActiveSlide: (index: number) => void;
   setMapOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setMaximized: (maximized: boolean) => void;
+  toggleMaximized: () => void;
 
   // Log tab & inspection actions
   addTab: (title?: string, overrides?: Partial<LogTabState>) => string;
@@ -178,8 +186,10 @@ function persistCurrentPrefs(state: ConsoleStoreState): void {
     locale: state.locale,
     fontSize: state.fontSize,
     monoFont: state.monoFont,
+    uiFont: state.uiFont,
     blocksMode: state.blocksMode,
     envPreviewMode: state.envPreviewMode,
+    barsPinned: state.barsPinned,
   });
   applyPreferencesToDocument(state, state.capabilities?.mode ?? state.envPreviewMode);
 }
@@ -393,6 +403,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     activeSlide: SLIDE_OVERVIEW,
     mapOpen: false,
     commandPaletteOpen: false,
+    maximized: false,
 
     connectionState: "offline",
     entries: [],
@@ -475,6 +486,22 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
       });
     },
 
+    setUiFont: (uiFont) => {
+      set((state) => {
+        const next = { ...state, uiFont };
+        persistCurrentPrefs(next);
+        return next;
+      });
+    },
+
+    setBarsPinned: (barsPinned) => {
+      set((state) => {
+        const next = { ...state, barsPinned };
+        persistCurrentPrefs(next);
+        return next;
+      });
+    },
+
     setBlocksMode: (blocksMode) => {
       set((state) => {
         const next = { ...state, blocksMode };
@@ -497,6 +524,8 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
 
     setMapOpen: (mapOpen) => set({ mapOpen }),
     setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+    setMaximized: (maximized) => set({ maximized }),
+    toggleMaximized: () => set((state) => ({ maximized: !state.maximized })),
 
     addTab: (title, overrides = {}) => {
       const id = `tab-${tabSequence++}`;

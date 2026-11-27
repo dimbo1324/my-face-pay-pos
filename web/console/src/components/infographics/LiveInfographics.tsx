@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { cn } from "@/shared/lib/cn";
 import { FOCUS_RING } from "@/shared/lib/focusRing";
 import { buildLinePath, describeArc, type Point2D, useMorphArray, useMorphNumber } from "./svgMath";
@@ -29,23 +29,10 @@ export function KpiSparklineCard({
   className,
 }: KpiSparklineCardProps) {
   const gradId = useId();
-  const cardRef = useRef<HTMLDivElement | null>(null);
   const hasValue = value !== null && Number.isFinite(value);
   const displayVal = useMorphNumber(hasValue ? value : 0);
   const hasSeries = series.length >= 2;
   const morphedSeries = useMorphArray(hasSeries ? series : []);
-
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const onMove = (event: MouseEvent) => {
-      const rect = el.getBoundingClientRect();
-      el.style.setProperty("--spot-x", `${event.clientX - rect.left}px`);
-      el.style.setProperty("--spot-y", `${event.clientY - rect.top}px`);
-    };
-    el.addEventListener("mousemove", onMove);
-    return () => el.removeEventListener("mousemove", onMove);
-  }, []);
 
   const width = 180;
   const height = 40;
@@ -65,20 +52,22 @@ export function KpiSparklineCard({
 
   return (
     <div
-      ref={cardRef}
       className={cn(
-        "spotlight-card flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3",
+        "card-hover flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5",
         className,
       )}
     >
-      <span className="truncate text-[11px] font-medium text-[var(--fg-secondary)]" title={label}>
+      <span
+        className="truncate text-[11px] font-medium tracking-wide text-[var(--fg-secondary)] uppercase"
+        title={label}
+      >
         {label}
       </span>
 
       <div className="mt-1 flex items-baseline gap-1">
         <span
           className={cn(
-            "font-mono text-2xl font-bold tracking-tight",
+            "font-mono text-[22px] leading-tight font-semibold tracking-tight tabular-nums",
             hasValue || valueText ? "text-[var(--fg-primary)]" : "text-[var(--fg-muted)]",
           )}
         >
@@ -90,7 +79,10 @@ export function KpiSparklineCard({
       </div>
 
       {caption && (
-        <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--fg-muted)]">
+        <div
+          className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--fg-muted)]"
+          title={typeof caption === "string" ? caption : undefined}
+        >
           {caption}
         </div>
       )}
@@ -105,12 +97,12 @@ export function KpiSparklineCard({
           <>
             <defs>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+                <stop offset="0%" stopColor={color} stopOpacity="0.2" />
                 <stop offset="100%" stopColor={color} stopOpacity="0.01" />
               </linearGradient>
             </defs>
             <path d={areaPath} fill={`url(#${gradId})`} />
-            <path d={linePath} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
+            <path d={linePath} fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
           </>
         ) : (
           <line
@@ -251,7 +243,7 @@ export function SplineAreaChart({
         <defs>
           {drawableSeries.map((s) => (
             <linearGradient key={s.id} id={`${baseId}-${s.id}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={s.color} stopOpacity="0.28" />
+              <stop offset="0%" stopColor={s.color} stopOpacity="0.18" />
               <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
             </linearGradient>
           ))}
@@ -280,7 +272,7 @@ export function SplineAreaChart({
           return (
             <g key={s.id}>
               <path d={area} fill={`url(#${baseId}-${s.id})`} />
-              <path d={line} fill="none" stroke={s.color} strokeWidth="2.2" strokeLinecap="round" />
+              <path d={line} fill="none" stroke={s.color} strokeWidth="1.8" strokeLinecap="round" />
             </g>
           );
         })}

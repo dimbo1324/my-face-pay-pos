@@ -153,10 +153,12 @@ class AmountEntryScreenTest {
     }
 
     @Test
-    fun `the Uruguayan flag and sun show with Uruguayan Spanish and the peso`() {
+    fun `the amount stands on the Uruguayan flag with Uruguayan Spanish and the peso`() {
         show(0, AppLanguage.SPANISH_UY, Currency.UYU)
 
         compose.onNodeWithTag("uruguay-flag").assertExists()
+        compose.onNodeWithTag("amount").assertExists()
+        compose.onNodeWithTag("brand-logo").assertExists()
         compose.onNodeWithTag("uruguay-sun").assertExists()
     }
 

@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Every one of the twelve themes stays readable: contrast ratios as in WCAG 2. */
+/** Every one of the fourteen themes stays readable: contrast ratios as in WCAG 2. */
 class ThemeContrastTest {
     private val themes = ThemeMode.entries.flatMap { mode -> AccentPalette.entries.map { mode to it } }
 
@@ -35,15 +35,15 @@ class ThemeContrastTest {
     }
 
     @Test
-    fun `there are twelve distinct themes`() {
-        assertEquals(12, themes.size)
-        assertEquals(12, themes.map { (mode, palette) -> PosColors.of(mode, palette) }.toSet().size)
+    fun `there are fourteen distinct themes`() {
+        assertEquals(14, themes.size)
+        assertEquals(14, themes.map { (mode, palette) -> PosColors.of(mode, palette) }.toSet().size)
     }
 
     @Test
-    fun `the default theme is the night and blue look the terminal always had`() {
-        assertEquals(PosColors.of(ThemeMode.DARK, AccentPalette.BLUE), NightPosColors)
-        assertEquals(Color(0xFF05070B), NightPosColors.background)
+    fun `the default theme is the StreamPay indigo night`() {
+        assertEquals(PosColors.of(ThemeMode.DARK, AccentPalette.STREAMPAY), NightPosColors)
+        assertEquals(Color(0xFF111344), NightPosColors.background)
     }
 
     @Test

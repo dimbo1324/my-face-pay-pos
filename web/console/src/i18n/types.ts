@@ -52,6 +52,14 @@ export interface Translations {
     mapShortcutHint: string;
     closeMap: string;
     activeBadge: string;
+    maximize: string;
+    restore: string;
+    maximizeHint: string;
+    restoreHint: string;
+    pinBars: string;
+    unpinBars: string;
+    pinBarsHint: string;
+    unpinBarsHint: string;
   };
   commandPalette: {
     placeholder: string;
@@ -68,6 +76,7 @@ export interface Translations {
       toggleCapture: string;
       toggleSplitMode: string;
       openMap: string;
+      toggleMaximize: string;
       simHappyPayment: string;
       simSpoofBlocked: string;
       simEnrollment: string;
@@ -80,6 +89,7 @@ export interface Translations {
     restorePane: string;
     resetSplit: string;
     separatorLabel: string;
+    releaseToCollapse: string;
   };
   spatialGrid: {
     dockLabel: string;
@@ -376,6 +386,7 @@ export interface Translations {
     language: string;
     fontSize: string;
     fontFamily: string;
+    uiFontFamily: string;
     blocksMode: string;
     close: string;
   };

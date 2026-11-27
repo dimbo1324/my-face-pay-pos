@@ -123,6 +123,21 @@ in the `debug` source set; a release build contains an empty `DevStartup` and no
   client does not select an alias, it offers the single terminal identity it finds.
 - Uninstalling the app removes the keystore entry.
 
+## Look and brand assets
+
+- Themes are a mode (dark or light) times an accent palette, chosen in the settings sheet.
+  The default is the StreamPay palette in dark mode: an indigo base (`#111344`) with the brand's
+  sky blue accent; in light mode it is the brand's white and soft grey surfaces, indigo text and
+  the brand blue. The six older colour accents stay selectable on the neutral base. Colours live
+  in `ui/theme/` (`StreamPayColors.kt`, `Color.kt`); `ThemeContrastTest` holds every theme to
+  WCAG contrast limits.
+- The header shows the StreamPay wordmark: `streampay_logo_white.webp` on a dark theme,
+  `streampay_logo_color.webp` on a light one (both trimmed, 144 px high, lossless WebP).
+- With Spanish and the peso the amount card stands on `uruguay_flag_field.webp` (1600 x 615,
+  WebP quality 80), cropped to fill and darkened by a scrim of 70-82 % of the night background;
+  the card's content uses night colours so the digits stay white over the stripes and the sun.
+- Asset provenance: `mobile-app/design-assets/README.md`.
+
 ## Device passport (stage S2)
 
 Before choosing models, input size and camera, every test terminal gets a passport: the

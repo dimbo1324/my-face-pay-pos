@@ -1,14 +1,6 @@
-import {
-  Compass,
-  Moon,
-  Pause,
-  Play,
-  Search,
-  Settings,
-  ShieldAlert,
-  Sun,
-  Terminal,
-} from "lucide-react";
+import { Compass, Moon, Pause, Play, Search, Settings, ShieldAlert, Sun } from "lucide-react";
+import logoColor from "@/assets/brand/streampay/logo-color.png";
+import logoWhite from "@/assets/brand/streampay/logo-white.png";
 import { LOCALE_OPTIONS } from "@/i18n";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
@@ -20,39 +12,20 @@ export interface TopBarProps {
   onOpenSettings?: () => void;
 }
 
-const CONNECTION_STYLES: Record<
-  ConnectionState,
-  { dot: string; bg: string; border: string; fg: string; pulse: boolean }
-> = {
-  live: {
-    dot: "var(--status-success)",
-    bg: "var(--status-success-bg)",
-    border: "var(--status-success-border)",
-    fg: "var(--status-success)",
-    pulse: true,
-  },
-  polling: {
-    dot: "var(--status-info)",
-    bg: "var(--status-info-bg)",
-    border: "var(--status-info-border)",
-    fg: "var(--status-info)",
-    pulse: true,
-  },
-  paused: {
-    dot: "var(--status-warning)",
-    bg: "var(--status-warning-bg)",
-    border: "var(--status-warning-border)",
-    fg: "var(--status-warning)",
-    pulse: false,
-  },
-  offline: {
-    dot: "var(--status-danger)",
-    bg: "var(--status-danger-bg)",
-    border: "var(--status-danger-border)",
-    fg: "var(--status-danger)",
-    pulse: false,
-  },
+const CONNECTION_DOT: Record<ConnectionState, { color: string; pulse: boolean }> = {
+  live: { color: "var(--status-success)", pulse: true },
+  polling: { color: "var(--status-warning)", pulse: false },
+  paused: { color: "var(--fg-muted)", pulse: false },
+  offline: { color: "var(--status-danger)", pulse: false },
 };
+
+const CHROME_BUTTON =
+  "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:outline-none";
+
+const CHROME_IDLE =
+  "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] hover:border-[var(--border-default)] hover:text-[var(--fg-primary)]";
+
+const CHROME_ACTIVE = "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]";
 
 export function TopBar({ className, onOpenSettings }: TopBarProps) {
   const { locale, t, setLocale } = useI18n();
@@ -73,80 +46,62 @@ export function TopBar({ className, onOpenSettings }: TopBarProps) {
   const isRemote = effectiveEnv === "remote";
   const captureEnabled = status?.enabled ?? true;
   const dark = isDarkTheme(theme);
-  const connVisual = CONNECTION_STYLES[connectionState];
+  const dot = CONNECTION_DOT[connectionState];
+  const envLabel = isRemote ? t.env.remoteLabel : t.env.localLabel;
+  const envDetail = capabilities?.bindAddress ?? (isRemote ? t.env.remoteBadge : t.env.localBadge);
 
   return (
     <header className={cn("relative z-40 flex w-full shrink-0 flex-col", className)}>
       <div className="env-accent-strip" />
 
       <div
-        className="glass-panel flex h-12 w-full items-center justify-between gap-2 border-x-0 border-t-0 px-3.5"
+        className="glass-panel flex w-full items-center justify-between gap-3 border-x-0 border-t-0 px-4"
         style={{ height: "var(--topbar-h)" }}
       >
-        {/* Left: Brand emblem + Environment badge + Connection pill */}
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg font-mono text-[11px] font-extrabold tracking-tight"
-            style={{
-              background: "linear-gradient(135deg, var(--accent), var(--accent-2))",
-              color: "var(--accent-on)",
-              boxShadow: "0 4px 14px -4px var(--accent-glow)",
-            }}
-          >
-            FP
-          </div>
-
-          <div className="hidden min-w-0 flex-col sm:flex">
-            <span className="truncate text-[12.5px] font-semibold leading-tight tracking-tight text-[var(--fg-primary)]">
-              {t.brand.name}
-            </span>
-            <span className="truncate text-[10px] leading-tight text-[var(--fg-muted)]">
-              {t.brand.subtitle}
-            </span>
-          </div>
-
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide"
-            style={{
-              background: isRemote ? "var(--env-remote-bg)" : "var(--env-local-bg)",
-              border: `1px solid ${isRemote ? "var(--env-remote-bd)" : "var(--env-local-bd)"}`,
-              color: isRemote ? "var(--env-remote-fg)" : "var(--env-local-fg)",
-            }}
-            title={capabilities?.bindAddress ?? (isRemote ? t.env.remoteBadge : t.env.localBadge)}
-          >
-            {isRemote ? <ShieldAlert className="h-3 w-3" /> : <Terminal className="h-3 w-3" />}
-            <span>{isRemote ? t.env.remoteLabel : t.env.localLabel}</span>
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+          <img
+            src={dark ? logoWhite : logoColor}
+            alt="StreamPay"
+            className="brand-logo h-5 w-auto shrink-0 select-none"
+            draggable={false}
+          />
+          <span className="hidden h-4 w-px shrink-0 bg-[var(--border-default)] sm:block" />
+          <span className="hidden truncate text-[12.5px] font-semibold tracking-tight text-[var(--fg-primary)] sm:inline">
+            {t.brand.name}
           </span>
 
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
-            style={{
-              background: connVisual.bg,
-              border: `1px solid ${connVisual.border}`,
-              color: connVisual.fg,
-            }}
+          <output
+            className="flex min-w-0 shrink items-center gap-1.5 text-[11.5px] text-[var(--fg-secondary)]"
+            title={`${t.connection[connectionState]} · ${envLabel} · ${envDetail}`}
+            aria-live="polite"
           >
             <span
-              className={cn("h-1.5 w-1.5 rounded-full", connVisual.pulse && "pulse-dot")}
-              style={{ backgroundColor: connVisual.dot }}
+              className={cn("h-2 w-2 shrink-0 rounded-full", dot.pulse && "pulse-dot")}
+              style={{ backgroundColor: dot.color }}
+              aria-hidden="true"
             />
-            <span>{t.connection[connectionState]}</span>
+            <span className="truncate">{t.connection[connectionState]}</span>
+          </output>
+
+          <span
+            className={cn(
+              "hidden min-w-0 items-center gap-1 truncate text-[11.5px] md:inline-flex",
+              isRemote ? "font-semibold text-[var(--env-remote-fg)]" : "text-[var(--fg-muted)]",
+            )}
+            title={envDetail}
+          >
+            {isRemote && <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+            <span className="truncate">{envLabel}</span>
           </span>
         </div>
 
-        {/* Center/Right: Controls */}
-        <div className="flex items-center gap-1.5">
-          {/* Runtime capture toggle */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => void toggleCapture()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors"
-            style={{
-              borderColor: captureEnabled ? "var(--accent-border)" : "var(--border-default)",
-              background: captureEnabled ? "var(--accent-soft)" : "var(--bg-surface)",
-              color: captureEnabled ? "var(--accent)" : "var(--fg-secondary)",
-            }}
+            className={cn(CHROME_BUTTON, captureEnabled ? CHROME_ACTIVE : CHROME_IDLE)}
             title={captureEnabled ? t.topbar.captureOn : t.topbar.captureOff}
+            aria-pressed={captureEnabled}
           >
             {captureEnabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
             <span className="hidden lg:inline">
@@ -154,42 +109,29 @@ export function TopBar({ className, onOpenSettings }: TopBarProps) {
             </span>
           </button>
 
-          {/* Command Palette trigger */}
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-default)] hover:text-[var(--fg-primary)]"
+            className={cn(CHROME_BUTTON, CHROME_IDLE)}
             title={`${t.topbar.commandPalette} (Ctrl+K)`}
           >
-            <Search className="h-3 w-3" />
-            <span className="hidden xl:inline">{t.topbar.commandPalette}</span>
-            <kbd className="rounded border border-[var(--border-default)] bg-[var(--bg-input)] px-1 font-mono text-[9.5px] text-[var(--fg-muted)]">
-              ⌘K
-            </kbd>
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{t.topbar.commandPalette}</span>
           </button>
 
-          {/* Overview Map trigger */}
           <button
             type="button"
             onClick={() => setMapOpen(!mapOpen)}
-            className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors"
-            style={{
-              borderColor: mapOpen ? "var(--accent-border)" : "var(--border-subtle)",
-              background: mapOpen ? "var(--accent-soft)" : "var(--bg-surface)",
-              color: mapOpen ? "var(--accent)" : "var(--fg-secondary)",
-            }}
+            className={cn(CHROME_BUTTON, mapOpen ? CHROME_ACTIVE : CHROME_IDLE)}
             title={`${t.topbar.overviewMap} (M)`}
+            aria-pressed={mapOpen}
           >
             <Compass className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">{t.topbar.overviewMap}</span>
-            <kbd className="hidden rounded border border-[var(--border-default)] bg-[var(--bg-input)] px-1 font-mono text-[9.5px] text-[var(--fg-muted)] sm:inline">
-              M
-            </kbd>
+            <span className="hidden md:inline">{t.topbar.overviewMap}</span>
           </button>
 
-          {/* 3-language switcher */}
           <fieldset
-            className="m-0 inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+            className="m-0 inline-flex h-7 items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
             aria-label={t.topbar.language}
           >
             {LOCALE_OPTIONS.map((opt) => (
@@ -197,8 +139,9 @@ export function TopBar({ className, onOpenSettings }: TopBarProps) {
                 key={opt.code}
                 type="button"
                 onClick={() => setLocale(opt.code)}
+                aria-pressed={locale === opt.code}
                 className={cn(
-                  "rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors",
+                  "h-full rounded-md px-2 text-[11px] font-semibold transition-colors",
                   locale === opt.code
                     ? "bg-[var(--bg-elevated)] text-[var(--accent)]"
                     : "text-[var(--fg-muted)] hover:text-[var(--fg-primary)]",
@@ -210,22 +153,20 @@ export function TopBar({ className, onOpenSettings }: TopBarProps) {
             ))}
           </fieldset>
 
-          {/* Theme quick toggle */}
           <button
             type="button"
             onClick={toggleDarkLight}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-default)] hover:text-[var(--fg-primary)]"
+            className={cn(CHROME_BUTTON, CHROME_IDLE, "w-7 justify-center px-0")}
             title={t.topbar.toggleTheme}
             aria-label={t.topbar.toggleTheme}
           >
             {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
 
-          {/* Settings trigger */}
           <button
             type="button"
             onClick={() => (onOpenSettings ? onOpenSettings() : setSettingsOpen(true))}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-default)] hover:text-[var(--fg-primary)]"
+            className={cn(CHROME_BUTTON, CHROME_IDLE, "w-7 justify-center px-0")}
             title={t.topbar.settings}
             aria-label={t.topbar.settings}
           >

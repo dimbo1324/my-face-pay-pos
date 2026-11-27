@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { CliWsServerMsg } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { useConsoleStore } from "@/store/useConsoleStore";
@@ -376,10 +377,12 @@ export function DomainCliWorkspace() {
         )}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden">
-          <div
+          <ScrollArea
             role="log"
             aria-label={t.cli.outputRegion}
-            className="scroll-box min-h-0 flex-1 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)] p-3 font-mono"
+            frame
+            className="flex-1 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]"
+            viewportClassName="p-3 font-mono"
             style={{ fontSize: "var(--term-size)", fontFamily: "var(--font-term)" }}
           >
             {blocks.length === 0 ? (
@@ -406,7 +409,7 @@ export function DomainCliWorkspace() {
                 <div ref={outputEndRef} />
               </div>
             )}
-          </div>
+          </ScrollArea>
 
           <div className="relative">
             {showAutocomplete && (

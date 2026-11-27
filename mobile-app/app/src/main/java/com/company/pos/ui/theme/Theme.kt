@@ -38,7 +38,7 @@ object PosTheme {
         get() = LocalPosGradients.current
 }
 
-/** The terminal theme for a mode and an accent palette; the default is the night and blue look. */
+/** The terminal theme for a mode and an accent palette; the default is the StreamPay night. */
 @Composable
 fun PosTheme(
     mode: ThemeMode = ThemeMode.DEFAULT,
@@ -72,34 +72,75 @@ fun PosTheme(
     }
 }
 
+/**
+ * The night colours of [palette] for content laid over a picture (the flag behind the amount),
+ * whatever the terminal's mode: light text stays readable on the darkened picture. Only the
+ * terminal colours change; the system bars keep following the terminal theme.
+ */
+@Composable
+fun PosNightContent(
+    palette: AccentPalette,
+    content: @Composable () -> Unit,
+) {
+    val colors = remember(palette) { PosColors.of(ThemeMode.DARK, palette) }
+
+    CompositionLocalProvider(
+        LocalPosColors provides colors,
+        LocalPosGradients provides remember(colors) { PosGradients(colors) },
+        content = content,
+    )
+}
+
+/**
+ * Material 3 roles for the few stock components (sheets, switches, progress): the accent is the
+ * primary, its deep tone the primary container, the raised surfaces the container ladder.
+ */
 private fun materialScheme(colors: PosColors) =
     if (colors.isLight) {
         lightColorScheme(
             primary = colors.accent,
             onPrimary = colors.onAccent,
+            primaryContainer = colors.accentDeep,
+            onPrimaryContainer = colors.onAccent,
             secondary = colors.highlight,
             background = colors.background,
             onBackground = colors.textPrimary,
             surface = colors.surfaceStrong,
             onSurface = colors.textPrimary,
-            surfaceContainerLow = colors.surfaceStrong,
+            surfaceVariant = colors.backgroundRaised,
             onSurfaceVariant = colors.textSecondary,
+            surfaceContainerLowest = colors.surfaceStrong,
+            surfaceContainerLow = colors.surfaceStrong,
+            surfaceContainer = colors.surfaceStrong,
+            surfaceContainerHigh = colors.backgroundRaised,
+            surfaceContainerHighest = colors.backgroundRaised,
             error = colors.danger,
-            outline = colors.outline,
+            outline = colors.outlineStrong,
+            outlineVariant = colors.outline,
+            scrim = colors.scrim,
         )
     } else {
         darkColorScheme(
             primary = colors.accent,
             onPrimary = colors.onAccent,
+            primaryContainer = colors.accentDeep,
+            onPrimaryContainer = colors.onAccent,
             secondary = colors.highlight,
             background = colors.background,
             onBackground = colors.textPrimary,
             surface = colors.surfaceStrong,
             onSurface = colors.textPrimary,
-            surfaceContainerLow = colors.surfaceStrong,
+            surfaceVariant = colors.backgroundRaised,
             onSurfaceVariant = colors.textSecondary,
+            surfaceContainerLowest = colors.background,
+            surfaceContainerLow = colors.surfaceStrong,
+            surfaceContainer = colors.surfaceStrong,
+            surfaceContainerHigh = colors.surfaceStrong,
+            surfaceContainerHighest = colors.surfaceStrong,
             error = colors.danger,
-            outline = colors.outline,
+            outline = colors.outlineStrong,
+            outlineVariant = colors.outline,
+            scrim = colors.scrim,
         )
     }
 

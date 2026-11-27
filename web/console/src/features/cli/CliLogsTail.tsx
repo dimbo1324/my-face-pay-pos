@@ -1,6 +1,8 @@
 import { Pause, Play, Radio, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import type { LogEntry } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 
 const TAIL_SIZE = 60;
@@ -26,7 +28,8 @@ export function CliLogsTail({ entries, onClose }: CliLogsTailProps) {
   const paused = pausedAtId !== null;
 
   return (
-    <section
+    <PerimeterFrame
+      as="section"
       aria-label={t.cli.tailTitle}
       className="flex h-[190px] shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]"
     >
@@ -67,25 +70,28 @@ export function CliLogsTail({ entries, onClose }: CliLogsTailProps) {
           </button>
         </div>
       </div>
-      <div
-        className="scroll-box min-h-0 flex-1 overflow-y-auto p-2 font-mono text-[11px]"
+      <ScrollArea
+        className="flex-1"
+        viewportClassName="p-2 font-mono text-[11px]"
         aria-live={paused ? "off" : "polite"}
       >
         {visible.length === 0 ? (
           <div className="p-2 text-center text-[var(--fg-muted)]">{t.cli.tailEmpty}</div>
         ) : (
           visible.map((entry) => (
-            <div key={entry.id} className="flex items-center gap-2 py-0.5">
+            <div key={entry.id} className="enter-rise flex items-center gap-2 py-0.5">
               <span className="shrink-0 text-[var(--fg-muted)]">
                 {entry.timestamp.slice(11, 23)}
               </span>
               <span className="shrink-0 font-bold text-[var(--accent)]">{entry.level}</span>
               <span className="shrink-0 text-[var(--fg-secondary)]">{entry.service}</span>
-              <span className="truncate text-[var(--fg-primary)]">{entry.message}</span>
+              <span className="truncate text-[var(--fg-primary)]" title={entry.message}>
+                {entry.message}
+              </span>
             </div>
           ))
         )}
-      </div>
-    </section>
+      </ScrollArea>
+    </PerimeterFrame>
   );
 }

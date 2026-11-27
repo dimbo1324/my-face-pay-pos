@@ -1,17 +1,28 @@
 import { Globe, Palette, Radio, Sliders, Terminal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import { consoleApi } from "@/api/client";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { LOCALE_OPTIONS } from "@/i18n";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
-import { type ConsoleBrand, FONT_STACKS, type MonoFontId, THEME_LIST } from "@/store/preferences";
+import {
+  type ConsoleBrand,
+  FONT_STACKS,
+  type MonoFontId,
+  THEME_LIST,
+  UI_FONT_STACKS,
+  type UiFontId,
+} from "@/store/preferences";
 import { useConsoleStore } from "@/store/useConsoleStore";
 
 const BRAND_OPTIONS: ReadonlyArray<{ id: ConsoleBrand; label: string; color: string }> = [
+  { id: "streampay", label: "StreamPay", color: "#3f60a0" },
+  { id: "teal", label: "Teal", color: "#14b8a6" },
   { id: "emerald", label: "Emerald", color: "#10b981" },
   { id: "cobalt", label: "Cobalt", color: "#3b82f6" },
-  { id: "amber", label: "Amber", color: "#f59e0b" },
+  { id: "violet", label: "Violet", color: "#8b5cf6" },
 ];
 
 export function SettingsDrawer() {
@@ -23,6 +34,7 @@ export function SettingsDrawer() {
   const brand = useConsoleStore((s) => s.brand);
   const fontSize = useConsoleStore((s) => s.fontSize);
   const monoFont = useConsoleStore((s) => s.monoFont);
+  const uiFont = useConsoleStore((s) => s.uiFont);
   const blocksMode = useConsoleStore((s) => s.blocksMode);
   const status = useConsoleStore((s) => s.status);
   const capabilities = useConsoleStore((s) => s.capabilities);
@@ -31,6 +43,7 @@ export function SettingsDrawer() {
   const setBrand = useConsoleStore((s) => s.setBrand);
   const setFontSize = useConsoleStore((s) => s.setFontSize);
   const setMonoFont = useConsoleStore((s) => s.setMonoFont);
+  const setUiFont = useConsoleStore((s) => s.setUiFont);
   const setBlocksMode = useConsoleStore((s) => s.setBlocksMode);
   const toggleCapture = useConsoleStore((s) => s.toggleCapture);
   const refreshAll = useConsoleStore((s) => s.refreshAll);
@@ -55,6 +68,7 @@ export function SettingsDrawer() {
   const captureEnabled = status?.enabled ?? true;
   const darkThemes = THEME_LIST.filter((item) => item.mode === "dark");
   const lightThemes = THEME_LIST.filter((item) => item.mode === "light");
+  const themeRows = Math.max(darkThemes.length, lightThemes.length);
 
   const applyLogLevel = async (level: "off" | "important" | "all") => {
     setUpdatingLevel(true);
@@ -85,7 +99,10 @@ export function SettingsDrawer() {
         className="fixed inset-0 bg-black/50 backdrop-blur-xs"
       />
 
-      <aside className="glass-strong relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[var(--border-default)] shadow-2xl">
+      <PerimeterFrame
+        as="aside"
+        className="glass-strong drawer-slide z-10 flex h-full w-full max-w-lg flex-col border-l border-[var(--border-default)] shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
           <div className="flex items-center gap-2">
             <Sliders className="h-4 w-4 text-[var(--accent)]" />
@@ -101,15 +118,20 @@ export function SettingsDrawer() {
           </button>
         </div>
 
-        <div className="scroll-box flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <ScrollArea className="flex-1" viewportClassName="flex flex-col gap-5 p-4">
           {/* 6 Themes Picker */}
           <section>
             <div className="mb-2 flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
               <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>{t.settings.theme} (4 Dark · 2 Light)</span>
+              <span>
+                {t.settings.theme} ({darkThemes.length} dark · {lightThemes.length} light)
+              </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div
+              className="grid grid-flow-col grid-cols-2 gap-2"
+              style={{ gridTemplateRows: `repeat(${themeRows}, auto)` }}
+            >
               {[...darkThemes, ...lightThemes].map((meta) => {
                 const active = theme === meta.id;
                 return (
@@ -130,11 +152,11 @@ export function SettingsDrawer() {
                     <span>{meta.label}</span>
                     <span className="flex items-center gap-1">
                       <span
-                        className="h-3 w-3 rounded-full border border-white/20"
+                        className="theme-swatch h-3.5 w-3.5"
                         style={{ backgroundColor: meta.bgSwatch }}
                       />
                       <span
-                        className="h-3 w-3 rounded-full"
+                        className="theme-swatch h-3.5 w-3.5"
                         style={{ backgroundColor: meta.accentSwatch }}
                       />
                     </span>
@@ -144,7 +166,6 @@ export function SettingsDrawer() {
             </div>
           </section>
 
-          {/* 3 Brand Accents */}
           <section>
             <div className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
               {t.settings.brand}
@@ -163,7 +184,7 @@ export function SettingsDrawer() {
                   )}
                 >
                   <span
-                    className="h-2.5 w-2.5 rounded-full"
+                    className="theme-swatch h-2.5 w-2.5"
                     style={{ backgroundColor: opt.color }}
                   />
                   <span>{opt.label}</span>
@@ -176,11 +197,30 @@ export function SettingsDrawer() {
           <section className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11.5px] font-medium text-[var(--fg-primary)]">
+                {t.settings.uiFontFamily}
+              </span>
+              <select
+                value={uiFont}
+                onChange={(e) => setUiFont(e.target.value as UiFontId)}
+                aria-label={t.settings.uiFontFamily}
+                className="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11.5px] text-[var(--fg-primary)]"
+              >
+                {(Object.keys(UI_FONT_STACKS) as UiFontId[]).map((id) => (
+                  <option key={id} value={id} style={{ fontFamily: UI_FONT_STACKS[id].stack }}>
+                    {UI_FONT_STACKS[id].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-medium text-[var(--fg-primary)]">
                 {t.settings.fontFamily}
               </span>
               <select
                 value={monoFont}
                 onChange={(e) => setMonoFont(e.target.value as MonoFontId)}
+                aria-label={t.settings.fontFamily}
                 className="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--fg-primary)]"
               >
                 {(Object.keys(FONT_STACKS) as MonoFontId[]).map((id) => (
@@ -346,8 +386,8 @@ export function SettingsDrawer() {
               {capabilities ? JSON.stringify(capabilities, null, 2) : "Loading capabilities..."}
             </pre>
           </section>
-        </div>
-      </aside>
+        </ScrollArea>
+      </PerimeterFrame>
     </div>
   );
 }

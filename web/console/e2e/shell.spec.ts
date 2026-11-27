@@ -98,6 +98,75 @@ test.describe("orbital ring navigation", () => {
   });
 });
 
+test.describe("maximise", () => {
+  test.beforeEach(async ({ page }) => {
+    await openConsole(page);
+  });
+
+  test("the dock button maximises the workspace and the dock restores it from the bottom edge", async ({
+    page,
+  }) => {
+    const root = page.locator("[data-maximized]");
+
+    await page.getByTestId("maximize-workspace").click();
+    await expect(root).toHaveAttribute("data-maximized", "true");
+    await page.mouse.move(200, 300);
+    await expect(page.locator(".orbital-fold-bottom")).toHaveAttribute("data-open", "false", {
+      timeout: 3000,
+    });
+
+    const viewport = page.viewportSize();
+    await page.mouse.move(200, (viewport?.height ?? 800) - 4);
+    await expect(page.locator(".orbital-fold-bottom")).toHaveAttribute("data-open", "true");
+    await expect(page.getByTestId("restore-workspace")).toBeVisible();
+
+    await page.getByTestId("restore-workspace").click();
+    await expect(root).toHaveAttribute("data-maximized", "false");
+    await expect(page.locator("footer")).toBeVisible();
+  });
+
+  test("F toggles the maximised workspace and Escape restores it", async ({ page }) => {
+    const root = page.locator("[data-maximized]");
+
+    await page.keyboard.press("f");
+    await expect(root).toHaveAttribute("data-maximized", "true");
+    await page.waitForTimeout(400);
+    const box = await slide(page, "overview").boundingBox();
+    const viewport = page.viewportSize();
+    expect(box && viewport && box.height > viewport.height * 0.95).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(root).toHaveAttribute("data-maximized", "false");
+
+    await page.keyboard.press("f");
+    await page.keyboard.press("f");
+    await expect(root).toHaveAttribute("data-maximized", "false");
+  });
+});
+
+test.describe("pinned bars", () => {
+  test.beforeEach(async ({ page }) => {
+    await openConsole(page);
+  });
+
+  test("unpinned bars hide after a scroll and come back at the top edge", async ({ page }) => {
+    await page.getByTestId("pin-bars").click();
+    await page.mouse.move(400, 400);
+    await page
+      .getByTestId("overview-scroll")
+      .evaluate((el) => el.dispatchEvent(new Event("scroll", { bubbles: false })));
+
+    await expect(page.locator(".orbital-fold-top")).toHaveAttribute("data-open", "false", {
+      timeout: 5000,
+    });
+    await expect(page.locator(".orbital-fold-bottom")).toHaveAttribute("data-open", "false");
+
+    await page.mouse.move(400, 4);
+    await expect(page.locator(".orbital-fold-top")).toHaveAttribute("data-open", "true");
+    await expect(page.locator(".orbital-fold-bottom")).toHaveAttribute("data-open", "true");
+  });
+});
+
 test.describe("layout", () => {
   for (const viewport of [
     { width: 1440, height: 900 },

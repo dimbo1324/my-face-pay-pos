@@ -51,7 +51,7 @@ class SharedPreferencesSettingsStoreTest {
     }
 
     @Test
-    fun `an unknown stored theme falls back to night and blue`() {
+    fun `an unknown stored theme falls back to the StreamPay night`() {
         preferences
             .edit()
             .putString("theme_mode", "SEPIA")
@@ -61,6 +61,6 @@ class SharedPreferencesSettingsStoreTest {
         val settings = SharedPreferencesSettingsStore(preferences).settings.value
 
         assertEquals(ThemeMode.DARK, settings.themeMode)
-        assertEquals(AccentPalette.BLUE, settings.accent)
+        assertEquals(AccentPalette.STREAMPAY, settings.accent)
     }
 }

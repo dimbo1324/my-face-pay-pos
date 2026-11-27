@@ -1,6 +1,8 @@
 import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import type { CliCommandSchema } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { buildCommandTemplate, filterCommands, groupCommands, needsAdminApi } from "./cliHelpers";
@@ -48,7 +50,8 @@ export function CliSchemaRail({
   };
 
   return (
-    <aside
+    <PerimeterFrame
+      as="aside"
       aria-label={t.cli.schemaTitle}
       className="flex w-[260px] shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]"
     >
@@ -79,7 +82,7 @@ export function CliSchemaRail({
         </label>
       </div>
 
-      <div className="scroll-box min-h-0 flex-1 overflow-y-auto p-2">
+      <ScrollArea className="flex-1" viewportClassName="p-2">
         {!commands && !error && (
           <div
             role="status"
@@ -177,7 +180,7 @@ export function CliSchemaRail({
             })}
           </div>
         )}
-      </div>
-    </aside>
+      </ScrollArea>
+    </PerimeterFrame>
   );
 }

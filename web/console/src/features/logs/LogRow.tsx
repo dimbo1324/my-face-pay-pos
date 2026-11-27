@@ -18,6 +18,7 @@ export interface LogRowProps {
   start: number;
   search: string;
   starred: boolean;
+  fresh: boolean;
   focused: boolean;
   labels: LogRowLabels;
   measureRef: (node: HTMLElement | null) => void;
@@ -33,6 +34,7 @@ function LogRowView({
   start,
   search,
   starred,
+  fresh,
   focused,
   labels,
   measureRef,
@@ -72,7 +74,10 @@ function LogRowView({
         transform: `translateY(${start}px)`,
         borderLeft: `3px solid ${sev.bar}`,
       }}
-      className="group flex cursor-pointer items-start gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]"
+      className={cn(
+        fresh && "enter-rise",
+        "group flex cursor-pointer items-start gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]",
+      )}
     >
       {/* biome-ignore lint/a11y/useSemanticElements: cell of a virtualised div grid */}
       {/* biome-ignore lint/a11y/useFocusableInteractive: the owning row carries the roving tabindex */}

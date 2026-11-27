@@ -8,6 +8,7 @@ import { AlertTriangle, Download, ExternalLink, Search } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { consoleApi } from "@/api/client";
 import type { DiscoveredFile } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { FOCUS_RING } from "@/shared/lib/controls";
@@ -234,7 +235,11 @@ export function FilesExplorerView({ onOpenFileInLogs }: FilesExplorerViewProps) 
         </p>
       )}
 
-      <div className="scroll-box min-h-0 flex-1 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]">
+      <ScrollArea
+        frame
+        className="flex-1 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]"
+        axis="both"
+      >
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             {table.getHeaderGroups().map((hg) => (
@@ -278,7 +283,7 @@ export function FilesExplorerView({ onOpenFileInLogs }: FilesExplorerViewProps) 
             )}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { consoleApi } from "@/api/client";
 import type { LogEntry } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -38,6 +39,8 @@ import {
   nextRowIndex,
   SEVERITY_OPTIONS,
 } from "./logFormat";
+
+const FRESH_ROW_MS = 400;
 
 const ESTIMATED_ROW_HEIGHT = 38;
 const PAGE_ROWS = 12;
@@ -89,6 +92,16 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
       virtualizer.scrollToIndex(filtered.length - 1, { align: "end" });
     }
   }, [filtered.length, tab.autoScroll, tab.paused, virtualizer]);
+
+  const newestId = filtered.length > 0 ? (filtered[filtered.length - 1]?.id ?? 0) : 0;
+  const freshBaseline = useRef(newestId);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      freshBaseline.current = Math.max(freshBaseline.current, newestId);
+    }, FRESH_ROW_MS);
+    return () => window.clearTimeout(timer);
+  }, [newestId]);
 
   useEffect(() => {
     setFocusedIndex((current) => (current >= filtered.length ? filtered.length - 1 : current));
@@ -396,9 +409,10 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
         </div>
       )}
 
-      <div
-        ref={scrollRef}
-        className="scroll-box min-h-0 flex-1 overflow-y-auto font-mono"
+      <ScrollArea
+        viewportRef={scrollRef}
+        className="flex-1"
+        viewportClassName="font-mono"
         style={{ fontSize: "var(--term-size)", fontFamily: "var(--font-term)" }}
       >
         {emptyMessage ? (
@@ -440,6 +454,7 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
                   start={vRow.start}
                   search={tab.search}
                   starred={bookmarks.has(entry.id)}
+                  fresh={entry.id > freshBaseline.current}
                   focused={vRow.index === rovingIndex}
                   labels={rowLabels}
                   measureRef={virtualizer.measureElement}
@@ -452,7 +467,7 @@ export function LogTerminalPane({ tab, onSelectTrace }: LogTerminalPaneProps) {
             })}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 }

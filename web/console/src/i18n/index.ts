@@ -16,7 +16,7 @@ export const LOCALE_OPTIONS: ReadonlyArray<{
 }> = [
   { code: "en", shortLabel: "EN", label: "English" },
   { code: "ru", shortLabel: "RU", label: "Русский" },
-  { code: "es-UY", shortLabel: "ES-UY", label: "Español (UY)" },
+  { code: "es-UY", shortLabel: "ES", label: "Español" },
 ];
 
 export type { Locale, Translations, WorkspaceLabel } from "./types";

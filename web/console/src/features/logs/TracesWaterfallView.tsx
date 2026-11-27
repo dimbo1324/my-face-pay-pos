@@ -2,6 +2,7 @@ import { AlertTriangle, Download, GitBranch, Play, Radio, Search } from "lucide-
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { consoleApi } from "@/api/client";
 import type { LogEntry, ProcessTrace } from "@/api/types";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { SplitPaneCurtain } from "@/components/shell/SplitPaneCurtain";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
@@ -163,7 +164,7 @@ export function TracesWaterfallView({ onOpenInLogs }: TracesWaterfallViewProps) 
         </p>
       )}
 
-      <div className="scroll-box min-h-0 flex-1 overflow-y-auto p-2">
+      <ScrollArea className="flex-1" viewportClassName="p-2">
         {listEmptyMessage ? (
           <p className="p-6 text-center text-[12px] text-[var(--fg-muted)]">{listEmptyMessage}</p>
         ) : (
@@ -236,13 +237,13 @@ export function TracesWaterfallView({ onOpenInLogs }: TracesWaterfallViewProps) 
             })}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 
   const detailPane =
     activeTrace && waterfall ? (
-      <div className="flex h-full min-h-0 flex-col">
+      <div key={activeTrace.request_id} className="enter-fade flex h-full min-h-0 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
@@ -305,7 +306,7 @@ export function TracesWaterfallView({ onOpenInLogs }: TracesWaterfallViewProps) 
           </div>
         </div>
 
-        <div className="scroll-box flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3.5">
+        <ScrollArea className="flex-1" viewportClassName="flex flex-col gap-4 p-3.5">
           <section aria-label={t.logs.waterfallLabel}>
             <h3 className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
               {t.logs.waterfallTitle} · {Math.round(waterfall.spanMs)}ms
@@ -400,7 +401,7 @@ export function TracesWaterfallView({ onOpenInLogs }: TracesWaterfallViewProps) 
               ))}
             </ul>
           </section>
-        </div>
+        </ScrollArea>
       </div>
     ) : (
       <div className="flex h-full items-center justify-center p-6 text-center text-[12.5px] text-[var(--fg-muted)]">
@@ -413,6 +414,8 @@ export function TracesWaterfallView({ onOpenInLogs }: TracesWaterfallViewProps) 
       <SplitPaneCurtain
         storageKey="facepay.traces.split"
         initialRatio={34}
+        minFirstPx={260}
+        minSecondPx={360}
         firstLabel={t.logs.tracesListLabel}
         secondLabel={t.logs.waterfallTitle}
         first={list}

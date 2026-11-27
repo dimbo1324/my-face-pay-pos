@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,8 +35,9 @@ import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
 /**
- * The six accent palettes as colour pills, three single colours above and their three mixes
- * below, each painted the way it looks in the chosen [mode]. 48 dp high: the touch target.
+ * The accent palettes as colour pills: the StreamPay brand palette on its own named row, then
+ * three single colours and their three mixes, each painted the way it looks in the chosen
+ * [mode]. 48 dp high: the touch target.
  */
 @Composable
 fun AccentPicker(
@@ -44,7 +46,8 @@ fun AccentPicker(
     onSelect: (AccentPalette) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rows = AccentPalette.entries.chunked(PILLS_PER_ROW)
+    val (brand, colours) = AccentPalette.entries.partition { it == AccentPalette.STREAMPAY }
+    val rows = listOf(brand) + colours.chunked(PILLS_PER_ROW)
 
     Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { row ->
@@ -78,8 +81,13 @@ private fun RowScope.AccentPill(
             .testTag("accent-${palette.name.lowercase()}"),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = swatch.onAccent)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (selected) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = swatch.onAccent)
+            }
+            if (palette == AccentPalette.STREAMPAY) {
+                Text(text = name, style = PosTheme.type.label, color = swatch.onAccent)
+            }
         }
     }
 }
@@ -88,6 +96,7 @@ private fun RowScope.AccentPill(
 private fun accentName(palette: AccentPalette): String =
     stringResource(
         when (palette) {
+            AccentPalette.STREAMPAY -> R.string.accent_streampay
             AccentPalette.BLUE -> R.string.accent_blue
             AccentPalette.GREEN -> R.string.accent_green
             AccentPalette.YELLOW -> R.string.accent_yellow

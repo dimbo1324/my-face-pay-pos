@@ -71,7 +71,7 @@ data class TerminalSettings(
     val showExchangeHint: Boolean = true,
     val accent: AccentPalette = AccentPalette.DEFAULT,
 ) {
-    /** A nod to home: the Uruguayan flag and sun show with the Uruguayan Spanish and the peso. */
+    /** A nod to home: the amount stands on the Uruguayan flag with the Uruguayan Spanish and the peso. */
     val uruguayanTouch: Boolean
         get() = language == AppLanguage.SPANISH_UY && currency == Currency.UYU
 

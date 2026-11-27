@@ -6,7 +6,8 @@ import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.ThemeMode
 
 /**
- * The terminal palette: a base (deep night or soft day), glass surfaces and an accent. The
+ * The terminal palette: a base (deep night or soft day, or the StreamPay indigo night and white
+ * day), glass surfaces and an accent. The
  * accent runs from [accent] into [accentDeep] on buttons; [highlight] is the second light of
  * the background and of the celebrations. [accentInk] is the accent for thin text and lines on
  * the background: the same as [accent] at night, a deeper tone by day. Every combination is
@@ -35,16 +36,17 @@ data class PosColors(
     val caution: Color,
 ) {
     companion object {
-        /** The colours of one of the twelve themes. */
+        /** The colours of one of the fourteen themes. */
         fun of(
             mode: ThemeMode,
             palette: AccentPalette,
         ): PosColors {
             val accent = Accents.of(mode, palette)
+            val brand = palette == AccentPalette.STREAMPAY
 
             return when (mode) {
-                ThemeMode.DARK -> night(accent)
-                ThemeMode.LIGHT -> day(accent)
+                ThemeMode.DARK -> if (brand) StreamPayColors.night(accent) else night(accent)
+                ThemeMode.LIGHT -> if (brand) StreamPayColors.day(accent) else day(accent)
             }
         }
 
@@ -97,7 +99,7 @@ data class PosColors(
 }
 
 /** The accent part of a theme, apart from its base. */
-private class Accent(
+internal class Accent(
     val light: Color,
     val deep: Color,
     val ink: Color,
@@ -132,24 +134,66 @@ private object Accents {
 
     private fun night(palette: AccentPalette): Accent =
         when (palette) {
-            AccentPalette.BLUE -> accent(BLUE_NIGHT, BLUE_NIGHT_DEEP, BLUE_NIGHT, 0xFF031225, 0xFFF6C453)
-            AccentPalette.GREEN -> accent(GREEN_NIGHT, GREEN_NIGHT_DEEP, GREEN_NIGHT, 0xFF031A0C, 0xFFD8F26B)
-            AccentPalette.YELLOW -> accent(AMBER_NIGHT, AMBER_DEEP, AMBER_NIGHT, 0xFF241800, 0xFFFFF0B3)
-            AccentPalette.BLUE_GREEN -> accent(BLUE_NIGHT, 0xFF14B87A, BLUE_NIGHT, 0xFF031225, BLUE_NIGHT_DEEP)
-            AccentPalette.BLUE_YELLOW -> accent(BLUE_NIGHT, AMBER_DEEP, BLUE_NIGHT, 0xFF031225, BLUE_NIGHT_DEEP)
-            AccentPalette.GREEN_YELLOW -> accent(GREEN_NIGHT, AMBER_DEEP, GREEN_NIGHT, 0xFF031A0C, GREEN_NIGHT_DEEP)
+            AccentPalette.STREAMPAY -> {
+                with(StreamPayColors) { accent(ACCENT_SKY, MID_BLUE, ACCENT_SKY, NIGHT_INDIGO, PERIWINKLE) }
+            }
+
+            AccentPalette.BLUE -> {
+                accent(BLUE_NIGHT, BLUE_NIGHT_DEEP, BLUE_NIGHT, 0xFF031225, 0xFFF6C453)
+            }
+
+            AccentPalette.GREEN -> {
+                accent(GREEN_NIGHT, GREEN_NIGHT_DEEP, GREEN_NIGHT, 0xFF031A0C, 0xFFD8F26B)
+            }
+
+            AccentPalette.YELLOW -> {
+                accent(AMBER_NIGHT, AMBER_DEEP, AMBER_NIGHT, 0xFF241800, 0xFFFFF0B3)
+            }
+
+            AccentPalette.BLUE_GREEN -> {
+                accent(BLUE_NIGHT, 0xFF14B87A, BLUE_NIGHT, 0xFF031225, BLUE_NIGHT_DEEP)
+            }
+
+            AccentPalette.BLUE_YELLOW -> {
+                accent(BLUE_NIGHT, AMBER_DEEP, BLUE_NIGHT, 0xFF031225, BLUE_NIGHT_DEEP)
+            }
+
+            AccentPalette.GREEN_YELLOW -> {
+                accent(GREEN_NIGHT, AMBER_DEEP, GREEN_NIGHT, 0xFF031A0C, GREEN_NIGHT_DEEP)
+            }
         }
 
     private fun day(palette: AccentPalette): Accent =
         when (palette) {
-            AccentPalette.BLUE -> accent(0xFF2A6AE8, 0xFF1843B8, 0xFF1F5FD6, 0xFFFFFFFF, 0xFFC98A00)
-            AccentPalette.GREEN -> accent(0xFF0E8A45, 0xFF0A6B3A, 0xFF0B7A40, 0xFFFFFFFF, 0xFF7A9A00)
-            AccentPalette.YELLOW -> accent(0xFFFFD23F, 0xFFF29900, 0xFF8A5A00, 0xFF2A1B00, 0xFFFFE08A)
-            AccentPalette.BLUE_GREEN -> accent(0xFF2A6AE8, 0xFF087A50, 0xFF1F5FD6, 0xFFFFFFFF, 0xFF1843B8)
-            AccentPalette.BLUE_YELLOW -> accent(0xFF8FC1FF, 0xFFF29900, 0xFF1F5FD6, 0xFF0B1220, 0xFF2A6AE8)
-            AccentPalette.GREEN_YELLOW -> accent(0xFF6FDB9A, 0xFFF29900, 0xFF0B7A40, 0xFF06210F, 0xFF0E8A45)
+            AccentPalette.STREAMPAY -> {
+                with(StreamPayColors) { accent(BRAND_BLUE, DEEP_INDIGO, BRAND_BLUE, 0xFFFFFFFF, ACCENT_SKY) }
+            }
+
+            AccentPalette.BLUE -> {
+                accent(0xFF2A6AE8, 0xFF1843B8, 0xFF1F5FD6, 0xFFFFFFFF, 0xFFC98A00)
+            }
+
+            AccentPalette.GREEN -> {
+                accent(0xFF0E8A45, 0xFF0A6B3A, 0xFF0B7A40, 0xFFFFFFFF, 0xFF7A9A00)
+            }
+
+            AccentPalette.YELLOW -> {
+                accent(0xFFFFD23F, 0xFFF29900, 0xFF8A5A00, 0xFF2A1B00, 0xFFFFE08A)
+            }
+
+            AccentPalette.BLUE_GREEN -> {
+                accent(0xFF2A6AE8, 0xFF087A50, 0xFF1F5FD6, 0xFFFFFFFF, 0xFF1843B8)
+            }
+
+            AccentPalette.BLUE_YELLOW -> {
+                accent(0xFF8FC1FF, 0xFFF29900, 0xFF1F5FD6, 0xFF0B1220, 0xFF2A6AE8)
+            }
+
+            AccentPalette.GREEN_YELLOW -> {
+                accent(0xFF6FDB9A, 0xFFF29900, 0xFF0B7A40, 0xFF06210F, 0xFF0E8A45)
+            }
         }
 }
 
-/** The default theme: night and blue, the look the terminal always had. */
-val NightPosColors: PosColors = PosColors.of(ThemeMode.DARK, AccentPalette.BLUE)
+/** The default theme: the StreamPay indigo night. */
+val NightPosColors: PosColors = PosColors.of(ThemeMode.DEFAULT, AccentPalette.DEFAULT)

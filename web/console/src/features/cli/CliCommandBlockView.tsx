@@ -12,6 +12,15 @@ export interface CliCommandBlockViewProps {
   onCancelPrompt: (block: CommandBlock) => void;
 }
 
+const STAGGER_MS = 28;
+const STAGGER_CAP = 10;
+
+function chunkLines(data: string): string[] {
+  const lines = data.split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
 function Pill({ bg, fg, children }: { bg: string; fg: string; children: React.ReactNode }) {
   return (
     <span className="rounded px-1.5 py-0.5 font-bold" style={{ background: bg, color: fg }}>
@@ -35,7 +44,7 @@ export function CliCommandBlockView({
       aria-label={block.command}
       aria-busy={block.status === "running"}
       className={cn(
-        "overflow-hidden transition-colors",
+        "enter-rise overflow-hidden transition-colors",
         boxed
           ? "rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xs"
           : "border-b border-[var(--border-subtle)] pb-2",
@@ -102,7 +111,20 @@ export function CliCommandBlockView({
                 : "text-[var(--fg-primary)]",
             )}
           >
-            {chunk.data}
+            {chunkLines(chunk.data).map((line, index) => (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: a chunk's lines never reorder
+                key={index}
+                className="enter-rise block"
+                style={
+                  {
+                    "--enter-delay": `${Math.min(index, STAGGER_CAP) * STAGGER_MS}ms`,
+                  } as React.CSSProperties
+                }
+              >
+                {line.length > 0 ? line : "\u00a0"}
+              </span>
+            ))}
           </pre>
         ))}
 

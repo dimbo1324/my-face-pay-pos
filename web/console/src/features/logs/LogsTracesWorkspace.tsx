@@ -1,5 +1,6 @@
 import { FileText, GitBranch, Radio, SplitSquareHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import { SplitPaneCurtain } from "@/components/shell/SplitPaneCurtain";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
@@ -180,6 +181,8 @@ export function LogsTracesWorkspace() {
             <SplitPaneCurtain
               storageKey="facepay.logs.split"
               initialRatio={50}
+              minFirstPx={340}
+              minSecondPx={340}
               firstLabel={primaryTab.title}
               secondLabel={secondaryTab.title}
               first={<LogTerminalPane tab={primaryTab} onSelectTrace={handleOpenTraceFromLogs} />}
@@ -188,9 +191,9 @@ export function LogsTracesWorkspace() {
               }
             />
           ) : (
-            <div className="h-full overflow-hidden rounded-xl border border-[var(--border-subtle)]">
+            <PerimeterFrame className="h-full overflow-hidden rounded-xl border border-[var(--border-subtle)]">
               <LogTerminalPane tab={primaryTab} onSelectTrace={handleOpenTraceFromLogs} />
-            </div>
+            </PerimeterFrame>
           ))}
 
         {subView === "traces" && <TracesWaterfallView onOpenInLogs={handleOpenTraceInLogs} />}

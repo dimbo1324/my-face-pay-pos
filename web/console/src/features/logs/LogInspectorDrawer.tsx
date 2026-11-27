@@ -2,6 +2,8 @@ import { Copy, FileCode2, Filter, GitBranch, Server, Star, X } from "lucide-reac
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
 import { toast } from "sonner";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
+import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";
 import { FOCUS_RING } from "@/shared/lib/controls";
@@ -148,7 +150,10 @@ export function LogInspectorDrawer() {
         className="fixed inset-0 bg-black/50 backdrop-blur-xs"
       />
 
-      <aside className="glass-strong relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-[var(--border-default)] shadow-2xl">
+      <PerimeterFrame
+        as="aside"
+        className="glass-strong drawer-slide z-10 flex h-full w-full max-w-2xl flex-col border-l border-[var(--border-default)] shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
           <div className="min-w-0">
@@ -267,7 +272,7 @@ export function LogInspectorDrawer() {
         </div>
 
         {/* Scrollable Body */}
-        <div className="scroll-box flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <ScrollArea className="flex-1" viewportClassName="flex flex-col gap-4 p-4">
           {/* 13-Field Metadata Grid */}
           <section>
             <h3 className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
@@ -327,8 +332,8 @@ export function LogInspectorDrawer() {
               </pre>
             )}
           </section>
-        </div>
-      </aside>
+        </ScrollArea>
+      </PerimeterFrame>
     </div>
   );
 }

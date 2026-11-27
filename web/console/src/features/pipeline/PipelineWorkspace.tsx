@@ -20,6 +20,7 @@ import {
   TOOLBAR_CONTROL,
   usePrefersReducedMotion,
 } from "@/shared/lib/controls";
+import { isDarkTheme } from "@/store/preferences";
 import { SLIDE_PIPELINE, useConsoleStore } from "@/store/useConsoleStore";
 import { type PipelineFlowNode, PipelineNodeCard } from "./PipelineNodeCard";
 import {
@@ -54,6 +55,7 @@ function FitViewController({ active }: { active: boolean }) {
 export function PipelineWorkspace() {
   const { t } = useI18n();
   const topology = useConsoleStore((s) => s.topology);
+  const colorMode = useConsoleStore((s) => (isDarkTheme(s.theme) ? "dark" : "light"));
   const traces = useConsoleStore((s) => s.traces);
   const hasSimulated = useConsoleStore((s) => s.entries.some((entry) => entry.simulated));
   const selectedTraceId = useConsoleStore((s) => s.selectedTraceId);
@@ -172,11 +174,11 @@ export function PipelineWorkspace() {
           focusable: false,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: highlight ? "var(--accent)" : "var(--fg-muted)",
+            color: highlight ? "var(--accent)" : "var(--border-strong)",
           },
           style: {
             stroke: highlight ? "var(--accent)" : "var(--border-strong)",
-            strokeWidth: highlight ? 2.4 : 1.4,
+            strokeWidth: highlight ? 2 : 1.25,
           },
           labelStyle: {
             fill: highlight ? "var(--accent)" : "var(--fg-secondary)",
@@ -186,7 +188,12 @@ export function PipelineWorkspace() {
           },
           labelBgPadding: [5, 3] as [number, number],
           labelBgBorderRadius: 4,
-          labelBgStyle: { fill: "var(--bg-surface)", fillOpacity: 0.95 },
+          labelBgStyle: {
+            fill: "var(--bg-card)",
+            fillOpacity: 0.96,
+            stroke: "var(--border-subtle)",
+            strokeWidth: 1,
+          },
         };
       }),
     [activeTrace, animating, reducedMotion, topology],
@@ -349,7 +356,7 @@ export function PipelineWorkspace() {
       <section
         ref={canvasRef}
         aria-label={t.pipeline.graphLabel}
-        className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-pane)]"
+        className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-bg)]"
       >
         {!topology && (
           <p className="absolute top-2 left-3 z-10 font-mono text-[10.5px] text-[var(--fg-muted)]">
@@ -360,6 +367,7 @@ export function PipelineWorkspace() {
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
+          forceColorMode={colorMode}
           fitView
           fitViewOptions={FIT_VIEW_OPTIONS}
           minZoom={0.3}
@@ -373,7 +381,7 @@ export function PipelineWorkspace() {
           preventScrolling={false}
         >
           <FitViewController key={canvasSize} active={slideActive} />
-          <Background gap={22} size={1} color="var(--border-subtle)" />
+          <Background gap={22} size={1.2} color="var(--canvas-dot)" bgColor="var(--canvas-bg)" />
           <Controls showInteractive={false} />
         </ReactFlow>
       </section>
@@ -383,7 +391,7 @@ export function PipelineWorkspace() {
           {t.pipeline.recentFlows}
         </span>
 
-        <div className="scroll-box flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="scroll-x flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
           {recentTraces.length === 0 ? (
             <span className="text-[11.5px] text-[var(--fg-muted)]">
               {t.pipeline.recentFlowsEmpty}

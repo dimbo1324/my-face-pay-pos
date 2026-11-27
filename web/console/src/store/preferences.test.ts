@@ -52,12 +52,14 @@ describe("loadPreferences", () => {
       ...DEFAULT_PREFERENCES,
       theme: "slate-frost" as const,
       lastLight: "slate-frost" as const,
-      brand: "amber" as const,
+      brand: "violet" as const,
       locale: "ru" as const,
       fontSize: 15,
       monoFont: "fira" as const,
+      uiFont: "manrope" as const,
       blocksMode: false,
       envPreviewMode: "remote" as const,
+      barsPinned: false,
     };
 
     savePreferences(prefs);
@@ -76,12 +78,44 @@ describe("loadPreferences", () => {
         locale: "fr",
         fontSize: "big",
         monoFont: "comic",
+        uiFont: "toString",
         blocksMode: "yes",
         envPreviewMode: "cloud",
+        barsPinned: "sometimes",
       }),
     );
 
     expect(loadPreferences()).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it("migrates the retired amber theme and brand to the defaults", () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_PREFERENCES,
+        theme: "amber-foundry",
+        lastDark: "amber-foundry",
+        brand: "amber",
+      }),
+    );
+
+    expect(loadPreferences()).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it("migrates retired mono fonts that were never bundled to the default", () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_PREFERENCES, monoFont: "space" }),
+    );
+
+    expect(loadPreferences().monoFont).toBe(DEFAULT_PREFERENCES.monoFont);
+  });
+
+  it("defaults to the StreamPay dark theme with pinned bars", () => {
+    expect(DEFAULT_PREFERENCES.theme).toBe("streampay-dark");
+    expect(DEFAULT_PREFERENCES.lastLight).toBe("streampay-light");
+    expect(DEFAULT_PREFERENCES.brand).toBe("streampay");
+    expect(DEFAULT_PREFERENCES.barsPinned).toBe(true);
   });
 
   it("ignores retired fields such as the old orbital modes", () => {
@@ -108,5 +142,6 @@ describe("applyPreferencesToDocument", () => {
     expect(root.dataset.env).toBe("remote");
     expect(root.lang).toBe("es-UY");
     expect(root.style.getPropertyValue("--term-size")).toBe(`${DEFAULT_PREFERENCES.fontSize}px`);
+    expect(root.style.getPropertyValue("--font-ui")).toContain("Inter Variable");
   });
 });
