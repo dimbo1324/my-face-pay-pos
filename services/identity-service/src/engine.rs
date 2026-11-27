@@ -43,6 +43,8 @@ pub struct IdentityEngine {
     config: IdentityConfig,
     metrics: IdentityMetrics,
     protector: Arc<dyn TemplateProtector>,
+    /// The Qdrant collection of the accepted model and of the protector's transform.
+    collection: String,
     /// Set once the configured collection has been verified or created, so enrollments do not
     /// pay a redundant network round-trip on every call.
     collection_ready: AtomicBool,
@@ -85,6 +87,7 @@ impl IdentityEngine {
         Self {
             directory,
             index,
+            collection: config.collection(),
             config,
             metrics: IdentityMetrics::detached(),
             protector: Arc::new(NoopTemplateProtector),
@@ -104,20 +107,23 @@ impl IdentityEngine {
     }
 
     /// Attaches an ISO/IEC 24745 [`TemplateProtector`] applied before every Qdrant upsert and
-    /// search.
+    /// search. Its templates go to a collection of their own, named after `key_version`, so
+    /// they never share one with raw vectors or with another key version.
     #[must_use]
     pub fn with_template_protector(
         mut self,
         protector: Arc<dyn TemplateProtector>,
+        key_version: &str,
     ) -> Self {
         self.protector = protector;
+        self.collection = self.config.protected_collection(key_version);
         self
     }
 
     /// Creates the collection of the accepted model, so searches never meet a missing one.
     pub async fn prepare(&self) -> Result<(), StoreError> {
         self.index
-            .ensure_collection(&self.config.collection(), self.config.dimension)
+            .ensure_collection(&self.collection, self.config.dimension)
             .await?;
         self.collection_ready.store(true, Ordering::Release);
 
@@ -412,7 +418,7 @@ impl IdentityEngine {
         tenant_id: Uuid,
         request: &EnrollRequest,
     ) -> Result<Result<(Uuid, Uuid), Option<Match>>, StoreError> {
-        let collection = self.config.collection();
+        let collection = self.collection.clone();
         let _serialised = self.enrollments.lock().await;
 
         if !self.collection_ready.load(Ordering::Acquire) {
@@ -675,7 +681,7 @@ impl IdentityEngine {
             .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
         let hits = self
             .index
-            .search(&self.config.collection(), tenant_id, &protected, limit)
+            .search(&self.collection, tenant_id, &protected, limit)
             .await?;
 
         if hits.is_empty() {

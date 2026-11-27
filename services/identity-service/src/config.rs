@@ -86,4 +86,17 @@ impl IdentityConfig {
     pub(crate) fn collection(&self) -> String {
         collection_name(&self.model_id, &self.model_version)
     }
+
+    /// The collection of templates protected under `key_version`. Protected vectors live
+    /// apart from raw ones and from every other key version: a search compares only vectors
+    /// of one transform.
+    pub(crate) fn protected_collection(
+        &self,
+        key_version: &str,
+    ) -> String {
+        collection_name(
+            &self.model_id,
+            &format!("{}__protected__{key_version}", self.model_version),
+        )
+    }
 }
