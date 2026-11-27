@@ -1,14 +1,14 @@
 package com.company.pos.data.network
 
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
+import android.security.keystore.StrongBoxUnavailableException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.Certificate
 import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 import timber.log.Timber
 
 /** Result of generating or loading a hardware-backed terminal identity key with attestation. */
@@ -38,7 +38,7 @@ class KeyAttestationProvider(
         val strongBoxUsed = generateKeyPair(alias, attestationChallenge, preferStrongBox)
         val keyStore = KeyStore.getInstance(keyStoreType).apply { load(null) }
         val chain = keyStore.getCertificateChain(alias)
-        require(!chain.isNullOrEmpty()) { "Android KeyStore returned no certificate chain for $alias" }
+        check(!chain.isNullOrEmpty()) { "Android KeyStore returned no certificate chain for $alias" }
 
         return AttestedTerminalKey(
             alias = alias,
@@ -54,12 +54,12 @@ class KeyAttestationProvider(
         preferStrongBox: Boolean,
     ): Boolean {
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, keyStoreType)
-        if (preferStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (preferStrongBox) {
             try {
                 generator.initialize(buildSpec(alias, challenge, useStrongBox = true))
                 generator.generateKeyPair()
                 return true
-            } catch (error: Exception) {
+            } catch (error: StrongBoxUnavailableException) {
                 Timber.w(error, "StrongBox unavailable on device; falling back to hardware TEE")
             }
         }
@@ -73,20 +73,14 @@ class KeyAttestationProvider(
         alias: String,
         challenge: ByteArray,
         useStrongBox: Boolean,
-    ): KeyGenParameterSpec {
-        val builder =
-            KeyGenParameterSpec
-                .Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
-                .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE))
-                .setDigests(KeyProperties.DIGEST_SHA256)
-                .setAttestationChallenge(challenge)
-
-        if (useStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            builder.setIsStrongBoxBacked(true)
-        }
-
-        return builder.build()
-    }
+    ): KeyGenParameterSpec =
+        KeyGenParameterSpec
+            .Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+            .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setAttestationChallenge(challenge)
+            .setIsStrongBoxBacked(useStrongBox)
+            .build()
 
     companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -103,7 +97,7 @@ class KeyAttestationProvider(
 
         fun encodeCertPem(derBytes: ByteArray): String {
             val base64 =
-                java.util.Base64
+                Base64
                     .getEncoder()
                     .encodeToString(derBytes)
                     .chunked(PEM_LINE_LENGTH)
