@@ -114,10 +114,14 @@ impl BundleManifest {
         }
 
         let mut normalized = Vec::with_capacity(content.len());
-        let mut bytes = content.iter().peekable();
 
-        while let Some(&byte) = bytes.next() {
-            if byte == b'\r' && bytes.peek() == Some(&&b'\n') {
+        for (index, &byte) in content.iter().enumerate() {
+            let ends_a_line = content[index..]
+                .iter()
+                .find(|&&next| next != b'\r')
+                .is_some_and(|&next| next == b'\n');
+
+            if byte == b'\r' && ends_a_line {
                 continue;
             }
             normalized.push(byte);

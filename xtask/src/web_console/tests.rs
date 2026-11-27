@@ -104,3 +104,16 @@ fn manifest_reads_nested_directories_with_forward_slashes() {
         0
     );
 }
+
+#[test]
+fn a_doubled_carriage_return_before_a_line_feed_is_a_line_ending_too() {
+    let committed = manifest(&[("index.html", "<html>\r\r\n</html>\r\n")]);
+    let fresh = manifest(&[("index.html", "<html>\n</html>\n")]);
+
+    assert!(committed.drift_from(&fresh).is_empty());
+
+    let stray = manifest(&[("index.html", "<html>\rx\n")]);
+    let plain = manifest(&[("index.html", "<html>x\n")]);
+
+    assert!(!stray.drift_from(&plain).is_empty());
+}
