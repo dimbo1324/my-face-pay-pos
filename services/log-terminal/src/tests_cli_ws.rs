@@ -214,7 +214,9 @@ async fn cli_upgrade_requires_loopback_origin_and_the_session_cookie() {
         .await;
     assert!(status_line(&cross_site).contains("403"), "{cross_site}");
 
-    let forged = format!("{}0", &cookie[..cookie.len() - 1]);
+    let last = if cookie.ends_with('0') { '1' } else { '0' };
+    let forged = format!("{}{last}", &cookie[..cookie.len() - 1]);
+    assert_ne!(forged, cookie);
     let (_, wrong_token) = console.upgrade(Some(&origin), Some(&forged)).await;
     assert!(status_line(&wrong_token).contains("403"), "{wrong_token}");
 
