@@ -554,3 +554,53 @@ async fn the_handlers_cover_every_identity_subject_and_answer_garbage_with_a_ref
         Outcome::Rejected as i32
     );
 }
+
+/// A stand-in transform: reverses the vector, so protected and raw vectors differ.
+#[derive(Debug)]
+struct ReversingProtector;
+
+impl TemplateProtector for ReversingProtector {
+    fn protect(
+        &self,
+        _tenant_id: Uuid,
+        embedding: &[f32],
+    ) -> Result<Vec<f32>, TemplateProtectionError> {
+        Ok(embedding.iter().rev().copied().collect())
+    }
+}
+
+#[tokio::test]
+async fn protected_templates_live_in_a_collection_per_key_version() {
+    let f = fixture(true);
+    let protected = |key_version: &str| {
+        IdentityEngine::new(f.directory.clone(), f.index.clone(), config())
+            .with_template_protector(Arc::new(ReversingProtector), key_version)
+    };
+    let first = protected("v1");
+    let face = vec![1.0, 0.0, 0.0, 0.0];
+
+    let enrolled = first
+        .enroll(enroll(f.tenant, face.clone(), "Martina"))
+        .await;
+
+    assert_eq!(enrolled.outcome, Outcome::Ok as i32);
+    assert_eq!(f.index.len(&collection_name("m", "1")), 0);
+    assert_eq!(f.index.len(&collection_name("m", "1__protected__v1")), 1);
+    assert_eq!(
+        first
+            .identify(identify(f.tenant, face.clone()))
+            .await
+            .decision,
+        Decision::Matched as i32
+    );
+
+    for other in [&f.engine, &protected("v2")] {
+        assert_eq!(
+            other
+                .identify(identify(f.tenant, face.clone()))
+                .await
+                .decision,
+            Decision::NotFound as i32
+        );
+    }
+}

@@ -98,7 +98,7 @@ pub async fn run(
             &protection.key_version,
         )?;
 
-        engine = engine.with_template_protector(Arc::new(protector));
+        engine = engine.with_template_protector(Arc::new(protector), &protection.key_version);
         tracing::info!(
             key_version = %protection.key_version,
             "ISO/IEC 24745 cancelable biometric template protection enabled"

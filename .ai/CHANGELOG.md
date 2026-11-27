@@ -4,6 +4,9 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-27
 
+- `11-commands.md`: listed `cargo xtask audit-anchor` and `cargo xtask audit-verify-anchors`.
+  Why: the commands shipped with the audit anchoring merge but the catalog did not name them.
+  Decided by: executor, factual correction (post-merge audit).
 - `16-command-reference.md`, `17-mvp-scope.md`, `10-project-map.md`: documentation consolidated
   by category. `docs/architecture/` went from 16 files to 10: `security.md` (from
   `threat-model.md` and `banking-security.md`), `deployment.md` (from `secure-deployment.md` and
