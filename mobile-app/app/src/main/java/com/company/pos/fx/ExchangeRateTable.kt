@@ -15,7 +15,7 @@ import java.time.Instant
  *
  * The whole feature lives in this package (`com.company.pos.fx`); outside it there are only the
  * wiring lines marked "exchange-rate hint (D-48)" and the settings checkbox.
- * `docs/architecture/exchange-rates.md` lists every one of them, to remove or replace the feature.
+ * `docs/architecture/payments.md` ("Exchange-rate hint") lists every one of them.
  */
 
 /**

@@ -18,7 +18,7 @@
 #
 # Thresholds are variables of out/stand/stand.env (FACEPAY_MATCH_THRESHOLD,
 # FACEPAY_LIVENESS_THRESHOLD, ...): edit the file and run `facepay-stand up` again, nothing is
-# rebuilt. See docs/architecture/demo-stand.md.
+# rebuilt. See docs/architecture/deployment.md.
 
 x-stand-logging: &stand-logging
   driver: json-file
