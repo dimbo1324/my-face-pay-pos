@@ -10,6 +10,8 @@ use zeroize::Zeroizing;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 10;
 
+const MAX_ERROR_MESSAGE_CHARS: usize = 256;
+
 /// Configuration for connecting to an `OpenBao` server (MPL-2.0) over HTTPS.
 #[derive(Debug, Clone, Deserialize)]
 pub struct OpenBaoConfig {
@@ -126,6 +128,8 @@ impl OpenBaoClient {
             ));
         }
 
+        Self::require_tls(&base_url)?;
+
         let token = Self::resolve_token(config)?;
         let timeout = Duration::from_secs(config.timeout_seconds.max(1));
         let agent = Self::build_agent(config.ca_file.as_deref(), timeout)?;
@@ -137,11 +141,51 @@ impl OpenBaoClient {
         })
     }
 
+    /// The token travels in a header, so plain HTTP is refused except to a loopback address.
+    fn require_tls(base_url: &str) -> Result<(), OpenBaoError> {
+        if base_url.starts_with("https://") {
+            return Ok(());
+        }
+
+        let loopback = base_url
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split('/').next())
+            .is_some_and(crate::loopback::is_loopback_host);
+
+        if loopback {
+            Ok(())
+        } else {
+            Err(OpenBaoError::Configuration(
+                "address must use https:// (plain http only to a loopback address)".to_owned(),
+            ))
+        }
+    }
+
+    /// Mount, key and role names are interpolated into the request path.
+    fn path_segment(name: &str) -> Result<&str, OpenBaoError> {
+        let valid = !name.is_empty()
+            && name.len() <= 128
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            && name != "."
+            && name != "..";
+
+        if valid {
+            Ok(name)
+        } else {
+            Err(OpenBaoError::Configuration(
+                "mount, key and role names may hold only letters, digits, '-', '_' and '.'"
+                    .to_owned(),
+            ))
+        }
+    }
+
     fn resolve_token(config: &OpenBaoConfig) -> Result<Zeroizing<String>, OpenBaoError> {
         if let Some(path) = &config.token_file {
-            let raw = std::fs::read_to_string(path).map_err(|error| {
+            let raw = Zeroizing::new(std::fs::read_to_string(path).map_err(|error| {
                 OpenBaoError::Configuration(format!("cannot read token_file: {error}"))
-            })?;
+            })?);
             let trimmed = raw.trim().to_owned();
 
             if trimmed.is_empty() {
@@ -174,6 +218,7 @@ impl OpenBaoClient {
     ) -> Result<Agent, OpenBaoError> {
         let mut builder = Agent::config_builder()
             .timeout_global(Some(timeout))
+            .max_redirects(0)
             .http_status_as_error(false);
 
         if let Some(path) = ca_file {
@@ -228,8 +273,10 @@ impl OpenBaoClient {
             plaintext: BASE64.encode(plaintext),
             context: context.map(|bytes| BASE64.encode(bytes)),
         };
-        let envelope: VaultEnvelope<Data> =
-            self.post_json(&format!("/v1/transit/encrypt/{key_name}"), &body)?;
+        let envelope: VaultEnvelope<Data> = self.post_json(
+            &format!("/v1/transit/encrypt/{}", Self::path_segment(key_name)?),
+            &body,
+        )?;
 
         Ok(envelope.data.ciphertext)
     }
@@ -257,8 +304,10 @@ impl OpenBaoClient {
             ciphertext,
             context: context.map(|bytes| BASE64.encode(bytes)),
         };
-        let envelope: VaultEnvelope<Data> =
-            self.post_json(&format!("/v1/transit/decrypt/{key_name}"), &body)?;
+        let envelope: VaultEnvelope<Data> = self.post_json(
+            &format!("/v1/transit/decrypt/{}", Self::path_segment(key_name)?),
+            &body,
+        )?;
 
         BASE64
             .decode(envelope.data.plaintext.as_bytes())
@@ -284,8 +333,13 @@ impl OpenBaoClient {
         let body = Body {
             input: BASE64.encode(input),
         };
-        let envelope: VaultEnvelope<Data> =
-            self.post_json(&format!("/v1/transit/hmac/{key_name}/sha2-256"), &body)?;
+        let envelope: VaultEnvelope<Data> = self.post_json(
+            &format!(
+                "/v1/transit/hmac/{}/sha2-256",
+                Self::path_segment(key_name)?
+            ),
+            &body,
+        )?;
 
         Ok(envelope.data.hmac)
     }
@@ -312,8 +366,13 @@ impl OpenBaoClient {
             input: BASE64.encode(input),
             hmac: hmac_tag,
         };
-        let envelope: VaultEnvelope<Data> =
-            self.post_json(&format!("/v1/transit/verify/{key_name}/sha2-256"), &body)?;
+        let envelope: VaultEnvelope<Data> = self.post_json(
+            &format!(
+                "/v1/transit/verify/{}/sha2-256",
+                Self::path_segment(key_name)?
+            ),
+            &body,
+        )?;
 
         Ok(envelope.data.valid)
     }
@@ -342,8 +401,14 @@ impl OpenBaoClient {
         }
 
         let body = Body { common_name, ttl };
-        let envelope: VaultEnvelope<Data> =
-            self.post_json(&format!("/v1/{mount}/issue/{role}"), &body)?;
+        let envelope: VaultEnvelope<Data> = self.post_json(
+            &format!(
+                "/v1/{}/issue/{}",
+                Self::path_segment(mount)?,
+                Self::path_segment(role)?
+            ),
+            &body,
+        )?;
 
         Ok(PkiIssuedCert {
             certificate_pem: envelope.data.certificate,
@@ -365,7 +430,8 @@ impl OpenBaoClient {
             password: String,
         }
 
-        let envelope: VaultEnvelope<Data> = self.get_json(&format!("/v1/database/creds/{role}"))?;
+        let envelope: VaultEnvelope<Data> =
+            self.get_json(&format!("/v1/database/creds/{}", Self::path_segment(role)?))?;
 
         Ok(DynamicDbCredentials {
             username: envelope.data.username,
@@ -421,7 +487,7 @@ impl OpenBaoClient {
         if !(200..300).contains(&status) {
             return Err(OpenBaoError::Api {
                 status,
-                message: body,
+                message: body.chars().take(MAX_ERROR_MESSAGE_CHARS).collect(),
             });
         }
 
@@ -442,6 +508,7 @@ struct VaultEnvelope<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TestLogging;
     use std::io::Read as _;
     use std::io::Write as _;
     use std::net::TcpListener;
@@ -525,6 +592,8 @@ mod tests {
 
     #[test]
     fn transit_encrypt_and_decrypt_roundtrip_against_mock() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let enc_addr = spawn_mock_openbao(
             "POST /v1/transit/encrypt/facepay-pii ",
             r#"{"data":{"ciphertext":"vault:v1:abc123"}}"#,
@@ -548,6 +617,8 @@ mod tests {
 
     #[test]
     fn transit_hmac_and_verify_work_against_mock() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let hmac_addr = spawn_mock_openbao(
             "POST /v1/transit/hmac/facepay-audit-anchor/sha2-256 ",
             r#"{"data":{"hmac":"vault:v1:deadbeef"}}"#,
@@ -571,6 +642,8 @@ mod tests {
 
     #[test]
     fn pki_issue_and_dynamic_db_creds_decode_cleanly() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let pki_addr = spawn_mock_openbao(
             "POST /v1/pki_service/issue/service ",
             r#"{"data":{"certificate":"CERT","private_key":"KEY","issuing_ca":"CA","serial_number":"01:02","expiration":1900000000}}"#,
@@ -598,6 +671,8 @@ mod tests {
 
     #[test]
     fn missing_token_is_rejected_fail_closed() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
         let err = OpenBaoClient::from_config(&OpenBaoConfig {
             address: "https://127.0.0.1:8200".to_owned(),
             token_file: None,
@@ -608,5 +683,30 @@ mod tests {
         .expect_err("missing token must fail");
 
         assert!(matches!(err, OpenBaoError::Configuration(_)));
+    }
+
+    #[test]
+    fn plain_http_to_a_remote_host_and_unsafe_path_names_are_refused() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let remote = OpenBaoClient::from_config(&OpenBaoConfig {
+            address: "http://openbao:8200".to_owned(),
+            token_file: None,
+            token: Some(Secret::new("s.test".to_owned())),
+            ca_file: None,
+            timeout_seconds: 5,
+        })
+        .expect_err("plain http to a remote host must fail");
+
+        assert!(matches!(remote, OpenBaoError::Configuration(_)));
+
+        let client = test_client("http://127.0.0.1:9".to_owned());
+
+        for name in ["../sys/seal", "a/b", "", "key?x=1"] {
+            assert!(matches!(
+                client.transit_hmac(name, b"payload"),
+                Err(OpenBaoError::Configuration(_))
+            ));
+        }
     }
 }

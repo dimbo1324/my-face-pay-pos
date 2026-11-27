@@ -74,7 +74,9 @@ backup_qdrant() {
 }
 
 backup_postgres() {
-    pg_dump --format=custom --no-password --file="${WORK}/postgres.dump"
+    # Without --enable-row-security pg_dump turns row security off, which fails on every table
+    # whose row-level security applies to the backup role; its read policies cover every row.
+    pg_dump --format=custom --no-password --enable-row-security --file="${WORK}/postgres.dump"
 
     dump_table_counts "${WORK}/postgres.dump" |
         jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {(.[0]): (.[1] | tonumber)}) | add // {}' \

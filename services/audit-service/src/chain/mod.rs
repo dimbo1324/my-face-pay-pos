@@ -134,7 +134,8 @@ pub struct ChainToolConfig {
     /// Directory where signed chain-head anchors (`audit-anchors.jsonl`) are appended.
     #[serde(default)]
     pub anchor_directory: Option<PathBuf>,
-    /// Path to the >=32-byte HMAC anchor signing key file (local substitute until OpenBao/HSM).
+    /// Path to a base64 file holding the >=32-byte HMAC anchor signing key (local substitute
+    /// until `OpenBao` or an HSM signs).
     #[serde(default)]
     pub anchor_key_file: Option<PathBuf>,
     /// Optional `OpenBao` connection for Transit HMAC audit-chain anchoring. When set, takes

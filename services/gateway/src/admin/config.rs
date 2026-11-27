@@ -126,6 +126,10 @@ impl AdminConfig {
         &self
     ) -> Result<Option<AndroidKeyAttestationVerifier>, AdminConfigError> {
         if !self.require_hardware_attestation {
+            if self.require_strongbox || self.attestation_roots_file.is_some() {
+                return Err(AdminConfigError::Setting("require_hardware_attestation"));
+            }
+
             return Ok(None);
         }
 

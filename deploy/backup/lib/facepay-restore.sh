@@ -166,6 +166,8 @@ SQL
     decrypt "${SOURCE}/postgres.dump.age" |
         pg_restore --exit-on-error --no-password --dbname="${STAGING_DB}"
 
+    suspend_forced_row_security
+
     for table in $(jq -r '.postgres.tables | keys[]' "${MANIFEST}"); do
         check_table "${table}"
         expected=$(jq -r --arg table "${table}" '.postgres.tables[$table]' "${MANIFEST}")
@@ -375,6 +377,35 @@ SQL
     log info "erasure invariants hold: no active template, bank link or vector of an erased user, no revoked or suspended terminal active"
 }
 
+# Row-level security is forced on the tenant tables, owner included, so the checks and the
+# erasure re-application below would see no rows as the owner. They run with the force lifted
+# on the staging database only; promote() refuses to go on unless every table is forced again.
+suspend_forced_row_security() {
+    sql "${STAGING_DB}" -c "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relforcerowsecurity ORDER BY 1"         >"${WORK}/forced-tables"
+
+    for table in $(cat "${WORK}/forced-tables"); do
+        check_table "${table}"
+        sql "${STAGING_DB}" -c "ALTER TABLE ${table} NO FORCE ROW LEVEL SECURITY" >/dev/null
+    done
+
+    log info "row-level security force lifted on $(wc -l <"${WORK}/forced-tables" | tr -d ' ') staging table(s) for the checks"
+}
+
+reinstate_forced_row_security() {
+    for table in $(cat "${WORK}/forced-tables"); do
+        check_table "${table}"
+        sql "${STAGING_DB}" -c "ALTER TABLE ${table} FORCE ROW LEVEL SECURITY" >/dev/null
+    done
+
+    expected=$(wc -l <"${WORK}/forced-tables" | tr -d ' ')
+    actual=$(sql "${STAGING_DB}" -c "SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relforcerowsecurity")
+
+    [ "${actual}" = "${expected}" ] ||
+        fail "row-level security is forced on ${actual} staging tables, the backup had ${expected}; refusing to promote"
+
+    log info "row-level security forced again on ${actual} staging table(s)"
+}
+
 promote() {
     sql "${ADMIN_DB}" -v staging="${STAGING_DB}" -v target="${TARGET_DB}" <<'SQL'
 DROP DATABASE IF EXISTS :"target" WITH (FORCE);
@@ -442,6 +473,7 @@ restore_main() {
     reapply_erasures
     reconcile_vectors
     verify_erasure_invariants
+    reinstate_forced_row_security
     promote
     write_report
     log info "restore of backup ${STAMP} complete and verified; the stack may be started"

@@ -555,11 +555,32 @@ async fn the_handlers_cover_every_identity_subject_and_answer_garbage_with_a_ref
     );
 }
 
+#[derive(Debug)]
+struct FailingProtector;
+
+impl TemplateProtector for FailingProtector {
+    fn key_version(&self) -> Option<&str> {
+        Some("failing")
+    }
+
+    fn protect(
+        &self,
+        _tenant_id: Uuid,
+        _embedding: &[f32],
+    ) -> Result<Vec<f32>, TemplateProtectionError> {
+        Err(TemplateProtectionError::InvalidEmbedding)
+    }
+}
+
 /// A stand-in transform: reverses the vector, so protected and raw vectors differ.
 #[derive(Debug)]
-struct ReversingProtector;
+struct ReversingProtector(&'static str);
 
 impl TemplateProtector for ReversingProtector {
+    fn key_version(&self) -> Option<&str> {
+        Some(self.0)
+    }
+
     fn protect(
         &self,
         _tenant_id: Uuid,
@@ -572,9 +593,9 @@ impl TemplateProtector for ReversingProtector {
 #[tokio::test]
 async fn protected_templates_live_in_a_collection_per_key_version() {
     let f = fixture(true);
-    let protected = |key_version: &str| {
+    let protected = |key_version: &'static str| {
         IdentityEngine::new(f.directory.clone(), f.index.clone(), config())
-            .with_template_protector(Arc::new(ReversingProtector), key_version)
+            .with_template_protector(Arc::new(ReversingProtector(key_version)))
     };
     let first = protected("v1");
     let face = vec![1.0, 0.0, 0.0, 0.0];
@@ -603,4 +624,41 @@ async fn protected_templates_live_in_a_collection_per_key_version() {
             Decision::NotFound as i32
         );
     }
+}
+
+#[tokio::test]
+async fn the_orthogonal_protector_keeps_matching_in_its_own_collection() {
+    let f = fixture(true);
+    let key: Vec<u8> = (0_u8..32).collect();
+    let protector = CancelableOrthogonalProtector::new(key, "v1").unwrap();
+    let engine = IdentityEngine::new(f.directory.clone(), f.index.clone(), config())
+        .with_template_protector(Arc::new(protector));
+
+    let enrolled = engine
+        .enroll(enroll(f.tenant, vec![1.0, 0.0, 0.0, 0.0], "Martina"))
+        .await;
+
+    assert_eq!(enrolled.outcome, Outcome::Ok as i32);
+    assert_eq!(f.index.len(&collection_name("m", "1__protected__v1")), 1);
+    assert_eq!(
+        engine
+            .identify(identify(f.tenant, vec![0.99, 0.05, 0.0, 0.0]))
+            .await
+            .decision,
+        Decision::Matched as i32
+    );
+}
+
+#[tokio::test]
+async fn a_protection_failure_writes_nothing_and_answers_unavailable() {
+    let f = fixture(true);
+    let engine = IdentityEngine::new(f.directory.clone(), f.index.clone(), config())
+        .with_template_protector(Arc::new(FailingProtector));
+
+    let response = engine
+        .enroll(enroll(f.tenant, vec![1.0, 0.0, 0.0, 0.0], "Martina"))
+        .await;
+
+    assert_eq!(response.outcome, Outcome::Unavailable as i32);
+    assert_eq!(f.directory.active_templates(), 0);
 }

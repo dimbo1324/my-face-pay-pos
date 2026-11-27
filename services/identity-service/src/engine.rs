@@ -84,13 +84,15 @@ impl IdentityEngine {
         index: Arc<dyn VectorIndex>,
         config: IdentityConfig,
     ) -> Self {
+        let collection = config.collection();
+
         Self {
             directory,
             index,
-            collection: config.collection(),
             config,
             metrics: IdentityMetrics::detached(),
             protector: Arc::new(NoopTemplateProtector),
+            collection,
             collection_ready: AtomicBool::new(false),
             enrollments: Mutex::new(()),
         }
@@ -107,16 +109,18 @@ impl IdentityEngine {
     }
 
     /// Attaches an ISO/IEC 24745 [`TemplateProtector`] applied before every Qdrant upsert and
-    /// search. Its templates go to a collection of their own, named after `key_version`, so
+    /// search. Its templates go to a collection of their own, named after its key version, so
     /// they never share one with raw vectors or with another key version.
     #[must_use]
     pub fn with_template_protector(
         mut self,
         protector: Arc<dyn TemplateProtector>,
-        key_version: &str,
     ) -> Self {
+        self.collection = protector.key_version().map_or_else(
+            || self.config.collection(),
+            |key_version| self.config.protected_collection(key_version),
+        );
         self.protector = protector;
-        self.collection = self.config.protected_collection(key_version);
         self
     }
 
@@ -419,6 +423,7 @@ impl IdentityEngine {
         request: &EnrollRequest,
     ) -> Result<Result<(Uuid, Uuid), Option<Match>>, StoreError> {
         let collection = self.collection.clone();
+        let protected = self.protect(tenant_id, &request.embedding)?;
         let _serialised = self.enrollments.lock().await;
 
         if !self.collection_ready.load(Ordering::Acquire) {
@@ -430,7 +435,7 @@ impl IdentityEngine {
 
         let existing = parse(&request.user_id);
         let hits = self
-            .active_hits(tenant_id, &request.embedding, self.config.search_limit)
+            .active_hits_of_protected(tenant_id, &protected, self.config.search_limit)
             .await?;
 
         if let Some(top) = hits.iter().find(|hit| {
@@ -471,15 +476,11 @@ impl IdentityEngine {
             })
             .await?;
 
-        let protected_vector = self
-            .protector
-            .protect(tenant_id, &request.embedding)
-            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
         let point = IndexedPoint {
             template_id,
             user_id,
             tenant_id,
-            vector: protected_vector,
+            vector: protected,
         };
 
         if let Err(error) = self.index.upsert(&collection, &point).await {
@@ -675,13 +676,31 @@ impl IdentityEngine {
         embedding: &[f32],
         limit: u64,
     ) -> Result<Vec<VectorHit>, StoreError> {
-        let protected = self
-            .protector
+        let protected = self.protect(tenant_id, embedding)?;
+
+        self.active_hits_of_protected(tenant_id, &protected, limit)
+            .await
+    }
+
+    fn protect(
+        &self,
+        tenant_id: Uuid,
+        embedding: &[f32],
+    ) -> Result<Vec<f32>, StoreError> {
+        self.protector
             .protect(tenant_id, embedding)
-            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))?;
+            .map_err(|error| StoreError::Index(format!("template protection failed: {error}")))
+    }
+
+    async fn active_hits_of_protected(
+        &self,
+        tenant_id: Uuid,
+        protected: &[f32],
+        limit: u64,
+    ) -> Result<Vec<VectorHit>, StoreError> {
         let hits = self
             .index
-            .search(&self.collection, tenant_id, &protected, limit)
+            .search(&self.collection, tenant_id, protected, limit)
             .await?;
 
         if hits.is_empty() {

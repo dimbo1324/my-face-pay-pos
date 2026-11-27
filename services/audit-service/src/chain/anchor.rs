@@ -14,7 +14,11 @@
 use crate::chain::ChainError;
 use crate::chain::MicrosClock;
 use crate::chain::rfc3339_micros;
-use base64::Engine as _;
+use facepay_platform::MIN_SYMMETRIC_KEY_BYTES;
+use facepay_platform::SymmetricKey;
+use facepay_platform::SymmetricKeyError;
+use facepay_platform::hex_decode_lower;
+use facepay_platform::hex_lower as hex_encode;
 use facepay_store::AuditChainSource;
 use hmac::Hmac;
 use hmac::KeyInit as _;
@@ -22,12 +26,10 @@ use hmac::Mac as _;
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::Sha256;
-use std::fmt::Write as _;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
-use zeroize::Zeroizing;
 
 /// Version of the canonical anchor payload and JSON record schema.
 pub const ANCHOR_FORMAT: i16 = 1;
@@ -36,7 +38,7 @@ pub const ANCHOR_FORMAT: i16 = 1;
 pub const ANCHOR_FILE_NAME: &str = "audit-anchors.jsonl";
 
 /// Minimum HMAC key length in bytes (256 bits).
-pub const MIN_ANCHOR_KEY_BYTES: usize = 32;
+pub const MIN_ANCHOR_KEY_BYTES: usize = MIN_SYMMETRIC_KEY_BYTES;
 
 const ANCHOR_DOMAIN_TAG: &str = "facepay.audit.anchor.v1";
 
@@ -99,7 +101,7 @@ pub trait AnchorSigner: Send + Sync {
 #[derive(Debug)]
 pub struct HmacSha256AnchorSigner {
     key_id: String,
-    key: Zeroizing<Vec<u8>>,
+    key: SymmetricKey,
 }
 
 impl HmacSha256AnchorSigner {
@@ -107,6 +109,27 @@ impl HmacSha256AnchorSigner {
     pub fn new(
         key_id: impl Into<String>,
         key_bytes: Vec<u8>,
+    ) -> Result<Self, ChainError> {
+        Self::with_key(
+            key_id,
+            SymmetricKey::new(key_bytes).map_err(|error| Self::refused(&error))?,
+        )
+    }
+
+    /// Loads a base64-encoded key of at least 32 bytes from `path`.
+    pub fn from_key_file(
+        key_id: impl Into<String>,
+        path: &Path,
+    ) -> Result<Self, ChainError> {
+        Self::with_key(
+            key_id,
+            SymmetricKey::from_file(path).map_err(|error| Self::refused(&error))?,
+        )
+    }
+
+    fn with_key(
+        key_id: impl Into<String>,
+        key: SymmetricKey,
     ) -> Result<Self, ChainError> {
         let key_id = key_id.into().trim().to_owned();
 
@@ -116,35 +139,11 @@ impl HmacSha256AnchorSigner {
             ));
         }
 
-        let key = Zeroizing::new(key_bytes);
-
-        if key.len() < MIN_ANCHOR_KEY_BYTES {
-            return Err(ChainError::Configuration(format!(
-                "anchor key must be at least {MIN_ANCHOR_KEY_BYTES} bytes"
-            )));
-        }
-
-        if key.iter().all(|byte| *byte == key[0]) {
-            return Err(ChainError::Configuration(
-                "anchor key must not consist of identical bytes".to_owned(),
-            ));
-        }
-
         Ok(Self { key_id, key })
     }
 
-    /// Loads a base64-encoded (or raw >= 32-byte) key from `path`.
-    pub fn from_key_file(
-        key_id: impl Into<String>,
-        path: &Path,
-    ) -> Result<Self, ChainError> {
-        let raw = std::fs::read_to_string(path).map_err(|error| ChainError::io(path, &error))?;
-        let trimmed = raw.trim();
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(trimmed)
-            .unwrap_or_else(|_| trimmed.as_bytes().to_vec());
-
-        Self::new(key_id, decoded)
+    fn refused(error: &SymmetricKeyError) -> ChainError {
+        ChainError::Configuration(format!("anchor key: {error}"))
     }
 }
 
@@ -161,7 +160,7 @@ impl AnchorSigner for HmacSha256AnchorSigner {
         &self,
         payload: &[u8],
     ) -> Result<Vec<u8>, ChainError> {
-        let mut mac = HmacSha256::new_from_slice(&self.key)
+        let mut mac = HmacSha256::new_from_slice(self.key.expose())
             .map_err(|error| ChainError::Configuration(format!("invalid HMAC key: {error}")))?;
 
         mac.update(payload);
@@ -174,7 +173,7 @@ impl AnchorSigner for HmacSha256AnchorSigner {
         payload: &[u8],
         signature: &[u8],
     ) -> Result<bool, ChainError> {
-        let mut mac = HmacSha256::new_from_slice(&self.key)
+        let mut mac = HmacSha256::new_from_slice(self.key.expose())
             .map_err(|error| ChainError::Configuration(format!("invalid HMAC key: {error}")))?;
 
         mac.update(payload);
@@ -443,7 +442,7 @@ impl<'a, S: AuditChainSource + ?Sized, K: AnchorSigner + ?Sized, W: AnchorSink +
                 )));
             }
 
-            let sig_bytes = hex_decode(&anchor.signature).ok_or_else(|| {
+            let sig_bytes = hex_decode_lower(&anchor.signature).ok_or_else(|| {
                 ChainError::AnchorCorrupt(format!("anchor #{index}: invalid signature hex"))
             })?;
 
@@ -523,27 +522,4 @@ impl<'a, S: AuditChainSource + ?Sized, K: AnchorSigner + ?Sized, W: AnchorSink +
             latest_row_hash: anchors.last().map(|record| record.row_hash.clone()),
         })
     }
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
-
-fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-
-    let mut out = Vec::with_capacity(text.len() / 2);
-    for pair in text.as_bytes().as_chunks::<2>().0 {
-        let hex_pair = std::str::from_utf8(pair).ok()?;
-        let byte = u8::from_str_radix(hex_pair, 16).ok()?;
-        out.push(byte);
-    }
-
-    Some(out)
 }

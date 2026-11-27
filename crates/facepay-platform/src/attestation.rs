@@ -96,7 +96,7 @@ pub struct VerifiedAttestation {
 }
 
 /// Reasons an Android Hardware Key Attestation chain was rejected (always fail-closed).
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum AttestationError {
     #[error("attestation policy has no trusted root certificates")]
     NoTrustedRoots,
@@ -112,6 +112,8 @@ pub enum AttestationError {
     BrokenChain { index: usize, reason: String },
     #[error("attestation root certificate is not in the trusted root set")]
     UntrustedRoot,
+    #[error("certificate at index {index} signs another certificate but is not a CA")]
+    NotCertificateAuthority { index: usize },
     #[error("leaf certificate is missing the Android Key Attestation extension")]
     MissingExtension,
     #[error("malformed Android KeyDescription ASN.1 payload: {0}")]
@@ -206,6 +208,10 @@ impl AndroidKeyAttestationVerifier {
         ders: &[CertificateDer<'_>],
         certs: &[X509Certificate<'_>],
     ) -> Result<(), AttestationError> {
+        for (index, issuer) in certs.iter().enumerate().skip(1) {
+            Self::require_certificate_authority(index, issuer)?;
+        }
+
         for index in 0..certs.len().saturating_sub(1) {
             certs[index]
                 .verify_signature(Some(certs[index + 1].public_key()))
@@ -229,6 +235,29 @@ impl AndroidKeyAttestationVerifier {
         }
 
         Ok(())
+    }
+
+    /// An attested key is usable by the app for arbitrary signatures, so a genuine attestation
+    /// leaf could sign a forged leaf with a fabricated `KeyDescription`. Only a CA may issue.
+    fn require_certificate_authority(
+        index: usize,
+        cert: &X509Certificate<'_>,
+    ) -> Result<(), AttestationError> {
+        let refused = AttestationError::NotCertificateAuthority { index };
+        let is_ca = cert
+            .basic_constraints()
+            .map_err(|_| refused.clone())?
+            .is_some_and(|constraints| constraints.value.ca);
+        let may_sign_certificates = cert
+            .key_usage()
+            .map_err(|_| refused.clone())?
+            .is_none_or(|usage| usage.value.key_cert_sign());
+
+        if is_ca && may_sign_certificates {
+            Ok(())
+        } else {
+            Err(refused)
+        }
     }
 
     fn enforce_policy(
@@ -517,6 +546,7 @@ fn read_der_length(input: &[u8]) -> Result<(usize, &[u8]), AttestationError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TestLogging;
     use rcgen::BasicConstraints;
     use rcgen::CertificateParams;
     use rcgen::CustomExtension;
@@ -611,6 +641,7 @@ mod tests {
 
     #[test]
     fn accepts_valid_hardware_tee_and_strongbox_chains() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
         let challenge = b"nonce-terminal-register-42";
         let (pem, root_der, fp) = issue_attested_chain(1, 1, challenge, true, 0);
         let verifier = AndroidKeyAttestationVerifier::new(AttestationPolicy::hardware_tee(vec![
@@ -643,6 +674,7 @@ mod tests {
 
     #[test]
     fn rejects_software_level_wrong_challenge_unlocked_boot_and_untrusted_root() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
         let challenge = b"expected-challenge";
 
         // Software-backed key rejected
@@ -680,6 +712,63 @@ mod tests {
         assert_eq!(
             verifier.verify_pem_chain(&pem, &fp, challenge),
             Err(AttestationError::UntrustedRoot)
+        );
+    }
+
+    #[test]
+    fn rejects_a_forged_leaf_signed_by_a_genuine_non_ca_attestation_leaf() {
+        TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        let challenge = b"server-challenge";
+        let mut root_params =
+            CertificateParams::new(vec!["Test Attestation Root".to_owned()]).expect("root params");
+        root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let root_key = KeyPair::generate().expect("root key");
+        let root_cert = root_params.self_signed(&root_key).expect("root cert");
+        let root_issuer = Issuer::from_params(&root_params, &root_key);
+
+        let mut genuine_params =
+            CertificateParams::new(vec!["genuine-unlocked-device".to_owned()]).expect("params");
+        genuine_params
+            .custom_extensions
+            .push(CustomExtension::from_oid_content(
+                &[1, 3, 6, 1, 4, 1, 11129, 2, 1, 17],
+                build_key_description(1, 1, b"old", false, 2),
+            ));
+        let genuine_key = KeyPair::generate().expect("genuine key");
+        let genuine_cert = genuine_params
+            .signed_by(&genuine_key, &root_issuer)
+            .expect("genuine leaf");
+        let genuine_issuer = Issuer::from_params(&genuine_params, &genuine_key);
+
+        let mut forged_params =
+            CertificateParams::new(vec!["forged-locked-device".to_owned()]).expect("params");
+        forged_params
+            .custom_extensions
+            .push(CustomExtension::from_oid_content(
+                &[1, 3, 6, 1, 4, 1, 11129, 2, 1, 17],
+                build_key_description(1, 1, challenge, true, 0),
+            ));
+        let forged_key = KeyPair::generate().expect("forged key");
+        let forged_cert = forged_params
+            .signed_by(&forged_key, &genuine_issuer)
+            .expect("forged leaf");
+
+        let fp = CertFingerprint::parse(&hex_lower(&Sha256::digest(forged_cert.der().as_ref())))
+            .expect("fp");
+        let chain_pem = format!(
+            "{}{}{}",
+            forged_cert.pem(),
+            genuine_cert.pem(),
+            root_cert.pem()
+        );
+        let verifier = AndroidKeyAttestationVerifier::new(AttestationPolicy::hardware_tee(vec![
+            root_cert.der().as_ref().to_vec(),
+        ]));
+
+        assert_eq!(
+            verifier.verify_pem_chain(&chain_pem, &fp, challenge),
+            Err(AttestationError::NotCertificateAuthority { index: 1 })
         );
     }
 }
