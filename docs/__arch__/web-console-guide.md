@@ -21,7 +21,8 @@
 ### Ключевые принципы безопасности
 
 - **Только loopback (`127.0.0.1:8086`):** каждый запрос проходит `LoopbackSecurity` (`Host` не loopback → `421 Misdirected Request`), строгий `Content-Security-Policy` (`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'`).
-- **Защита от CSWSH:** WebSocket `/ws/v1/cli` дополнительно проверяет заголовок `Origin` (`403 Forbidden` на любой не-loopback origin).
+- **Защита от CSWSH и чужих локальных процессов:** апгрейд WebSocket `/ws/v1/cli` требует заголовок `Origin` с loopback-хостом (без `Origin` или с чужим — `403 Forbidden`) и случайный сессионный токен процесса. Токен выдаётся в cookie `facepay_cli_session_<порт>` (`HttpOnly; SameSite=Strict`) ответами `GET /` и `GET /api/v1/capabilities` и сравнивается за постоянное время. Ограничение: процесс того же пользователя ОС может сам получить cookie, поэтому консоль остаётся только loopback-инструментом.
+- **Ограничения размера:** тела HTTP-запросов и сообщения WebSocket — не больше 16 KiB; `POST` принимает только JSON (`415` иначе).
 - **Нет системного OS Shell (PTY):** в продакшене и в самой консоли системный shell отсутствует (`modules.pty = false`). Токенизатор `facepay_admin::engine::tokenize_command_line` отклоняет любые неэкранированные метасимволы shell (`;`, `|`, `&`, `` ` ``, `$(`, `>`, `<`).
 - **Редактирование чувствительных данных:** `Redactor` вырезает пароли, ключи, токены, ПДн и сырые биометрические поля до попадания в память и браузер. История Domain CLI в `localStorage` автоматически отбрасывает строки, содержащие `--key`, `password`, `token`, `secret`, `AGE-SECRET-KEY`.
 - **Fail-closed подтверждения (`safety.rs`):** в веб-режиме флаг `--yes` заблокирован (`allow_skip_confirm = false`); любая мутация требует интерактивного подтверждения через WebSocket с 30-секундным таймером, а необратимые команды (`terminals revoke`, `users erase`, `payments void`) — ввода точного 8-символьного префикса ID цели.
@@ -33,10 +34,8 @@
 ### Вариант 1: Готовая сборка через Rust-сервис (основной способ)
 
 ```powershell
-# 1. Собрать фронтенд в встроенные ресурсы services/log-terminal/src/ui/dist
-$env:VITE_OUT_DIR = "../../services/log-terminal/src/ui/dist"
-pnpm --dir web/console run build
-Remove-Item Env:VITE_OUT_DIR
+# 1. Пересобрать встроенный бандл services/log-terminal/src/ui/dist (нужно после любой правки web/console)
+cargo xtask web-console build
 
 # 2. Запустить локальный сервер консоли (откроется на http://127.0.0.1:8086)
 cargo xtask log-terminal
@@ -52,6 +51,10 @@ cargo xtask log-terminal
 pnpm --dir web/console run dev
 ```
 
+Dev-сервер проксирует `/api` и `/ws` на `FACEPAY_CONSOLE_BACKEND_URL` (по умолчанию `http://127.0.0.1:8086`) и сразу отдаёт заголовки SSE, чтобы поток `/api/v1/stream` открывался и через прокси.
+
+Встроенный бандл обязан совпадать с исходниками: шаг `web console` полного `cargo xtask gate` собирает его заново и сравнивает пути и SHA-256 файлов с `services/log-terminal/src/ui/dist`. При расхождении шаг называет файлы и команду `cargo xtask web-console build`. Шрифты в сборке остаются отдельными файлами (`assetsInlineLimit: 0`): CSP консоли (`font-src 'self'`) блокирует шрифты в `data:`-URI.
+
 ### Переменные окружения бэкенда (`services/log-terminal`)
 
 | Переменная                                                                                                                        | Назначение                                                                                                                                                                     | По умолчанию            |
@@ -61,6 +64,7 @@ pnpm --dir web/console run dev
 | `FACEPAY_LOG_TERMINAL__ENABLED`                                                                                                   | Включить сбор логов при старте                                                                                                                                                 | `true`                  |
 | `FACEPAY_LOG_TERMINAL__POLL_INTERVAL_MS`                                                                                          | Интервал сканирования файлов (мс, мин. 150)                                                                                                                                    | `750`                   |
 | `FACEPAY_LOG_TERMINAL__PROMETHEUS_URL`                                                                                            | URL Prometheus для `/api/v1/metrics/alerts`                                                                                                                                    | не задан                |
+| `FACEPAY_LOG_TERMINAL__HEALTH_DEGRADED_LATENCY_MS`                                                                                | Порог задержки пробы, после которого сервис считается `degraded`                                                                                                               | `1500`                  |
 | `FACEPAY_LOG_TERMINAL__GRAFANA_URL`                                                                                               | Ссылка на Grafana в шапке и Overview                                                                                                                                           | `http://127.0.0.1:3000` |
 | `FACEPAY_ADMIN__URL`, `FACEPAY_ADMIN__CA_FILE`, `FACEPAY_ADMIN__CERT_FILE`, `FACEPAY_ADMIN__KEY_FILE`, `FACEPAY_ADMIN__TENANT_ID` | Подключение Domain CLI и Fleet к `/admin/v1` гейтвея по TLS 1.3 mTLS (опционально; без них работают локальные команды, `health`, `--dry-run` и наблюдение терминалов из логов) | не заданы               |
 
@@ -68,12 +72,20 @@ pnpm --dir web/console run dev
 
 ## 3. Пять круговых рабочих пространств (Orbital Command Deck)
 
-Вся консоль работает в режиме `100vw × 100vh` без вертикальной прокрутки страницы: переключение между 5 модулями идёт по **бесконечному 360° горизонтальному кольцу** (крайние крылья, нижний орбитальный компас, колесо мыши вне списков, перетаскивание или клавиши `1`–`5` / `←` / `→`).
+Вся консоль занимает окно `100vw × 100vh` без прокрутки страницы. Пять рабочих пространств стоят на **круговом кольце**, и на экране всегда ровно одно из них во весь размер; длинное содержимое прокручивается внутри своего пространства.
+
+- **Переход:** горизонтальный сдвиг за 420 мс в сторону движения; при `prefers-reduced-motion` анимация практически отключена. Неактивные пространства скрыты и помечены `inert`, но остаются смонтированными (состояние логов, CLI и графа сохраняется).
+- **Навигация:** клавиши `←` / `→` (по кругу: с `05` на `01` и обратно), `1`–`5`, боковые стрелки (в собственных колонках, не перекрывают контент), кнопки нижнего дока и компас, карта `M`, горизонтальная прокрутка тачпада или `Shift`+колесо (если под курсором нечему прокручиваться по горизонтали). Вертикальное колесо пространства не переключает.
+- **Где стрелки не переключают пространства:** в полях ввода и внутри элементов с ролями `listbox`, `tablist`, `grid`, `menu`, `slider`, `separator` и в графе React Flow — там стрелки управляют самим списком.
+- **Нижний док** занимает собственную строку макета и никогда не накрывает содержимое. Режимы 3D и свободного вращения удалены (решение владельца 2026-11-26).
 
 ### `01 · Overview & Health KPIs` — Сводка здоровья и виджеты
 
 - **Режим Executive Dashboard:**
-  - 4 живые KPI-карточки со спарклайнами (здоровые сервисы, коррелированные цепочки и p90, платежи и зависшие операции, ошибки/предупреждения и отказы liveness).
+  - 4 живые KPI-карточки (здоровые сервисы, коррелированные цепочки и p90, платежи и зависшие операции, ошибки/предупреждения и отказы liveness).
+  - **Честные числа:** доля с нулевым знаменателем показывается как «—» / «нет данных», а не 100 %; графики строятся только по реальным точкам (без синтетических рядов), без истории карточка показывает пунктирную базовую линию. Match rate берётся только из метрик сервисов или из залогированных решений.
+  - **Состояние сервиса:** `down` — не прошла проба live; `degraded` — live прошла, но ready нет, или проба медленнее порога (`degradedThresholdMs`, по умолчанию 1500 мс); иначе `healthy`. Пробы live, ready и metrics идут параллельно, у каждой своя задержка (`probeLatencyMs`). Строки сортируются: down → degraded → healthy, с пояснением, например `ready: failed (timeout: global)`.
+  - Строки алертов очищаются от пустых JSON-полей (`"error": null`, `[]`); алерты Prometheus читаются из `labels`/`annotations`, firing выше pending. Уровень строки лога определяется по настоящим маркерам (`ERROR`, `error:`, `panic`, `level=`), а JSON-отчёты разбираются как данные, поэтому `"error": null` и `Checking thiserror` не считаются ошибками.
   - Инфографики на чистом SVG с плавным морфингом (`SplineAreaChart` со скраббингом, `ConcentricRings`, `DonutChart`) и лента активных алертов Prometheus.
   - Нижняя шторка `SplitPaneCurtain`: матрица здоровья сервисов слева (клик открывает логи сервиса) + последние алерты и свежие цепочки запросов справа.
   - Кнопки быстрого действия: симуляция `happy_payment`, переход в Logs / Pipeline / Grafana.
@@ -93,7 +105,8 @@ pnpm --dir web/console run dev
 
 ### `03 · Live Pipeline & Topology` — Интерактивная топология и симуляция
 
-- Интерактивный граф на **`@xyflow/react`** из 9 узлов архитектуры: `android-pos` → `gateway` → `nats` → `biometric-worker` / `identity-service` → `qdrant` & `postgres` → `payment-adapter` → `audit-service`.
+- Интерактивный граф на **`@xyflow/react`** из 9 узлов, разложенных по трём рядам: `android-pos` → `gateway` → `nats` → `biometric-worker`; `identity-service` → `qdrant`, `payment-adapter` → `audit-service`; `postgres`. Подписи рёбер короткие (`mTLS`, `JetStream`, `Protobuf`, `Vector`, `SQL`), полный протокол — в aria-подписи. Граф вписывается в окно при открытии, при изменении размера и при переходе на пространство.
+- Симулированная трасса проходит все 9 узлов: коррелятор строит шаги из полей `node`/`service` записей и не учитывает собственные строки консоли.
 - Каждый узел отображает статус, число обработанных запросов, среднюю и p90-задержку, счётчики ошибок и предупреждений; клик по узлу открывает его логи.
 - **Панель симуляции:** запуск сценариев `happy_payment`, `spoof_blocked`, `enrollment`, `bank_decline` и очистка симулированных записей (`Clear Simulated`), плюс пошаговая анимация прохождения выбранной трассы по рёбрам графа.
 
@@ -106,7 +119,8 @@ pnpm --dir web/console run dev
 
 ### `05 · Domain CLI` — Защищённая доменная консоль поверх `facepay-admin`
 
-- Подключается по WebSocket `/ws/v1/cli` с индикатором состояния и автопереподключением (`1 → 2 → 5 → 15 с`, без автоповтора оборвавшихся мутаций).
+- Подключается по WebSocket `/ws/v1/cli` после получения capabilities (нужен сессионный cookie) с индикатором состояния: connecting / connected / «reconnecting in N s» с кнопкой «Reconnect now» / offline; оборвавшиеся мутации автоматически не повторяются. Пока выполняется команда, вторую запустить нельзя.
+- Если Admin API не настроен, баннер называет нужные переменные `FACEPAY_ADMIN__*`, а команды в схеме помечены `needs mTLS`: без mTLS они честно завершаются ошибкой, без имитации успеха.
 - **Левая сворачиваемая панель схемы (`cli/schema`):** автогенерируемое дерево команд `clap` с бейджами риска (`READ` / `MUT` / `CONFIRM`) и пометкой эндпоинтов, ещё не реализованных на gateway.
 - **Центральная область вывода:** блочная группировка команд (`execId`, код выхода, длительность в мс, кнопка `Copy`) и встроенная интерактивная **карточка подтверждения `safety.rs`** с 30-секундным таймером и проверкой 8-символьного ID цели.
 - **Нижняя управляемая строка ввода:** автодополнение по `Tab` из `/api/v1/cli/schema`, тумблер `--dry-run`, история `↑`/`↓` (до 200 записей с очисткой секретов), `Ctrl+L` и `Ctrl+C`.
@@ -151,14 +165,14 @@ pnpm --dir web/console run dev
 | `GET /api/v1/traces`                    | Список коррелированных трасс и граф топологии `TopologyGraph`                                                                  |
 | `GET /api/v1/traces/{request_id}`       | Детали конкретной трассы и все её записи логов                                                                                 |
 | `GET /api/v1/files`                     | Реестр обнаруженных файлов логов и отчётов в `out/`                                                                            |
-| `GET /api/v1/export`                    | Выгрузка логов с фильтрами в форматах `jsonl`, `json`, `csv`, `log`                                                            |
+| `GET /api/v1/export`                    | Выгрузка логов в `jsonl`, `json`, `csv`, `log`; `search` как в `/logs`: `/шаблон/флаги` — regex, неверный шаблон — пусто       |
 | `GET` / `POST /api/v1/log-level`        | Чтение и смена уровня логов (`off` \| `important` \| `all`) в области `local` \| `docker` \| `both`                            |
 | `POST /api/v1/simulate`                 | Генерация демо-трассы (`happy_payment`, `spoof_blocked`, `enrollment`, `bank_decline`, `clear`)                                |
 | `POST /api/v1/simulate/clear`           | Очистка симулированных записей (с проверкой loopback `Origin`)                                                                 |
 | `GET /api/v1/capabilities`              | Режим окружения, ОС хоста, доступные модули, статус mTLS Admin API и URL Grafana                                               |
 | `GET /api/v1/cli/schema`                | Автогенерируемое дерево команд и флагов `facepay-admin` из `clap`                                                              |
 | `GET /ws/v1/cli`                        | WebSocket-канал Domain CLI (`exec`, `confirm`, `cancel` ↔ `started`, `chunk`, `prompt`, `exit`)                                |
-| `GET /api/v1/health/services`           | Параллельный опрос `/health/{live,ready}` и `/metrics` всех сервисов + сводные KPI                                             |
+| `GET /api/v1/health/services`           | Параллельный опрос `/health/{live,ready}` и `/metrics`; у сервиса `status` (`ok`/`degraded`/`down`) и `probeLatencyMs`         |
 | `GET /api/v1/metrics/alerts`            | Прокси активных алертов Prometheus (`alerts.yml`)                                                                              |
 | `GET /api/v1/fleet/terminals`           | Реестр POS-терминалов из `/admin/v1` (mTLS), обогащённый активностью и задержками из `LogStore`                                |
 
@@ -177,3 +191,18 @@ pnpm --dir web/console run dev
 | **Пользователи (`/admin/v1`)** | `users find <UUID>`, `users erase <UUID> --reason "..."`                                                                                                                                          | При настроенном mTLS; `erase` требует ввод 8-символьного ID                                    |
 | **Платежи (`/admin/v1`)**      | `payments status <UUID> --terminal <TID>`, `payments void <UUID> --terminal <TID> --reason "..."`                                                                                                 | При настроенном mTLS; `void` требует ввод 8-символьного ID                                     |
 | **Планируемые на gateway**     | `payments stuck`, `audit verify`, `audit export`, `thresholds`, удалённый `log-level`                                                                                                             | Помечены в схеме как `gatewayImplemented: false` до реализации эндпоинтов в `services/gateway` |
+
+---
+
+## 7. Тесты и проверки консоли
+
+| Что                                  | Команда                                                              | Где результаты                                       |
+| ------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------- |
+| Всё, что проверяет гейт для консоли  | `cargo xtask web-console check` (входит в полный `cargo xtask gate`) | `out/logs/xtask/`                                    |
+| Unit- и компонентные тесты (Vitest)  | `pnpm --dir web/console test`                                        | консоль                                              |
+| Сквозные тесты оболочки (Playwright) | `pnpm --dir web/console test:e2e`                                    | `out/test-results/web-console-e2e/` (JUnit и трассы) |
+| Пересборка встроенного бандла        | `cargo xtask web-console build`                                      | `services/log-terminal/src/ui/dist`                  |
+
+- **Vitest** (jsdom): логика кольца, настройки, метрики и состояния здоровья Overview, строки алертов, модель Fleet, фильтр логов, реальное время стора (SSE → polling → live), водопад трасс, граф Pipeline, разбор схемы CLI, блоки команд, карточка подтверждения, а также компонентные тесты рабочих пространств с фикстурами.
+- **Playwright** поднимает собственный Vite на `127.0.0.1:5178` и подменяет API (`e2e/mockBackend.ts`), поэтому бэкенд не нужен. Проверяются навигация по кольцу, карта, палитра, границы раскладки на 1440×900 и 1280×720, язык, тема и работа без бэкенда. Сквозные тесты не входят в гейт (нужен браузер). Чтобы не скачивать браузер Playwright, можно использовать установленный: `$env:FACEPAY_E2E_BROWSER_CHANNEL = "msedge"` (или `chrome`).
+- **Rust:** `cargo nextest run -p log-terminal -p facepay-admin` — сессионный cookie и проверки WebSocket, лимиты тела, health (degraded/down, параллельные пробы, точные метки), уровни строк, полные симулированные трассы, regex-поиск и экспорт; в `xtask` — манифест бандла.

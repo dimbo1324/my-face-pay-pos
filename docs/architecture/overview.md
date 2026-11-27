@@ -36,8 +36,14 @@ Since 2026-11-20 the project is in its MVP phase: the work follows the MVP secti
   (`GET /api/v1/traces`, SSE `GET /api/v1/stream`), exports (`jsonl`, `json`, `csv`, `log`) and
   controls runtime ingestion (`POST /api/v1/toggle`) and `out/logs/log-level`
   (`POST /api/v1/log-level`, with live `LogReloadHandle`), protected by a loopback `Host` guard
-  (`421 Misdirected Request`) and strict CSP. The next-generation unified React/TypeScript
-  operator console scaffold lives in `web/console/`.
+  (`421 Misdirected Request`) and strict CSP. It embeds and serves the unified operator console
+  built from `web/console/` (React 19, TypeScript, Vite): five workspaces on a ring (Overview &
+  health, Logs & traces, Live pipeline, Fleet, Domain CLI) over `/api/v1/*`, SSE and the
+  `/ws/v1/cli` channel to `facepay-admin` (loopback `Origin` plus a per-process `HttpOnly`
+  `SameSite=Strict` session cookie). `GET /api/v1/health/services` probes live, ready and
+  metrics in parallel and reports `ok`/`degraded`/`down`. The full gate's `web console` stage
+  runs typecheck, Biome and Vitest and checks that the embedded bundle matches a fresh build
+  (`cargo xtask web-console build` rebuilds it); Playwright shell tests run separately.
 
 ## Contracts (stage S1)
 
