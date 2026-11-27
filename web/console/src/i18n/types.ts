@@ -77,8 +77,6 @@ export interface Translations {
   };
   splitPane: {
     snapBadge: string;
-    collapseFirst: string;
-    collapseSecond: string;
     restorePane: string;
     resetSplit: string;
     separatorLabel: string;
@@ -98,13 +96,10 @@ export interface Translations {
     filterPlaceholder: string;
     pause: string;
     resume: string;
-    exportJson: string;
-    exportCsv: string;
     clearFilters: string;
     splitView: string;
     singleView: string;
     bookmarksOnly: string;
-    buffered: string;
     noEntries: string;
     inspectEntry: string;
     viewsLabel: string;
@@ -179,12 +174,7 @@ export interface Translations {
     clipboardUnavailable: string;
   };
   pipeline: {
-    replayTrace: string;
-    simulateFlow: string;
-    activeTraces: string;
     avgLatency: string;
-    p90Latency: string;
-    healthyNodes: string;
     graphLabel: string;
     scenarioLabel: string;
     runSimulation: string;
@@ -208,7 +198,6 @@ export interface Translations {
   };
   fleet: {
     terminalsTitle: string;
-    online: string;
     degraded: string;
     offline: string;
     revoked: string;
@@ -330,14 +319,11 @@ export interface Translations {
     sourceLogs: string;
   };
   cli: {
-    domainCliTab: string;
-    osShellTab: string;
     dryRunToggle: string;
     runCommand: string;
     clearOutput: string;
     inputPlaceholder: string;
     autocompleteHint: string;
-    remotePtyHidden: string;
     schemaTitle: string;
     schemaLoading: string;
     schemaError: string;
@@ -378,13 +364,10 @@ export interface Translations {
   safety: {
     title: string;
     warning: string;
-    reasonRequired: string;
     tokenLabel: string;
     expiresIn: string;
-    confirmInputPlaceholder: string;
     confirmButton: string;
     cancelButton: string;
-    expiredMessage: string;
   };
   settings: {
     title: string;
@@ -394,7 +377,6 @@ export interface Translations {
     fontSize: string;
     fontFamily: string;
     blocksMode: string;
-    envPreview: string;
     close: string;
   };
   toasts: {
