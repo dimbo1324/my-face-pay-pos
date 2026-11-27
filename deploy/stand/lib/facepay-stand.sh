@@ -1,5 +1,5 @@
 # The work of deploy/stand/facepay-stand (the entry point), sourced by it: constants, one
-# function per command and the dispatch. Full instruction: docs/architecture/demo-stand.md.
+# function per command and the dispatch. Full instruction: docs/architecture/deployment.md.
 set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -223,7 +223,7 @@ cmd_up() {
   compose --profile app ps
   cat <<NEXT
 
-Next: register a terminal and install the app, see docs/architecture/demo-stand.md:
+Next: register a terminal and install the app, see docs/architecture/deployment.md:
   deploy/stand/facepay-stand terminal pos-1
   deploy/stand/facepay-stand terminal pos-1-enroll --enroll
 NEXT
@@ -253,7 +253,7 @@ cmd_terminal() {
   cat <<DONE
 
 Give the device out/pki/terminal-$id.p12 with the password in out/pki/terminal-$id.p12.password
-and the pin above, as described in docs/architecture/terminal-dev-certificate.md.
+and the pin above, as described in docs/architecture/android.md.
 DONE
 }
 
@@ -607,7 +607,7 @@ models-storage/cache by 'python -I models-storage/fetch_models.py'"
 Install it on the terminal:
   adb install -r $target
 
-Then give the terminal its identity (docs/architecture/terminal-dev-certificate.md). Copy
+Then give the terminal its identity (docs/architecture/android.md). Copy
 out/pki/terminal-<id>.p12 and out/pki/terminal-<id>.p12.password from the stand (never into git
 or chat), then:
   adb push terminal-<id>.p12 /data/local/tmp/dev-terminal.p12

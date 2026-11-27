@@ -193,7 +193,7 @@ jobs:
           docker compose --env-file "${RUNNER_TEMP}/secure.env" -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml --profile app --profile observability config --quiet
 
       # The backup image runs its scripts as a non-root user and refuses to back up without a
-      # recipient public key: proves the image without a database (docs/architecture/backup-restore.md).
+      # recipient public key: proves the image without a database (docs/architecture/operations.md).
       - name: Build and smoke test the backup image
         run: |
           docker compose --env-file .env.example --profile backup build backup

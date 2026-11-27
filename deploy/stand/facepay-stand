@@ -5,7 +5,7 @@
 # The owner's demo stand in one command (MVP step M6). Needs Docker with Compose 2.24 or newer
 # and nothing else: secrets, certificates, migrations and model conversion run in containers.
 # `apk` is the exception: it runs on a developer machine with the Android SDK and a JDK.
-# Every run leaves a transcript in out/logs/stand/. Full instruction: docs/architecture/demo-stand.md.
+# Every run leaves a transcript in out/logs/stand/. Full instruction: docs/architecture/deployment.md.
 # The commands live in deploy/stand/lib/facepay-stand.sh.
 set -euo pipefail
 

@@ -65,10 +65,10 @@ Commands:
   ci-logs [--run <id>] [--limit N]
                           Latest GitHub Actions runs (gh CLI) into out/logs/ci/ and out/reports/ci-latest.md
   pki <init|server|terminal|pin|show>  Dev-only PKI under out/pki/ (see docs/architecture/pki.md)
-  stand <env|pki|register>  Demo stand secrets, certificates, terminals (docs/architecture/demo-stand.md)
+  stand <env|pki|register>  Demo stand secrets, certificates, terminals (docs/architecture/deployment.md)
   backup [--list]         Encrypted backup of PostgreSQL and Qdrant into out/backups/ (or list them)
   restore --identity <key> (--erasures <file> | --no-later-erasures) [--backup <stamp>] [--replace]
-                          Verified restore with erasures re-applied (docs/architecture/backup-restore.md)
+                          Verified restore with erasures re-applied (docs/architecture/operations.md)
   web-console <build|check>
                           Rebuild the console bundle embedded in log-terminal, or run the gate's console checks
 

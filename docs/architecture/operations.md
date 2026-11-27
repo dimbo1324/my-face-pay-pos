@@ -1,4 +1,82 @@
-# Backup and Restore — Encrypted Copies, Verified Restore, Erasures Kept
+# Operations — Metrics, Alerts, Backup and Restore
+
+Running the stack day to day. Deployment: [deployment](deployment.md). Security posture:
+[security](security.md). The operational CLI: [facepay-admin-cli](facepay-admin-cli.md).
+
+## Metrics, dashboards and alerts
+
+Every service serves `GET /metrics` (OpenMetrics text, scraped by Prometheus) on its health
+listener (`FACEPAY_HEALTH__BIND_ADDRESS`, container port 8080), next to `/health/live` and
+`/health/ready`. That listener is separate from the terminal (mTLS) and bank listeners and is
+internal: it must never be exposed to terminals or the bank. The secure overlay publishes it on
+`127.0.0.1` only.
+
+### Rules
+
+- Metrics are built through typed facades (`facepay_platform::metrics`, one metrics struct per
+  service); label values are `&'static str` chosen in code, so cardinality is bounded.
+- No user id, terminal id or fingerprint, tenant id, request id, payment id, amount, IP, name,
+  score or biometric value is ever a label or a value. Tests scrape `/metrics` after a journey and
+  assert that none of these appear.
+- Library: `prometheus-client` (Apache-2.0 OR MIT, maintained by the Prometheus project).
+
+### Metrics (prefix `facepay_`)
+
+- gateway: `gateway_http_requests_total{route,status_class}`,
+  `gateway_http_request_duration_seconds{route}`, `gateway_request_timeouts_total` (408),
+  `gateway_admission_refusals_total{reason}`, `gateway_identifications_total{outcome}`,
+  `gateway_payments_total{status}`, `gateway_decision_refusals_total{reason}`.
+- gateway TLS: `gateway_tls_handshake_failures_total{listener,reason}`,
+  `gateway_tls_connection_cap_reached_total`,
+  `gateway_tls_connections_closed_total{reason=idle|max_age}`, `gateway_tls_connections_open`.
+- gateway audit: `gateway_audit_outbox_pending`, `gateway_audit_outbox_oldest_age_seconds`,
+  `gateway_audit_outbox_dead_lettered`, `gateway_audit_publish_failures_total`.
+- biometric-worker: `worker_liveness_refusals_total{verdict}`,
+  `worker_quality_refusals_total{reason}`,
+  `worker_photo_queue_refusals_total{reason=full|timeout}`, `worker_photo_queue_depth`,
+  `worker_inference_duration_seconds{step}`, and the model slot gate (D-47):
+  `worker_inference_limit`, `worker_inference_in_flight`, `worker_inference_queue_depth`,
+  `worker_inference_refusals_total{reason=full|timeout}`, `worker_inference_wait_seconds`,
+  `worker_inference_limit_changes_total{direction=up|down}`; what the worker measured at
+  start and aims at: `worker_calibration_alone_milliseconds`,
+  `worker_calibration_loaded_milliseconds`, `worker_inference_target_milliseconds`.
+- every service: `machine_cpus`, `machine_memory_bytes` (what the service read of its
+  machine at start, after container limits).
+- `tls_cert_expiry_seconds` from `ReloadableTlsIdentity` (`facepay_platform::svid_reloader`),
+  exported only by a process that uses the reloader; no service does yet.
+- identity-service: `identity_answers_total{operation,outcome,decision}`,
+  `identity_duration_seconds{operation}`.
+- payment-adapter: `payment_transitions_total{from,to}`, `payments_stuck{status}`,
+  `payments_stuck_check_failures_total`, `payment_reconciler_results_total{result}`,
+  `payment_processor_duration_seconds{operation,verdict}`.
+- audit-service: `audit_events_stored_total{kind}`, `audit_store_failures_total`,
+  `audit_events_dropped_total`.
+- every service that serves NATS subjects: `nats_handler_saturations_total{subject}`,
+  `nats_handlers_in_flight{subject}`.
+
+`payments_stuck` counts payments unchanged in `pending`, `unknown` or `void_unknown` for longer
+than the reconciler grace; it is refreshed every minute whether or not the reconciler is on.
+
+### Prometheus and Grafana
+
+`deploy/observability/prometheus.yml` scrapes the five services on `<service>:8080`;
+`alerts.yml` holds the rules, `alerts_test.yml` their promtool unit tests. Grafana provisions
+the datasource and four dashboards (gateway, payments, biometrics, audit and outbox) from
+`deploy/observability/grafana/provisioning/`.
+
+Alerts: service down; payments stuck for 10 minutes (and an unreadable stuck count); `unknown`
+sale rate above 5%; audit outbox older than 30 minutes (and dead letters, audit store
+failures); liveness refusal spike; terminal mTLS failure spike; connection cap reached and 408
+timeouts (B6); photo queue refusals and NATS handler saturation (E4); the biometric worker
+shedding load because its model slots are busy (`FacepayBiometricWorkerShedding`: the server
+is short of compute, add a worker or a stronger machine). Thresholds are starting
+values. Alertmanager routing is not configured.
+
+Check with `promtool` from the `prom/prometheus:v3.16.0` image: `check config` on
+`prometheus.yml` and `test rules` on `alerts_test.yml`, with `deploy/observability` mounted at
+`/etc/prometheus`.
+
+## Backup and restore
 
 Backups of the two stores that cannot be rebuilt — PostgreSQL (users, templates metadata,
 terminals, payments, the audit trail) and Qdrant (face vectors) — encrypted on the host before
@@ -10,7 +88,7 @@ The tools are POSIX shell scripts in `deploy/backup/`, packaged as the `facepay/
 plus `age`, `curl` and `jq`; non-root, no keys, no data). They are run by `cargo xtask backup`,
 `cargo xtask restore` and the optional compose profile `backup`.
 
-## What is backed up
+### What is backed up
 
 | Artifact                           | Content                                                                                                                                                             | Taken with                                       |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
@@ -25,7 +103,7 @@ like a backup. Counts in the manifest are read from the dump itself (`pg_restore
 so they describe exactly the data in it. The manifest holds no personal data: names of tables
 and collections, counts, sizes, hashes and timestamps.
 
-### Consistency between the two stores
+#### Consistency between the two stores
 
 There is no transaction spanning PostgreSQL and Qdrant, so the backup takes **Qdrant first,
 then PostgreSQL**. Everything that changed in between is decided by the newer PostgreSQL state
@@ -39,7 +117,7 @@ at restore time:
 A collection whose point count changes while its snapshot is taken is snapshotted again (three
 attempts, then the backup fails).
 
-## Encryption and key custody
+### Encryption and key custody
 
 - Every artifact is encrypted with [age](https://age-encryption.org) (X25519, BSD-3-Clause,
   package `age 1.3.2` of Alpine) to one or more **public** keys,
@@ -66,7 +144,7 @@ detects corruption and tampering with an artifact, not a replaced manifest. Agai
 who can write to the destination, use write-once storage (below). Signing the manifest with a
 key kept on the stand is not implemented yet.
 
-## Credentials of the backup container
+### Credentials of the backup container
 
 Nothing secret is on a command line, in a log line or in an environment variable:
 
@@ -85,7 +163,7 @@ Nothing secret is on a command line, in a log line or in an environment variable
 - logs are JSON lines in `out/logs/docker/backup.jsonl` (and the `xtask` transcript): counts,
   table and collection names, file names and sizes — never an id of a person or a credential.
 
-## Schedule and retention
+### Schedule and retention
 
 - `cargo xtask backup` takes one backup now; `cargo xtask backup --list` lists the backups.
 - `docker compose --profile backup up -d` starts the `backup` service: one backup every
@@ -103,7 +181,7 @@ Pruning deletes old copies, including copies of templates erased since: with dai
 35 days a person's vectors are gone from every copy at most 35 days after the erasure. Record
 that period in the privacy notice; shorten it if the bank requires.
 
-### Destination: a directory, or S3-compatible storage with object lock
+#### Destination: a directory, or S3-compatible storage with object lock
 
 The destination is the bind mount `FACEPAY_BACKUP_HOST_DIR` (default `./out/backups`, which is
 git-ignored). On a real installation point it at a disk that is not the database disk, then copy
@@ -129,7 +207,7 @@ Object lock prevents both an attacker and a mistake from deleting or overwriting
 also means an erased person's vectors stay in the locked copies until the retention expires —
 the same bound as above, and they are encrypted.
 
-## Restore
+### Restore
 
 ```text
 cargo xtask restore --identity <private key file> (--erasures <file> | --no-later-erasures)
@@ -169,7 +247,7 @@ Restoring into a new environment: bring up `postgres` and `qdrant` with empty vo
 the restore. A restore drill — restore the latest backup into throwaway volumes and check the
 report — should run at least monthly; an untested backup is not a backup.
 
-### Erasures after the backup
+#### Erasures after the backup
 
 The restored data predate the backup. A person erased (or a template revoked) after it would
 come back with their face vector — unacceptable for biometric data. The restore therefore
@@ -234,7 +312,7 @@ suspended in the input is `active` (and none revoked in the input is not revoked
 to promote otherwise. (An `erasure` audit row per user could be added once the audit table's
 pending schema change has landed.)
 
-### Secure overlay
+#### Secure overlay
 
 Scheduled backups work with `-f docker-compose.secure.yml` (the read-only role `facepay_backup`
 over verified TLS, Qdrant over HTTPS with the API key); the one-shot restore runs as the
@@ -258,7 +336,7 @@ is created with the owner `facepay_migrator`, as the overlay's database is. The 
 roles must exist in the target server (they do when its data directory was initialised by the
 overlay). The secure path was validated with `docker compose config` only, not run end to end.
 
-## Hardening (next steps, not implemented)
+### Hardening (next steps, not implemented)
 
 - The manifest and the artifacts are unsigned: anyone who can write to the destination can
   replace a backup together with its manifest. Put the destination on WORM storage (S3 Object
@@ -266,7 +344,7 @@ overlay). The secure path was validated with `docker compose config` only, not r
   that never lives on the backup host (for example minisign or `age`-independent cosign keys),
   verifying the signature first in `facepay-restore`.
 
-## RPO and RTO
+### RPO and RTO
 
 Assumptions for the stand and the first installations, to be confirmed with the customer:
 
@@ -274,14 +352,14 @@ Assumptions for the stand and the first installations, to be confirmed with the 
   each run is a full copy). Losing up to a day means: enrolments of that day are lost (those
   people enrol again), erasures of that day must come from the operator's file, and payments of
   that day exist only at the processor — reconcile them with the processor's records before
-  reopening (`docs/architecture/payments.md`).
+  reopening ([payments](payments.md)).
 - **RTO about 1 hour** for the current data size: provisioning fresh containers, copying the
   backups, the restore (seconds for the stand; dominated by Qdrant snapshot upload and
   `pg_restore` for large data), `db-migrate` if needed, and starting the services.
 - Continuous archiving (WAL shipping, point-in-time recovery) and Qdrant replication are not in
   place; both are needed for an RPO of minutes.
 
-## What is not covered
+### What is not covered
 
 - **NATS JetStream state** is not backed up; a restored stack starts with an empty NATS.
   - `FACEPAY_NONCES` (anti-replay): a nonce only matters inside the request timestamp window
@@ -310,7 +388,7 @@ Assumptions for the stand and the first installations, to be confirmed with the 
   must fit in the container's memory. For very large collections give `/work` a disk-backed,
   encrypted volume instead.
 
-## Variables
+### Variables
 
 | Variable                                                       | Default                           | Meaning                                                                          |
 | -------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- |

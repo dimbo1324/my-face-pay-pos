@@ -1,151 +1,100 @@
 # FacePay POS
 
-Distributed face-identification complex for Android POS terminals. The terminal finds the
-face, picks the best frame and runs a light liveness check; the server computes the
-reference face embedding, checks liveness again, searches the enrolled templates and
-decides. Current scope: biometric identification and, on top of it, payment through a
-payment adapter towards the customer's processing stand (the processor interface is not
-agreed yet; the simulator exists in debug builds only).
-
-## Architecture
+Distributed face-payment complex for Android POS terminals. The terminal finds the face, picks
+the best frame and sends an aligned crop with a wide view; the server checks liveness, computes
+the reference embedding, searches the enrolled templates and decides; after a match the customer
+confirms the payment with a smile. Current phase: MVP — a demo on the owner's server with a bank
+simulator behind `payment-adapter` (the customer's ISO 8583 processing joins later).
 
 ```text
 Android POS (Kotlin) ──HTTPS + mTLS──▶ gateway ──NATS / Protobuf──▶ biometric-worker
                                           │                           identity-service ──▶ Qdrant, PostgreSQL
                                           ├──────────────────────────▶ audit-service
-                                          └──────────────────────────▶ payment-adapter ──▶ processing stand
+                                          └──────────────────────────▶ payment-adapter ──▶ simulator / processor
 ```
 
-Details: [docs/architecture/overview.md](docs/architecture/overview.md) ·
-invariants: [docs/architecture/invariants.md](docs/architecture/invariants.md).
+What is built: [overview](docs/architecture/overview.md) · what must never break:
+[invariants](docs/architecture/invariants.md) · security:
+[security](docs/architecture/security.md).
 
 ## Repository layout
 
-| Path              | Contents                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mobile-app/`     | Android app: CameraX, on-device detection, light liveness hint, Compose UI                                                                            |
-| `web/`            | Web applications: `web/console/` (React/TypeScript/Vite unified operator console scaffold)                                                            |
-| `services/`       | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `log-terminal`                                  |
-| `crates/`         | Shared Rust crates (`facepay-platform`, `facepay-proto`, `facepay-messaging`, `facepay-store`, `facepay-e2e`) and the operational CLI `facepay-admin` |
-| `proto/`          | Protobuf contracts for service-to-service messages (buf module)                                                                                       |
-| `xtask/`          | Task runner and quality gate (`cargo xtask …`)                                                                                                        |
-| `deploy/`         | Dockerfiles and observability configuration                                                                                                           |
-| `models-storage/` | Model conversion scripts and the model licence register                                                                                               |
-| `out/`            | Logs, test results and reports of every run (git-ignored)                                                                                             |
-| `dist/`           | Build results: release server programs, APKs, checksums (`cargo xtask dist`; git-ignored)                                                             |
+| Path                          | Contents                                                                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `mobile-app/`                 | Android app: CameraX, on-device detection, smile confirmation, Compose UI                                                           |
+| `services/`                   | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `db-migrator`, `log-terminal` |
+| `crates/`                     | Shared crates (`facepay-platform`, `-proto`, `-messaging`, `-store`, `-e2e`, `-loadtest`) and the CLI `facepay-admin`               |
+| `web/console/`                | Operator web console (React/TypeScript/Vite), embedded and served by `log-terminal`                                                 |
+| `proto/`, `contracts/`, `db/` | Protobuf, OpenAPI and PostgreSQL migrations                                                                                         |
+| `xtask/`                      | Task runner and quality gate (`cargo xtask …`)                                                                                      |
+| `deploy/`                     | Dockerfiles, NATS, PostgreSQL, observability, backup, stand and security-perimeter configuration                                    |
+| `models-storage/`             | Model fetch and conversion scripts, the model licence register                                                                      |
+| `docs/`                       | `architecture/` (English) and `__arch__/` (internal, Russian)                                                                       |
+| `out/`, `dist/`               | Run output (logs, tests, reports) and build results; both git-ignored                                                               |
 
 ## Requirements
 
-Rust 1.99 (via rustup; `rust-toolchain.toml` pins it), the format nightly named in
-`xtask/src/toolchain.rs`, cargo-nextest, cargo-deny, JDK 25, Android SDK (platform 37,
-NDK 30), protoc, buf, dprint, Docker with Compose. Check everything with:
-
-```bash
-cargo xtask doctor
-```
+Rust 1.99 (`rust-toolchain.toml`), the format nightly named in `xtask/src/toolchain.rs`,
+cargo-nextest, cargo-deny, JDK 25, Android SDK (platform 37, NDK 30), protoc, buf, dprint, Node
+and pnpm (web console), Python 3 (models), Docker with Compose 2.24+. Check with
+`cargo xtask doctor`.
 
 ## Getting started
 
 ```bash
 cargo xtask install-hooks
-```
-
-```bash
 cargo xtask gate
-```
-
-```bash
 docker compose --env-file .env.example --profile app up -d --build
 ```
 
-This is the local development stack, not a stand: its infrastructure accepts anonymous
-plain-text connections and is published on the loopback interface only. Copy `.env.example` to
-`.env` and adjust it. Health endpoints: `http://localhost:8080/health/live` (gateway), ports
-8081–8084 for the other services (8084 is the payment adapter). The gateway of the release image
-needs a `tls` block (mTLS) and does not start in the development stack without it.
+The base compose is a development stack, not a stand: anonymous plain-text infrastructure,
+published on the loopback interface only; copy `.env.example` to `.env` to adjust it. Health:
+`http://localhost:8080/health/live` (gateway), 8081–8084 for the other services. A release gateway
+needs a `tls` block and does not start in this stack.
 
-The owner's demo stand on a Linux server is one command on top of the secure overlay below
-(Docker only on the host; see `docs/architecture/demo-stand.md`):
+The secure overlay (TLS and authentication on every link, one NATS user and PostgreSQL role per
+service, gateway with mTLS on 8443) and the owner's demo stand on a Linux server (Docker only on
+the host) are described in [deployment](docs/architecture/deployment.md):
 
 ```bash
 deploy/stand/facepay-stand up --host <address the terminals dial>
+deploy/stand/facepay-stand terminal pos-1
+deploy/stand/facepay-stand apk --host <address the terminals dial>   # on a developer machine; APK in dist/stand/
 ```
 
-The terminal app for the stand is built on a developer machine (Android SDK, JDK 25, Docker) from
-copies of the stand's `out/pki/ca.crt` and `out/pki/server-gateway.crt`; the APK lands in
-`out/stand/`. Every stand run leaves a transcript in `out/logs/stand/`, and
-`facepay-stand logs --save` writes the stand's logs there. The investor show is scripted in
-`docs/__arch__/demo-scenario.md` (Russian).
+The investor show is scripted in `docs/__arch__/demo-scenario.md` (Russian). Development
+certificates: [pki](docs/architecture/pki.md) (`out/pki/`, never for production).
 
-```bash
-deploy/stand/facepay-stand apk --host <address the terminals dial>
-```
-
-Development certificates (`out/pki/`, never for production) and the secured overlay, which
-encrypts and authenticates the links of NATS, PostgreSQL and Qdrant, gives every service its
-own NATS user and PostgreSQL role, and runs the gateway (mutual TLS on 8443) and the payment
-adapter. Add the variables of `deploy/secure.env.example` to `.env`; the bank enrollment
-channel is an optional second overlay, `docker-compose.secure.bank.yml`:
-
-```bash
-cargo xtask pki init
-```
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile app up -d --build
-```
-
-The secure stack also needs `FACEPAY_ENROLLMENT_DIGEST_KEY` (`openssl rand -base64 32`; the
-gateway refuses to start without it) and a terminal CA: the gateway trusts
-`out/pki/terminal-ca.crt` for terminals by default, never the service CA. `.env` is not loaded
-into the services of the secure stack; their secrets reach them as mounted files.
-
-In the secure stack migrations run as the owner role: set `DATABASE_URL` to
-`postgres://facepay_migrator:<password>@localhost:5432/<db>?sslmode=verify-full&sslrootcert=out/pki/ca.crt`
-before `cargo xtask db-migrate`.
-
-Further `cargo xtask pki server|terminal|pin|show` commands and the required `.env`
-variables are in [pki](docs/architecture/pki.md) and
-[secure deployment](docs/architecture/secure-deployment.md).
-
-Android app (from `mobile-app/`): the build fetches and checks the YuNet model itself, so a cold
-cache needs Python 3 and network access (or run `python -I models-storage/fetch_models.py`
-first); then `./gradlew assembleDebug`, then install
-`app/build/outputs/apk/debug/app-debug.apk` with `adb install -r`.
+Android app (from `mobile-app/`): `./gradlew assembleDebug` (the build fetches and checks the
+YuNet model, so a cold cache needs Python 3 and network), then
+`adb install -r app/build/outputs/apk/debug/app-debug.apk`. Details and the debug terminal
+certificate: [android](docs/architecture/android.md).
 
 ## Everyday commands
 
-| Command                       | What it does                                                       |
-| ----------------------------- | ------------------------------------------------------------------ |
-| `cargo xtask fmt`             | format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON          |
-| `cargo xtask gate`            | full quality gate (format, lint, tests, licences, Android)         |
-| `cargo xtask gate --quick`    | what the pre-push hook runs                                        |
-| `cargo xtask test`            | Rust and Android tests; results in `out/test-results/`             |
-| `cargo xtask db-migrate`      | apply the PostgreSQL schema (`--revert` undoes the last migration) |
-| `cargo xtask pki`             | development CA and certificates in `out/pki/` (not for production) |
-| `cargo xtask device-report`   | collect a connected terminal's passport through adb                |
-| `cargo xtask android-logs`    | pull the app's logs from a connected terminal into `out/`          |
-| `cargo xtask demo-timing`     | M7 timing report from the pulled logs (`--since`, `--device`)      |
-| `cargo xtask ci-logs`         | latest GitHub Actions runs into `out/` through the `gh` CLI        |
-| `cargo xtask dist`            | release server programs and the debug APK into `dist/<stamp>/`     |
-| `cargo xtask log-level`       | logging of services and the app: `off`, `important` or `all`       |
-| `cargo xtask log-terminal`    | interactive local web log and flow terminal (`127.0.0.1:8086`)     |
-| `cargo xtask sync-admin-docs` | regenerate `docs/architecture/facepay-admin-cli.md` from `clap`    |
-| `cargo xtask backup`          | encrypted backup of PostgreSQL and Qdrant (`--list` lists them)    |
-| `cargo xtask restore`         | verified restore that re-applies later erasures                    |
+| Command                        | What it does                                                       |
+| ------------------------------ | ------------------------------------------------------------------ |
+| `cargo xtask fmt`              | format Rust, Kotlin, Protobuf, TOML, Markdown, YAML, JSON          |
+| `cargo xtask gate`             | full quality gate (format, lint, tests, licences, Android, web)    |
+| `cargo xtask gate --quick`     | what the pre-push hook runs                                        |
+| `cargo xtask test`             | Rust and Android tests; results in `out/test-results/`             |
+| `cargo xtask db-migrate`       | apply the PostgreSQL schema (`--revert` undoes the last migration) |
+| `cargo xtask pki`              | development CA and certificates in `out/pki/` (not for production) |
+| `cargo xtask log-terminal`     | local operator console on `127.0.0.1:8086`                         |
+| `cargo xtask log-level`        | logging of services and the app: `off`, `important` or `all`       |
+| `cargo xtask backup`/`restore` | encrypted backup; verified restore that re-applies erasures        |
+| `cargo xtask dist`             | release server programs and the debug APK into `dist/<stamp>/`     |
 
-Backups need `FACEPAY_BACKUP_AGE_RECIPIENTS` (an age public key) in `.env`; the private key is
-kept offline and given only to `cargo xtask restore --identity <file>`.
-`docker compose --profile backup up -d` takes one every day (the secure overlay uses a read-only
-database role; the restore runs as the separate `restore` service with the owner). Details:
-[backup and restore](docs/architecture/backup-restore.md).
+The full catalog is `.ai/project/11-commands.md`; backups and monitoring are in
+[operations](docs/architecture/operations.md), the admin CLI in
+[facepay-admin-cli](docs/architecture/facepay-admin-cli.md).
 
 ## Working with AI assistants
 
-Rules for Claude Code, Codex, Gemini and other assistants live in `.ai/`. `CLAUDE.md`
-imports them; `AGENTS.md` is generated from them (`cargo xtask sync-agents`).
+Rules for Claude Code, Codex, Gemini and other assistants live in `.ai/`. `CLAUDE.md` imports
+them; `AGENTS.md` is generated from them (`cargo xtask sync-agents`).
 
 ## Licence
 
-Proprietary. Third-party components must allow closed commercial distribution; see
-`deny.toml` and `models-storage/README.md`.
+Proprietary. Third-party components must allow closed commercial distribution; see `deny.toml`
+and `models-storage/README.md`.

@@ -11,7 +11,7 @@
 #
 # Order matters: Qdrant first, then PostgreSQL. A vector written or removed between the two
 # is then judged by the newer PostgreSQL state at restore time, and the restore deletes every
-# vector without an active template; see docs/architecture/backup-restore.md.
+# vector without an active template; see docs/architecture/operations.md.
 #
 # Every artifact is encrypted with age to the public keys of FACEPAY_BACKUP_AGE_RECIPIENTS
 # (or the file FACEPAY_BACKUP_AGE_RECIPIENTS_FILE) before it is written; plain data exists only
