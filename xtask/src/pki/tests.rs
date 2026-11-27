@@ -244,3 +244,31 @@ fn the_admin_command_parses_an_operator_id() {
     assert!(PkiCommand::parse(&["admin".to_owned()]).is_err());
     assert!(PkiCommand::parse(&["admin".to_owned(), "../x".to_owned()]).is_err());
 }
+
+#[test]
+fn the_terminal_archive_uses_the_profile_android_10_can_read() {
+    let fixture = Fixture::new();
+    let issued = fixture.terminal_certificate();
+    let archive = Pki::pkcs12("t1", &issued, &fixture.terminal_ca, "password").unwrap();
+    let triple_des = [
+        0x06, 0x0a, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01, 0x03,
+    ];
+    let pbes2 = [
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d,
+    ];
+    let contains = |needle: &[u8]| archive.windows(needle.len()).any(|window| window == needle);
+
+    assert!(
+        contains(&triple_des),
+        "the key bag must use pbeWithSHAAnd3-KeyTripleDES-CBC"
+    );
+    assert!(!contains(&pbes2), "Android 10 cannot read PBES2");
+    assert!(
+        p12_keystore::KeyStore::from_pkcs12(
+            &archive,
+            "password",
+            p12_keystore::Pkcs12ImportPolicy::default(),
+        )
+        .is_ok()
+    );
+}

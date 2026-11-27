@@ -21,8 +21,10 @@ use authority::IssuedCertificate;
 use authority::LEAF_VALIDITY_DAYS;
 use authority::PasswordGenerator;
 use p12_keystore::Certificate as P12Certificate;
+use p12_keystore::EncryptionAlgorithm;
 use p12_keystore::KeyStore;
 use p12_keystore::KeyStoreEntry;
+use p12_keystore::MacAlgorithm;
 use p12_keystore::PrivateKey as P12PrivateKey;
 use p12_keystore::PrivateKeyChain;
 use rcgen::Certificate;
@@ -424,8 +426,13 @@ impl<'a> Pki<'a> {
 
         store.add_entry(alias, KeyStoreEntry::PrivateKeyChain(chain));
 
+        // The terminal imports this file on Android 10 (NEW9220, minSdk 29), whose PKCS#12
+        // loader has no PBES2/PBKDF2: the legacy SHA-1 3DES profile is the one every Android
+        // reads. The file only carries the key to the device's keystore and is deleted there.
         store
             .writer(password)
+            .encryption_algorithm(EncryptionAlgorithm::PbeWithShaAnd3KeyTripleDesCbc)
+            .mac_algorithm(MacAlgorithm::HmacSha1)
             .write()
             .context("cannot encode the PKCS#12 archive")
     }

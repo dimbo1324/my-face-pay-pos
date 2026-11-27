@@ -10,13 +10,14 @@ description = "Task runner and quality gate for the FacePay POS monorepo."
 
 # Kept small on purpose: the gate must build fast and offline. `syn` + `proc-macro2`
 # parse Rust sources for the item-spacing formatter; `time` stamps the gate transcripts.
-# `rcgen`, `p12-keystore`, `x509-parser`, `getrandom`, `sha2`, `base64` serve the dev PKI (`xtask pki`).
+# `rcgen`, `p12-keystore`, `x509-parser`, `getrandom`, `sha2`, `base64` serve the dev PKI (`xtask pki`);
+# `pbes1` writes terminal archives Android 10 can read.
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
 bcrypt.workspace = true
 getrandom.workspace = true
-p12-keystore.workspace = true
+p12-keystore = { workspace = true, features = ["pbes1"] }
 proc-macro2.workspace = true
 rcgen.workspace = true
 serde.workspace = true

@@ -83,13 +83,15 @@ in the `debug` source set; a release build contains an empty `DevStartup` and no
    cargo xtask pki terminal <terminal-id>
    ```
 
-   The archive must use algorithms Android's PKCS#12 reader understands (RSA or ECDSA key,
-   standard PBE). If the import log says the keystore could not be loaded, re-export the
-   archive with legacy encryption.
+   The archive must use algorithms Android's PKCS#12 reader understands. Android 10 (the
+   NEW9220) has no PBES2/PBKDF2 there, so `cargo xtask pki` writes the legacy profile
+   (`pbeWithSHAAnd3-KeyTripleDES-CBC`, HMAC-SHA-1 MAC); an archive from elsewhere must be
+   re-exported with legacy encryption (`openssl pkcs12 -export -legacy`).
 
 2. Install the debug build, then put both files into the app's private `files/` directory.
    `adb push` cannot write there, so stage them in `/data/local/tmp` and copy with
-   `run-as` (which works for debug builds only):
+   `run-as` (which works for debug builds only). In Git Bash set `MSYS_NO_PATHCONV=1` first,
+   or it rewrites the device paths into Windows paths:
 
    ```text
    adb push dev-terminal.p12 /data/local/tmp/dev-terminal.p12

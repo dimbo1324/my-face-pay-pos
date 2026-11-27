@@ -274,6 +274,7 @@ whatever the level. Every run leaves a transcript in `out/logs/stand/<command>-<
 | 6333/4 | Qdrant                               | 127.0.0.1       |
 | 8080-4 | health and metrics of services       | 127.0.0.1       |
 | 8085   | bank screen of the simulator         | 127.0.0.1       |
+| 8086   | operator console (`log-terminal`)    | 127.0.0.1       |
 | 9090   | Prometheus (profile `observability`) | 127.0.0.1       |
 | 3000   | Grafana (profile `observability`)    | 127.0.0.1       |
 
@@ -305,7 +306,8 @@ adb install -r dist/stand/facepay-pos-<host>-<UTC stamp>.apk
 `--pin` that does not include the certificate's pin; it builds with `-PbackendUrl`,
 `-PcertificatePins` and `-PgatewayCaFile`, keeps its inputs in `out/stand/apk/` and records the
 SHA-256 in the transcript. To rename the gateway, delete `out/pki/server-gateway.*`, run `down` and
-`up` with every `--host`, and rebuild the APK. Then install the terminal identity
+`up` with every `--host`, and rebuild the APK. For the Android emulator, add `--host 10.0.2.2` (the emulator's address of the
+host machine). Then install the terminal identity
 ([android](android.md), "Development certificate").
 
 ### Revoking a person
