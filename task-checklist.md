@@ -10,19 +10,25 @@ helper branches merge back into it. `+` done, `-` not done / partially done.
 
 ## Preparation
 
-[ ] Branch from `main`, commit this checklist
+[+] Branch from `main`, commit this checklist
 
 ## Code audit and fixes
 
-[ ] Banking-grade security code from `main_dev_1` (OpenBao, SPIRE reload, attestation, template protection, audit anchoring, PII cipher, RLS scopes)
-[ ] Rust services, shared crates and `xtask`: post-merge consistency, rule compliance, dead code
-[ ] Android app, web console, Docker/Compose, CI and deploy scripts: consistency and safety
+[+] Banking-grade security code from `main_dev_1` (OpenBao, SPIRE reload, attestation, template protection, audit anchoring, PII cipher, RLS scopes)
+[+] Rust services, shared crates and `xtask`: post-merge consistency, rule compliance, dead code
+[+] Android app, web console, Docker/Compose, CI and deploy scripts: consistency and safety
 
 ## Documentation
 
-[ ] Delete `docs/__arch__/proj`; fold the open items of `audit.md` into the roadmap and delete it
-[ ] Consolidate `docs/architecture/` by category, trim the internal documents, keep `BLUEPRINT.md` and `reference/` as they are
-[ ] Update every reference to moved or deleted documents (rules, README, code, xtask help)
+[+] Delete `docs/__arch__/proj`; fold the open items of `audit.md` into the roadmap and delete it
+[+] Consolidate `docs/architecture/` by category, trim the internal documents, keep `BLUEPRINT.md` and `reference/` as they are
+[+] Update every reference to moved or deleted documents (rules, README, code, xtask help)
+
+## Notes
+
+- Fixed: attestation chain bypass (a non-CA issuer could sign a forged leaf), backups and restores broken by forced RLS, protected templates mixed with raw vectors, unsafe OpenBao transport, SVID key/certificate mismatch, admin body limit too small for real attestation chains, SPIRE port collision with identity-service, missing payment-adapter release image, StrongBox fallback on any error, device-to-device data transfer, 12 unused console packages.
+- Open risks recorded in `docs/architecture/security.md` (R33–R38): client-chosen attestation challenge, attestation leaf not the terminal's mTLS key and not called by the app, blocking OpenBao client keeps PII plaintext, convergent PII key, `app.system_scope` settable by any session, SPIRE agent not provisioned.
+- CI could not verify anything after the branch merge: GitHub refuses to start jobs because of the account's billing (owner action).
 
 ## Verification and completion
 

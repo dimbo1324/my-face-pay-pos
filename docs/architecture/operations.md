@@ -93,7 +93,7 @@ plus `age`, `curl` and `jq`; non-root, no keys, no data). They are run by `cargo
 | Artifact                           | Content                                                                                                                                                             | Taken with                                       |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `qdrant-<collection>.snapshot.age` | every Qdrant collection (vectors and their id-only payloads)                                                                                                        | Qdrant snapshot API, one snapshot per collection |
-| `postgres.dump.age`                | the whole `POSTGRES_DB` database, schema and data                                                                                                                   | `pg_dump --format=custom` (one MVCC snapshot)    |
+| `postgres.dump.age`                | the whole `POSTGRES_DB` database, schema and data                                                                                                                   | `pg_dump --format=custom --enable-row-security`  |
 | `erasures.jsonl.age`               | every erased user, revoked template and revoked or suspended terminal                                                                                               | one query after the dump                         |
 | `manifest.json` (plain)            | file names, sizes, SHA-256 of the encrypted files, row counts per table, newest migration, point counts per collection, the recipients' public keys, UTC timestamps | —                                                |
 
@@ -228,7 +228,10 @@ stack's `postgres` and `qdrant`. The steps, each of which stops the restore on f
 4. **Restore PostgreSQL into `<target>_restore`**, a staging database (`pg_restore
    --exit-on-error`, roles and grants as dumped, so the roles must exist), then verify: the row
    count of every table equals the manifest, the newest successful migration equals the
-   manifest, and the audit trail is readable (count and newest event).
+   manifest, and the audit trail is readable (count and newest event). Forced row-level security
+   binds the owner too, so the restore lifts `FORCE` in the staging database only for these checks
+   and the erasure re-application, restores it before the promote, and refuses to promote when
+   the number of forced tables differs.
 5. **Restore every Qdrant collection** from its snapshot (`priority=snapshot`, replacing the
    collection) and verify its point count.
 6. **Re-apply erasures** in the staging database, then **reconcile vectors** (rule below) and

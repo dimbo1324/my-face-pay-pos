@@ -156,7 +156,11 @@ Requirements, and what `services/gateway/src/decision.rs` and `payments.rs` do:
   column-level INSERT and UPDATE of `status` only; a blocked terminal is refused on its next
   request (no cache) — done.
 - Hardware attestation on registration when `admin.require_hardware_attestation = true`
-  (`facepay_platform::attestation`, `403 attestation_failed`) — done, off by default.
+  (`facepay_platform::attestation`, `403 attestation_failed`) — done, off by default. Every
+  issuer above the leaf must be a CA (`basicConstraints CA=true`, `keyCertSign`), so an attested
+  app key cannot sign a forged leaf; the challenge is 1–128 bytes; the admin body limit is
+  32 KiB (real chains are 4–7 KiB); attestation settings without the switch stop the gateway at
+  start. The challenge still comes from the client (risk R33).
 - P1 every operator administers every tenant, no roles, no two-person rule; P2 operators are read
   at start, revocation is an edit and a restart; P3 the database owner can still write terminals
   without the application — open (open question 30).
@@ -266,7 +270,15 @@ against a compromise of identity-service itself. Protected vectors live in their
 collection per key version (`face_templates__<model>__<version>__protected__<key_version>`), never
 next to raw vectors, so duplicate detection and matching compare like with like. Turning protection
 on or changing the key version therefore starts an empty collection: existing users must be
-re-enrolled (there is no automatic re-transformation).
+re-enrolled (there is no automatic re-transformation). `key_version` is `[a-z0-9_]{1,32}` and is
+read from the protector itself, so the collection name cannot drift from the key; the vector
+is protected before any row is written.
+
+Key files of the audit anchor and of template protection hold **base64** only (raw bytes are
+refused). `OpenBaoClient` accepts only `https` (plain `http` on loopback only), follows no
+redirects, validates mount, key and role names before they enter a URL path and truncates
+error bodies. The SVID reloader refuses a key that does not match the certificate and a
+certificate outside its validity window, and zeroizes the key bytes.
 
 ### 3.12 Supply chain and operations
 
@@ -322,34 +334,40 @@ re-enrolled (there is no automatic re-transformation).
 P0 blocks a pilot with real people or money; P1 must close before the pilot; P2 can follow. The
 ids continue the former threat model's register so older references stay traceable.
 
-| ID  | Pri | Risk                                                                                               | Treatment                                                                                    |
-| --- | --- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| R1  | P0  | PAD uncalibrated and unevaluated; checked on three sample photos only                              | stand calibration (M7), own liveness model after the MVP, independent PAD test (question 23) |
-| R4  | P0  | amount not bound to the decision; no cap, no `can_pay`, no step-up                                 | amount binding or confirmation, `max_face_amount`, tiers (questions 13, 14, 25)              |
-| R5  | P0  | terminal enrollment and erasure; stable `userId` disclosed to terminals                            | remove from the production contract, one-time `decisionId` (question 8)                      |
-| R6  | P0  | thresholds uncalibrated; no numeric FAR target                                                     | S8 measurement on the terminal camera (question 1)                                           |
-| R8  | P0  | legal basis and consent for biometrics in Uruguay unconfirmed                                      | counsel, DPIA, URCDP registration, approved consent text (question 28)                       |
-| R9  | P1  | replay of genuine captures; terminal integrity unproven                                            | attestation on the device, server challenge, anomaly rules (question 24)                     |
-| R10 | P1  | audit export, verification and anchoring not scheduled; no WORM storage                            | deployment jobs and alerts on non-zero exit                                                  |
-| R11 | P1  | bank channel: one static key, operator id is the bank's word                                       | key ids with overlap, mTLS or request signing (question 12)                                  |
-| R12 | P1  | enrolment squatting, morphs, wrong-person photos                                                   | bank-side KYC and live capture by contract, recovery procedure                               |
-| R13 | P1  | no suspend switch per merchant or tenant; `blocked` set only in SQL                                | admin endpoints and a procedure                                                              |
-| R14 | P1  | identification as a search engine; cross-merchant linkability                                      | sale-intent coupling, failed-attempt limits, per-merchant pseudonyms                         |
-| R15 | P1  | erasure in backups, logs and audit; no subject-access export                                       | retention schedule, sweeper for stuck erasures, export                                       |
-| R16 | P1  | debug APK in releases; no signing key custody                                                      | release pipeline with a signing key in an HSM (question 4)                                   |
-| R17 | P1  | secrets in compose-rendered files, readable by anyone with `exec`; OpenBao not wired into services | secret store wiring, dynamic credentials (question 11)                                       |
-| R18 | P1  | runner-up hidden by top-5 search; non-atomic duplicate check                                       | per-user grouping, serialised enrolment                                                      |
-| R19 | P1  | rate limiter per gateway instance                                                                  | distributed limiter                                                                          |
-| R20 | P1  | no alert routing or on-call                                                                        | Alertmanager, review cadence                                                                 |
-| R21 | P1  | void and refund without permission, window or limit; reconciler off                                | `can_void`, `void_window_seconds`, reconciliation file (questions 9, 15, 20)                 |
-| R23 | P2  | latent `Debug` of prost biometric messages                                                         | strip `Debug` in the proto build, add a test                                                 |
-| R25 | P2  | image signing, SBOM, Gradle verification metadata                                                  | cosign, SBOM, `verification-metadata.xml`                                                    |
-| R27 | P2  | crop quality trusted from the terminal                                                             | recompute sharpness and confidence on the server                                             |
-| R28 | P2  | admin operators without roles, tenant scope or two-person rule                                     | roles, tenant binding, online revocation (question 30)                                       |
-| R29 | P2  | adversarial robustness and demographic bias unmeasured                                             | part of the S8 evaluation                                                                    |
-| R30 | P2  | orphan templates after a failed rollback                                                           | reconciliation sweeper                                                                       |
-| R32 | P2  | pin rotation and partner key lifecycle undocumented                                                | backup pins, rotation runbook                                                                |
-| N7  | P2  | `FACEPAY_CONFIG_FILE` beats the environment, contrary to a code comment                            | fix the comment or the order                                                                 |
+| ID  | Pri | Risk                                                                                                                                                                                | Treatment                                                                                    |
+| --- | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| R1  | P0  | PAD uncalibrated and unevaluated; checked on three sample photos only                                                                                                               | stand calibration (M7), own liveness model after the MVP, independent PAD test (question 23) |
+| R4  | P0  | amount not bound to the decision; no cap, no `can_pay`, no step-up                                                                                                                  | amount binding or confirmation, `max_face_amount`, tiers (questions 13, 14, 25)              |
+| R5  | P0  | terminal enrollment and erasure; stable `userId` disclosed to terminals                                                                                                             | remove from the production contract, one-time `decisionId` (question 8)                      |
+| R6  | P0  | thresholds uncalibrated; no numeric FAR target                                                                                                                                      | S8 measurement on the terminal camera (question 1)                                           |
+| R8  | P0  | legal basis and consent for biometrics in Uruguay unconfirmed                                                                                                                       | counsel, DPIA, URCDP registration, approved consent text (question 28)                       |
+| R9  | P1  | replay of genuine captures; terminal integrity unproven                                                                                                                             | attestation on the device, server challenge, anomaly rules (question 24)                     |
+| R10 | P1  | audit export, verification and anchoring not scheduled; no WORM storage                                                                                                             | deployment jobs and alerts on non-zero exit                                                  |
+| R11 | P1  | bank channel: one static key, operator id is the bank's word                                                                                                                        | key ids with overlap, mTLS or request signing (question 12)                                  |
+| R12 | P1  | enrolment squatting, morphs, wrong-person photos                                                                                                                                    | bank-side KYC and live capture by contract, recovery procedure                               |
+| R13 | P1  | no suspend switch per merchant or tenant; `blocked` set only in SQL                                                                                                                 | admin endpoints and a procedure                                                              |
+| R14 | P1  | identification as a search engine; cross-merchant linkability                                                                                                                       | sale-intent coupling, failed-attempt limits, per-merchant pseudonyms                         |
+| R15 | P1  | erasure in backups, logs and audit; no subject-access export                                                                                                                        | retention schedule, sweeper for stuck erasures, export                                       |
+| R16 | P1  | debug APK in releases; no signing key custody                                                                                                                                       | release pipeline with a signing key in an HSM (question 4)                                   |
+| R17 | P1  | secrets in compose-rendered files, readable by anyone with `exec`; OpenBao not wired into services                                                                                  | secret store wiring, dynamic credentials (question 11)                                       |
+| R18 | P1  | runner-up hidden by top-5 search; non-atomic duplicate check                                                                                                                        | per-user grouping, serialised enrolment                                                      |
+| R19 | P1  | rate limiter per gateway instance                                                                                                                                                   | distributed limiter                                                                          |
+| R20 | P1  | no alert routing or on-call                                                                                                                                                         | Alertmanager, review cadence                                                                 |
+| R21 | P1  | void and refund without permission, window or limit; reconciler off                                                                                                                 | `can_void`, `void_window_seconds`, reconciliation file (questions 9, 15, 20)                 |
+| R23 | P2  | latent `Debug` of prost biometric messages                                                                                                                                          | strip `Debug` in the proto build, add a test                                                 |
+| R25 | P2  | image signing, SBOM, Gradle verification metadata                                                                                                                                   | cosign, SBOM, `verification-metadata.xml`                                                    |
+| R27 | P2  | crop quality trusted from the terminal                                                                                                                                              | recompute sharpness and confidence on the server                                             |
+| R28 | P2  | admin operators without roles, tenant scope or two-person rule                                                                                                                      | roles, tenant binding, online revocation (question 30)                                       |
+| R29 | P2  | adversarial robustness and demographic bias unmeasured                                                                                                                              | part of the S8 evaluation                                                                    |
+| R30 | P2  | orphan templates after a failed rollback                                                                                                                                            | reconciliation sweeper                                                                       |
+| R32 | P2  | pin rotation and partner key lifecycle undocumented                                                                                                                                 | backup pins, rotation runbook                                                                |
+| N7  | P2  | `FACEPAY_CONFIG_FILE` beats the environment, contrary to a code comment                                                                                                             | fix the comment or the order                                                                 |
+| R33 | P1  | attestation challenge chosen by the client, so an attestation can be replayed (a reused leaf still has to match the registered fingerprint, and a duplicate fingerprint is refused) | server-issued one-time nonce endpoint                                                        |
+| R34 | P1  | the attestation leaf is a Keystore-issued certificate, not the terminal CA's mTLS certificate, and the app never calls `KeyAttestationProvider`; no revocation list check           | redesign: attest the mTLS key itself, check Google's revocation list                         |
+| R35 | P2  | `OpenBaoClient` is blocking (`ureq`): wiring `PiiCipher` into the async `PostgresDirectory` would block Tokio workers; PII stays plaintext                                          | async client or `spawn_blocking`, then wire the cipher                                       |
+| R36 | P2  | the `facepay-pii` Transit key is convergent (equal values give equal ciphertexts within a tenant), needed for the exact `customer_ref` lookup                                       | a separate non-convergent key for `display_name`                                             |
+| R37 | P2  | any session can set `app.system_scope`; Rust sets it only from a closed enum                                                                                                        | bind the scope policies to `current_user` in a migration                                     |
+| R38 | P2  | the SPIRE agent has no mounted bootstrap bundle or join token, so it does not start                                                                                                 | provision both in the deployment                                                             |
 
 Closed since the baseline (one line each): R2 terminal mTLS (S7); R3 NATS TLS, users and ACLs
 (S7); R7 store authentication and per-service roles (S7, wave 1); R22 template protection

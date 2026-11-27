@@ -536,6 +536,8 @@ components:
           description: Optional PEM-encoded Android Hardware Key Attestation certificate chain (leaf first, root last). Required when `admin.require_hardware_attestation` is enabled.
         attestationChallenge:
           type: string
+          minLength: 1
+          maxLength: 128
           description: Attestation challenge bound to the Android Key Attestation extension. Required together with `attestationChainPem`.
     Terminal:
       type: object
