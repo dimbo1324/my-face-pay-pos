@@ -73,7 +73,8 @@ export const esUY: Translations = {
     wrapToLast: "Saltá a 05 · CLI de Dominio",
     mapTitle: "Mapa Orbital de Pantallas",
     mapSubtitle: "Elegí una pantalla para viajar por el arco más corto del anillo",
-    mapShortcutHint: "Teclas 1–5 para saltar, M para el mapa, F para maximizar, Esc para cerrar o restaurar",
+    mapShortcutHint:
+      "Teclas 1–5 para saltar, M para el mapa, F para maximizar, Esc para cerrar o restaurar",
     closeMap: "Cerrá el mapa",
     activeBadge: "ACTIVA",
     maximize: "Maximizá la pantalla",

@@ -55,10 +55,13 @@ export function useChromeVisibility({
   const topVisible = !maximized && (pinned || !concealed);
   const bottomVisible = maximized ? dockPeek : pinned || !concealed;
 
-  useEffect(() => {
+  const mode = `${maximized}:${pinned}`;
+  const [lastMode, setLastMode] = useState(mode);
+  if (lastMode !== mode) {
+    setLastMode(mode);
     setConcealed(false);
     setDockPeek(false);
-  }, [maximized, pinned]);
+  }
 
   useEffect(() => {
     const clear = (timer: RefObject<number | null>) => {

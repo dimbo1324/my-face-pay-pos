@@ -55,10 +55,7 @@ function loadStoredRatio(storageKey: string | undefined, fallback: number): numb
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : fallback;
 }
 
-function useStageSize(
-  ref: React.RefObject<HTMLDivElement | null>,
-  horizontal: boolean,
-): number {
+function useStageSize(ref: React.RefObject<HTMLDivElement | null>, horizontal: boolean): number {
   const [size, setSize] = useState(0);
 
   useLayoutEffect(() => {
@@ -306,44 +303,44 @@ export function SplitPaneCurtain({
 
       {/* biome-ignore lint/a11y/useSemanticElements: interactive drag handle requires child grip visuals */}
       <div
-          role="separator"
-          tabIndex={effectiveCollapsed === null ? 0 : -1}
-          data-open={effectiveCollapsed === null ? "true" : "false"}
-          inert={effectiveCollapsed !== null}
-          aria-label={t.splitPane.separatorLabel}
-          aria-orientation={isHorizontal ? "vertical" : "horizontal"}
-          aria-valuenow={Math.round(shownRatio)}
-          aria-valuemin={minRatio}
-          aria-valuemax={maxRatio}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onDoubleClick={() => commit(resolveDrag(SNAP_CENTER, bounds))}
-          onKeyDown={handleKeyDown}
-          title={t.splitPane.resetSplit}
+        role="separator"
+        tabIndex={effectiveCollapsed === null ? 0 : -1}
+        data-open={effectiveCollapsed === null ? "true" : "false"}
+        inert={effectiveCollapsed !== null}
+        aria-label={t.splitPane.separatorLabel}
+        aria-orientation={isHorizontal ? "vertical" : "horizontal"}
+        aria-valuenow={Math.round(shownRatio)}
+        aria-valuemin={minRatio}
+        aria-valuemax={maxRatio}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onDoubleClick={() => commit(resolveDrag(SNAP_CENTER, bounds))}
+        onKeyDown={handleKeyDown}
+        title={t.splitPane.resetSplit}
+        className={cn(
+          "curtain-handle group relative z-20 flex shrink-0 items-center justify-center rounded-md outline-none focus-visible:bg-[var(--accent-soft)]",
+          isHorizontal ? "cursor-col-resize" : "cursor-row-resize",
+        )}
+      >
+        <div
           className={cn(
-            "curtain-handle group relative z-20 flex shrink-0 items-center justify-center rounded-md outline-none focus-visible:bg-[var(--accent-soft)]",
-            isHorizontal ? "cursor-col-resize" : "cursor-row-resize",
+            "rounded-full transition-all",
+            isHorizontal ? "h-10 w-[3px] group-hover:h-14" : "h-[3px] w-10 group-hover:w-14",
+            dragging || snapped
+              ? "bg-[var(--accent)]"
+              : "bg-[var(--border-strong)] group-hover:bg-[var(--accent)]",
           )}
-        >
-          <div
-            className={cn(
-              "rounded-full transition-all",
-              isHorizontal ? "h-10 w-[3px] group-hover:h-14" : "h-[3px] w-10 group-hover:w-14",
-              dragging || snapped
-                ? "bg-[var(--accent)]"
-                : "bg-[var(--border-strong)] group-hover:bg-[var(--accent)]",
-            )}
-          />
-          <span className="pointer-events-none absolute text-[var(--fg-muted)] opacity-0 transition-opacity group-hover:opacity-100">
-            {isHorizontal ? (
-              <GripVertical className="h-3.5 w-3.5" />
-            ) : (
-              <GripHorizontal className="h-3.5 w-3.5" />
-            )}
-          </span>
-        </div>
+        />
+        <span className="pointer-events-none absolute text-[var(--fg-muted)] opacity-0 transition-opacity group-hover:opacity-100">
+          {isHorizontal ? (
+            <GripVertical className="h-3.5 w-3.5" />
+          ) : (
+            <GripHorizontal className="h-3.5 w-3.5" />
+          )}
+        </span>
+      </div>
 
       <PerimeterFrame
         className={cn(paneClass, pendingCollapse === "second" && "grayscale")}

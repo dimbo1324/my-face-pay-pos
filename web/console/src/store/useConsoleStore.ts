@@ -33,8 +33,8 @@ import {
   loadPreferences,
   type MonoFontId,
   savePreferences,
-  type UiFontId,
   THEME_LIST,
+  type UiFontId,
 } from "./preferences";
 
 export type ConnectionState = "live" | "polling" | "paused" | "offline";

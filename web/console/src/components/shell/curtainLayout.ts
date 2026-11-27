@@ -31,7 +31,11 @@ export function ratioLimits(bounds: CurtainBounds): { lower: number; upper: numb
 export function resolveDrag(rawPct: number, bounds: CurtainBounds): CurtainDragResult {
   const { lower, upper } = ratioLimits(bounds);
   if (lower > upper) {
-    return { ratio: SNAP_CENTER, collapse: rawPct < SNAP_CENTER ? "first" : "second", snapped: false };
+    return {
+      ratio: SNAP_CENTER,
+      collapse: rawPct < SNAP_CENTER ? "first" : "second",
+      snapped: false,
+    };
   }
 
   const zonePct =
@@ -41,7 +45,9 @@ export function resolveDrag(rawPct: number, bounds: CurtainBounds): CurtainDragR
 
   const clamped = Math.min(upper, Math.max(lower, rawPct));
   const snapped =
-    Math.abs(clamped - SNAP_CENTER) <= SNAP_THRESHOLD && lower <= SNAP_CENTER && SNAP_CENTER <= upper;
+    Math.abs(clamped - SNAP_CENTER) <= SNAP_THRESHOLD &&
+    lower <= SNAP_CENTER &&
+    SNAP_CENTER <= upper;
   return { ratio: snapped ? SNAP_CENTER : clamped, collapse: null, snapped };
 }
 

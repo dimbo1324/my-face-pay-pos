@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { App } from "@/app/App";
 
 describe("App shell", () => {
-  it("renders the unified operator console top bar", () => {
+  it("renders the StreamPay emblem and the console name in the top bar", () => {
     render(<App />);
 
-    expect(screen.getByText("FP")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "StreamPay" })).toBeInTheDocument();
+    expect(screen.getByText("FacePay Console")).toBeInTheDocument();
   });
 });

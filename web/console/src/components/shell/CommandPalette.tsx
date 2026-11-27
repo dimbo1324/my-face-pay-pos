@@ -98,9 +98,7 @@ export function CommandPalette() {
               placeholder={t.commandPalette.placeholder}
               className="w-full bg-transparent text-[13.5px] text-[var(--fg-primary)] outline-none placeholder:text-[var(--fg-muted)]"
             />
-            <kbd className="font-mono text-[10.5px] text-[var(--fg-muted)]">
-              ESC
-            </kbd>
+            <kbd className="font-mono text-[10.5px] text-[var(--fg-muted)]">ESC</kbd>
           </div>
 
           <ScrollArea viewportClassName="max-h-[58vh] rounded-b-2xl">
@@ -209,9 +207,7 @@ export function CommandPalette() {
                     <Compass className="h-3.5 w-3.5 text-[var(--accent)]" />
                     <span>{t.commandPalette.actions.openMap}</span>
                   </span>
-                  <kbd className="font-mono text-[10.5px] text-[var(--fg-muted)]">
-                    M
-                  </kbd>
+                  <kbd className="font-mono text-[10.5px] text-[var(--fg-muted)]">M</kbd>
                 </Command.Item>
                 <Command.Item
                   value={`maximize restore fullscreen ${t.commandPalette.actions.toggleMaximize}`}
@@ -222,9 +218,7 @@ export function CommandPalette() {
                     <Maximize2 className="h-3.5 w-3.5 text-[var(--accent)]" />
                     <span>{t.commandPalette.actions.toggleMaximize}</span>
                   </span>
-                  <kbd className="font-mono text-[10.5px] text-[var(--fg-muted)]">
-                    F
-                  </kbd>
+                  <kbd className="font-mono text-[10.5px] text-[var(--fg-muted)]">F</kbd>
                 </Command.Item>
               </Command.Group>
 

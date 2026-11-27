@@ -111,7 +111,8 @@ export const FONT_STACKS: Record<MonoFontId, { label: string; stack: string }> =
   },
   fira: {
     label: "Fira Code",
-    stack: '"Fira Code Variable", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace',
+    stack:
+      '"Fira Code Variable", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace',
   },
   "source-code-pro": {
     label: "Source Code Pro",
@@ -213,8 +214,7 @@ export function loadPreferences(): PersistedPreferences {
         parsed.lastDark && isDarkTheme(parsed.lastDark)
           ? parsed.lastDark
           : DEFAULT_PREFERENCES.lastDark,
-      lastLight:
-        isLightTheme(parsed.lastLight) ? parsed.lastLight : DEFAULT_PREFERENCES.lastLight,
+      lastLight: isLightTheme(parsed.lastLight) ? parsed.lastLight : DEFAULT_PREFERENCES.lastLight,
       brand: validBrand,
       locale: validLocale,
       fontSize: clampFontSize(parsed.fontSize ?? DEFAULT_PREFERENCES.fontSize),

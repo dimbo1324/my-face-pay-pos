@@ -1,8 +1,8 @@
 import { Globe, Palette, Radio, Sliders, Terminal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import { consoleApi } from "@/api/client";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { LOCALE_OPTIONS } from "@/i18n";
 import { useI18n } from "@/i18n/useI18n";

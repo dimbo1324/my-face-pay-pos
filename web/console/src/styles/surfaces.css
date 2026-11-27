@@ -151,14 +151,14 @@
     gap var(--dur-base) var(--ease-out-expo);
 }
 
-[data-dock="closed"][data-maximized="false"] .orbital-stage {
-  padding-bottom: 8px;
-}
-
 [data-maximized="true"] .orbital-stage {
   grid-template-columns: 0 minmax(0, 1fr) 0;
   gap: 0;
   padding: 0;
+}
+
+[data-dock="closed"][data-maximized="false"] .orbital-stage {
+  padding-bottom: 8px;
 }
 
 [data-maximized="true"] .orbital-wing {

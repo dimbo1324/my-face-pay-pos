@@ -357,7 +357,9 @@ export function OrbitalWorkspace({ slides, topBar, className }: OrbitalWorkspace
                         : "text-[var(--fg-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]",
                     )}
                   >
-                    <span className="font-mono text-[10px] text-[var(--accent)]">{slide.index}</span>
+                    <span className="font-mono text-[10px] text-[var(--accent)]">
+                      {slide.index}
+                    </span>
                     <span className="hidden sm:inline">{slide.shortTitle}</span>
                   </button>
                 );

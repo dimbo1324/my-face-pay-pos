@@ -47,8 +47,7 @@ export function useScrollPerimeter(
     host.addEventListener("scroll", schedule, { passive: true });
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
     resize?.observe(host);
-    const mutation =
-      typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
+    const mutation = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
     mutation?.observe(host, { childList: true, subtree: true });
 
     return () => {

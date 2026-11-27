@@ -1,7 +1,7 @@
 import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import type { CliCommandSchema } from "@/api/types";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 import { cn } from "@/shared/lib/cn";

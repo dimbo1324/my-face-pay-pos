@@ -10,7 +10,12 @@ import {
   useRef,
 } from "react";
 import { cn } from "@/shared/lib/cn";
-import { PERIMETER_LENGTH, type PerimeterState, perimeterDashArray, perimeterRadius } from "./scrollPerimeter";
+import {
+  PERIMETER_LENGTH,
+  type PerimeterState,
+  perimeterDashArray,
+  perimeterRadius,
+} from "./scrollPerimeter";
 
 const STROKE_WIDTH = 1.5;
 const IDLE_STATE: PerimeterState = { overflowing: false, fraction: 0 };

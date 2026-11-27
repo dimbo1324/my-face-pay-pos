@@ -1,7 +1,7 @@
 import { Pause, Play, Radio, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import type { LogEntry } from "@/api/types";
+import { PerimeterFrame } from "@/components/scroll/PerimeterFrame";
 import { ScrollArea } from "@/components/scroll/ScrollArea";
 import { useI18n } from "@/i18n/useI18n";
 
