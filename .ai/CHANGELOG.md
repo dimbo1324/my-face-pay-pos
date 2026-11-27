@@ -4,6 +4,11 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-11-26
 
+- `11-commands.md`: new `cargo xtask web-console build` (rebuilds the console bundle embedded in
+  `services/log-terminal`) and the full gate's `web console` step (typecheck, Biome, Vitest,
+  embedded-bundle consistency; missing `node`/`pnpm` warns locally, fails in CI). Why: the
+  console was not checked by the gate or CI and the committed bundle could drift from its
+  sources. Decided by: owner (web console completion task), wording by executor.
 - `10-project-map.md`: renamed `web/log-terminal/` to `web/console/` (unified operator console
   covering logs/traces, Android POS fleet, service KPIs, and Domain CLI) and removed the retired
   legacy `docs/__arch__/proj/web-terminal/` archive reference. Why: owner instruction 2026-11-26

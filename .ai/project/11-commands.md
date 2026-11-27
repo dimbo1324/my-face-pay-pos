@@ -36,6 +36,7 @@ cargo xtask backup          encrypted PostgreSQL and Qdrant backup
 cargo xtask restore         restore a backup and re-apply later erasures
 cargo xtask audit-verify    verify the hash chain of the audit rows
 cargo xtask audit-export    export audit segments
+cargo xtask web-console build  rebuild the console bundle log-terminal embeds (check: gate step)
 ```
 
 Prefer these over hand-assembled command sequences. Every invocation leaves a transcript
@@ -62,7 +63,11 @@ in `out/logs/xtask/` and the gate leaves `out/reports/gate-latest.json`.
   operational service, admin API endpoint, threshold, audit or payment action, update
   `crates/facepay-admin` commands in the same task, keep its libraries registered in
   `docs/__arch__/sources.md`, and run `cargo xtask sync-admin-docs`.
-- A missing optional formatter (`buf`, `dprint`) is a warning locally and an error in CI.
+- The full gate's `web console` step runs typecheck, Biome and Vitest in `web/console` and
+  fails when `services/log-terminal/src/ui/dist` differs from a fresh build; never hand-build
+  it, run `cargo xtask web-console build` and commit the result with the sources.
+- A missing optional formatter (`buf`, `dprint`) or `node`/`pnpm` is a warning locally and an
+  error in CI.
 - CI (`.github/workflows/ci.yml`) runs the same xtask commands. A red CI run is read
   through the uploaded `out/` artifact before guessing.
 

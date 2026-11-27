@@ -6,6 +6,7 @@ use crate::formatter::Formatter;
 use crate::resources::BuildBudget;
 use crate::shell::Invocation;
 use crate::shell::Shell;
+use crate::web_console::WebConsole;
 use crate::workspace::Workspace;
 use anyhow::bail;
 use serde::Serialize;
@@ -91,6 +92,10 @@ impl<'a> Gate<'a> {
         if !self.quick {
             steps.push(("rust tests", Box::new(|| self.rust_tests())));
             steps.push(("cargo deny", Box::new(|| self.deny())));
+            steps.push((
+                "web console",
+                Box::new(|| WebConsole::new(self.workspace).check()),
+            ));
             steps.push((
                 "android unit tests",
                 Box::new(|| self.android(&ANDROID_UNIT_TESTS)),

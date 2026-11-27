@@ -84,6 +84,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      # The gate's "web console" step runs typecheck, Biome, Vitest and the embedded-bundle
+      # check in web/console; pnpm takes its version from `packageManager` there.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/console/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: web/console/pnpm-lock.yaml
+
       - name: Fetch face models
         run: python3 -I models-storage/fetch_models.py
 
