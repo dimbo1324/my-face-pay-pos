@@ -68,15 +68,16 @@ API — название, используемая версия, сайт (от�
 
 ## Сервисы и образы Docker
 
-| Название            | Версия образа                           | Сайт                                               | Исходники                                          |
-| ------------------- | --------------------------------------- | -------------------------------------------------- | -------------------------------------------------- |
-| NATS                | `nats:2.15.2-alpine`                    | https://nats.io                                    | https://github.com/nats-io/nats-server             |
-| Qdrant              | `qdrant/qdrant:v1.20.0`                 | https://qdrant.tech                                | https://github.com/qdrant/qdrant                   |
-| PostgreSQL          | `postgres:18.6-alpine`                  | https://www.postgresql.org/download                | https://github.com/postgres/postgres               |
-| Prometheus          | `prom/prometheus:v3.16.0`               | https://prometheus.io/download                     | https://github.com/prometheus/prometheus           |
-| Grafana             | `grafana/grafana:13.2.5`                | https://grafana.com/grafana/download               | https://github.com/grafana/grafana                 |
-| Distroless          | `gcr.io/distroless/cc-debian13:nonroot` | https://github.com/GoogleContainerTools/distroless | https://github.com/GoogleContainerTools/distroless |
-| Rust (образ сборки) | `rust:1.99.1-slim-trixie`               | https://hub.docker.com/_/rust                      | https://github.com/rust-lang/docker-rust           |
+| Название            | Версия образа                                                    | Сайт                                               | Исходники                                          |
+| ------------------- | ---------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- |
+| NATS                | `nats:2.15.2-alpine`                                             | https://nats.io                                    | https://github.com/nats-io/nats-server             |
+| Qdrant              | `qdrant/qdrant:v1.20.0`                                          | https://qdrant.tech                                | https://github.com/qdrant/qdrant                   |
+| PostgreSQL          | `postgres:18.6-alpine`                                           | https://www.postgresql.org/download                | https://github.com/postgres/postgres               |
+| pgAudit             | `18.1` (`deploy/docker/postgres.Dockerfile`, PostgreSQL License) | https://www.pgaudit.org                            | https://github.com/pgaudit/pgaudit                 |
+| Prometheus          | `prom/prometheus:v3.16.0`                                        | https://prometheus.io/download                     | https://github.com/prometheus/prometheus           |
+| Grafana             | `grafana/grafana:13.2.5`                                         | https://grafana.com/grafana/download               | https://github.com/grafana/grafana                 |
+| Distroless          | `gcr.io/distroless/cc-debian13:nonroot`                          | https://github.com/GoogleContainerTools/distroless | https://github.com/GoogleContainerTools/distroless |
+| Rust (образ сборки) | `rust:1.99.1-slim-trixie`                                        | https://hub.docker.com/_/rust                      | https://github.com/rust-lang/docker-rust           |
 
 ## Rust: крейты
 
@@ -169,11 +170,20 @@ API — название, используемая версия, сайт (от�
 
 ## Стандарты и спецификации
 
-| Название              | Версия | Сайт                                             | Исходники                                    |
-| --------------------- | ------ | ------------------------------------------------ | -------------------------------------------- |
-| OpenAPI               | 3.1.0  | https://spec.openapis.org/oas/v3.1.0             | https://github.com/OAI/OpenAPI-Specification |
-| Protocol Buffers      | proto3 | https://protobuf.dev                             | https://github.com/protocolbuffers/protobuf  |
-| ISO 8583              | —      | https://www.iso.org/standard/31628.html          | —                                            |
-| ISO 4217 (коды валют) | —      | https://www.iso.org/iso-4217-currency-codes.html | —                                            |
-| RFC 3339 (время)      | —      | https://www.rfc-editor.org/rfc/rfc3339           | —                                            |
-| TLS 1.3 (RFC 8446)    | —      | https://www.rfc-editor.org/rfc/rfc8446           | —                                            |
+| Название                                       | Версия | Сайт                                             | Исходники                                    |
+| ---------------------------------------------- | ------ | ------------------------------------------------ | -------------------------------------------- |
+| OpenAPI                                        | 3.1.0  | https://spec.openapis.org/oas/v3.1.0             | https://github.com/OAI/OpenAPI-Specification |
+| Protocol Buffers                               | proto3 | https://protobuf.dev                             | https://github.com/protocolbuffers/protobuf  |
+| ISO 8583                                       | —      | https://www.iso.org/standard/31628.html          | —                                            |
+| ISO 4217 (коды валют)                          | —      | https://www.iso.org/iso-4217-currency-codes.html | —                                            |
+| ISO/IEC 24745 (защита биометрических шаблонов) | —      | https://www.iso.org/standard/75302.html          | —                                            |
+| RFC 3339 (время)                               | —      | https://www.rfc-editor.org/rfc/rfc3339           | —                                            |
+| TLS 1.3 (RFC 8446)                             | —      | https://www.rfc-editor.org/rfc/rfc8446           | —                                            |
+
+## Инфраструктура безопасности банковского контура (Idea #7)
+
+| Название                  | Версия | Лицензия   | Сайт                | Исходники                              |
+| ------------------------- | ------ | ---------- | ------------------- | -------------------------------------- |
+| OpenBao                   | 2.1.0  | MPL-2.0    | https://openbao.org | https://github.com/openbao/openbao     |
+| SPIFFE / SPIRE            | 1.11.2 | Apache-2.0 | https://spiffe.io   | https://github.com/spiffe/spire        |
+| Falco (`falco-no-driver`) | 0.39.2 | Apache-2.0 | https://falco.org   | https://github.com/falcosecurity/falco |

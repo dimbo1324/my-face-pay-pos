@@ -411,7 +411,20 @@ questions). The threat model with every finding and its status is
   trigger under a lock on the one-row `audit_chain_head`, so any number of audit-service
   instances write one chain. `cargo xtask audit-verify` (the `audit-chain` binary of
   audit-service, owner connection) walks it and reports the first broken link; `audit-export`
-  writes JSON-lines segments to a write-once directory incrementally (threat model 7.7).
+  writes JSON-lines segments to a write-once directory incrementally (threat model 7.7);
+  `audit-anchor` and `audit-verify-anchors` sign and verify external chain-head checkpoints via
+  the `AnchorSigner` (`HmacSha256AnchorSigner`, ready for OpenBao/HSM) and `AnchorSink`
+  (`AppendOnlyFileAnchorSink`, ready for S3 Object Lock/SIEM) traits.
+- PostgreSQL hardening (idea #8): `deploy/docker/postgres.Dockerfile` builds `pgaudit 18.1` on
+  `postgres:18.6-alpine`, and Compose enables `shared_preload_libraries=pg_stat_statements,pgaudit`
+  (`pgaudit.log=ddl,role`, `pgaudit.log_parameter=off`, migration `20261126120000`). Migration
+  `20261126120100` enables `ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` on `users`,
+  `templates`, `bank_customers`, `consents`, `terminals`, `payments`, and `audit_events`, with
+  `facepay-store` setting transaction-local `app.tenant_id` / `app.system_scope` (`SET LOCAL`)
+  and `facepay_backup` keeping read-only SELECT access without `BYPASSRLS`. Time partitioning
+  (`PARTITION BY RANGE`) is intentionally deferred because PostgreSQL requires the partition key
+  in every `PRIMARY KEY` and `UNIQUE` constraint, which conflicts with global uniqueness of
+  `payments(tenant_id, idempotency_key)` and `audit_events(event_id, chain_seq)`.
 - Ownership: `users.created_by_terminal` (migration `20261108120100`) records which terminal
   enrolled a user; a terminal may add a template to or erase only such a user. Users of the
   bank channel have no creator and are out of reach of every terminal.
@@ -490,3 +503,28 @@ terminal ◀── approved | declined(reason) | unknown
 - Known limits: the reconciler is off and its semantics depend on the processor's interface;
   the void has no separate permission or time limit; the payer mapping to a bank customer is
   not defined; no run against a real processor.
+
+## Banking-perimeter security (Idea #7, `main_dev_1`)
+
+Full architecture and configuration reference: `docs/architecture/banking-security.md`.
+
+- **OpenBao (`MPL-2.0`):** `deploy/openbao/` (`config.hcl` with PKCS#11 HSM auto-unseal stanza,
+  `bootstrap-openbao` for isolated `pki_service`/`pki_terminal`/`pki_admin` mounts with CRL/OCSP,
+  dynamic PostgreSQL credentials, and Transit keys), `crates/facepay-platform/src/openbao.rs`
+  (`OpenBaoClient`), `crates/facepay-store/src/pii_cipher.rs` (`PiiCipher` /
+  `OpenBaoTransitPiiCipher` wired into `PostgresDirectory` for `display_name` and `customer_ref`),
+  and `services/audit-service/src/chain/openbao_signer.rs` (`OpenBaoTransitAnchorSigner`).
+- **SPIFFE / SPIRE (`Apache-2.0`):** `deploy/spire/` (1h X.509-SVID rotation for all five
+  services) and `crates/facepay-platform/src/svid_reloader.rs` (`ReloadableTlsIdentity` with
+  atomic PEM hot-reload, fail-closed on corrupt writes, and `facepay_tls_cert_expiry_seconds`
+  Prometheus gauge).
+- **Android Hardware Key Attestation:** `crates/facepay-platform/src/attestation.rs`
+  (`AndroidKeyAttestationVerifier` for X.509 OID `1.3.6.1.4.1.11129.2.1.17`, TEE/StrongBox,
+  challenge, locked verified boot, and chain/fingerprint binding), enforced in gateway admin
+  registration when `admin.require_hardware_attestation = true`, plus Android helper
+  `mobile-app/app/src/main/java/com/company/pos/data/network/KeyAttestationProvider.kt`.
+- **Falco (`Apache-2.0`):** `deploy/falco/falco.yaml` (`modern_ebpf`) and
+  `deploy/falco/facepay_rules.yaml`, deployed via `docker-compose.security.yml` (`profiles: ["security"]`).
+- **ISO/IEC 24745 Biometric Template Protection:** `services/identity-service/src/template_protection.rs`
+  (`CancelableOrthogonalProtector` via 16 keyed Householder reflections per `(master_key, tenant_id, key_version)`),
+  wired into `IdentityEngine` (`enroll`, `identify`).

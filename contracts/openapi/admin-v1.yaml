@@ -531,6 +531,12 @@ components:
           minLength: 1
           maxLength: 160
           description: Optional operator reason (trimmed length 1..=160, no control characters), sanitized into the audit trail as `note=...`.
+        attestationChainPem:
+          type: string
+          description: Optional PEM-encoded Android Hardware Key Attestation certificate chain (leaf first, root last). Required when `admin.require_hardware_attestation` is enabled.
+        attestationChallenge:
+          type: string
+          description: Attestation challenge bound to the Android Key Attestation extension. Required together with `attestationChainPem`.
     Terminal:
       type: object
       required:

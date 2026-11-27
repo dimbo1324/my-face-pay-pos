@@ -118,27 +118,26 @@
 
 ## 7. Безопасность бэкенда и инфраструктуры (банковский контур)
 
-**Статус:** идея, после MVP (пилот и промышленное внедрение в банке). Записано 2026-11-26.
+**Статус:** реализовано 2026-11-26 в ветке `main_dev_1` (код, тесты, инфраструктурные конфиги и документация `docs/architecture/banking-security.md`).
 
-Не писать собственный сервис криптографии и управления секретами с нуля — закрыть открытые пробелы из `docs/architecture/threat-model.md` промышленными open-source инструментами с коммерчески совместимыми лицензиями:
+Закрыты открытые пробелы из `docs/architecture/threat-model.md` промышленными open-source инструментами с коммерчески совместимыми лицензиями:
 
-- **OpenBao (MPL-2.0).** Промышленный PKI (выпуск, авторотация, CRL/OCSP для терминалов, сервисов и операторов), динамические короткоживущие пароли к PostgreSQL, прикладное шифрование ПДн (`customer_ref`, `display_name`) через Transit Engine и прозрачное подключение к банковскому **HSM (PKCS#11)**.
-- **SPIFFE / SPIRE (Apache-2.0).** Автоматическая выдача и ротация короткоживущих mTLS-сертификатов (SVID) между микросервисами без хранения статических ключей в файлах.
-- **Android Hardware Key Attestation.** Криптографическая проверка на шлюзе при регистрации терминала, что ключ создан в аппаратном TEE/StrongBox устройства.
-- **Falco (Apache-2.0).** eBPF-контроль контейнеров, файлов секретов и сетевой активности на хосте в реальном времени.
-- **Защита биометрических шаблонов (ISO/IEC 24745).** Привязка векторов Qdrant к секрету тенанта в OpenBao/HSM с возможностью перевыпуска при гипотетической компрометации.
+- **Сделано — OpenBao (MPL-2.0):** `deploy/openbao/` (`config.hcl` с заготовкой `seal "pkcs11"` для банковского HSM, `bootstrap-openbao` для 3 изолированных PKI-монтирований `pki_service`/`pki_terminal`/`pki_admin` с CRL/OCSP, динамических паролей PostgreSQL и ключей Transit), клиент `crates/facepay-platform/src/openbao.rs` (`OpenBaoClient` на `ureq` + `rustls`, без OpenSSL), прикладное шифрование ПДн `crates/facepay-store/src/pii_cipher.rs` (`PiiCipher`, `OpenBaoTransitPiiCipher` в `PostgresDirectory` для `display_name` и `customer_ref`) и подпись якорей аудита `services/audit-service/src/chain/openbao_signer.rs` (`OpenBaoTransitAnchorSigner`).
+- **Сделано — SPIFFE / SPIRE (Apache-2.0):** `deploy/spire/` (`server.conf`, `agent.conf`, `register-workloads` для всех 5 сервисов, SVID TTL 1 ч) + горячая ротация mTLS-сертификатов без перезапуска в `crates/facepay-platform/src/svid_reloader.rs` (`ReloadableTlsIdentity`, fail-closed при битой записи, метрика Prometheus `facepay_tls_cert_expiry_seconds`).
+- **Сделано — Android Hardware Key Attestation:** криптографический верификатор расширения X.509 OID `1.3.6.1.4.1.11129.2.1.17` (`crates/facepay-platform/src/attestation.rs`: проверка цепочки до доверенного корня, отпечатка, `challenge`, уровня TEE/StrongBox и `RootOfTrust`), интеграция в `POST /admin/v1/tenants/{tenantId}/terminals` (`admin.require_hardware_attestation`, `contracts/openapi/admin-v1.yaml`) и клиентский модуль `mobile-app/.../KeyAttestationProvider.kt`.
+- **Сделано — Falco (Apache-2.0):** `deploy/falco/falco.yaml` (`modern_ebpf`) и правила `deploy/falco/facepay_rules.yaml` (несанкционированный shell, чтение файлов секретов, доступ к `/qdrant/storage/`, неожиданный исходящий трафик) + общий overlay `docker-compose.security.yml` (`profiles: ["security"]`).
+- **Сделано — Защита биометрических шаблонов (ISO/IEC 24745):** `services/identity-service/src/template_protection.rs` (`CancelableOrthogonalProtector` на 16 ключевых отражениях Хаусхолдера по `(master_key, tenant_id, key_version)`), встроенный в `IdentityEngine` (`enroll`, `identify`): 0% потерь косинусного сходства, несвязываемость между тенантами и мгновенный перевыпуск при ротации ключа.
 
 ## 8. Точечное усиление и профилирование PostgreSQL (`db/`)
 
-**Статус:** `pg_stat_statements` — можно включить уже на этапе MVP (для замеров M7); остальное — после MVP. Записано 2026-11-26.
+**Статус:** пункты 1–4 реализованы 2026-11-26 в ветке `main_dev_1`; пункт 5 (партиционирование по времени) осознанно отложен (причина ниже).
 
 Текущие триггеры-охранники (`payments_guard`, `terminals_guard`, `audit_events_chain`) и колоночные права ролей оставляем как жёсткий слой инвариантов. Бизнес-логику в триггеры и сложные хранимые процедуры не переносим.
 
-- **`pg_stat_statements`.** Включить на стенде для фактического профилирования времени и планов SQL-запросов под нагрузкой.
-- **Row-Level Security (RLS) + `FORCE ROW LEVEL SECURITY`.** Жёсткая изоляция `tenant_id` на уровне движка БД через `SET LOCAL app.tenant_id` в начале каждой транзакции (без `BYPASSRLS` у сервисных ролей).
-- **Партиционирование по времени (`PARTITION BY RANGE`).** Помесячное партиционирование для `audit_events` и `payments` для быстрых выборок и безболезненной архивации/удаления по срокам хранения.
-- **`pgaudit`.** Аудит DDL и привилегированных операций в БД с отправкой в SIEM.
-- **Автоматическое якорение хеш-цепочки аудита.** Периодическая подпись `row_hash` головы цепочки через OpenBao/HSM и выгрузка во внешнее WORM-хранилище (S3 Object Lock / SIEM).
+- **Сделано — `pg_stat_statements` и `pgaudit`:** собран multi-stage образ `deploy/docker/postgres.Dockerfile` (`postgres:18.6-alpine` + `pgaudit 18.1`, PostgreSQL License), включены `shared_preload_libraries=pg_stat_statements,pgaudit` и `pgaudit.log=ddl,role` (`pgaudit.log_parameter=off`, без утечки ПДн и паролей) в `docker-compose.yml` и `docker-compose.secure.yml` + миграция `20261126120000_pg_stat_statements_and_pgaudit`.
+- **Сделано — Row-Level Security (RLS) + `FORCE ROW LEVEL SECURITY`:** миграция `20261126120100_row_level_security` включила принудительную изоляцию `tenant_id` на `users`, `templates`, `bank_customers`, `consents`, `terminals`, `payments`, `audit_events` (fail-closed при неустановленном `app.tenant_id`, узкие системные области `terminal_lookup`, `reconciler`, `audit_writer`, `audit_verifier` и чтение для `facepay_backup` без `BYPASSRLS`); в `crates/facepay-store` (`rls.rs`) все транзакции выставляют `SET LOCAL app.tenant_id` / `app.system_scope`.
+- **Сделано — Автоматическое якорение хеш-цепочки аудита:** в `services/audit-service/src/chain/anchor.rs` добавлены трейты `AnchorSigner` и `AnchorSink`, реализации `HmacSha256AnchorSigner` (ключ из файла в `Zeroizing`-буфере, >=32 байт) и `AppendOnlyFileAnchorSink` (`audit-anchors.jsonl`), `ChainAnchorer` / `AnchorVerifier`, команды `audit-chain anchor|verify-anchors` и `cargo xtask audit-anchor|audit-verify-anchors` (готово к подключению OpenBao Transit / PKCS#11 HSM и S3 Object Lock без переписывания).
+- **Осознанно НЕ делалось сейчас — Партиционирование по времени (`PARTITION BY RANGE`) для `audit_events` и `payments`:** в PostgreSQL каждый `PRIMARY KEY` и `UNIQUE` на партиционированной таблице обязан включать ключ партиционирования (`created_at` / `occurred_at`). В текущей схеме используются глобальные ограничения без времени — `UNIQUE (tenant_id, idempotency_key)` и `PRIMARY KEY (id)` в `payments`, `UNIQUE (event_id)` и `UNIQUE (chain_seq)` в `audit_events`. Внедрение партиционирования сейчас потребовало бы вспомогательных таблиц-реестров ключей и усложнило бы схему без практической пользы на пилотном масштабе; отложено до этапа масштабирования (>10 млн строк).
 
 ## 9. Микросервис антифрода и AI-безопасности (`services/risk-engine`)
 

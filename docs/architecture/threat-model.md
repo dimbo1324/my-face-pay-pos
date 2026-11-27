@@ -1058,6 +1058,30 @@ chain and `terminals_guard` (only exported segments in write-once storage expose
 `/metrics` is on the health listener whose default bind is `0.0.0.0`, so it is internal only
 by network policy; the head lock serialises audit inserts.
 
+### 7.10 Banking-perimeter hardening (`main_dev_1`, 2026-11-26)
+
+Implemented on `main_dev_1` (see `docs/architecture/banking-security.md`) to close key gaps
+identified above:
+
+- **B3 / B4 / A10 (terminal key binding & hardware backing):** Android Hardware Key Attestation
+  (`crates/facepay-platform/src/attestation.rs`, `mobile-app/.../KeyAttestationProvider.kt`,
+  `admin.require_hardware_attestation` on `POST /admin/v1/tenants/{tenantId}/terminals`).
+- **B5 / P2 / A6 (production CA, CRL/OCSP, dynamic DB secrets, HSM):** `OpenBao` (MPL-2.0)
+  deployment + bootstrap (`deploy/openbao/`, `docker-compose.security.yml`) and `OpenBaoClient`
+  (`crates/facepay-platform/src/openbao.rs`) with `OpenBaoTransitAnchorSigner` for external audit
+  chain anchoring.
+- **A3 / T7 (PII at rest in PostgreSQL):** `PiiCipher` / `OpenBaoTransitPiiCipher`
+  (`crates/facepay-store/src/pii_cipher.rs`) wired into `PostgresDirectory` for `display_name`
+  and `customer_ref`.
+- **TB3 / E2 (automated mTLS certificate rotation):** SPIFFE/SPIRE (`deploy/spire/`) +
+  `ReloadableTlsIdentity` (`crates/facepay-platform/src/svid_reloader.rs`) with
+  `facepay_tls_cert_expiry_seconds` Prometheus gauge.
+- **A1 (biometric templates at rest in Qdrant):** ISO/IEC 24745 cancelable orthogonal template
+  protection (`services/identity-service/src/template_protection.rs`) providing cross-tenant
+  unlinkability and key-rotation renewability with zero cosine-similarity loss.
+- **T6 / T7 (host & container runtime detection):** Falco (`deploy/falco/facepay_rules.yaml`)
+  monitoring secret reads, container shells, Qdrant storage access, and unexpected egress.
+
 ## 8. What could not be verified
 
 - `.env.example` could not be read (the working tree denies access to it), so default passwords and

@@ -47,6 +47,8 @@ Commands:
   db-migrate [--revert]  Apply (or revert the last) PostgreSQL migration from db/migrations
   audit-verify            Walk the audit hash chain; non-zero exit on the first broken link
   audit-export            Write new audit chain segments to FACEPAY_AUDIT_CHAIN__EXPORT_DIRECTORY
+  audit-anchor            Sign and append the current audit chain head to FACEPAY_AUDIT_CHAIN__ANCHOR_DIRECTORY
+  audit-verify-anchors    Verify all signed audit chain anchors against the live database
   android-logs            Copy the POS app's logs from the connected device into out/logs/android/
   calibration [--events <file>] [--marks <file>]
                           Threshold report from labelled stand sessions into out/reports/calibration-*
@@ -107,6 +109,8 @@ pub fn run(arguments: &[String]) -> ExitCode {
         "db-migrate" => database::Database::new(&workspace).migrate(has("--revert")),
         "audit-verify" => audit_chain::AuditChain::new(&workspace).run("verify"),
         "audit-export" => audit_chain::AuditChain::new(&workspace).run("export"),
+        "audit-anchor" => audit_chain::AuditChain::new(&workspace).run("anchor"),
+        "audit-verify-anchors" => audit_chain::AuditChain::new(&workspace).run("verify-anchors"),
         "android-logs" => android_logs::AndroidLogs::new(&workspace).pull(),
         "calibration" => calibration::Calibration::new(&workspace).run(options),
         "demo-timing" => demo_timing::DemoTiming::new(&workspace).run(options),

@@ -12,7 +12,10 @@ use crate::ReconcileWindow;
 use crate::Stan;
 use crate::StoreError;
 use crate::StuckPayments;
+use crate::SystemScope;
 use crate::Trace;
+use crate::rls::begin_system_tx;
+use crate::rls::begin_tenant_tx;
 use async_trait::async_trait;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -97,6 +100,7 @@ impl PaymentStore for PostgresDirectory {
         &self,
         payment: &NewPayment,
     ) -> Result<Admission, StoreError> {
+        let mut tx = begin_tenant_tx(self.pool(), payment.tenant_id).await?;
         let inserted = sqlx::query(concat!(
             "INSERT INTO payments (id, tenant_id, terminal_id, user_id, idempotency_key, \
                                    request_hash, amount_minor, currency, merchant_reference, status, \
@@ -128,10 +132,12 @@ impl PaymentStore for PostgresDirectory {
                 .map(|trace| Self::instant(trace.transmitted_at_unix))
                 .transpose()?,
         )
-        .fetch_optional(self.pool())
+        .fetch_optional(&mut *tx)
         .await?;
 
         if let Some(row) = inserted {
+            tx.commit().await?;
+
             return Ok(Admission::Created(record(&row)?));
         }
 
@@ -142,8 +148,9 @@ impl PaymentStore for PostgresDirectory {
         ))
         .bind(payment.tenant_id)
         .bind(&payment.idempotency_key)
-        .fetch_one(self.pool())
+        .fetch_one(&mut *tx)
         .await?;
+        tx.commit().await?;
         let existing = record(&row)?;
 
         Ok(if existing.request_hash == payment.request_hash {
@@ -159,18 +166,19 @@ impl PaymentStore for PostgresDirectory {
         tenant_id: Uuid,
         payment_id: Uuid,
     ) -> Result<Option<PaymentRecord>, StoreError> {
-        sqlx::query(concat!(
+        let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
+        let row = sqlx::query(concat!(
             "SELECT ",
             columns!(),
             " FROM payments WHERE tenant_id = $1 AND id = $2"
         ))
         .bind(tenant_id)
         .bind(payment_id)
-        .fetch_optional(self.pool())
-        .await?
-        .as_ref()
-        .map(record)
-        .transpose()
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        row.as_ref().map(record).transpose()
     }
 
     #[tracing::instrument(skip_all)]
@@ -179,18 +187,19 @@ impl PaymentStore for PostgresDirectory {
         tenant_id: Uuid,
         idempotency_key: &str,
     ) -> Result<Option<PaymentRecord>, StoreError> {
-        sqlx::query(concat!(
+        let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
+        let row = sqlx::query(concat!(
             "SELECT ",
             columns!(),
             " FROM payments WHERE tenant_id = $1 AND idempotency_key = $2"
         ))
         .bind(tenant_id)
         .bind(idempotency_key)
-        .fetch_optional(self.pool())
-        .await?
-        .as_ref()
-        .map(record)
-        .transpose()
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        row.as_ref().map(record).transpose()
     }
 
     #[tracing::instrument(skip_all, fields(payment_id = %payment_id, to = update.status().as_str()))]
@@ -206,8 +215,8 @@ impl PaymentStore for PostgresDirectory {
             .iter()
             .map(|status| status.as_str().to_owned())
             .collect();
-
-        sqlx::query(concat!(
+        let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
+        let row = sqlx::query(concat!(
             "UPDATE payments \
              SET status = $3, reason = $4, \
                  processor_reference = COALESCE($5, processor_reference), updated_at = now(), \
@@ -223,11 +232,11 @@ impl PaymentStore for PostgresDirectory {
         .bind(update.reason().map(PaymentReason::as_str))
         .bind(update.processor_reference())
         .bind(sources)
-        .fetch_optional(self.pool())
-        .await?
-        .as_ref()
-        .map(record)
-        .transpose()
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        row.as_ref().map(record).transpose()
     }
 
     #[tracing::instrument(skip_all, fields(limit = window.limit))]
@@ -235,6 +244,7 @@ impl PaymentStore for PostgresDirectory {
         &self,
         window: &ReconcileWindow,
     ) -> Result<Vec<ReconcileItem>, StoreError> {
+        let mut tx = begin_system_tx(self.pool(), SystemScope::Reconciler).await?;
         let rows = sqlx::query(concat!(
             "WITH due AS ( \
                  SELECT id FROM payments \
@@ -260,8 +270,9 @@ impl PaymentStore for PostgresDirectory {
         .bind(Self::instant(window.too_old_unix())?)
         .bind(i64::from(window.limit))
         .bind(Self::instant(window.lease_ends_unix())?)
-        .fetch_all(self.pool())
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         rows.iter().map(item).collect()
     }
@@ -271,6 +282,7 @@ impl PaymentStore for PostgresDirectory {
         &self,
         window: &ReconcileWindow,
     ) -> Result<Vec<ReconcileItem>, StoreError> {
+        let mut tx = begin_system_tx(self.pool(), SystemScope::Reconciler).await?;
         let rows = sqlx::query(concat!(
             "UPDATE payments SET reconcile_given_up_at = $1 \
              WHERE status IN ('pending', 'unknown', 'void_unknown') \
@@ -285,8 +297,9 @@ impl PaymentStore for PostgresDirectory {
         .bind(Self::instant(window.now_unix)?)
         .bind(attempts_limit(window.max_attempts))
         .bind(Self::instant(window.too_old_unix())?)
-        .fetch_all(self.pool())
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         rows.iter().map(item).collect()
     }
@@ -296,14 +309,16 @@ impl PaymentStore for PostgresDirectory {
         &self,
         unchanged_since_unix: i64,
     ) -> Result<StuckPayments, StoreError> {
+        let mut tx = begin_system_tx(self.pool(), SystemScope::Reconciler).await?;
         let rows = sqlx::query(
             "SELECT status, COUNT(*) AS stuck FROM payments \
              WHERE status IN ('pending', 'unknown', 'void_unknown') AND updated_at <= $1 \
              GROUP BY status",
         )
         .bind(Self::instant(unchanged_since_unix)?)
-        .fetch_all(self.pool())
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
         let mut stuck = StuckPayments::default();
 
         for row in &rows {

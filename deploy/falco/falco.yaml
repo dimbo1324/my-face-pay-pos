@@ -1,0 +1,18 @@
+engine:
+  kind: modern_ebpf
+  modern_ebpf:
+    cpus_for_each_buffer: 2
+
+rules_files:
+  - /etc/falco/falco_rules.yaml
+  - /etc/falco/rules.d/facepay_rules.yaml
+
+json_output: true
+json_include_output_property: true
+json_include_tags_property: true
+log_stderr: true
+log_level: info
+priority: warning
+
+stdout_output:
+  enabled: true

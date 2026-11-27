@@ -7,6 +7,7 @@ use crate::TerminalAdmin;
 use crate::TerminalAdminError;
 use crate::TerminalEntry;
 use crate::TerminalStatus;
+use crate::rls::begin_tenant_tx;
 use async_trait::async_trait;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -48,6 +49,7 @@ impl TerminalAdmin for PostgresDirectory {
         &self,
         terminal: &NewTerminal,
     ) -> Result<TerminalEntry, TerminalAdminError> {
+        let mut tx = begin_tenant_tx(self.pool(), terminal.tenant_id()).await?;
         let inserted = sqlx::query(concat!(
             "INSERT INTO terminals (tenant_id, name, certificate_fingerprint, can_enroll) ",
             "VALUES ($1, $2, $3, $4) RETURNING ",
@@ -57,11 +59,15 @@ impl TerminalAdmin for PostgresDirectory {
         .bind(terminal.name())
         .bind(terminal.certificate_fingerprint())
         .bind(terminal.can_enroll())
-        .fetch_one(self.pool())
+        .fetch_one(&mut *tx)
         .await;
 
         match inserted {
-            Ok(row) => Ok(entry(&row)?),
+            Ok(row) => {
+                tx.commit().await.map_err(StoreError::from)?;
+
+                Ok(entry(&row)?)
+            }
             Err(sqlx::Error::Database(error))
                 if error.code().as_deref() == Some(UNIQUE_VIOLATION) =>
             {
@@ -81,6 +87,7 @@ impl TerminalAdmin for PostgresDirectory {
         &self,
         tenant_id: Uuid,
     ) -> Result<Vec<TerminalEntry>, StoreError> {
+        let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
         let rows = sqlx::query(concat!(
             "SELECT ",
             columns!(),
@@ -88,8 +95,9 @@ impl TerminalAdmin for PostgresDirectory {
         ))
         .bind(tenant_id)
         .bind(TERMINAL_LIST_LIMIT)
-        .fetch_all(self.pool())
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         rows.iter().map(entry).collect()
     }
@@ -100,6 +108,7 @@ impl TerminalAdmin for PostgresDirectory {
         tenant_id: Uuid,
         terminal_id: Uuid,
     ) -> Result<Option<TerminalEntry>, StoreError> {
+        let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
         let row = sqlx::query(concat!(
             "SELECT ",
             columns!(),
@@ -107,8 +116,9 @@ impl TerminalAdmin for PostgresDirectory {
         ))
         .bind(tenant_id)
         .bind(terminal_id)
-        .fetch_optional(self.pool())
+        .fetch_optional(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         row.as_ref().map(entry).transpose()
     }
@@ -125,6 +135,7 @@ impl TerminalAdmin for PostgresDirectory {
             .iter()
             .map(|status| status.as_str().to_owned())
             .collect();
+        let mut tx = begin_tenant_tx(self.pool(), tenant_id).await?;
         let row = sqlx::query(concat!(
             "UPDATE terminals SET status = $3::terminal_status ",
             "WHERE tenant_id = $1 AND id = $2 AND status::text = ANY($4) RETURNING ",
@@ -134,13 +145,17 @@ impl TerminalAdmin for PostgresDirectory {
         .bind(terminal_id)
         .bind(change.target().as_str())
         .bind(&sources)
-        .fetch_optional(self.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(StoreError::from)?;
 
         if let Some(row) = row {
+            tx.commit().await.map_err(StoreError::from)?;
+
             return Ok(entry(&row)?);
         }
+
+        tx.commit().await.map_err(StoreError::from)?;
 
         match self.find(tenant_id, terminal_id).await? {
             None => Err(TerminalAdminError::NotFound),

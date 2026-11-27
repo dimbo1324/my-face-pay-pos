@@ -2,14 +2,20 @@ use crate::AuditRecord;
 use crate::AuditWrite;
 use crate::Directory;
 use crate::NewTemplate;
+use crate::PiiCipher;
+use crate::PlaintextPiiCipher;
 use crate::PostgresSecurity;
 use crate::StoreError;
+use crate::SystemScope;
 use crate::TemplateRecord;
 use crate::TenantRecord;
 use crate::TerminalRecord;
+use crate::rls::begin_system_tx;
+use crate::rls::begin_tenant_tx;
 use async_trait::async_trait;
 use sqlx::PgPool;
 use sqlx::Row;
+use std::sync::Arc;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -19,6 +25,7 @@ const DIRECTORY_MAX_CONNECTIONS: u32 = 10;
 #[derive(Debug, Clone)]
 pub struct PostgresDirectory {
     pool: PgPool,
+    pii_cipher: Arc<dyn PiiCipher>,
 }
 
 impl PostgresDirectory {
@@ -34,11 +41,33 @@ impl PostgresDirectory {
 
         tracing::info!("connected to PostgreSQL");
 
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            pii_cipher: Arc::new(PlaintextPiiCipher),
+        })
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            pii_cipher: Arc::new(PlaintextPiiCipher),
+        }
+    }
+
+    /// Attaches an application-level [`PiiCipher`] (such as [`crate::OpenBaoTransitPiiCipher`])
+    /// to encrypt `users.display_name` and `bank_customers.customer_ref` before writing to
+    /// PostgreSQL.
+    #[must_use]
+    pub fn with_pii_cipher(
+        mut self,
+        pii_cipher: Arc<dyn PiiCipher>,
+    ) -> Self {
+        self.pii_cipher = pii_cipher;
+        self
+    }
+
+    pub(crate) fn pii_cipher(&self) -> &dyn PiiCipher {
+        self.pii_cipher.as_ref()
     }
 
     pub fn pool(&self) -> &PgPool {
@@ -101,13 +130,16 @@ impl Directory for PostgresDirectory {
         &self,
         fingerprint: &str,
     ) -> Result<Option<TerminalRecord>, StoreError> {
+        let mut tx = begin_system_tx(&self.pool, SystemScope::TerminalLookup).await?;
         let row = sqlx::query(
             "SELECT id, tenant_id, can_enroll FROM terminals \
              WHERE certificate_fingerprint = $1 AND status = 'active'",
         )
         .bind(fingerprint)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         row.map(|row| {
             Ok(TerminalRecord {
@@ -144,18 +176,25 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<String>, StoreError> {
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row = sqlx::query(
             "SELECT display_name FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
         )
         .bind(user_id)
         .bind(tenant_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
 
-        Ok(row
+        tx.commit().await?;
+
+        let stored: Option<String> = row
             .map(|row| row.try_get("display_name"))
             .transpose()?
-            .flatten())
+            .flatten();
+
+        stored
+            .map(|value| self.pii_cipher.decrypt(tenant_id, &value))
+            .transpose()
     }
 
     #[tracing::instrument(skip_all, fields(user_id = %user_id))]
@@ -164,13 +203,16 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, StoreError> {
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row = sqlx::query(
             "SELECT 1 AS present FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
         )
         .bind(user_id)
         .bind(tenant_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         Ok(row.is_some())
     }
@@ -181,12 +223,18 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
+        let protected = display_name
+            .map(|name| self.pii_cipher.encrypt(tenant_id, name))
+            .transpose()?;
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row =
             sqlx::query("INSERT INTO users (tenant_id, display_name) VALUES ($1, $2) RETURNING id")
                 .bind(tenant_id)
-                .bind(display_name)
-                .fetch_one(&self.pool)
+                .bind(protected.as_deref())
+                .fetch_one(&mut *tx)
                 .await?;
+
+        tx.commit().await?;
 
         Ok(row.try_get("id")?)
     }
@@ -198,15 +246,21 @@ impl Directory for PostgresDirectory {
         terminal_id: Uuid,
         display_name: Option<&str>,
     ) -> Result<Uuid, StoreError> {
+        let protected = display_name
+            .map(|name| self.pii_cipher.encrypt(tenant_id, name))
+            .transpose()?;
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row = sqlx::query(
             "INSERT INTO users (tenant_id, display_name, created_by_terminal) \
              VALUES ($1, $2, $3) RETURNING id",
         )
         .bind(tenant_id)
-        .bind(display_name)
+        .bind(protected.as_deref())
         .bind(terminal_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         Ok(row.try_get("id")?)
     }
@@ -218,6 +272,7 @@ impl Directory for PostgresDirectory {
         user_id: Uuid,
         terminal_id: Uuid,
     ) -> Result<bool, StoreError> {
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let row = sqlx::query(
             "SELECT 1 AS present FROM users \
              WHERE id = $1 AND tenant_id = $2 AND created_by_terminal = $3",
@@ -225,8 +280,10 @@ impl Directory for PostgresDirectory {
         .bind(user_id)
         .bind(tenant_id)
         .bind(terminal_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         Ok(row.is_some())
     }
@@ -236,6 +293,8 @@ impl Directory for PostgresDirectory {
         &self,
         template: &NewTemplate,
     ) -> Result<(), StoreError> {
+        let mut tx = begin_tenant_tx(&self.pool, template.tenant_id).await?;
+
         sqlx::query(
             "INSERT INTO templates \
              (id, user_id, tenant_id, model_id, model_version, dimension, qdrant_collection, quality_score) \
@@ -249,8 +308,10 @@ impl Directory for PostgresDirectory {
         .bind(i32::try_from(template.dimension).unwrap_or(i32::MAX))
         .bind(&template.collection)
         .bind(template.quality_score)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         Ok(())
     }
@@ -261,7 +322,7 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         template_id: Uuid,
     ) -> Result<Option<TemplateRecord>, StoreError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = begin_tenant_tx(&self.pool, tenant_id).await?;
 
         sqlx::query(
             "UPDATE templates SET status = 'revoked', revoked_at = now() \
@@ -292,7 +353,7 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = begin_tenant_tx(&self.pool, tenant_id).await?;
         let pending = Self::revoke_and_list(&mut transaction, tenant_id, user_id).await?;
 
         transaction.commit().await?;
@@ -306,7 +367,7 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<TemplateRecord>, StoreError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = begin_tenant_tx(&self.pool, tenant_id).await?;
         let pending = Self::revoke_and_list(&mut transaction, tenant_id, user_id).await?;
 
         sqlx::query(
@@ -328,6 +389,7 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         template_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, StoreError> {
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
         let rows = sqlx::query(
             "SELECT t.id FROM templates t JOIN users u ON u.id = t.user_id \
              WHERE t.tenant_id = $1 AND t.id = ANY($2) AND t.status = 'active' \
@@ -335,8 +397,10 @@ impl Directory for PostgresDirectory {
         )
         .bind(tenant_id)
         .bind(template_ids)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         rows.into_iter().map(|row| Ok(row.try_get("id")?)).collect()
     }
@@ -347,14 +411,18 @@ impl Directory for PostgresDirectory {
         tenant_id: Uuid,
         template_ids: &[Uuid],
     ) -> Result<(), StoreError> {
+        let mut tx = begin_tenant_tx(&self.pool, tenant_id).await?;
+
         sqlx::query(
             "UPDATE templates SET vector_removed_at = now() \
              WHERE tenant_id = $1 AND id = ANY($2) AND status = 'revoked' AND vector_removed_at IS NULL",
         )
         .bind(tenant_id)
         .bind(template_ids)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         Ok(())
     }
@@ -367,6 +435,7 @@ impl Directory for PostgresDirectory {
         record.check()?;
 
         let occurred_at = Self::instant(record.occurred_at_unix)?;
+        let mut tx = begin_system_tx(&self.pool, SystemScope::AuditWriter).await?;
 
         // The chain trigger skips a repeated event id under the chain lock; the conflict clause
         // is the second line. Either way no row is written and the result is `Duplicate`.
@@ -393,9 +462,11 @@ impl Directory for PostgresDirectory {
         .bind(&record.liveness)
         .bind(record.latency_ms)
         .bind(&record.event_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|error| StoreError::from_row_write(&error))?;
+
+        tx.commit().await?;
 
         if written.rows_affected() == 0 {
             return Ok(AuditWrite::Duplicate);

@@ -46,6 +46,7 @@ impl AdminServer {
         wiring: AdminWiring,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let (endpoint, operators) = config.prepare(others)?;
+        let attestation = config.attestation_verifier()?;
         let operator_count = operators.len();
         let service = AdminService::new(AdminParts {
             terminals: wiring.terminals,
@@ -57,7 +58,8 @@ impl AdminServer {
             limiter: RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60)),
             clock: wiring.clock,
             request_timeout: Duration::from_secs(config.request_timeout_seconds),
-        });
+        })
+        .with_attestation(attestation);
         let listener = TlsListener::bind(&config.bind_address, endpoint).await?;
 
         tracing::info!(address = %config.bind_address, operators = operator_count, "admin API is serving");

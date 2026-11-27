@@ -10,18 +10,22 @@ description = ""
 
 [dependencies]
 async-trait.workspace = true
+base64.workspace = true
 bytes.workspace = true
 facepay-messaging.workspace = true
 facepay-platform.workspace = true
 facepay-proto.workspace = true
 facepay-store.workspace = true
 futures.workspace = true
+hmac.workspace = true
 prost.workspace = true
 serde.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

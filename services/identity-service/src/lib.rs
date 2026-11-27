@@ -5,6 +5,7 @@ mod config;
 mod engine;
 pub mod launch;
 mod metrics;
+pub mod template_protection;
 
 pub use config::ConfigError;
 pub use config::IdentityConfig;
@@ -19,6 +20,11 @@ use facepay_proto::facepay::identity::v1::IdentifyResponse;
 use facepay_proto::facepay::identity::v1::RevokeResponse;
 pub use metrics::IdentityMetrics;
 use std::sync::Arc;
+pub use template_protection::CancelableOrthogonalProtector;
+pub use template_protection::NoopTemplateProtector;
+pub use template_protection::TemplateProtectionConfig;
+pub use template_protection::TemplateProtectionError;
+pub use template_protection::TemplateProtector;
 use tokio::task::JoinSet;
 
 pub const SERVICE: &str = "identity-service";
@@ -42,6 +48,10 @@ pub struct ServiceConfig {
     pub database_tls: Option<facepay_platform::TlsClientConfig>,
     #[serde(default)]
     pub qdrant_api_key: Option<facepay_platform::Secret>,
+    /// Optional ISO/IEC 24745 cancelable biometric template protection
+    /// (`FACEPAY_IDENTITY_SERVICE__TEMPLATE_PROTECTION__*`).
+    #[serde(default)]
+    pub template_protection: Option<TemplateProtectionConfig>,
     #[serde(flatten)]
     pub identity: IdentityConfig,
 }
@@ -79,10 +89,23 @@ pub async fn run(
             .api_key(config.qdrant_api_key.clone())
             .require_tls(config.require_tls),
     )?;
-    let engine = Arc::new(
-        IdentityEngine::new(Arc::new(directory), Arc::new(index), config.identity)
-            .with_metrics(IdentityMetrics::new(&registry)),
-    );
+    let mut engine = IdentityEngine::new(Arc::new(directory), Arc::new(index), config.identity)
+        .with_metrics(IdentityMetrics::new(&registry));
+
+    if let Some(protection) = &config.template_protection {
+        let protector = CancelableOrthogonalProtector::from_key_file(
+            &protection.key_file,
+            &protection.key_version,
+        )?;
+
+        engine = engine.with_template_protector(Arc::new(protector));
+        tracing::info!(
+            key_version = %protection.key_version,
+            "ISO/IEC 24745 cancelable biometric template protection enabled"
+        );
+    }
+
+    let engine = Arc::new(engine);
 
     engine.prepare().await?;
 
