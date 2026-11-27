@@ -85,20 +85,6 @@ pub(crate) struct EnrollmentStatusJson {
     consent: ConsentView,
 }
 
-/// What a successful enrollment leaves in the idempotency store.
-#[cfg(test)]
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct StoredEnrollment {
-    pub(crate) customer_ref: String,
-    pub(crate) user_id: String,
-    /// Keyed digest (HMAC-SHA-256 under the gateway's `DigestKey`, `hmac-sha256.v1:` form) of
-    /// the canonical request: a retry must repeat it exactly. An entry written by an older
-    /// gateway holds an unkeyed SHA-256 instead; it never matches, so a request that reuses
-    /// such a key is refused as a key reuse until the entry expires (at most 24 hours).
-    pub(crate) request_digest: String,
-}
-
 /// A customer reference is a bank-chosen pseudonym: short, printable, no spaces.
 pub(crate) fn valid_customer_ref(reference: &str) -> bool {
     (1..=MAX_CUSTOMER_REF).contains(&reference.len()) && reference.bytes().all(is_token_byte)
@@ -218,6 +204,8 @@ impl EnrollmentStatusJson {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bank::enrollment::BankStoredAnswer;
+    use crate::idempotency::StoredEnrollment;
     use facepay_platform::testing::TestLogging;
     use sha2::Digest;
     use sha2::Sha256;
@@ -315,7 +303,7 @@ mod tests {
     fn a_stored_enrollment_with_a_legacy_digest_still_deserializes() {
         TestLogging::install(env!("CARGO_CRATE_NAME"));
 
-        let stored: StoredEnrollment = serde_json::from_str(
+        let stored: StoredEnrollment<BankStoredAnswer> = serde_json::from_str(
             r#"{"customerRef":"customer-1","userId":"u","requestDigest":"AAAA"}"#,
         )
         .unwrap();
