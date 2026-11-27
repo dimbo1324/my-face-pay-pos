@@ -1,219 +1,301 @@
 import { Activity, ArrowUpRight, Server } from "lucide-react";
-import type { LogEntry, ProcessTrace, ServiceHealthEntry } from "@/api/types";
+import type { ReactNode } from "react";
+import type { ProcessTrace, ServiceHealthEntry } from "@/api/types";
+import { useI18n } from "@/i18n/useI18n";
+import { cn } from "@/shared/lib/cn";
+import { FOCUS_RING } from "@/shared/lib/focusRing";
+import { type AlertRow, formatClock } from "./alertRows";
+import { fillTemplate, formatMs } from "./overviewMetrics";
+import {
+  type DegradationReason,
+  type ServiceState,
+  SLOW_PROBE_MS,
+  sortServicesBySeverity,
+} from "./serviceHealth";
 
-function formatShortTime(ts: string): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts.slice(11, 19) || ts;
-  return d.toISOString().slice(11, 19);
+const STATE_TONE: Record<ServiceState, { fg: string; bg: string }> = {
+  healthy: { fg: "var(--status-success)", bg: "var(--status-success-bg)" },
+  degraded: { fg: "var(--status-warning)", bg: "var(--status-warning-bg)" },
+  down: { fg: "var(--status-danger)", bg: "var(--status-danger-bg)" },
+};
+
+export function PanelHeader({
+  icon,
+  title,
+  meta,
+}: {
+  icon: ReactNode;
+  title: string;
+  meta?: ReactNode;
+}) {
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+      <h3 className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-[var(--fg-primary)]">
+        {icon}
+        <span className="truncate">{title}</span>
+      </h3>
+      {meta && (
+        <span className="shrink-0 font-mono text-[10.5px] text-[var(--fg-muted)]">{meta}</span>
+      )}
+    </div>
+  );
+}
+
+export function EmptyNote({ children }: { children: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-dashed border-[var(--border-subtle)] p-3 text-center text-[11px] text-[var(--fg-muted)]">
+      {children}
+    </div>
+  );
 }
 
 export interface ServiceHealthMatrixPanelProps {
-  serviceRows: readonly ServiceHealthEntry[];
-  healthyServices: number;
-  totalServices: number;
+  serviceRows: readonly ServiceHealthEntry[] | null;
+  checkedAt: string | null;
   onSelectService: (service: string) => void;
 }
 
 export function ServiceHealthMatrixPanel({
   serviceRows,
-  healthyServices,
-  totalServices,
+  checkedAt,
   onSelectService,
 }: ServiceHealthMatrixPanelProps) {
+  const { t } = useI18n();
+  const o = t.overview;
+  const rows = sortServicesBySeverity(serviceRows ?? []);
+  const healthy = rows.filter((r) => r.health.state === "healthy").length;
+  const stateLabel: Record<ServiceState, string> = {
+    healthy: o.stateHealthy,
+    degraded: o.stateDegraded,
+    down: o.stateDown,
+  };
+  const reasonLabel: Record<DegradationReason, string> = {
+    not_ready: o.reasonNotReady,
+    slow: fillTemplate(o.reasonSlow, { ms: SLOW_PROBE_MS }),
+    metrics_unreachable: o.reasonMetrics,
+  };
+  const checked = formatClock(checkedAt);
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Server className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span className="text-[12px] font-semibold text-[var(--fg-primary)]">
-            Service Health Matrix
-          </span>
-        </div>
-        <span className="font-mono text-[10.5px] text-[var(--fg-muted)]">
-          {healthyServices}/{totalServices} UP
-        </span>
-      </div>
+    <section className="flex h-full min-h-0 flex-col" aria-label={o.healthMatrix}>
+      <PanelHeader
+        icon={<Server className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />}
+        title={o.healthMatrix}
+        meta={
+          rows.length > 0
+            ? `${healthy}/${rows.length} ${o.stateHealthy}${checked ? ` · ${o.checkedAt} ${checked}` : ""}`
+            : undefined
+        }
+      />
 
       <div className="scroll-box min-h-0 flex-1 overflow-y-auto p-2">
-        {serviceRows.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-[12px] text-[var(--fg-muted)]">
-            Awaiting service health telemetry...
-          </div>
+        {serviceRows === null ? (
+          <EmptyNote>{o.awaitingProbes}</EmptyNote>
+        ) : rows.length === 0 ? (
+          <EmptyNote>{o.healthEmpty}</EmptyNote>
         ) : (
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            {serviceRows.map((svc) => (
-              <button
-                key={svc.name}
-                type="button"
-                onClick={() => onSelectService(svc.name)}
-                className="group flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--bg-hover)]"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{
-                        backgroundColor: svc.healthy
-                          ? "var(--status-success)"
-                          : svc.live
-                            ? "var(--status-warning)"
-                            : "var(--status-danger)",
-                      }}
-                    />
-                    <span className="truncate font-mono text-[11.5px] font-semibold text-[var(--fg-primary)]">
-                      {svc.name}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-                    <span
-                      className="rounded px-1 py-0.5"
-                      style={{
-                        background: svc.live
-                          ? "var(--status-success-bg)"
-                          : "var(--status-danger-bg)",
-                        color: svc.live ? "var(--status-success)" : "var(--status-danger)",
-                      }}
-                    >
-                      live:{svc.live ? "ok" : "no"}
-                    </span>
-                    <span
-                      className="rounded px-1 py-0.5"
-                      style={{
-                        background: svc.ready
-                          ? "var(--status-success-bg)"
-                          : "var(--status-warning-bg)",
-                        color: svc.ready ? "var(--status-success)" : "var(--status-warning)",
-                      }}
-                    >
-                      ready:{svc.ready ? "ok" : "no"}
-                    </span>
-                    {svc.version && <span className="text-[var(--fg-muted)]">v{svc.version}</span>}
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-0.5">
-                  <span className="font-mono text-[10.5px] text-[var(--fg-secondary)]">
-                    {svc.latencyMs > 0 ? `${Math.round(svc.latencyMs)}ms` : "—"}
-                  </span>
-                  <ArrowUpRight className="h-3 w-3 text-[var(--fg-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
-                </div>
-              </button>
-            ))}
-          </div>
+          <ul className="grid grid-cols-1 gap-1.5 xl:grid-cols-2">
+            {rows.map(({ entry, health }) => {
+              const tone = STATE_TONE[health.state];
+              const probeText = (ok: boolean, detail: string | null) =>
+                ok ? "ok" : `${o.probeFailed}${detail ? ` (${detail})` : ""}`;
+              return (
+                <li key={entry.name}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectService(entry.name)}
+                    aria-label={`${entry.name}: ${stateLabel[health.state]}`}
+                    className={cn(
+                      FOCUS_RING,
+                      "group flex w-full items-start justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left hover:border-[var(--accent-border)] hover:bg-[var(--bg-hover)]",
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: tone.fg }}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-mono text-[11.5px] font-semibold text-[var(--fg-primary)]">
+                          {entry.name}
+                        </span>
+                        <span
+                          className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase"
+                          style={{ background: tone.bg, color: tone.fg }}
+                        >
+                          {stateLabel[health.state]}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9.5px] text-[var(--fg-secondary)]">
+                        <span title={health.liveDetail ?? undefined}>
+                          {o.probeLive}: {probeText(health.live === "ok", health.liveDetail)}
+                        </span>
+                        <span title={health.readyDetail ?? undefined}>
+                          {o.probeReady}: {probeText(health.ready === "ok", health.readyDetail)}
+                        </span>
+                        {entry.version && (
+                          <span className="text-[var(--fg-muted)]">v{entry.version}</span>
+                        )}
+                      </div>
+                      {health.reasons.length > 0 && (
+                        <div className="mt-0.5 truncate text-[10px] text-[var(--fg-muted)]">
+                          {health.reasons.map((r) => reasonLabel[r]).join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-0.5">
+                      <span
+                        className="font-mono text-[10.5px]"
+                        style={{
+                          color:
+                            health.latencyMs !== null && health.latencyMs > SLOW_PROBE_MS
+                              ? "var(--status-warning)"
+                              : "var(--fg-secondary)",
+                        }}
+                      >
+                        {formatMs(health.latencyMs)}
+                      </span>
+                      <ArrowUpRight
+                        className="h-3 w-3 text-[var(--fg-muted)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
 export interface RecentActivityPanelProps {
-  recentAlerts: readonly LogEntry[];
+  recentAlerts: readonly AlertRow[];
   recentFlows: readonly ProcessTrace[];
-  onInspectEntry: (entry: LogEntry) => void;
+  onInspectAlert: (entryId: number) => void;
   onSelectTrace: (requestId: string) => void;
 }
 
 export function RecentActivityPanel({
   recentAlerts,
   recentFlows,
-  onInspectEntry,
+  onInspectAlert,
   onSelectTrace,
 }: RecentActivityPanelProps) {
+  const { t } = useI18n();
+  const o = t.overview;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span className="text-[12px] font-semibold text-[var(--fg-primary)]">
-            Recent Alerts &amp; Flows
-          </span>
-        </div>
-        <span className="font-mono text-[10.5px] text-[var(--fg-muted)]">
-          {recentAlerts.length} alerts · {recentFlows.length} flows
-        </span>
-      </div>
+    <section className="flex h-full min-h-0 flex-col" aria-label={o.activityTitle}>
+      <PanelHeader
+        icon={<Activity className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />}
+        title={o.activityTitle}
+        meta={`${recentAlerts.length} · ${recentFlows.length}`}
+      />
 
-      <div className="scroll-box grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-y-auto p-2 lg:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <div className="px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--fg-muted)]">
-            Recent Warnings &amp; Errors
-          </div>
+      <div className="scroll-box grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto p-2 2xl:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h4 className="px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--fg-muted)]">
+            {o.recentWarnings}
+          </h4>
           {recentAlerts.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-subtle)] p-3 text-center text-[11px] text-[var(--fg-muted)]">
-              No WARN / ERROR entries
-            </div>
+            <EmptyNote>{o.noAlerts}</EmptyNote>
           ) : (
-            recentAlerts.slice(0, 8).map((entry) => {
-              const isErr = entry.level.toUpperCase() === "ERROR";
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  onClick={() => onInspectEntry(entry)}
-                  className="flex flex-col gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--accent-border)]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold"
-                      style={{
-                        background: isErr ? "var(--status-danger-bg)" : "var(--status-warning-bg)",
-                        color: isErr ? "var(--status-danger)" : "var(--status-warning)",
-                      }}
+            <ul className="flex flex-col gap-1">
+              {recentAlerts.slice(0, 8).map((row) => {
+                const isErr = row.level === "ERROR";
+                return (
+                  <li key={row.id}>
+                    <button
+                      type="button"
+                      onClick={() => onInspectAlert(row.id)}
+                      className={cn(
+                        FOCUS_RING,
+                        "flex w-full flex-col gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left hover:border-[var(--accent-border)]",
+                      )}
                     >
-                      {entry.level}
-                    </span>
-                    <span className="truncate font-mono text-[10px] text-[var(--fg-secondary)]">
-                      {entry.service}
-                    </span>
-                    <span className="ml-auto font-mono text-[9.5px] text-[var(--fg-muted)]">
-                      {formatShortTime(entry.timestamp)}
-                    </span>
-                  </div>
-                  <p className="truncate font-mono text-[11px] text-[var(--fg-primary)]">
-                    {entry.message}
-                  </p>
-                </button>
-              );
-            })
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold"
+                          style={{
+                            background: isErr
+                              ? "var(--status-danger-bg)"
+                              : "var(--status-warning-bg)",
+                            color: isErr ? "var(--status-danger)" : "var(--status-warning)",
+                          }}
+                        >
+                          {row.level}
+                        </span>
+                        <span className="min-w-0 truncate font-mono text-[10px] text-[var(--fg-secondary)]">
+                          {row.service}
+                        </span>
+                        {row.time && (
+                          <time className="ml-auto shrink-0 font-mono text-[9.5px] text-[var(--fg-muted)]">
+                            {row.time}
+                          </time>
+                        )}
+                      </div>
+                      <p
+                        className="truncate font-mono text-[11px] text-[var(--fg-primary)]"
+                        title={row.message}
+                      >
+                        {row.message}
+                      </p>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
 
-        <div className="flex flex-col gap-1">
-          <div className="px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--fg-muted)]">
-            Recent Correlated Flows
-          </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h4 className="px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--fg-muted)]">
+            {o.recentFlows}
+          </h4>
           {recentFlows.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-subtle)] p-3 text-center text-[11px] text-[var(--fg-muted)]">
-              No correlated traces yet — run Quick Simulate
-            </div>
+            <EmptyNote>{o.noFlows}</EmptyNote>
           ) : (
-            recentFlows.slice(0, 8).map((trace) => (
-              <button
-                key={trace.request_id}
-                type="button"
-                onClick={() => onSelectTrace(trace.request_id)}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--accent-border)]"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[11px] font-semibold text-[var(--accent)]">
-                      {trace.request_id.slice(0, 14)}
+            <ul className="flex flex-col gap-1">
+              {recentFlows.slice(0, 8).map((trace) => (
+                <li key={trace.request_id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTrace(trace.request_id)}
+                    className={cn(
+                      FOCUS_RING,
+                      "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left hover:border-[var(--accent-border)]",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="truncate font-mono text-[11px] font-semibold text-[var(--accent)]"
+                          title={trace.request_id}
+                        >
+                          {trace.request_id.slice(0, 14)}
+                        </span>
+                        <span className="shrink-0 rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--fg-secondary)]">
+                          {trace.flow_kind}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--fg-muted)]">
+                        {trace.hops.length} {o.hops} · {trace.outcome ?? trace.status}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--fg-primary)]">
+                      {formatMs(trace.total_duration_ms)}
                     </span>
-                    <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--fg-secondary)]">
-                      {trace.flow_kind}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-[var(--fg-muted)]">
-                    {trace.hops.length} hops · {trace.outcome ?? trace.status}
-                  </div>
-                </div>
-                <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--fg-primary)]">
-                  {trace.total_duration_ms}ms
-                </span>
-              </button>
-            ))
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }
