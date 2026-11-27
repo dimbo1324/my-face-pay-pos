@@ -18,6 +18,26 @@ pub fn hex_lower(bytes: &[u8]) -> String {
     encoded
 }
 
+/// Decodes the output of [`hex_lower`]; anything else (odd length, upper case, a sign or any
+/// other character) is `None`.
+pub fn hex_decode_lower(text: &str) -> Option<Vec<u8>> {
+    let digit = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    };
+    let (pairs, rest) = text.as_bytes().as_chunks::<2>();
+
+    if !rest.is_empty() {
+        return None;
+    }
+
+    pairs
+        .iter()
+        .map(|[high, low]| Some((digit(*high)? << 4) | digit(*low)?))
+        .collect()
+}
+
 /// Validation failure when parsing a [`CertFingerprint`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum FingerprintError {
@@ -97,6 +117,21 @@ mod tests {
     fn hex_lower_encodes_bytes_in_lowercase() {
         assert_eq!(hex_lower(&[]), "");
         assert_eq!(hex_lower(&[0x00, 0x0a, 0x9f, 0xff]), "000a9fff");
+    }
+
+    #[test]
+    fn hex_decode_lower_reverses_hex_lower_and_nothing_else() {
+        crate::testing::TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+        assert_eq!(
+            hex_decode_lower("000a9fff"),
+            Some(vec![0x00, 0x0a, 0x9f, 0xff])
+        );
+        assert_eq!(hex_decode_lower(""), Some(Vec::new()));
+
+        for bad in ["0", "0A", "+f", "-1", "zz", " 0"] {
+            assert_eq!(hex_decode_lower(bad), None, "{bad}");
+        }
     }
 
     #[test]

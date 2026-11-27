@@ -17,6 +17,7 @@ use crate::chain::rfc3339_micros;
 use facepay_platform::MIN_SYMMETRIC_KEY_BYTES;
 use facepay_platform::SymmetricKey;
 use facepay_platform::SymmetricKeyError;
+use facepay_platform::hex_decode_lower;
 use facepay_platform::hex_lower as hex_encode;
 use facepay_store::AuditChainSource;
 use hmac::Hmac;
@@ -441,7 +442,7 @@ impl<'a, S: AuditChainSource + ?Sized, K: AnchorSigner + ?Sized, W: AnchorSink +
                 )));
             }
 
-            let sig_bytes = hex_decode(&anchor.signature).ok_or_else(|| {
+            let sig_bytes = hex_decode_lower(&anchor.signature).ok_or_else(|| {
                 ChainError::AnchorCorrupt(format!("anchor #{index}: invalid signature hex"))
             })?;
 
@@ -521,19 +522,4 @@ impl<'a, S: AuditChainSource + ?Sized, K: AnchorSigner + ?Sized, W: AnchorSink +
             latest_row_hash: anchors.last().map(|record| record.row_hash.clone()),
         })
     }
-}
-
-fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-
-    let mut out = Vec::with_capacity(text.len() / 2);
-    for pair in text.as_bytes().as_chunks::<2>().0 {
-        let hex_pair = std::str::from_utf8(pair).ok()?;
-        let byte = u8::from_str_radix(hex_pair, 16).ok()?;
-        out.push(byte);
-    }
-
-    Some(out)
 }

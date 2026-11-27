@@ -40,6 +40,7 @@ pub use error::PlatformError;
 pub use fingerprint::CERT_FINGERPRINT_HEX_LEN;
 pub use fingerprint::CertFingerprint;
 pub use fingerprint::FingerprintError;
+pub use fingerprint::hex_decode_lower;
 pub use fingerprint::hex_lower;
 pub use health::HealthServer;
 pub use log_level::LOG_LEVEL_FILE_NAME;

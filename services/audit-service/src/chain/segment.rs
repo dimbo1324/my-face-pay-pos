@@ -5,6 +5,7 @@
 use crate::chain::ChainError;
 use crate::chain::rfc3339_micros;
 use crate::chain::verify::check_link;
+use facepay_platform::hex_decode_lower;
 use facepay_platform::hex_lower;
 use facepay_store::ChainedAuditRow;
 use serde::Deserialize;
@@ -98,17 +99,6 @@ pub struct SegmentDirectory {
     path: PathBuf,
 }
 
-fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-
-    (0..text.len())
-        .step_by(2)
-        .map(|index| u8::from_str_radix(text.get(index..index + 2)?, 16).ok())
-        .collect()
-}
-
 fn segment_hash(
     first_seq: i64,
     last_seq: i64,
@@ -185,8 +175,8 @@ impl RowLine {
             score: self.score,
             liveness: self.liveness,
             latency_ms: self.latency_ms,
-            prev_hash: decode_hex(&self.prev_hash),
-            row_hash: decode_hex(&self.row_hash),
+            prev_hash: hex_decode_lower(&self.prev_hash),
+            row_hash: hex_decode_lower(&self.row_hash),
         }
     }
 }
@@ -263,7 +253,7 @@ impl SegmentDirectory {
         info: &SegmentInfo,
         lines: &[&str],
     ) -> bool {
-        let Some(first_prev) = decode_hex(&info.first_prev_hash) else {
+        let Some(first_prev) = hex_decode_lower(&info.first_prev_hash) else {
             return false;
         };
         let mut prev = first_prev.clone();
