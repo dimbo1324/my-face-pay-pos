@@ -15,7 +15,7 @@
 //! The whole feature is this module, `exchange_rates_live.rs`, `exchange_rates_history.rs`, their
 //! tests, one optional settings block (`FACEPAY_GATEWAY__EXCHANGE_RATES__*`, absent means off and
 //! the route does not exist), one line in the router and one in the metrics;
-//! `docs/architecture/exchange-rates.md` lists every place to remove it.
+//! `docs/architecture/payments.md`, "Exchange-rate hint", lists every place to remove it.
 
 use crate::GatewayService;
 pub use crate::exchange_rates_config::ExchangeRatesConfig;

@@ -1,5 +1,5 @@
 # Local development stack. The owner's demo stand is docker-compose.stand.yml on top of the
-# secure overlay, started by deploy/stand/facepay-stand (docs/architecture/demo-stand.md).
+# secure overlay, started by deploy/stand/facepay-stand (docs/architecture/deployment.md).
 #
 #   docker compose up -d                          infrastructure: NATS, Qdrant, PostgreSQL
 #   docker compose --profile app up -d --build    + the five FacePay services
@@ -256,7 +256,7 @@ services:
   # `docker compose --profile backup up -d` runs one every FACEPAY_BACKUP_INTERVAL_SECONDS;
   # `cargo xtask backup` and `cargo xtask restore` run the same image once. Only the PUBLIC age
   # keys are configured here (FACEPAY_BACKUP_AGE_RECIPIENTS); the private key is mounted by
-  # `cargo xtask restore` for the restore alone. See docs/architecture/backup-restore.md.
+  # `cargo xtask restore` for the restore alone. See docs/architecture/operations.md.
   backup:
     profiles: ["backup"]
     build:
