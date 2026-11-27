@@ -156,9 +156,17 @@ impl Site {
         client_ca: Option<&Path>,
         operator: &Identity,
     ) -> AdminConfig {
+        serde_json::from_value(self.admin_json(client_ca, operator)).unwrap()
+    }
+
+    fn admin_json(
+        &self,
+        client_ca: Option<&Path>,
+        operator: &Identity,
+    ) -> serde_json::Value {
         let fingerprint = ClientCertFingerprint::from_certificate_der(operator.der.as_ref()).0;
 
-        serde_json::from_value(serde_json::json!({
+        serde_json::json!({
             "bind_address": "127.0.0.1:0",
             "tls": {
                 "cert_file": self.certificate,
@@ -166,8 +174,7 @@ impl Site {
                 "client_ca_file": client_ca,
             },
             "operators": [{"id": "alice", "fingerprint": fingerprint}],
-        }))
-        .unwrap()
+        })
     }
 
     fn client_config(
@@ -521,4 +528,34 @@ async fn a_reencoded_bundled_or_der_copy_of_another_ca_is_refused() {
         site.admin_config(Some(&two), &alice).prepare(&[]),
         Err(AdminConfigError::MultipleClientCas)
     ));
+}
+
+#[test]
+fn attestation_settings_without_the_switch_or_without_roots_are_refused() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let site = Site::new();
+    let alice = Authority::new("admin ca").client("admin-alice");
+    let configured = |settings: serde_json::Value| {
+        let mut config = site.admin_json(None, &alice);
+
+        config
+            .as_object_mut()
+            .unwrap()
+            .extend(settings.as_object().unwrap().clone());
+
+        serde_json::from_value::<AdminConfig>(config)
+            .unwrap()
+            .attestation_verifier()
+    };
+
+    assert!(matches!(
+        configured(serde_json::json!({"require_strongbox": true})),
+        Err(AdminConfigError::Setting("require_hardware_attestation"))
+    ));
+    assert!(matches!(
+        configured(serde_json::json!({"require_hardware_attestation": true})),
+        Err(AdminConfigError::Setting("attestation_roots_file"))
+    ));
+    assert!(matches!(configured(serde_json::json!({})), Ok(None)));
 }
