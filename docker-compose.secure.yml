@@ -7,7 +7,7 @@
 # `!reset` removes a value, and `configs.content` / `secrets.environment` need 2.23).
 # Certificates come from `cargo xtask pki` in out/pki/ (ca.crt, server-<name>.crt|.key); the
 # passwords and the Qdrant API key come from .env (see deploy/secure.env.example). See
-# docs/architecture/secure-deployment.md for the variables, the certificate requirements and
+# docs/architecture/deployment.md for the variables, the certificate requirements and
 # what stays insecure.
 #
 # Secrets stay out of the containers' environments (`docker inspect` would show them):
@@ -35,11 +35,11 @@ services:
   nats:
     command: ["--config=/etc/nats/nats.conf"]
     environment:
-      NATS_PASSWORD_HASH_GATEWAY: ${NATS_PASSWORD_HASH_GATEWAY:?set the bcrypt hashes, see docs/architecture/secure-deployment.md}
-      NATS_PASSWORD_HASH_IDENTITY: ${NATS_PASSWORD_HASH_IDENTITY:?see docs/architecture/secure-deployment.md}
-      NATS_PASSWORD_HASH_WORKER: ${NATS_PASSWORD_HASH_WORKER:?see docs/architecture/secure-deployment.md}
-      NATS_PASSWORD_HASH_AUDIT: ${NATS_PASSWORD_HASH_AUDIT:?see docs/architecture/secure-deployment.md}
-      NATS_PASSWORD_HASH_PAYMENT_ADAPTER: ${NATS_PASSWORD_HASH_PAYMENT_ADAPTER:?see docs/architecture/secure-deployment.md}
+      NATS_PASSWORD_HASH_GATEWAY: ${NATS_PASSWORD_HASH_GATEWAY:?set the bcrypt hashes, see docs/architecture/deployment.md}
+      NATS_PASSWORD_HASH_IDENTITY: ${NATS_PASSWORD_HASH_IDENTITY:?see docs/architecture/deployment.md}
+      NATS_PASSWORD_HASH_WORKER: ${NATS_PASSWORD_HASH_WORKER:?see docs/architecture/deployment.md}
+      NATS_PASSWORD_HASH_AUDIT: ${NATS_PASSWORD_HASH_AUDIT:?see docs/architecture/deployment.md}
+      NATS_PASSWORD_HASH_PAYMENT_ADAPTER: ${NATS_PASSWORD_HASH_PAYMENT_ADAPTER:?see docs/architecture/deployment.md}
     ports: !override
       - "127.0.0.1:4222:4222"
     volumes:
@@ -273,7 +273,7 @@ services:
 
   # Backups (profile `backup`): pg_dump as the read-only role facepay_backup (pg_read_all_data:
   # no write, no DDL, no owner credential on the scheduled container) over verified TLS, Qdrant
-  # over HTTPS with the API key from a secret file. See docs/architecture/backup-restore.md.
+  # over HTTPS with the API key from a secret file. See docs/architecture/operations.md.
   backup:
     environment:
       PGUSER: facepay_backup
@@ -314,47 +314,47 @@ configs:
   gateway_credentials:
     content: |
       [gateway]
-      database_url = "postgres://facepay_gateway:${POSTGRES_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+      database_url = "postgres://facepay_gateway:${POSTGRES_PASSWORD_GATEWAY:?see docs/architecture/deployment.md}@postgres:5432/${POSTGRES_DB}"
 
       [gateway.nats_auth]
       user = "gateway"
-      password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}"
+      password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/deployment.md}"
   gateway_enrollment_digest_key:
-    content: ${FACEPAY_ENROLLMENT_DIGEST_KEY:?set FACEPAY_ENROLLMENT_DIGEST_KEY (openssl rand -base64 32), see docs/architecture/secure-deployment.md}
+    content: ${FACEPAY_ENROLLMENT_DIGEST_KEY:?set FACEPAY_ENROLLMENT_DIGEST_KEY (openssl rand -base64 32), see docs/architecture/deployment.md}
   qdrant_credentials:
     content: |
       service:
-        api_key: "${QDRANT_API_KEY:?set QDRANT_API_KEY, see docs/architecture/secure-deployment.md}"
+        api_key: "${QDRANT_API_KEY:?set QDRANT_API_KEY, see docs/architecture/deployment.md}"
   worker_credentials:
     content: |
       [biometric-worker.nats_auth]
       user = "biometric-worker"
-      password = "${NATS_PASSWORD_WORKER:?see docs/architecture/secure-deployment.md}"
+      password = "${NATS_PASSWORD_WORKER:?see docs/architecture/deployment.md}"
   identity_credentials:
     content: |
       [identity-service]
-      qdrant_api_key = "${QDRANT_API_KEY:?see docs/architecture/secure-deployment.md}"
-      database_url = "postgres://facepay_identity:${POSTGRES_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+      qdrant_api_key = "${QDRANT_API_KEY:?see docs/architecture/deployment.md}"
+      database_url = "postgres://facepay_identity:${POSTGRES_PASSWORD_IDENTITY:?see docs/architecture/deployment.md}@postgres:5432/${POSTGRES_DB}"
 
       [identity-service.nats_auth]
       user = "identity-service"
-      password = "${NATS_PASSWORD_IDENTITY:?see docs/architecture/secure-deployment.md}"
+      password = "${NATS_PASSWORD_IDENTITY:?see docs/architecture/deployment.md}"
   audit_credentials:
     content: |
       [audit-service]
-      database_url = "postgres://facepay_audit:${POSTGRES_PASSWORD_AUDIT:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+      database_url = "postgres://facepay_audit:${POSTGRES_PASSWORD_AUDIT:?see docs/architecture/deployment.md}@postgres:5432/${POSTGRES_DB}"
 
       [audit-service.nats_auth]
       user = "audit-service"
-      password = "${NATS_PASSWORD_AUDIT:?see docs/architecture/secure-deployment.md}"
+      password = "${NATS_PASSWORD_AUDIT:?see docs/architecture/deployment.md}"
   payment_adapter_credentials:
     content: |
       [payment-adapter]
-      database_url = "postgres://facepay_payments:${POSTGRES_PASSWORD_PAYMENTS:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+      database_url = "postgres://facepay_payments:${POSTGRES_PASSWORD_PAYMENTS:?see docs/architecture/deployment.md}@postgres:5432/${POSTGRES_DB}"
 
       [payment-adapter.nats_auth]
       user = "payment-adapter"
-      password = "${NATS_PASSWORD_PAYMENT_ADAPTER:?see docs/architecture/secure-deployment.md}"
+      password = "${NATS_PASSWORD_PAYMENT_ADAPTER:?see docs/architecture/deployment.md}"
 
 secrets:
   postgres_bootstrap_password:

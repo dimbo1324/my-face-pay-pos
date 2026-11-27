@@ -1,0 +1,169 @@
+# Android Terminal App — Development, Certificates, Device Passport
+
+What the app does is in [overview](overview.md); its payment flow in [payments](payments.md).
+
+## Running the app in Android Studio
+
+How to open the POS app, run it on an emulator or a terminal and look at the interface. No
+server is needed to see the screens; payments and enrollment need a stand
+([deployment](deployment.md), "Demo stand").
+
+### What the machine needs
+
+- Android Studio (a version that supports AGP 9 and `compileSdk = 37`); its SDK Manager holds
+  platform 37, build tools and an emulator image.
+- JDK 25 (Temurin). Set it as the Gradle JDK: Settings → Build, Execution, Deployment → Build
+  Tools → Gradle → Gradle JDK → pick `jdk-25` (or `JAVA_HOME`). The embedded JetBrains runtime is
+  not what the project builds with.
+- `mobile-app/local.properties` with `sdk.dir=<path of the Android SDK>`. Android Studio writes it
+  on the first open; the file is git-ignored. Written by hand, use forward slashes
+  (`sdk.dir=C\:/Users/<you>/AppData/Local/Android/Sdk`): single backslashes are escapes in
+  properties files and Gradle fails with "The filename, directory name, or volume label syntax is
+  incorrect".
+
+### Open and run
+
+1. File → Open → the `mobile-app` folder (not the repository root). Wait for the Gradle sync.
+2. Run configuration `app`, build variant `debug`.
+3. Device: the emulator `POS-terminal` (API 29, 720x1280, the same shape as the POS terminal; its
+   camera is the laptop webcam) or a real terminal over `adb`. Press Run.
+
+The same from a terminal (PowerShell, from the repository root), without opening the IDE:
+
+```text
+& "$env:ANDROID_HOME\emulator\emulator.exe" -avd POS-terminal
+cd mobile-app
+.\gradlew.bat installDebug
+& "$env:ANDROID_HOME\platform-tools\adb.exe" shell am start -n com.company.pos/.MainActivity
+```
+
+`cargo xtask android-logs` copies the app's logs from the device into `out/logs/android/`.
+
+### What to expect without a server
+
+The debug build dials `https://10.0.2.2:8443/` (the host machine seen from the emulator) and
+needs a terminal certificate. Without a stand the screens open, the camera runs, and a payment or
+enrollment attempt ends with the service-unavailable screen: that is the designed fail-closed
+behaviour, not a bug. Settings (the gear): currency, smile sensitivity and its switch, spoken
+prompt, diagnostics ("Проверить соединение"), and, in the debug build, operator enrollment.
+
+To point the app at a stand, build it with `deploy/stand/facepay-stand apk --host <address>` and
+import the terminal certificate (next section).
+
+### If something fails
+
+- **"Unable to establish loopback connection"** while Gradle starts (Windows): the temp
+  directory path is unusable for Unix-domain sockets. Create a short ASCII directory and give it
+  to Gradle's JVM, either in `%USERPROFILE%\.gradle\gradle.properties`:
+
+  ```text
+  org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC -Dfile.encoding=UTF-8 -Djdk.net.unixdomain.tmpdir=C:\Users\<you>\.android\tmp
+  ```
+
+  or by setting `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\Users\<you>\.android\tmp`
+  before starting Android Studio. `cargo xtask` does this itself.
+- **Gradle sync cannot find the SDK**: check `sdk.dir` in `mobile-app/local.properties`.
+- **"Unsupported class file major version"**: the Gradle JDK is not 25.
+- **The emulator has no camera picture**: Extended controls → Camera → Front/Back camera →
+  Webcam0, and allow the camera for the app on first start.
+
+## Development certificate (debug builds only)
+
+The gateway requires a client certificate (mTLS). A real terminal receives its identity at
+provisioning; during development the debug build of the Android app imports a certificate
+that the developer pushes with `adb`. The importer (`DevCertificateImporter`) exists only
+in the `debug` source set; a release build contains an empty `DevStartup` and no importer.
+
+### Steps
+
+1. Produce the terminal certificate archive with the project PKI task (it writes a PKCS#12
+   file and its password file):
+
+   ```text
+   cargo xtask pki terminal <terminal-id>
+   ```
+
+   The archive must use algorithms Android's PKCS#12 reader understands (RSA or ECDSA key,
+   standard PBE). If the import log says the keystore could not be loaded, re-export the
+   archive with legacy encryption.
+
+2. Install the debug build, then put both files into the app's private `files/` directory.
+   `adb push` cannot write there, so stage them in `/data/local/tmp` and copy with
+   `run-as` (which works for debug builds only):
+
+   ```text
+   adb push dev-terminal.p12 /data/local/tmp/dev-terminal.p12
+   adb push dev-terminal.p12.password /data/local/tmp/dev-terminal.p12.password
+   adb shell run-as com.company.pos cp /data/local/tmp/dev-terminal.p12 files/dev-terminal.p12
+   adb shell run-as com.company.pos cp /data/local/tmp/dev-terminal.p12.password files/dev-terminal.p12.password
+   adb shell rm /data/local/tmp/dev-terminal.p12 /data/local/tmp/dev-terminal.p12.password
+   ```
+
+3. Restart the app (`adb shell am force-stop com.company.pos`, then launch it). On start
+   the importer reads `files/dev-terminal.p12` with the password from
+   `files/dev-terminal.p12.password`, installs the key and certificate chain into the
+   AndroidKeyStore under the alias `facepay-terminal`, and deletes both files after a
+   successful import.
+
+4. Check the result with `cargo xtask android-logs`: look for
+   `dev terminal certificate imported into the keystore`. A failure is logged with the
+   exception type and message only; the password and key material are never logged. On
+   failure the files stay in place so the cause can be fixed and the app restarted.
+
+### Notes
+
+- The gateway accepts only certificates signed by the terminal CA (`out/pki/terminal-ca.crt`,
+  its `tls.client_ca_file`). A terminal certificate issued before the CA split must be re-issued
+  with `pki terminal <id> --force`, imported again, and its new fingerprint registered in
+  `terminals.certificate_fingerprint`. The app trusts `ca.crt` for the gateway's own certificate only because the build is given it (`out/pki/ca.crt` by default in a debug build, `-PgatewayCaFile` otherwise; see [pki](pki.md)).
+
+- Delete the two files from `/data/local/tmp` as in step 2; they hold the terminal's key.
+- Import again with new files whenever the certificate is reissued: the alias is replaced.
+- The same keystore entry is used by the HTTP client for every call to the gateway; the
+  client does not select an alias, it offers the single terminal identity it finds.
+- Uninstalling the app removes the keystore entry.
+
+## Device passport (stage S2)
+
+Before choosing models, input size and camera, every test terminal gets a passport: the
+facts that decide what the terminal can run. It is collected by one command, never typed by
+hand:
+
+```text
+adb devices                          # the terminal must be listed as "device"
+cargo xtask device-report            # or: --serial <id> when several are connected
+```
+
+Output, in `out/reports/devices/` (git-ignored; commit the reviewed passport under a new
+`docs/architecture/devices/` folder):
+
+- `<serial>.md` and `<serial>.json` — the parsed passport;
+- `<serial>.raw-*.txt` — the raw `getprop`, `/proc/meminfo`, `/proc/cpuinfo`,
+  `pm list features` and `dumpsys media.camera` output. The parsers are tested on sample
+  text only; if a vendor ROM prints something else, the raw files are the truth.
+
+The target device is the NEW9220 with 1 GB of RAM (customer, 2026-11-06); Mercado Pago terminals
+are not supported separately, and the app must not be tied to one model. The terminal stays in
+the customer's office (D-25); no passport has been collected yet.
+
+### Decisions the passport feeds
+
+1. **Camera.** The customer films with the back camera (the cashier points the terminal, or it
+   stands on a holder), so the customer may not see the screen: the app speaks the smile prompt
+   and keeps a camera switch in settings.
+2. **Input resolution.** Start with 640×480 at about 6.7 analysed frames per second (the
+   current setting). Raise it only if detection of small faces at the till distance
+   fails in the benchmark; lower it first if CPU stays above 70 % or the device throttles.
+3. **Runtime.** ONNX Runtime stays the default. NCNN and TFLite are benchmarked on the same
+   device with the same model only if ONNX misses the latency budget in S5.
+4. **Memory.** The app plus models must fit in the headroom left after Android and the
+   vendor payment app; `ram_available_mb` of the idle device is the starting figure.
+5. **Keystore.** `hardware_keystore` and `strongbox_keystore` decide where the device key
+   for mTLS can live (stage S7): hardware-backed when present, software-backed with a
+   recorded risk otherwise.
+
+### Acceptance
+
+S2 is complete when the NEW9220 passport is committed under `docs/architecture/devices/` and
+the resolution, runtime and keystore decisions above are recorded in
+`docs/__arch__/open-questions.md`.

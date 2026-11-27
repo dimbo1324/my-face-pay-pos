@@ -63,7 +63,7 @@ Usage: cargo xtask stand <command>
   register <terminal-id> [--enroll]     out/stand/register-<id>.sql: the demo tenant and the
                                         terminal with the fingerprint of out/pki/terminal-<id>.crt
 
-deploy/stand/facepay-stand runs these in a container; see docs/architecture/demo-stand.md.";
+deploy/stand/facepay-stand runs these in a container; see docs/architecture/deployment.md.";
 
 #[derive(Debug, PartialEq, Eq)]
 enum StandCommand {

@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-27
+
+- `16-command-reference.md`, `17-mvp-scope.md`, `10-project-map.md`: documentation consolidated
+  by category. `docs/architecture/` went from 16 files to 10: `security.md` (from
+  `threat-model.md` and `banking-security.md`), `deployment.md` (from `secure-deployment.md` and
+  `demo-stand.md`), `operations.md` (from `observability.md` and `backup-restore.md`),
+  `android.md` (from `android-studio.md`, `terminal-dev-certificate.md`, `device-passport.md`),
+  `payments.md` absorbed `exchange-rates.md`. `docs/__arch__/audit.md` deleted; its open items
+  are the audit backlog of `ROADMAP.md`, which `17-mvp-scope.md` now names for `Г-xx`;
+  `docs/__arch__/proj/` deleted. The command reference points at `deployment.md`; the project
+  map no longer calls the finished web console a scaffold. Why: owner instruction 2026-11-27
+  (too many stale documents; fewer, current, tidy). Decided by: owner; wording by executor.
+
 ## 2026-11-26
 
 - `11-commands.md`: new `cargo xtask web-console build` (rebuilds the console bundle embedded in

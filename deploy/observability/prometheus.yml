@@ -1,7 +1,7 @@
 # Scrapes the FacePay services on their internal health listener (container port 8080, the
 # `FACEPAY_HEALTH__BIND_ADDRESS` of every service). That listener serves /health/* and
 # /metrics only; it is never the terminal (mTLS) or bank listener and must stay on the private
-# network. Metrics carry no personal or biometric value; see docs/architecture/observability.md.
+# network. Metrics carry no personal or biometric value; see docs/architecture/operations.md.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s

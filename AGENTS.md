@@ -350,7 +350,7 @@ authoritative reference embedding.
 ## Repository map
 
 - `mobile-app/` — Android app (Gradle, `gradle/libs.versions.toml`).
-- `web/` — web apps: `web/console/` (unified operator console React/TS/Vite scaffold).
+- `web/` — web apps: `web/console/` (operator console, React/TS/Vite, embedded in `log-terminal`).
 - `services/<name>/` — Rust services (thin `main.rs`, logic in `lib.rs`).
 - `crates/` — `facepay-platform`, `facepay-proto`, `facepay-messaging`, `facepay-store`,
   `facepay-admin` (ops CLI), `facepay-e2e`.
@@ -585,8 +585,9 @@ everything before the bank is real.
   in order. Its stop criteria define done for the whole MVP.
 - Keep the architecture as it is (services, NATS, PostgreSQL, Qdrant, mTLS). Do not rewrite
   it or extend it beyond what a step needs.
-- Audit items (`Г-xx`) and findings not listed in a step are frozen: record what you notice
-  in the step report, do not fix it.
+- Audit items (`Г-xx`, open ones in the audit backlog of `docs/__arch__/ROADMAP.md`) and
+  findings not listed in a step are frozen: record what you notice in the step report, do not
+  fix it.
 - Fail closed in the demo too: no pass-through liveness, no mock success. The smile is
   mandatory by default; only a debug-build setting turns it off.
 - The bank simulator is the MVP processor. ISO 8583 replaces it later (D-22; where it runs is
