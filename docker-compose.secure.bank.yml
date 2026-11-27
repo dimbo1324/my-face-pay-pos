@@ -36,11 +36,11 @@ configs:
   gateway_credentials:
     content: |
       [gateway]
-      database_url = "postgres://facepay_gateway:${POSTGRES_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}@postgres:5432/${POSTGRES_DB}"
+      database_url = "postgres://facepay_gateway:${POSTGRES_PASSWORD_GATEWAY:?see docs/architecture/deployment.md}@postgres:5432/${POSTGRES_DB}"
 
       [gateway.nats_auth]
       user = "gateway"
-      password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/secure-deployment.md}"
+      password = "${NATS_PASSWORD_GATEWAY:?see docs/architecture/deployment.md}"
 
       [gateway.bank]
       tenant_id = "${FACEPAY_BANK_TENANT_ID:?set the tenant of the bank channel}"

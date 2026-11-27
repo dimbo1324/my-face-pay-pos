@@ -196,7 +196,7 @@ Terminals are registered and controlled through `contracts/openapi/admin-v1.yaml
 `.../{terminalId}/block|unblock|revoke`. It is a fourth route group on a **separate
 listener** (`FACEPAY_GATEWAY__ADMIN__*`, off unless configured) with its own server
 certificate and mutual TLS against a dedicated admin CA; the terminal and bank routers do not
-contain it and it contains theirs nowhere ([secure-deployment](secure-deployment.md), [pki](pki.md)).
+contain it and it contains theirs nowhere ([deployment](deployment.md), [pki](pki.md)).
 
 - Identity: the operator is the one registered in `admin.operators` for the SHA-256
   fingerprint of the verified client certificate. No header names an operator (a spoofed
@@ -272,7 +272,7 @@ are not agreed (see [payments](payments.md)).
   decide an outcome.
 - In the secure profile each service connects with its own PostgreSQL role, and the grants
   are defined by `facepay_grant_service_roles()` (see
-  [secure deployment](secure-deployment.md)); a migration that adds a table or column a
+  [deployment](deployment.md)); a migration that adds a table or column a
   service uses replaces that function and calls it again.
 - JetStream key-value buckets (names in `crates/facepay-proto/src/subjects.rs`):
   `FACEPAY_NONCES`, `FACEPAY_IDEMPOTENCY` (24 h), `FACEPAY_DECISIONS` (120 s),

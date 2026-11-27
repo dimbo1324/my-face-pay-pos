@@ -104,7 +104,7 @@ expires). There is no revocation list or OCSP; see "Not covered".
 
 Prefer the admin API (`POST /admin/v1/tenants/{tenantId}/terminals`), which audits the
 registration. The SQL below still works for the database owner and the guard trigger still
-applies, but nothing records who ran it (threat model B4).
+applies, but nothing records who ran it ([security](security.md), 3.5).
 
 The terminal identity is the SHA-256 of the client leaf certificate in DER form, as
 lowercase hex (`terminals.certificate_fingerprint`). `pki terminal <id>` prints it with
@@ -130,7 +130,7 @@ cargo xtask pki pin out/pki/server-gateway.crt
 
 Pass the result as the Gradle property `certificatePins` (comma separated). For the
 debug mTLS client import `terminal-<id>.p12` with the password from its `.password`
-file.
+file ([android](android.md), "Development certificate").
 
 ## Android trust of the gateway CA
 

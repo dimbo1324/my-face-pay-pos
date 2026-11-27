@@ -36,6 +36,8 @@ cargo xtask backup          encrypted PostgreSQL and Qdrant backup
 cargo xtask restore         restore a backup and re-apply later erasures
 cargo xtask audit-verify    verify the hash chain of the audit rows
 cargo xtask audit-export    export audit segments
+cargo xtask audit-anchor    sign the audit chain head and append it to the anchor file
+cargo xtask audit-verify-anchors  verify every signed anchor against the live chain
 cargo xtask web-console build  rebuild the console bundle log-terminal embeds (check: gate step)
 ```
 

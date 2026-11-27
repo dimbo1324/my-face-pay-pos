@@ -1,5 +1,5 @@
-//! Identification decisions that authorise a payment (`docs/architecture/threat-model.md`,
-//! section 4.6). The gateway writes one record when it answers `matched`; a payment names it by
+//! Identification decisions that authorise a payment (`docs/architecture/security.md`,
+//! section 3.3). The gateway writes one record when it answers `matched`; a payment names it by
 //! the identification's request id and may spend it once.
 
 use crate::problem::ApiErrorKind;

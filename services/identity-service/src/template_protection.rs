@@ -54,10 +54,10 @@ fn default_key_version() -> String {
 /// Boundary for transforming raw face embeddings into protected templates before Qdrant indexing
 /// and search.
 pub trait TemplateProtector: Send + Sync + std::fmt::Debug {
-    /// Names the transform and its key version, so the protected vectors live in a Qdrant
-    /// collection of their own and are never compared with raw or differently keyed ones.
-    /// `None` means vectors are stored as they come.
-    fn scheme(&self) -> Option<String>;
+    /// The key version the protected vectors are bound to; it names their Qdrant collection,
+    /// so they are never compared with raw or differently keyed ones. `None` means vectors are
+    /// stored as they come.
+    fn key_version(&self) -> Option<&str>;
 
     fn protect(
         &self,
@@ -71,7 +71,7 @@ pub trait TemplateProtector: Send + Sync + std::fmt::Debug {
 pub struct NoopTemplateProtector;
 
 impl TemplateProtector for NoopTemplateProtector {
-    fn scheme(&self) -> Option<String> {
+    fn key_version(&self) -> Option<&str> {
         None
     }
 
@@ -104,8 +104,9 @@ impl std::fmt::Debug for CancelableOrthogonalProtector {
 }
 
 impl CancelableOrthogonalProtector {
-    /// Validates `master_key` (>= 32 bytes, non-uniform) and `key_version` (1 to 32 letters,
-    /// digits, `-`, `_` or `.`; it becomes part of the collection name).
+    /// Validates `master_key` (>= 32 bytes, non-uniform) and `key_version` (1 to 32 lowercase
+    /// letters, digits or `_`: it names the collection verbatim, so two versions never share
+    /// one).
     pub fn new(
         master_key: Vec<u8>,
         key_version: impl Into<String>,
@@ -134,11 +135,11 @@ impl CancelableOrthogonalProtector {
             && key_version.len() <= MAX_KEY_VERSION_CHARS
             && key_version
                 .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
 
         if !valid {
             return Err(TemplateProtectionError::Configuration(format!(
-                "key_version must be 1..={MAX_KEY_VERSION_CHARS} letters, digits, '-', '_' or '.'"
+                "key_version must be 1..={MAX_KEY_VERSION_CHARS} lowercase letters, digits or '_'"
             )));
         }
 
@@ -247,8 +248,8 @@ impl CancelableOrthogonalProtector {
 }
 
 impl TemplateProtector for CancelableOrthogonalProtector {
-    fn scheme(&self) -> Option<String> {
-        Some(format!("iso24745_{}", self.key_version))
+    fn key_version(&self) -> Option<&str> {
+        Some(&self.key_version)
     }
 
     fn protect(
@@ -371,14 +372,15 @@ mod tests {
         assert!(CancelableOrthogonalProtector::new(vec![1; 16], "v1").is_err());
         assert!(CancelableOrthogonalProtector::new(vec![0xAA; 32], "v1").is_err());
         assert!(CancelableOrthogonalProtector::new(key_bytes(1), "v1/../x").is_err());
+        assert!(CancelableOrthogonalProtector::new(key_bytes(1), "v1.0").is_err());
+        assert!(CancelableOrthogonalProtector::new(key_bytes(1), "V1").is_err());
         assert!(CancelableOrthogonalProtector::new(key_bytes(1), "").is_err());
         assert_eq!(
             CancelableOrthogonalProtector::new(key_bytes(1), "v2")
                 .expect("protector")
-                .scheme()
-                .as_deref(),
-            Some("iso24745_v2")
+                .key_version(),
+            Some("v2")
         );
-        assert_eq!(NoopTemplateProtector.scheme(), None);
+        assert_eq!(NoopTemplateProtector.key_version(), None);
     }
 }

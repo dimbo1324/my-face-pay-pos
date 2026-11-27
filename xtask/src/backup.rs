@@ -1,5 +1,5 @@
 //! `cargo xtask backup [--list]` and `cargo xtask restore …`: drive the `backup` image of
-//! `docker-compose.yml` (scripts in `deploy/backup/`), see `docs/architecture/backup-restore.md`.
+//! `docker-compose.yml` (scripts in `deploy/backup/`), see `docs/architecture/operations.md`.
 //!
 //! No credential passes through here: the container reads the database password and the
 //! Qdrant key from secret files, and the restore's age identity is bind-mounted read-only from
@@ -36,7 +36,7 @@ Usage: cargo xtask restore --identity <age identity file> (--erasures <file> | -
   --identity            the PRIVATE age key, read only for this restore (never store it on the
                         backup host)
   --erasures            JSON lines after the newest backup: erased users, revoked templates and
-                        revoked or suspended terminals (docs/architecture/backup-restore.md);
+                        revoked or suspended terminals (docs/architecture/operations.md);
                         journals of newer backups are applied anyway
   --no-later-erasures   the operator states there were none after the newest backup
   --backup              the backup to restore; default latest

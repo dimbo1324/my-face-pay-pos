@@ -43,7 +43,7 @@ pub struct IdentityEngine {
     config: IdentityConfig,
     metrics: IdentityMetrics,
     protector: Arc<dyn TemplateProtector>,
-    /// The model's collection, suffixed with the protector's scheme when one is attached.
+    /// The Qdrant collection of the accepted model and of the protector's transform.
     collection: String,
     /// Set once the configured collection has been verified or created, so enrollments do not
     /// pay a redundant network round-trip on every call.
@@ -109,16 +109,16 @@ impl IdentityEngine {
     }
 
     /// Attaches an ISO/IEC 24745 [`TemplateProtector`] applied before every Qdrant upsert and
-    /// search. Its scheme names the collection, so turning protection on or rotating its key
-    /// starts a new collection instead of mixing vectors that can never match.
+    /// search. Its templates go to a collection of their own, named after its key version, so
+    /// they never share one with raw vectors or with another key version.
     #[must_use]
     pub fn with_template_protector(
         mut self,
         protector: Arc<dyn TemplateProtector>,
     ) -> Self {
-        self.collection = protector.scheme().map_or_else(
+        self.collection = protector.key_version().map_or_else(
             || self.config.collection(),
-            |scheme| format!("{}__{scheme}", self.config.collection()),
+            |key_version| self.config.protected_collection(key_version),
         );
         self.protector = protector;
         self

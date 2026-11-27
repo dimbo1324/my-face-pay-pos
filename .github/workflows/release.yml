@@ -1,4 +1,4 @@
-# On a `v*` tag: publish the four service images to GitHub Container Registry with build
+# On a `v*` tag: publish the five service images to GitHub Container Registry with build
 # provenance, and attach the debug APK to a draft GitHub release. Signing the release APK
 # needs a keystore in repository secrets and is added when the owner provides one.
 
@@ -23,7 +23,7 @@ jobs:
       attestations: write
     strategy:
       matrix:
-        service: [gateway, identity-service, biometric-worker, audit-service]
+        service: [gateway, identity-service, biometric-worker, audit-service, payment-adapter]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
