@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-27
+
+- `11-commands.md`: listed `cargo xtask audit-anchor` and `cargo xtask audit-verify-anchors`.
+  Why: the commands shipped with the audit anchoring merge but the catalog did not name them.
+  Decided by: executor, factual correction (post-merge audit).
+
 ## 2026-11-26
 
 - `11-commands.md`: new `cargo xtask web-console build` (rebuilds the console bundle embedded in
