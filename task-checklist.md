@@ -1,46 +1,31 @@
-# Task: operator console visual polish (owner review 2026-11-27)
+# Task: console polish, StreamPay brand, stand rehearsal (owner, 2026-11-27)
 
-Owner feedback on the running console: replace the ugly yellow theme, rework the white-on-black
-pipeline canvas of the light theme, add a maximise/restore for the main workspace, stop elements
-overlapping when a pane is narrowed (shrink or auto-collapse), an animated hint before a pane
-collapses, dim the content while the curtain is dragged and show the percentage brightly in its
-place, replace side scrollbars with a perimeter gradient that fills with the scroll position,
-replace corner-glow hover effects with a slightly thicker, brighter border. Make the console look
-more professional overall. Branch `feat/console-polish` from `main`. `+` done, `-` not done.
+Two rounds of owner feedback on the operator console (themes, maximise/restore, pinnable bars,
+perimeter scroll frames, curtain behaviour, calmer chrome, StreamPay brand and fonts), the
+StreamPay look of the Android app with the Uruguay flag behind the amount, then a rehearsal of the
+demo stand without the terminal, then closing the branch: checks, bundle, full gate, merge into
+`main`, push. Branches `feat/console-polish` and `test/stand-rehearsal` from `main`.
+`+` done, `-` not done / partially done.
 
-## Preparation
+## Console and Android
 
-+ Branch from `main`, commit this checklist
+[+] Yellow theme replaced; StreamPay Dark (default) and Light themes, logo, favicon, five fonts
+[+] Maximise / restore, pinnable top and bottom bars, perimeter frames on whole cards
+[+] Narrow panes without overlap, collapse hint, dimmed curtain drag, smoother motion
+[+] Android: StreamPay palettes and logo, the Uruguay flag behind the amount, the Sun of May kept
+[+] Brand and flag sources kept in the repository, unused round flag removed
 
-## Implementation
+## Stand rehearsal without the terminal
 
-+ Yellow theme replaced by a professional palette; light theme pipeline canvas matches the theme
-+ Maximise / restore of the active workspace (button and keyboard)
-+ Narrow panes: no overlapping elements; auto-collapse below a minimum width with an animated hint
-+ Curtain drag: content dims, the percentage shows brightly in its place
-+ Scroll containers: hidden scrollbar, perimeter gradient shows the scroll position
-+ Hover: no corner glow; cards with rings get a slightly thicker, brighter border
-+ General style pass for a more professional look
+[+] `facepay-stand up` locally: all nine containers, five services live and ready
+[+] Terminals registered, APK built for the emulator (`--host 10.0.2.2`)
+[+] Emulator terminal imports its identity and passes mTLS to the gateway
+[+] Found and fixed: Android 10 cannot import a PBES2 `.p12`; `xtask pki` writes SHA-1 3DES
+[-] Enrolment, payment with a smile, photo attack and revocation of a real face: need the owner
+    at the webcam (planned for the next session); `revoke --list` checked with no people
 
 ## Verification and completion
 
-- Typecheck, Biome, Vitest, Playwright, screenshots at 1440×900 and 1280×720 in dark and light themes
-  (screenshots done; the owner switched to review in the dev server: no checks were run)
-- Embedded bundle rebuilt (`cargo xtask web-console build`), guide updated
-  (guide updated; bundle not rebuilt on the owner's instruction)
-- Full `cargo xtask gate` green, merged into `main` (not run, nothing committed on the owner's instruction)
-
-## Round 2 (owner review 2026-11-27): implementation
-
-+ Maximise and restore: no floating pill, the restore control lives in the dock (bottom-edge peek); folds clip during animation
-+ Scroll perimeter drawn on the whole outer block (`PerimeterFrame` + `ScrollArea` reporting through context)
-+ Top bar brand block: StreamPay logo, product name, status dot with a plain word, env as plain text
-+ Keyboard chips removed from the chrome (`⌘K`, `M`, `Esc`); shortcuts listed in the palette as plain text
-+ Smoother motion: curtain collapse/expand animates width; CLI output, new log rows, tail, alerts, trace detail, drawers fade and rise
-+ Visible language label `ES` / "Español"; locale id stays `es-UY`
-+ Pin for the top bar and the dock (default pinned, persisted), auto-hide after scroll and idle, edge reveal
-+ Theme swatches outlined in every theme
-+ StreamPay Dark (default) and StreamPay Light themes, StreamPay brand accent, logo, favicon monogram
-+ UI font selector and five self-hosted fonts (Manrope, IBM Plex Sans, Source Sans 3, Source Code Pro, Fira Code)
-+ Guide and `sources.md` updated
-- Typecheck, Biome, Vitest, Playwright, bundle rebuild, gate (not run on the owner's instruction; visual checks in the dev server only)
+[+] Typecheck, Biome, Vitest (204), Playwright (16), embedded bundle rebuilt and matching
+[+] Full `cargo xtask gate` green (12 stages, 1046 Rust tests)
+[+] Merged into `main`, pushed
