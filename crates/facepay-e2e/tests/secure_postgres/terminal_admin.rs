@@ -2,6 +2,7 @@ use super::Server;
 use super::denied;
 use super::password;
 use super::seed;
+use super::tenant_connection;
 use facepay_platform::testing::TestLogging;
 use facepay_store::Directory;
 use facepay_store::NewTerminal;
@@ -207,10 +208,11 @@ async fn terminal_administration_runs_under_the_gateway_role_and_the_guards_hold
     }
 
     // The triggers bind the table owner as well.
-    let refusal = async |statement: &'static str, id: Uuid| -> String {
+    let mut owner = tenant_connection(&migrator, tenant).await;
+    let mut refusal = async |statement: &'static str, id: Uuid| -> String {
         sqlx::query(statement)
             .bind(id)
-            .execute(&migrator)
+            .execute(&mut owner)
             .await
             .expect_err("the trigger refuses")
             .to_string()

@@ -16,6 +16,7 @@ mod service_roles;
 mod terminal_admin;
 
 use facepay_platform::testing::TestLogging;
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use sqlx::Row;
 use std::time::Duration;
@@ -147,22 +148,47 @@ impl Server {
     }
 }
 
+/// A connection outside the pool whose session runs in `tenant`'s row-level-security scope, so
+/// a raw statement reaches the rows (and the triggers behind them) instead of matching nothing.
+async fn tenant_connection(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> PgConnection {
+    let mut connection = pool.acquire().await.unwrap().detach();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, false)")
+        .bind(tenant.to_string())
+        .execute(&mut connection)
+        .await
+        .unwrap();
+
+    connection
+}
+
 async fn seed(pool: &PgPool) -> (Uuid, Uuid) {
     let tenant: Uuid = sqlx::query("INSERT INTO tenants (name) VALUES ('Demo') RETURNING id")
         .fetch_one(pool)
         .await
         .unwrap()
         .get("id");
+    // Row-level security is forced on terminals, owner included: the row is written in its
+    // tenant's scope, as every service write is.
+    let mut transaction = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
     let terminal: Uuid = sqlx::query(
         "INSERT INTO terminals (tenant_id, name, certificate_fingerprint, can_enroll) \
          VALUES ($1, 'till', $2, true) RETURNING id",
     )
     .bind(tenant)
     .bind(TERMINAL_FINGERPRINT)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await
     .unwrap()
     .get("id");
+    transaction.commit().await.unwrap();
 
     (tenant, terminal)
 }

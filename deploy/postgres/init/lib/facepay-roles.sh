@@ -66,6 +66,14 @@ SELECT format(
     current_database()
 ) \gexec
 
+-- Query profiling and DDL/role auditing need a superuser to install, so the bootstrap creates
+-- them; the migration 20261126120000 skips them for the non-superuser migrator.
+SELECT format('CREATE EXTENSION IF NOT EXISTS %I', name)
+FROM pg_available_extensions
+WHERE name IN ('pg_stat_statements', 'pgaudit')
+  AND (name <> 'pgaudit' OR current_setting('shared_preload_libraries') LIKE '%pgaudit%')
+\gexec
+
 -- The tables exist only after the first migration, which grants the table privileges. When
 -- the migration has already run, apply its grants to the roles that were just created.
 SELECT 'SELECT facepay_grant_service_roles()'

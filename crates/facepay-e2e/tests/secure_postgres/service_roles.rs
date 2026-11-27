@@ -3,6 +3,7 @@ use super::TERMINAL_FINGERPRINT;
 use super::denied;
 use super::password;
 use super::seed;
+use super::tenant_connection;
 use facepay_platform::testing::TestLogging;
 use facepay_store::Admission;
 use facepay_store::AuditRecord;
@@ -34,6 +35,18 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
         .run(&migrator)
         .await
         .expect("the owner role applies every migration");
+
+    let profiling: Option<String> = sqlx::query_scalar(
+        "SELECT extname::text FROM pg_extension WHERE extname = 'pg_stat_statements'",
+    )
+    .fetch_optional(&migrator)
+    .await
+    .expect("the extensions are listed");
+    assert_eq!(
+        profiling.as_deref(),
+        Some("pg_stat_statements"),
+        "the superuser bootstrap installs query profiling"
+    );
 
     let (tenant, terminal) = seed(&migrator).await;
     let identity_pool = server
@@ -257,10 +270,11 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
         .is_err(),
         "a payment cannot be inserted as approved"
     );
+    let mut payments_in_tenant = tenant_connection(&payments_pool, tenant).await;
     assert!(
         sqlx::query("UPDATE payments SET status = 'pending' WHERE id = $1")
             .bind(sale.id)
-            .execute(&payments_pool)
+            .execute(&mut payments_in_tenant)
             .await
             .is_err(),
         "an approved payment cannot go back to pending"
@@ -455,15 +469,21 @@ async fn each_role_can_run_its_service_queries_and_nothing_more() {
     }
 
     // The triggers behind the grants are untouched: even the owner cannot rewrite history.
+    let mut owner = tenant_connection(&migrator, tenant).await;
+    // Row-level security has no UPDATE policy on audit_events, so the owner does not even
+    // reach a row; the append-only trigger stands behind it.
+    let tampering = sqlx::query("UPDATE audit_events SET reason = 'tampered'")
+        .execute(&mut owner)
+        .await;
     assert!(
-        sqlx::query("UPDATE audit_events SET reason = 'tampered'")
-            .execute(&migrator)
-            .await
-            .is_err()
+        tampering
+            .as_ref()
+            .map_or(true, |result| result.rows_affected() == 0),
+        "the owner rewrote audit history: {tampering:?}"
     );
     assert!(
         sqlx::query("DELETE FROM payments")
-            .execute(&migrator)
+            .execute(&mut owner)
             .await
             .is_err()
     );
