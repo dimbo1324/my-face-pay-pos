@@ -228,6 +228,8 @@ export interface CapabilitiesHealth {
   prometheusConfigured: boolean;
   grafanaUrl: string;
   targetsCount: number;
+  /** Additive: probe latency (ms) above which a ready service is reported `degraded`. */
+  degradedLatencyMs?: number;
 }
 
 export interface CapabilitiesResponse {
@@ -243,24 +245,36 @@ export interface CapabilitiesResponse {
 
 export interface CliPositionalSchema {
   name: string;
+  valueName: string;
   required: boolean;
   help: string;
+  possibleValues: string[];
 }
 
 export interface CliOptionSchema {
+  id: string;
   long: string | null;
   short: string | null;
+  takesValue: boolean;
   valueName: string | null;
+  env: string | null;
+  defaultValues: string[];
   help: string;
   possibleValues: string[];
   required: boolean;
+  repeatable: boolean;
+  webBlocked: boolean;
 }
 
 export interface CliMutationMeta {
   requiresReason: boolean;
   supportsDryRun: boolean;
   irreversible: boolean;
+  confirmKind: "confirm" | "short_target";
 }
+
+/** `remote_mtls` needs the gateway admin API; `hybrid` runs locally or remotely. */
+export type CliExecutionMode = "local" | "health_probe" | "hybrid" | "remote_mtls";
 
 export interface CliCommandSchema {
   path: string[];
@@ -270,7 +284,7 @@ export interface CliCommandSchema {
   usage: string;
   positionals: CliPositionalSchema[];
   options: CliOptionSchema[];
-  executionMode: "local" | "health_probe" | "admin_api";
+  executionMode: CliExecutionMode;
   gatewayImplemented: boolean;
   risk: "read" | "mut" | "confirm";
   mutation: CliMutationMeta | null;
@@ -292,13 +306,13 @@ export type CliWsClientMsg =
   | { type: "cancel"; execId: string };
 
 export type CliWsServerMsg =
-  | { type: "started"; execId: string }
+  | { type: "started"; execId: string; line?: string; dryRun?: boolean }
   | { type: "chunk"; execId: string; stream: "stdout" | "stderr"; data: string }
   | {
       type: "prompt";
       execId: string;
       token: string;
-      kind: "short_id" | "confirm";
+      kind: "short_target" | "confirm";
       expectedPrefix: string;
       target: string;
       action: string;
@@ -319,10 +333,14 @@ export interface ServiceHealthEntry {
   version: string | null;
   metricsReachable: boolean;
   metricsCount: number;
+  /** Additive: `degraded` = live and ready, but slower than `degradedThresholdMs`. */
+  status?: "ok" | "degraded" | "down";
 }
 
 export interface HealthSummary {
   servicesUp: number;
+  /** Additive: services counted in `servicesUp` that are `degraded`. */
+  servicesDegraded?: number;
   servicesTotal: number;
   identificationsTotal: number;
   matchRatePct: number;
@@ -339,6 +357,8 @@ export interface HealthSummary {
 
 export interface HealthServicesResponse {
   checkedAt: string;
+  /** Additive: probe latency above which a ready service is reported `degraded`. */
+  degradedThresholdMs?: number;
   summary: HealthSummary;
   services: ServiceHealthEntry[];
 }
