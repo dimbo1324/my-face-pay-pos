@@ -23,6 +23,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
+    // The log-terminal CSP allows fonts only from 'self'; inlined data: fonts are blocked.
+    assetsInlineLimit: 0,
   },
   server: {
     port: DEV_SERVER_PORT,
