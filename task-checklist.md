@@ -32,6 +32,6 @@ helper branches merge back into it. `+` done, `-` not done / partially done.
 
 ## Verification and completion
 
-[ ] Full `cargo xtask gate` green
-[ ] Merge into `main`, push `origin main`
-[ ] Run the owner's cleanup command
+[+] Full `cargo xtask gate` green (12 stages, 1045 Rust tests; a flaky CLI token test fixed in `0075e82`)
+[+] Merge into `main`, push `origin main`
+[+] Run the owner's cleanup command
