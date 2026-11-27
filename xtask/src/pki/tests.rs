@@ -264,7 +264,7 @@ fn the_terminal_archive_uses_the_profile_android_10_can_read() {
     );
     assert!(!contains(&pbes2), "Android 10 cannot read PBES2");
     assert!(
-        p12_keystore::KeyStore::from_pkcs12(
+        KeyStore::from_pkcs12(
             &archive,
             "password",
             p12_keystore::Pkcs12ImportPolicy::default(),
