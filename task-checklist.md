@@ -1,37 +1,29 @@
-# Task: post-merge audit — code, security, consistency, documentation cleanup
+# Task: operator console visual polish (owner review 2026-11-27)
 
-Owner instruction 2026-11-27: after merging `main_dev_1` and `main_dev_2` into `main`, audit the
-whole project and fix errors, inconsistencies, collisions and unsafe code; standardise the code;
-put the documentation in order, delete what is stale and merge what is current by category.
-Delete `docs/__arch__/proj`; delete `docs/__arch__/audit.md` if it is no longer current; never
-touch `docs/__arch__/sanitizing-commands.md` (owner's personal file). At the end: full gate,
-merge into `main`, push, then run the owner's cleanup command. Branch `chore/post-merge-audit`;
-helper branches merge back into it. `+` done, `-` not done / partially done.
+Owner feedback on the running console: replace the ugly yellow theme, rework the white-on-black
+pipeline canvas of the light theme, add a maximise/restore for the main workspace, stop elements
+overlapping when a pane is narrowed (shrink or auto-collapse), an animated hint before a pane
+collapses, dim the content while the curtain is dragged and show the percentage brightly in its
+place, replace side scrollbars with a perimeter gradient that fills with the scroll position,
+replace corner-glow hover effects with a slightly thicker, brighter border. Make the console look
+more professional overall. Branch `feat/console-polish` from `main`. `+` done, `-` not done.
 
 ## Preparation
 
-[+] Branch from `main`, commit this checklist
+[ ] Branch from `main`, commit this checklist
 
-## Code audit and fixes
+## Implementation
 
-[+] Banking-grade security code from `main_dev_1` (OpenBao, SPIRE reload, attestation, template protection, audit anchoring, PII cipher, RLS scopes)
-[+] Rust services, shared crates and `xtask`: post-merge consistency, rule compliance, dead code
-[+] Android app, web console, Docker/Compose, CI and deploy scripts: consistency and safety
-
-## Documentation
-
-[+] Delete `docs/__arch__/proj`; fold the open items of `audit.md` into the roadmap and delete it
-[+] Consolidate `docs/architecture/` by category, trim the internal documents, keep `BLUEPRINT.md` and `reference/` as they are
-[+] Update every reference to moved or deleted documents (rules, README, code, xtask help)
-
-## Notes
-
-- Fixed: attestation chain bypass (a non-CA issuer could sign a forged leaf), backups and restores broken by forced RLS, protected templates mixed with raw vectors, unsafe OpenBao transport, SVID key/certificate mismatch, admin body limit too small for real attestation chains, SPIRE port collision with identity-service, missing payment-adapter release image, StrongBox fallback on any error, device-to-device data transfer, 12 unused console packages.
-- Open risks recorded in `docs/architecture/security.md` (R33–R38): client-chosen attestation challenge, attestation leaf not the terminal's mTLS key and not called by the app, blocking OpenBao client keeps PII plaintext, convergent PII key, `app.system_scope` settable by any session, SPIRE agent not provisioned.
-- CI could not verify anything after the branch merge: GitHub refuses to start jobs because of the account's billing (owner action).
+[ ] Yellow theme replaced by a professional palette; light theme pipeline canvas matches the theme
+[ ] Maximise / restore of the active workspace (button and keyboard)
+[ ] Narrow panes: no overlapping elements; auto-collapse below a minimum width with an animated hint
+[ ] Curtain drag: content dims, the percentage shows brightly in its place
+[ ] Scroll containers: hidden scrollbar, perimeter gradient shows the scroll position
+[ ] Hover: no corner glow; cards with rings get a slightly thicker, brighter border
+[ ] General style pass for a more professional look
 
 ## Verification and completion
 
-[+] Full `cargo xtask gate` green (12 stages, 1045 Rust tests; a flaky CLI token test fixed in `0075e82`)
-[+] Merge into `main`, push `origin main`
-[+] Run the owner's cleanup command
+[ ] Typecheck, Biome, Vitest, Playwright, screenshots at 1440×900 and 1280×720 in dark and light themes
+[ ] Embedded bundle rebuilt (`cargo xtask web-console build`), guide updated
+[ ] Full `cargo xtask gate` green, merged into `main`
