@@ -15,8 +15,8 @@ key attestation, Falco, ISO 24745 template protection), merged with a merge comm
 
 ## Verification and completion
 
-[ ] Full `cargo xtask gate` green on the merged tree
-[ ] Push `origin main`
+[+] Full `cargo xtask gate` green on the merged tree (after fixing migration 20261126120000 and the secure_postgres tests, `4850006`)
+[+] Push `origin main`
 
 Previous tasks' checklists: the web console (`fa7f5df` on `main_dev_2`) and banking-grade
 security (`fc2f0e5` on `main_dev_1`) are in git history.
