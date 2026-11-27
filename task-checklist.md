@@ -43,5 +43,5 @@ rotation modes). Branch `feat/web-console-complete` from `main_dev_2`, merged ba
 ## Documentation and completion
 
 [+] Update `docs/__arch__/web-console-guide.md`, `docs/__arch__/sources.md`, `docs/architecture/overview.md`
-[ ] Full `cargo xtask gate` green
-[ ] Merge into `main_dev_2`, push `origin main_dev_2`, delete the work branch
+[+] Full `cargo xtask gate` green (12 stages, incl. the new web console stage)
+[+] Merge into `main_dev_2`, push `origin main_dev_2`, delete the work branch
