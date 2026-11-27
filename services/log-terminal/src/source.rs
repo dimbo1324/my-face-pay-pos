@@ -17,6 +17,7 @@ use crate::query::build_category_counts;
 use crate::query::build_service_counts;
 use crate::query::compute_query_stats;
 use crate::query::matches_query;
+use crate::search::SearchMatcher;
 use crate::simulator::FlowSimulator;
 use serde::Deserialize;
 use serde::Serialize;
@@ -291,9 +292,10 @@ impl LogStore {
         }
 
         let all = Self::merged_entries(&guard);
+        let search = SearchMatcher::parse(query.search.as_deref());
         let matched: Vec<LogEntry> = all
             .into_iter()
-            .filter(|entry| matches_query(entry, query))
+            .filter(|entry| matches_query(entry, query, &search))
             .collect();
 
         let stats = compute_query_stats(&matched);

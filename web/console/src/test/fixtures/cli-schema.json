@@ -1,0 +1,1186 @@
+{
+  "binary": "facepay-admin",
+  "version": "0.1.0",
+  "adminApiConfigured": false,
+  "globalOptions": [
+    {
+      "id": "url",
+      "long": "url",
+      "short": null,
+      "takesValue": true,
+      "valueName": "URL",
+      "env": "FACEPAY_ADMIN__URL",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Base URL of the gateway admin listener (HTTPS with mTLS required)",
+      "possibleValues": [],
+      "webBlocked": true
+    },
+    {
+      "id": "ca",
+      "long": "ca",
+      "short": null,
+      "takesValue": true,
+      "valueName": "PATH",
+      "env": "FACEPAY_ADMIN__CA_FILE",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Path to the PEM CA bundle that signed the admin gateway server certificate",
+      "possibleValues": [],
+      "webBlocked": true
+    },
+    {
+      "id": "cert",
+      "long": "cert",
+      "short": null,
+      "takesValue": true,
+      "valueName": "PATH",
+      "env": "FACEPAY_ADMIN__CERT_FILE",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Path to the operator client certificate chain in PEM format",
+      "possibleValues": [],
+      "webBlocked": true
+    },
+    {
+      "id": "key",
+      "long": "key",
+      "short": null,
+      "takesValue": true,
+      "valueName": "PATH",
+      "env": "FACEPAY_ADMIN__KEY_FILE",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Path to the operator client private key in PEM format",
+      "possibleValues": [],
+      "webBlocked": true
+    },
+    {
+      "id": "tenant",
+      "long": "tenant",
+      "short": null,
+      "takesValue": true,
+      "valueName": "UUID",
+      "env": "FACEPAY_ADMIN__TENANT_ID",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Default tenant UUID for tenant-scoped commands",
+      "possibleValues": [],
+      "webBlocked": false
+    },
+    {
+      "id": "config",
+      "long": "config",
+      "short": null,
+      "takesValue": true,
+      "valueName": "PATH",
+      "env": "FACEPAY_ADMIN_CONFIG",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Optional TOML configuration file (overridden by env vars and CLI flags)",
+      "possibleValues": [],
+      "webBlocked": true
+    },
+    {
+      "id": "timeout_secs",
+      "long": "timeout-secs",
+      "short": null,
+      "takesValue": true,
+      "valueName": "SECONDS",
+      "env": "FACEPAY_ADMIN__TIMEOUT_SECS",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "HTTP request timeout in seconds (1..=600, default 15)",
+      "possibleValues": [],
+      "webBlocked": true
+    },
+    {
+      "id": "format",
+      "long": "format",
+      "short": null,
+      "takesValue": true,
+      "valueName": "FORMAT",
+      "env": null,
+      "defaultValues": ["table"],
+      "required": false,
+      "repeatable": false,
+      "help": "Output format for command results",
+      "possibleValues": ["table", "json"],
+      "webBlocked": false
+    },
+    {
+      "id": "allow_insecure_loopback",
+      "long": "allow-insecure-loopback",
+      "short": null,
+      "takesValue": false,
+      "valueName": null,
+      "env": null,
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Permit plain http:// connections to loopback hosts only (for local diagnostics)",
+      "possibleValues": ["true", "false"],
+      "webBlocked": true
+    },
+    {
+      "id": "log_level",
+      "long": "log-level",
+      "short": null,
+      "takesValue": true,
+      "valueName": "LOG_LEVEL",
+      "env": "FACEPAY_LOG__LEVEL",
+      "defaultValues": [],
+      "required": false,
+      "repeatable": false,
+      "help": "Logging verbosity for the CLI (`off`, `important`, `all`)",
+      "possibleValues": ["off", "important", "all"],
+      "webBlocked": false
+    }
+  ],
+  "commands": [
+    {
+      "path": ["terminals", "list"],
+      "actionId": "terminals.list",
+      "group": "terminals",
+      "about": "List all terminals registered under a tenant",
+      "usage": "facepay-admin terminals list [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["terminals", "show"],
+      "actionId": "terminals.show",
+      "group": "terminals",
+      "about": "Show details of a single terminal",
+      "usage": "facepay-admin terminals show [OPTIONS] <TERMINAL_ID>",
+      "positionals": [
+        {
+          "name": "terminal_id",
+          "valueName": "TERMINAL_ID",
+          "required": true,
+          "help": "Terminal UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["terminals", "register"],
+      "actionId": "terminals.register",
+      "group": "terminals",
+      "about": "Register a new POS terminal certificate under a tenant",
+      "usage": "facepay-admin terminals register [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "name",
+          "long": "name",
+          "short": null,
+          "takesValue": true,
+          "valueName": "NAME",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Human-readable terminal label (1..=120 non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "fingerprint",
+          "long": "fingerprint",
+          "short": null,
+          "takesValue": true,
+          "valueName": "SHA256",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "SHA-256 fingerprint of the terminal DER certificate (64 lower-case hex chars)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "can_enroll",
+          "long": "can-enroll",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Allow this terminal to enrol and erase users it created",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        },
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "mut",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": false,
+        "confirmKind": "confirm"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--yes"]
+    },
+    {
+      "path": ["terminals", "block"],
+      "actionId": "terminals.block",
+      "group": "terminals",
+      "about": "Temporarily block an active terminal",
+      "usage": "facepay-admin terminals block [OPTIONS] <TERMINAL_ID>",
+      "positionals": [
+        {
+          "name": "terminal_id",
+          "valueName": "TERMINAL_ID",
+          "required": true,
+          "help": "Terminal UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "mut",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": false,
+        "confirmKind": "confirm"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--yes"]
+    },
+    {
+      "path": ["terminals", "unblock"],
+      "actionId": "terminals.unblock",
+      "group": "terminals",
+      "about": "Unblock a previously blocked terminal",
+      "usage": "facepay-admin terminals unblock [OPTIONS] <TERMINAL_ID>",
+      "positionals": [
+        {
+          "name": "terminal_id",
+          "valueName": "TERMINAL_ID",
+          "required": true,
+          "help": "Terminal UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "mut",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": false,
+        "confirmKind": "confirm"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--yes"]
+    },
+    {
+      "path": ["terminals", "revoke"],
+      "actionId": "terminals.revoke",
+      "group": "terminals",
+      "about": "Permanently revoke a terminal (IRREVERSIBLE)",
+      "usage": "facepay-admin terminals revoke [OPTIONS] <TERMINAL_ID>",
+      "positionals": [
+        {
+          "name": "terminal_id",
+          "valueName": "TERMINAL_ID",
+          "required": true,
+          "help": "Terminal UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "confirm",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": true,
+        "confirmKind": "short_target"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--yes"]
+    },
+    {
+      "path": ["users", "find"],
+      "actionId": "users.find",
+      "group": "users",
+      "about": "Look up enrollment metadata for a pseudonymous user UUID",
+      "usage": "facepay-admin users find [OPTIONS] <USER_ID>",
+      "positionals": [
+        {
+          "name": "user_id",
+          "valueName": "USER_ID",
+          "required": true,
+          "help": "Pseudonymous user UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["users", "erase"],
+      "actionId": "users.erase",
+      "group": "users",
+      "about": "Permanently erase biometric templates for a pseudonymous user UUID (IRREVERSIBLE)",
+      "usage": "facepay-admin users erase [OPTIONS] <USER_ID>",
+      "positionals": [
+        {
+          "name": "user_id",
+          "valueName": "USER_ID",
+          "required": true,
+          "help": "Pseudonymous user UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "confirm",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": true,
+        "confirmKind": "short_target"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--yes"]
+    },
+    {
+      "path": ["payments", "status"],
+      "actionId": "payments.status",
+      "group": "payments",
+      "about": "Check the current status of a payment",
+      "usage": "facepay-admin payments status [OPTIONS] <PAYMENT_ID>",
+      "positionals": [
+        {
+          "name": "payment_id",
+          "valueName": "PAYMENT_ID",
+          "required": true,
+          "help": "Payment UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "terminal",
+          "long": "terminal",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Terminal UUID that originated the payment (required by payment-adapter verification)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["payments", "stuck"],
+      "actionId": "payments.stuck",
+      "group": "payments",
+      "about": "List payments stuck in a non-terminal state longer than a threshold",
+      "usage": "facepay-admin payments stuck [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "older_than_secs",
+          "long": "older-than-secs",
+          "short": null,
+          "takesValue": true,
+          "valueName": "N",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Minimum age in seconds for a payment to be considered stuck",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "limit",
+          "long": "limit",
+          "short": null,
+          "takesValue": true,
+          "valueName": "N",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Maximum number of stuck payments to return",
+          "possibleValues": [],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": false,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["payments", "void"],
+      "actionId": "payments.void",
+      "group": "payments",
+      "about": "Void a payment (IRREVERSIBLE)",
+      "usage": "facepay-admin payments void [OPTIONS] <PAYMENT_ID>",
+      "positionals": [
+        {
+          "name": "payment_id",
+          "valueName": "PAYMENT_ID",
+          "required": true,
+          "help": "Payment UUID",
+          "possibleValues": []
+        }
+      ],
+      "options": [
+        {
+          "id": "terminal",
+          "long": "terminal",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Terminal UUID that originated the payment (required by payment-adapter verification)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "tenant",
+          "long": "tenant",
+          "short": null,
+          "takesValue": true,
+          "valueName": "UUID",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Tenant UUID (overrides global --tenant)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": true,
+      "risk": "confirm",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": true,
+        "confirmKind": "short_target"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--yes"]
+    },
+    {
+      "path": ["audit", "verify"],
+      "actionId": "audit.verify",
+      "group": "audit",
+      "about": "Verify cryptographic integrity of the tamper-evident audit hash chain",
+      "usage": "facepay-admin audit verify",
+      "positionals": [],
+      "options": [],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": false,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["audit", "export"],
+      "actionId": "audit.export",
+      "group": "audit",
+      "about": "Export audit events starting after an optional sequence number",
+      "usage": "facepay-admin audit export [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "since_seq",
+          "long": "since-seq",
+          "short": null,
+          "takesValue": true,
+          "valueName": "N",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Return events with sequence number strictly greater than this value",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "limit",
+          "long": "limit",
+          "short": null,
+          "takesValue": true,
+          "valueName": "N",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Maximum number of audit events to export",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "out",
+          "long": "out",
+          "short": null,
+          "takesValue": true,
+          "valueName": "PATH",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Optional file path to write exported audit payload to",
+          "possibleValues": [],
+          "webBlocked": true
+        }
+      ],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": false,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": ["--out"]
+    },
+    {
+      "path": ["health"],
+      "actionId": "system.health",
+      "group": "system",
+      "about": "Probe /health/live and /health/ready across FacePay services",
+      "usage": "facepay-admin health [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "targets",
+          "long": "target",
+          "short": null,
+          "takesValue": true,
+          "valueName": "NAME=BASE_URL",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": true,
+          "help": "Service health targets as `NAME=BASE_URL` (repeatable; defaults to standard loopback ports)",
+          "possibleValues": [],
+          "webBlocked": true
+        }
+      ],
+      "executionMode": "health_probe",
+      "gatewayImplemented": true,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": ["--target"]
+    },
+    {
+      "path": ["thresholds"],
+      "actionId": "system.thresholds",
+      "group": "system",
+      "about": "Display active biometric matching and liveness thresholds",
+      "usage": "facepay-admin thresholds",
+      "positionals": [],
+      "options": [],
+      "executionMode": "remote_mtls",
+      "gatewayImplemented": false,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": []
+    },
+    {
+      "path": ["log-level", "get"],
+      "actionId": "system.log-level.get",
+      "group": "system",
+      "about": "Read the active log level from the admin API or a local log directory",
+      "usage": "facepay-admin log-level get [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "local_dir",
+          "long": "local-dir",
+          "short": null,
+          "takesValue": true,
+          "valueName": "PATH",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Read the local `log-level` file inside this directory instead of calling the admin API",
+          "possibleValues": [],
+          "webBlocked": true
+        }
+      ],
+      "executionMode": "hybrid",
+      "gatewayImplemented": false,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": ["--local-dir"]
+    },
+    {
+      "path": ["log-level", "set"],
+      "actionId": "system.log-level.set",
+      "group": "system",
+      "about": "Set the active log level via the admin API or a local log directory",
+      "usage": "facepay-admin log-level set [OPTIONS] <LEVEL>",
+      "positionals": [
+        {
+          "name": "level",
+          "valueName": "LEVEL",
+          "required": true,
+          "help": "Desired operational log level",
+          "possibleValues": ["off", "important", "all"]
+        }
+      ],
+      "options": [
+        {
+          "id": "local_dir",
+          "long": "local-dir",
+          "short": null,
+          "takesValue": true,
+          "valueName": "PATH",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Write the local `log-level` file inside this directory instead of calling the admin API",
+          "possibleValues": [],
+          "webBlocked": true
+        },
+        {
+          "id": "reason",
+          "long": "reason",
+          "short": null,
+          "takesValue": true,
+          "valueName": "TEXT",
+          "env": null,
+          "defaultValues": [],
+          "required": true,
+          "repeatable": false,
+          "help": "Operational audit reason (3..=160 printable non-control characters)",
+          "possibleValues": [],
+          "webBlocked": false
+        },
+        {
+          "id": "yes",
+          "long": "yes",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Skip the interactive confirmation prompt (for approved automation)",
+          "possibleValues": ["true", "false"],
+          "webBlocked": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "short": null,
+          "takesValue": false,
+          "valueName": null,
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Print the planned mutation without sending any request or modifying state",
+          "possibleValues": ["true", "false"],
+          "webBlocked": false
+        }
+      ],
+      "executionMode": "hybrid",
+      "gatewayImplemented": false,
+      "risk": "mut",
+      "mutation": {
+        "requiresReason": true,
+        "supportsDryRun": true,
+        "irreversible": false,
+        "confirmKind": "confirm"
+      },
+      "webAllowed": true,
+      "webBlockedFlags": ["--local-dir", "--yes"]
+    },
+    {
+      "path": ["docs"],
+      "actionId": "system.docs",
+      "group": "system",
+      "about": "Render or verify the generated Markdown CLI reference",
+      "usage": "facepay-admin docs [OPTIONS]",
+      "positionals": [],
+      "options": [
+        {
+          "id": "output",
+          "long": "output",
+          "short": null,
+          "takesValue": true,
+          "valueName": "PATH",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Write rendered Markdown reference to this file instead of stdout",
+          "possibleValues": [],
+          "webBlocked": true
+        },
+        {
+          "id": "check",
+          "long": "check",
+          "short": null,
+          "takesValue": true,
+          "valueName": "PATH",
+          "env": null,
+          "defaultValues": [],
+          "required": false,
+          "repeatable": false,
+          "help": "Verify that this file matches the rendered Markdown reference exactly",
+          "possibleValues": [],
+          "webBlocked": true
+        }
+      ],
+      "executionMode": "local",
+      "gatewayImplemented": true,
+      "risk": "read",
+      "mutation": null,
+      "webAllowed": true,
+      "webBlockedFlags": ["--output", "--check"]
+    }
+  ]
+}

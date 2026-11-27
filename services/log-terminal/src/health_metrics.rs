@@ -4,6 +4,7 @@
 use facepay_admin::client::HealthProbe as _;
 use facepay_admin::client::HealthProbeOutcome;
 use facepay_admin::client::HttpAdminClient;
+use facepay_admin::error::AdminCliError;
 use serde::Deserialize;
 use serde::Serialize;
 use std::io::Read as _;
@@ -15,6 +16,8 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 const PROBE_TIMEOUT_MS: u64 = 1500;
+
+const HEALTH_PROBE_TIMEOUT_SECS: u64 = 2;
 
 const ALERTS_TIMEOUT_SECS: u64 = 2;
 
@@ -29,6 +32,8 @@ const MAX_ALERTS_BYTES: u64 = 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct HealthSummary {
     pub services_up: usize,
+    /// Services counted in `services_up` whose probe latency exceeded the degraded threshold.
+    pub services_degraded: usize,
     pub services_total: usize,
     pub identifications_total: u64,
     pub match_rate_pct: Option<f64>,
@@ -43,6 +48,46 @@ pub struct HealthSummary {
     pub gateway_p90_ms: Option<f64>,
 }
 
+/// Honest service state: `healthy` alone cannot say that a ready answer took seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServiceHealthState {
+    /// Live and ready within the latency threshold.
+    Ok,
+    /// Live and ready, but the probe took longer than the latency threshold.
+    Degraded,
+    /// Not live or not ready.
+    Down,
+}
+
+impl ServiceHealthState {
+    /// Classifies one service; `latency_ms` (the slower of the live and ready probes) above
+    /// `threshold_ms` on a live and ready service means degraded.
+    pub const fn classify(
+        live_ok: bool,
+        ready_ok: bool,
+        latency_ms: u64,
+        threshold_ms: u64,
+    ) -> Self {
+        if !(live_ok && ready_ok) {
+            Self::Down
+        } else if latency_ms > threshold_ms {
+            Self::Degraded
+        } else {
+            Self::Ok
+        }
+    }
+}
+
+/// Latency of each parallel probe of one service, in milliseconds.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeLatency {
+    pub live: u64,
+    pub ready: u64,
+    pub metrics: u64,
+}
+
 /// Per-service health and metrics scrape snapshot.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,9 +95,13 @@ pub struct ServiceHealthSnapshot {
     pub name: String,
     pub base_url: String,
     pub healthy: bool,
+    pub status: ServiceHealthState,
     pub live: HealthProbeOutcome,
     pub ready: HealthProbeOutcome,
+    /// Wall-clock time of the whole probe; live, ready and metrics run in parallel.
     pub latency_ms: u64,
+    /// Additive: each probe's own latency.
+    pub probe_latency_ms: ProbeLatency,
     pub version: Option<String>,
     pub metrics_reachable: bool,
     pub metrics_count: usize,
@@ -63,6 +112,7 @@ pub struct ServiceHealthSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct HealthServicesResponse {
     pub checked_at: String,
+    pub degraded_threshold_ms: u64,
     pub summary: HealthSummary,
     pub services: Vec<ServiceHealthSnapshot>,
 }
@@ -147,10 +197,12 @@ struct ParsedMetrics {
 }
 
 /// Probes `/health/live`, `/health/ready`, and `/metrics` across `targets` in parallel with a
-/// 3-second cache.
+/// 3-second cache; a ready service slower than `degraded_threshold_ms` is reported `degraded`.
+#[tracing::instrument(skip_all, fields(targets = targets.len(), degraded_threshold_ms = degraded_threshold_ms))]
 pub async fn probe_services_cached(
     cache: &HealthMetricsCache,
     targets: &[(String, String)],
+    degraded_threshold_ms: u64,
 ) -> HealthServicesResponse {
     if let Some(cached) = cache.get_fresh() {
         return cached;
@@ -163,7 +215,7 @@ pub async fn probe_services_cached(
         let base_url = base_url.trim_end_matches('/').to_owned();
 
         handles.push(tokio::task::spawn_blocking(move || {
-            probe_single_service(&name, &base_url)
+            probe_single_service(&name, &base_url, degraded_threshold_ms)
         }));
     }
 
@@ -179,6 +231,18 @@ pub async fn probe_services_cached(
 
     let services_total = services.len();
     let services_up = services.iter().filter(|svc| svc.healthy).count();
+    let services_degraded = services
+        .iter()
+        .filter(|svc| svc.status == ServiceHealthState::Degraded)
+        .count();
+
+    if services_degraded > 0 {
+        tracing::warn!(
+            services_degraded,
+            degraded_threshold_ms,
+            "ready services answered slower than the degraded threshold"
+        );
+    }
     #[allow(clippy::cast_precision_loss)]
     let match_rate_pct = if totals.identifications_total > 0 {
         Some((totals.identifications_matched as f64 / totals.identifications_total as f64) * 100.0)
@@ -192,8 +256,10 @@ pub async fn probe_services_cached(
 
     let response = HealthServicesResponse {
         checked_at,
+        degraded_threshold_ms,
         summary: HealthSummary {
             services_up,
+            services_degraded,
             services_total,
             identifications_total: totals.identifications_total,
             match_rate_pct,
@@ -253,48 +319,94 @@ pub async fn fetch_prometheus_alerts(
 fn probe_single_service(
     name: &str,
     base_url: &str,
+    degraded_threshold_ms: u64,
 ) -> (ServiceHealthSnapshot, ParsedMetrics) {
     let started = Instant::now();
-    let probe_client = HttpAdminClient::for_health(2, None);
-    let live = match &probe_client {
-        Ok(client) => client.probe(&format!("{base_url}/health/live")),
-        Err(error) => HealthProbeOutcome {
-            ok: false,
-            status_code: None,
-            service: None,
-            version: None,
-            detail: Some(error.to_string()),
-        },
-    };
-    let ready = match &probe_client {
-        Ok(client) => client.probe(&format!("{base_url}/health/ready")),
-        Err(error) => HealthProbeOutcome {
-            ok: false,
-            status_code: None,
-            service: None,
-            version: None,
-            detail: Some(error.to_string()),
-        },
-    };
+    let probe_client = HttpAdminClient::for_health(HEALTH_PROBE_TIMEOUT_SECS, None);
+    let live_url = format!("{base_url}/health/live");
+    let ready_url = format!("{base_url}/health/ready");
+    let metrics_url = format!("{base_url}/metrics");
+
+    let ((live, live_ms), (ready, ready_ms), ((metrics_reachable, parsed_metrics), metrics_ms)) =
+        std::thread::scope(|scope| {
+            let live = scope.spawn(|| timed(|| probe_endpoint(&probe_client, &live_url)));
+            let ready = scope.spawn(|| timed(|| probe_endpoint(&probe_client, &ready_url)));
+            let metrics = timed(|| scrape_metrics(&metrics_url));
+            (
+                join_probe(live.join(), &live_url),
+                join_probe(ready.join(), &ready_url),
+                metrics,
+            )
+        });
+
     let healthy = live.ok && ready.ok;
     let version = ready.version.clone().or_else(|| live.version.clone());
-
-    let (metrics_reachable, parsed_metrics) = scrape_metrics(&format!("{base_url}/metrics"));
-    let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
+    let latency_ms = elapsed_ms(started);
+    let status = ServiceHealthState::classify(
+        live.ok,
+        ready.ok,
+        live_ms.max(ready_ms),
+        degraded_threshold_ms,
+    );
     let snapshot = ServiceHealthSnapshot {
         name: name.to_owned(),
         base_url: base_url.to_owned(),
         healthy,
+        status,
         live,
         ready,
         latency_ms,
+        probe_latency_ms: ProbeLatency {
+            live: live_ms,
+            ready: ready_ms,
+            metrics: metrics_ms,
+        },
         version,
         metrics_reachable,
         metrics_count: parsed_metrics.sample_count,
     };
 
     (snapshot, parsed_metrics)
+}
+
+fn probe_endpoint(
+    client: &Result<HttpAdminClient, AdminCliError>,
+    url: &str,
+) -> HealthProbeOutcome {
+    match client {
+        Ok(client) => client.probe(url),
+        Err(error) => failed_probe(error.to_string()),
+    }
+}
+
+fn failed_probe(detail: String) -> HealthProbeOutcome {
+    HealthProbeOutcome {
+        ok: false,
+        status_code: None,
+        service: None,
+        version: None,
+        detail: Some(detail),
+    }
+}
+
+fn join_probe(
+    joined: std::thread::Result<(HealthProbeOutcome, u64)>,
+    url: &str,
+) -> (HealthProbeOutcome, u64) {
+    joined.unwrap_or_else(|_| {
+        tracing::error!(url, "health probe thread panicked");
+        (failed_probe("health probe thread panicked".to_owned()), 0)
+    })
+}
+
+fn timed<T>(probe: impl FnOnce() -> T) -> (T, u64) {
+    let started = Instant::now();
+    let value = probe();
+    (value, elapsed_ms(started))
+}
+
+fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 fn scrape_metrics(url: &str) -> (bool, ParsedMetrics) {
@@ -372,18 +484,18 @@ fn classify_metric(
 ) {
     if name.contains("identif") && name.ends_with("_total") {
         metrics.identifications_total = metrics.identifications_total.saturating_add(count);
-        if labels.contains("matched") {
+        if has_label_value(labels, "matched") {
             metrics.identifications_matched = metrics.identifications_matched.saturating_add(count);
         }
     } else if name.contains("liveness") && (name.contains("refus") || labels.contains("spoof")) {
         metrics.liveness_refusals = metrics.liveness_refusals.saturating_add(count);
     } else if name.contains("payment") && name.ends_with("_total") {
         metrics.payments_total = metrics.payments_total.saturating_add(count);
-        if labels.contains("approved") {
+        if has_label_value(labels, "approved") {
             metrics.payments_approved = metrics.payments_approved.saturating_add(count);
-        } else if labels.contains("declined") {
+        } else if has_label_value(labels, "declined") {
             metrics.payments_declined = metrics.payments_declined.saturating_add(count);
-        } else if labels.contains("unknown") {
+        } else if has_label_value(labels, "unknown") {
             metrics.payments_unknown = metrics.payments_unknown.saturating_add(count);
         }
     } else if name.contains("payment") && name.contains("stuck") {
@@ -395,6 +507,18 @@ fn classify_metric(
     } else if name.contains("gateway") && name.contains("p90") {
         metrics.gateway_p90_ms = Some(value);
     }
+}
+
+/// `true` when one label of `outcome="matched",service="x"` has exactly `expected` as its value
+/// (`not_matched` is not `matched`).
+fn has_label_value(
+    labels: &str,
+    expected: &str,
+) -> bool {
+    labels
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .any(|(_, value)| value.trim().trim_matches('"') == expected)
 }
 
 fn split_metric_line(line: &str) -> Option<(&str, &str)> {

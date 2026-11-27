@@ -1,6 +1,18 @@
 #[path = "tests_server.rs"]
 mod server;
 
+#[path = "tests_cli_ws.rs"]
+mod cli_ws;
+
+#[path = "tests_flows.rs"]
+mod flows;
+
+#[path = "tests_levels.rs"]
+mod levels;
+
+#[path = "tests_health.rs"]
+mod health;
+
 use crate::ExportFormat;
 use crate::LogCategory;
 use crate::LogEntry;

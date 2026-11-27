@@ -6,7 +6,7 @@ import { defineConfig } from "vite";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 const DEV_SERVER_PORT = 5174;
-const LOG_TERMINAL_BACKEND_URL = "http://127.0.0.1:8086";
+const LOG_TERMINAL_BACKEND_URL = process.env.FACEPAY_CONSOLE_BACKEND_URL ?? "http://127.0.0.1:8086";
 
 export default defineConfig({
   root: rootDir,

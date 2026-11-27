@@ -6,6 +6,7 @@
 //! credentials, and raw biometric blobs.
 
 pub mod capabilities;
+pub mod cli_session;
 pub mod cli_ws;
 pub mod config;
 pub mod correlator;
@@ -17,8 +18,10 @@ pub mod launch;
 mod log_level;
 pub mod model;
 pub mod parser;
+pub mod plain_level;
 mod query;
 pub mod redact;
+pub mod search;
 pub mod server;
 pub mod simulator;
 pub mod source;

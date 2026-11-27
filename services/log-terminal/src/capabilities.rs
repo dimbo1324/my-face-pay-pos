@@ -35,6 +35,8 @@ pub struct HealthCapabilities {
     pub prometheus_configured: bool,
     pub grafana_url: String,
     pub targets_count: usize,
+    /// A ready service slower than this (whole probe, milliseconds) is reported `degraded`.
+    pub degraded_latency_ms: u64,
 }
 
 /// Response payload for `GET /api/v1/capabilities`.
@@ -60,6 +62,7 @@ pub struct CapabilitiesInput {
     pub prometheus_configured: bool,
     pub grafana_url: String,
     pub targets_count: usize,
+    pub health_degraded_latency_ms: u64,
 }
 
 /// Builds the capabilities payload for the current console runtime configuration.
@@ -90,6 +93,7 @@ pub fn build_capabilities(input: CapabilitiesInput) -> CapabilitiesResponse {
             prometheus_configured: input.prometheus_configured,
             grafana_url: input.grafana_url,
             targets_count: input.targets_count,
+            degraded_latency_ms: input.health_degraded_latency_ms,
         },
     }
 }

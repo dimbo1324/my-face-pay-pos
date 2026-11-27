@@ -31,4 +31,5 @@ mod shell;
 mod spacing;
 mod stand;
 mod toolchain;
+mod web_console;
 mod workspace;

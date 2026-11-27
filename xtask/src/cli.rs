@@ -21,6 +21,7 @@ use crate::log_level;
 use crate::log_terminal;
 use crate::pki;
 use crate::stand;
+use crate::web_console;
 use crate::workspace::Workspace;
 use std::process::ExitCode;
 
@@ -66,6 +67,8 @@ Commands:
   backup [--list]         Encrypted backup of PostgreSQL and Qdrant into out/backups/ (or list them)
   restore --identity <key> (--erasures <file> | --no-later-erasures) [--backup <stamp>] [--replace]
                           Verified restore with erasures re-applied (docs/architecture/backup-restore.md)
+  web-console <build|check>
+                          Rebuild the console bundle embedded in log-terminal, or run the gate's console checks
 
 Every command writes a transcript to out/logs/xtask/.
 ";
@@ -116,6 +119,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
         "stand" => stand::Stand::new(&workspace).run(options),
         "backup" => backup::Backups::new(&workspace).backup(options),
         "restore" => backup::Backups::new(&workspace).restore(options),
+        "web-console" => web_console::WebConsole::new(&workspace).run(options),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
 

@@ -19,6 +19,8 @@ const DEFAULT_OUT_DIR: &str = "out";
 
 const DEFAULT_GRAFANA_URL: &str = "http://127.0.0.1:3000";
 
+const DEFAULT_HEALTH_DEGRADED_LATENCY_MS: u64 = 1500;
+
 /// Named service health/metrics endpoint target (`NAME` + base URL).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthTargetConfig {
@@ -45,6 +47,9 @@ pub struct ServiceConfig {
     pub grafana_url: String,
     #[serde(default)]
     pub health_targets: Vec<HealthTargetConfig>,
+    /// Probe latency (milliseconds) above which a live and ready service is reported `degraded`.
+    #[serde(default = "default_health_degraded_latency_ms")]
+    pub health_degraded_latency_ms: u64,
 }
 
 impl Default for ServiceConfig {
@@ -58,6 +63,7 @@ impl Default for ServiceConfig {
             prometheus_url: None,
             grafana_url: default_grafana_url(),
             health_targets: Vec::new(),
+            health_degraded_latency_ms: default_health_degraded_latency_ms(),
         }
     }
 }
@@ -103,6 +109,10 @@ const fn default_poll_interval_ms() -> u64 {
 
 const fn default_max_entries_per_query() -> usize {
     DEFAULT_MAX_ENTRIES_PER_QUERY
+}
+
+const fn default_health_degraded_latency_ms() -> u64 {
+    DEFAULT_HEALTH_DEGRADED_LATENCY_MS
 }
 
 fn default_grafana_url() -> String {

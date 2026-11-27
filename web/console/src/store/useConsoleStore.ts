@@ -100,6 +100,7 @@ export interface ConsoleStoreState {
   files: DiscoveredFile[];
   capabilities: CapabilitiesResponse | null;
   cliSchema: CliSchema | null;
+  cliSchemaError: string | null;
   healthServices: HealthServicesResponse | null;
   alerts: AlertsResponse | null;
   fleetTerminals: FleetTerminalsResponse | null;
@@ -209,28 +210,25 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     });
   };
 
+  // Each optional endpoint lands on its own: a slow health probe (seconds when services are
+  // down) must not hold back the CLI schema or the capabilities that the CLI socket waits for.
   const fetchOptionalEndpoints = async () => {
-    const [capRes, schemaRes, healthRes, alertsRes, fleetRes] = await Promise.allSettled([
-      consoleApi.getCapabilities(),
-      consoleApi.getCliSchema(),
-      consoleApi.getHealthServices(),
-      consoleApi.getAlerts(),
-      consoleApi.getFleetTerminals(),
+    await Promise.allSettled([
+      consoleApi.getCapabilities().then((capabilities) => {
+        set((state) => {
+          applyPreferencesToDocument(state, capabilities.mode);
+          return { capabilities };
+        });
+      }),
+      consoleApi.getCliSchema().then(
+        (cliSchema) => set({ cliSchema, cliSchemaError: null }),
+        (error: unknown) =>
+          set({ cliSchemaError: error instanceof Error ? error.message : String(error) }),
+      ),
+      consoleApi.getHealthServices().then((healthServices) => set({ healthServices })),
+      consoleApi.getAlerts().then((alerts) => set({ alerts })),
+      consoleApi.getFleetTerminals().then((fleetTerminals) => set({ fleetTerminals })),
     ]);
-
-    set((state) => {
-      const capabilities = capRes.status === "fulfilled" ? capRes.value : state.capabilities;
-      if (capabilities) {
-        applyPreferencesToDocument(state, capabilities.mode);
-      }
-      return {
-        capabilities,
-        cliSchema: schemaRes.status === "fulfilled" ? schemaRes.value : state.cliSchema,
-        healthServices: healthRes.status === "fulfilled" ? healthRes.value : state.healthServices,
-        alerts: alertsRes.status === "fulfilled" ? alertsRes.value : state.alerts,
-        fleetTerminals: fleetRes.status === "fulfilled" ? fleetRes.value : state.fleetTerminals,
-      };
-    });
   };
 
   const fetchCoreEndpoints = async () => {
@@ -405,6 +403,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => {
     files: [],
     capabilities: null,
     cliSchema: null,
+    cliSchemaError: null,
     healthServices: null,
     alerts: null,
     fleetTerminals: null,

@@ -1,3 +1,4 @@
+import { parseCliSchema } from "./cliSchema";
 import type {
   AlertsResponse,
   CapabilitiesResponse,
@@ -176,7 +177,7 @@ export class ConsoleApiClient {
   }
 
   public async getCliSchema(signal?: AbortSignal): Promise<CliSchema> {
-    return this.requestJson<CliSchema>("/api/v1/cli/schema", { signal });
+    return parseCliSchema(await this.requestJson<unknown>("/api/v1/cli/schema", { signal }));
   }
 
   public async getHealthServices(signal?: AbortSignal): Promise<HealthServicesResponse> {

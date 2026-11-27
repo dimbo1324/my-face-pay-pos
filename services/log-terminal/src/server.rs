@@ -4,8 +4,11 @@
 use crate::capabilities::CapabilitiesInput;
 use crate::capabilities::CapabilitiesResponse;
 use crate::capabilities::build_capabilities;
+use crate::cli_session::CliSessionToken;
+use crate::cli_ws::MAX_WS_MESSAGE_BYTES;
 use crate::cli_ws::handle_cli_socket;
 use crate::cli_ws::is_allowed_loopback_origin;
+use crate::cli_ws::is_present_loopback_origin;
 use crate::config::ServiceConfig;
 use crate::export::ExportFormat;
 use crate::fleet::FleetTerminalsQuery;
@@ -33,6 +36,7 @@ use crate::ui::PAGE_HTML;
 use crate::ui::lookup_asset;
 use axum::Json;
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::extract::Path as AxumPath;
 use axum::extract::Query;
 use axum::extract::State;
@@ -82,8 +86,12 @@ const SERVICE_NAME: &str = "log-terminal";
 
 const HEALTH_STATUS_OK: &str = "ok";
 
+const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024;
+
 #[derive(Debug, Clone)]
 struct ServerState {
+    cli_session: CliSessionToken,
+    health_degraded_latency_ms: u64,
     store: LogStore,
     reload_handle: Option<LogReloadHandle>,
     reload_scope: LogLevelScope,
@@ -273,6 +281,8 @@ impl TerminalServer {
         };
         let admin_engine = Arc::new(AdminEngine::from_env_optional(policy));
         let state = ServerState {
+            cli_session: CliSessionToken::generate(config.bind_address.port()),
+            health_degraded_latency_ms: config.health_degraded_latency_ms,
             store,
             reload_handle,
             reload_scope,
@@ -312,6 +322,7 @@ impl TerminalServer {
             )
             .route("/api/v1/simulate", post(Self::handle_simulate))
             .route("/api/v1/simulate/clear", post(Self::handle_simulate_clear))
+            .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
             .layer(axum::middleware::from_fn_with_state(
                 security,
                 LoopbackSecurity::guard_request,
@@ -363,13 +374,31 @@ impl TerminalServer {
         watcher.abort();
     }
 
-    fn handle_page() -> std::future::Ready<Response> {
+    fn handle_page(State(state): State<ServerState>) -> std::future::Ready<Response> {
         let mut response = (StatusCode::OK, PAGE_HTML).into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static(CONTENT_TYPE_HTML),
         );
+        Self::attach_cli_session_cookie(&state.cli_session, &mut response);
         std::future::ready(response)
+    }
+
+    fn attach_cli_session_cookie(
+        token: &CliSessionToken,
+        response: &mut Response,
+    ) {
+        if let Some(cookie) = token.set_cookie_header() {
+            response.headers_mut().insert(header::SET_COOKIE, cookie);
+        }
+    }
+
+    fn reject_cli_upgrade(message: &'static str) -> Response {
+        (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": message })),
+        )
+            .into_response()
     }
 
     fn handle_asset(AxumPath(path): AxumPath<String>) -> std::future::Ready<Response> {
@@ -386,10 +415,9 @@ impl TerminalServer {
         std::future::ready(response)
     }
 
-    fn handle_capabilities(
-        State(state): State<ServerState>
-    ) -> std::future::Ready<Json<CapabilitiesResponse>> {
-        let response = build_capabilities(CapabilitiesInput {
+    fn handle_capabilities(State(state): State<ServerState>) -> std::future::Ready<Response> {
+        let cli_session = state.cli_session.clone();
+        let payload: CapabilitiesResponse = build_capabilities(CapabilitiesInput {
             bind_address: state.bind_address,
             admin_api_configured: state.admin_engine.is_admin_api_configured(),
             default_tenant_id: state
@@ -403,9 +431,12 @@ impl TerminalServer {
                 .is_some_and(|url| !url.trim().is_empty()),
             grafana_url: state.grafana_url,
             targets_count: state.health_targets.len(),
+            health_degraded_latency_ms: state.health_degraded_latency_ms,
         });
 
-        std::future::ready(Json(response))
+        let mut response = Json(payload).into_response();
+        Self::attach_cli_session_cookie(&cli_session, &mut response);
+        std::future::ready(response)
     }
 
     fn handle_cli_schema(State(state): State<ServerState>) -> std::future::Ready<Json<CliSchema>> {
@@ -420,27 +451,39 @@ impl TerminalServer {
         headers: HeaderMap,
         ws: WebSocketUpgrade,
     ) -> std::future::Ready<Response> {
-        if !is_allowed_loopback_origin(&headers) {
-            tracing::warn!("rejected cross-origin WebSocket upgrade on /ws/v1/cli");
-            return std::future::ready(
-                (
-                    StatusCode::FORBIDDEN,
-                    Json(serde_json::json!({
-                        "error": "cross-origin WebSocket upgrade rejected"
-                    })),
-                )
-                    .into_response(),
-            );
+        if !is_present_loopback_origin(&headers) {
+            tracing::warn!("rejected WebSocket upgrade on /ws/v1/cli without a loopback Origin");
+            return std::future::ready(Self::reject_cli_upgrade(
+                "cross-origin or Origin-less WebSocket upgrade rejected",
+            ));
+        }
+
+        if !state.cli_session.is_presented_in(&headers) {
+            tracing::warn!("rejected WebSocket upgrade on /ws/v1/cli without the session cookie");
+            return std::future::ready(Self::reject_cli_upgrade(
+                "missing or stale console session; reload the console page",
+            ));
         }
 
         let engine = Arc::clone(&state.admin_engine);
-        std::future::ready(ws.on_upgrade(move |socket| handle_cli_socket(socket, engine)))
+        std::future::ready(
+            ws.max_message_size(MAX_WS_MESSAGE_BYTES)
+                .max_frame_size(MAX_WS_MESSAGE_BYTES)
+                .on_upgrade(move |socket| handle_cli_socket(socket, engine)),
+        )
     }
 
     async fn handle_health_services(
         State(state): State<ServerState>
     ) -> Json<HealthServicesResponse> {
-        Json(probe_services_cached(&state.health_cache, &state.health_targets).await)
+        Json(
+            probe_services_cached(
+                &state.health_cache,
+                &state.health_targets,
+                state.health_degraded_latency_ms,
+            )
+            .await,
+        )
     }
 
     async fn handle_metrics_alerts(State(state): State<ServerState>) -> Json<AlertsResponse> {
@@ -648,7 +691,7 @@ impl TerminalServer {
 
         tracing::info!(
             scenario = %body.scenario,
-            request_id = %request_id,
+            simulated_request_id = %request_id,
             entries = entries.len(),
             "log-terminal generated simulated trace"
         );
