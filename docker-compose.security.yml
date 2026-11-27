@@ -34,8 +34,9 @@ services:
     profiles: ["security"]
     restart: unless-stopped
     command: ["-config", "/opt/spire/conf/server/server.conf"]
+    # The agent reaches the server API on the compose network; the host port 8081 belongs to
+    # identity-service, so only the metrics port is published.
     ports:
-      - "127.0.0.1:8081:8081"
       - "127.0.0.1:9988:9988"
     volumes:
       - spire_server_data:/opt/spire/data/server
