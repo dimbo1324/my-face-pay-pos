@@ -9,20 +9,25 @@ Branch `docs/cleanup-and-audit` from `main`.
 
 ## Cleanup
 
-[ ] Stale agent worktrees removed (the uncommitted draft saved as a patch under `out/backup/`)
-[ ] No stray tracked files, debug leftovers or temporary files in the repository
+[+] Stale agent worktrees removed (the uncommitted draft saved as a patch under `out/backup/`);
+    two empty git-ignored folders under `.claude/worktrees/` stay: a running process holds them
+[+] No stray tracked files, debug leftovers or temporary files in the repository
 
 ## Quick audit
 
-[ ] Code against the rules: entry points, file size, no `println!`, `unwrap`, `TODO` debt
-[ ] Documents against the code: ROADMAP, overview, open questions, README, ideas, sources
-[ ] Findings outside the cleanup recorded in the report, not fixed (MVP freeze)
+[+] Code against the rules: no oversized files, no `TODO`/`FIXME`, `println!` only in the
+    load-test CLI and build scripts, no `console.log`, raw `Log.e` only as the log tree's fallback
+[+] Documents against the code: no dangling file references; xtask commands match the module;
+    ROADMAP S9 was "—" with M6 done (now "частично"); the demo scenario used the old connection
+    check instead of the shift-readiness screen
+[+] Findings outside the cleanup recorded in the report, not fixed (MVP freeze)
 
 ## Documentation
 
-[ ] State documents describe what exists on 2026-11-28 and what the face tests need
+[+] ROADMAP: S9 state, M7 preparation of 2026-11-27; demo scenario: shift readiness and the
+    hardware dashboard in the checks before the show and in the troubleshooting table
 
 ## Verification and completion
 
-[ ] Full `cargo xtask gate` green
-[ ] Merged into `main` fast-forward, pushed; every other local and remote branch deleted
+[+] Full `cargo xtask gate` green (12 stages, finished 2026-11-28T08:39:52Z)
+[+] Merged into `main` fast-forward, pushed; every other local and remote branch deleted
