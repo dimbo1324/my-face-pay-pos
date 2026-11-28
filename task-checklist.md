@@ -1,39 +1,28 @@
-# Task: shift-readiness screen and hardware monitoring (owner, 2026-11-27)
+# Task: project cleanup, quick audit and documentation refresh (owner, 2026-11-28)
 
-Two items of `docs/__arch__/ideas.md`, ordered by the owner for the weekend before the NEW9220:
+Before the owner's live face tests: clean the repository, run a quick audit, bring the state
+documents in line with the code, publish to `origin/main` and delete every other branch, so the
+last commit sits on the remote `main`.
 
-1. Idea 11, "shift readiness": one tap on the terminal checks the connection and mTLS (with the
-   days left on the terminal and gateway certificates), the clock, the camera, the on-device face
-   model and the sound. A diagnostic screen of its own; the payment flow is not touched.
-2. Idea 6, first part: node_exporter, cAdvisor, postgres_exporter and the NATS exporter in
-   compose and Prometheus, plus a Grafana hardware dashboard. Configuration only, no business
-   code; the stand starts the monitoring with the services.
-
-Branch `feat/shift-readiness-and-hardware-monitoring` from `main`.
+Branch `docs/cleanup-and-audit` from `main`.
 `+` done, `-` not done / partially done.
 
-## Shift readiness (Android)
+## Cleanup
 
-[+] Readiness rules (pass / warn / fail per check, overall verdict) as plain types with tests
-[+] Probes: certificate expiry (terminal and gateway), gateway admission, camera open, model
-    self-test, sound (speech engine, volume, test phrase)
-[+] Screen and view model, opened from the settings sheet in every build, es / en / ru strings
-[+] Unit and Compose tests; nothing biometric or secret shown or logged
+[ ] Stale agent worktrees removed (the uncommitted draft saved as a patch under `out/backup/`)
+[ ] No stray tracked files, debug leftovers or temporary files in the repository
 
-## Hardware monitoring (configuration)
+## Quick audit
 
-[+] Exporters in docker-compose.yml (profile `observability`), the secure overlay and the stand
-[+] A read-only PostgreSQL monitoring role over TLS; existing stand volumes get it on `up`
-[+] Prometheus scrape jobs, resource alerts with promtool tests, Grafana hardware dashboard
-[+] Stand: `up` starts the monitoring; compose configurations validate
+[ ] Code against the rules: entry points, file size, no `println!`, `unwrap`, `TODO` debt
+[ ] Documents against the code: ROADMAP, overview, open questions, README, ideas, sources
+[ ] Findings outside the cleanup recorded in the report, not fixed (MVP freeze)
+
+## Documentation
+
+[ ] State documents describe what exists on 2026-11-28 and what the face tests need
 
 ## Verification and completion
 
-[+] Android unit tests, lint, ktlint, Kover 95.4 %; Rust tests of the stand env change
-[+] Monitoring brought up locally on the stand: every new target up, the dashboard shows data
-    (CPU frequency and temperature stay empty under Docker Desktop: its VM has no sensors)
-[+] Readiness run on the emulator against the stand: mTLS, admission, clock, camera, test phrase
-    pass; found and fixed: a missing MiniFASNet now warns (the server decides liveness alone)
-[-] Run on the real NEW9220: needs the device (Monday)
-[+] Docs: android.md, operations.md, deployment.md, sources.md, overview.md, ideas.md
-[+] Full `cargo xtask gate` green; merged into `main`
+[ ] Full `cargo xtask gate` green
+[ ] Merged into `main` fast-forward, pushed; every other local and remote branch deleted
