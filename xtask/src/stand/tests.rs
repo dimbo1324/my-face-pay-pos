@@ -100,6 +100,48 @@ fn a_hash_without_its_password_is_refused() {
 }
 
 #[test]
+fn an_existing_file_gains_only_the_variables_it_lacks() {
+    let mut sources = sources();
+    let existing = StandEnvironment::render(&sources, "first").unwrap();
+
+    assert!(
+        StandEnvironment::missing(&sources, &existing, "now")
+            .unwrap()
+            .is_none()
+    );
+
+    sources[1]
+        .1
+        .push_str("POSTGRES_PASSWORD_MONITOR=replace-with-64-hex-characters\n");
+
+    let addition = StandEnvironment::missing(&sources, &existing, "now")
+        .unwrap()
+        .expect("the new variable is added");
+    let added = addition
+        .lines()
+        .filter_map(StandEnvironment::assignment)
+        .collect::<Vec<_>>();
+
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].0, "POSTGRES_PASSWORD_MONITOR");
+    assert_eq!(added[0].1.len(), 64);
+    assert!(addition.contains("added by `cargo xtask stand env` at now"));
+}
+
+#[test]
+fn a_missing_hash_of_a_kept_password_is_refused() {
+    let sources = sources();
+    let existing = StandEnvironment::render(&sources, "first")
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with("NATS_PASSWORD_HASH_GATEWAY="))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(StandEnvironment::missing(&sources, &existing, "now").is_err());
+}
+
+#[test]
 fn a_key_defined_twice_is_refused() {
     let sources = vec![
         ("a", "POSTGRES_DB=facepay\n".to_owned()),

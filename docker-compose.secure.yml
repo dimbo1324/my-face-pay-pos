@@ -119,6 +119,7 @@ services:
       FACEPAY_DB_GATEWAY_PASSWORD_FILE: /run/secrets/postgres_gateway_password
       FACEPAY_DB_PAYMENTS_PASSWORD_FILE: /run/secrets/postgres_payments_password
       FACEPAY_DB_BACKUP_PASSWORD_FILE: /run/secrets/backup_db_password
+      FACEPAY_DB_MONITOR_PASSWORD_FILE: /run/secrets/postgres_monitor_password
     secrets:
       - postgres_bootstrap_password
       - postgres_migrator_password
@@ -127,6 +128,7 @@ services:
       - postgres_gateway_password
       - postgres_payments_password
       - backup_db_password
+      - postgres_monitor_password
     ports: !override
       - "127.0.0.1:5432:5432"
     volumes:
@@ -288,6 +290,21 @@ services:
     volumes:
       - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
 
+  # The PostgreSQL exporter (profile `observability`) as facepay_monitor: pg_monitor only (the
+  # statistics views and settings, no table data), over verified TLS 1.3, its password from a
+  # secret file. The role is created by deploy/postgres/init; `facepay-stand up` adds it to an
+  # existing volume.
+  postgres-exporter:
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB}?sslmode=verify-full&sslrootcert=/etc/facepay/pki/ca.crt
+      DATA_SOURCE_USER: facepay_monitor
+      DATA_SOURCE_PASS: !reset null
+      DATA_SOURCE_PASS_FILE: /run/secrets/postgres_monitor_password
+    secrets:
+      - postgres_monitor_password
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/pki/ca.crt:ro
+
   # Restore (`cargo xtask restore`, profile `restore`): the only place the schema owner is used
   # for backups, because it creates the staging database. It needs CREATEDB for the restore.
   restore:
@@ -369,6 +386,8 @@ secrets:
     environment: POSTGRES_PASSWORD_GATEWAY
   postgres_payments_password:
     environment: POSTGRES_PASSWORD_PAYMENTS
+  postgres_monitor_password:
+    environment: POSTGRES_PASSWORD_MONITOR
   # Replaces the bootstrap password of the base file: scheduled backups run as the read-only
   # role, a restore as the owner role.
   backup_db_password:

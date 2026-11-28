@@ -59,10 +59,10 @@ than the reconciler grace; it is refreshed every minute whether or not the recon
 
 ### Prometheus and Grafana
 
-`deploy/observability/prometheus.yml` scrapes the five services on `<service>:8080`;
-`alerts.yml` holds the rules, `alerts_test.yml` their promtool unit tests. Grafana provisions
-the datasource and four dashboards (gateway, payments, biometrics, audit and outbox) from
-`deploy/observability/grafana/provisioning/`.
+`deploy/observability/prometheus.yml` scrapes the five services on `<service>:8080` and the
+hardware exporters below; `alerts.yml` holds the rules, `alerts_test.yml` their promtool unit
+tests. Grafana provisions the datasource and five dashboards (gateway, payments, biometrics,
+audit and outbox, hardware) from `deploy/observability/grafana/provisioning/`.
 
 Alerts: service down; payments stuck for 10 minutes (and an unreadable stuck count); `unknown`
 sale rate above 5%; audit outbox older than 30 minutes (and dead letters, audit store
@@ -75,6 +75,42 @@ values. Alertmanager routing is not configured.
 Check with `promtool` from the `prom/prometheus:v3.16.0` image: `check config` on
 `prometheus.yml` and `test rules` on `alerts_test.yml`, with `deploy/observability` mounted at
 `/etc/prometheus`.
+
+### Hardware and infrastructure
+
+The `observability` profile also runs four exporters, none of them with a published port;
+Prometheus scrapes them on the compose network and the dashboard **FacePay / Hardware** shows
+whether the machine has enough CPU, memory, disk and network for the stand.
+
+| Job        | Exporter (image)                                | What it shows                                                           |
+| ---------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `node`     | `prom/node-exporter:v1.12.1`                    | host CPU by mode, load, frequency, temperatures, memory, disks, network |
+| `cadvisor` | `ghcr.io/google/cadvisor:v0.60.6`               | CPU, memory and network of every container, by compose service          |
+| `postgres` | `prometheuscommunity/postgres-exporter:v0.20.1` | up, connections by state, transactions, rows, cache hits, size, locks   |
+| `nats`     | `natsio/prometheus-nats-exporter:0.20.3`        | connections, messages and bytes, slow consumers, JetStream streams      |
+
+- **node-exporter** reads the host's `/proc` and `/sys` through a read-only mount of `/` and the
+  host PID namespace. Frequency and temperature panels stay empty on a virtual machine (Docker
+  Desktop, most cloud VMs): the host exposes no sensors there.
+- **cAdvisor** holds the Docker and containerd sockets to name containers and read their
+  statistics. A read-only mount does not limit those APIs, so the exporter is as privileged as
+  the Docker daemon: it is never published, runs only with the profile, and keeps only the
+  compose project and service labels of a container (`--store_container_labels=false`), so no
+  environment variable of a service becomes a metric label. Turn the profile off on a host where
+  that is not acceptable (`FACEPAY_STAND_MONITORING=off` on the stand).
+- **postgres-exporter** logs in as `facepay_monitor` in the secure profile: `pg_monitor` only
+  (statistics and settings, no table data, no write; `crates/facepay-e2e/tests/secure_postgres.rs`
+  checks both), over verified TLS 1.3, its password from the secret file
+  `POSTGRES_PASSWORD_MONITOR`. The development stack uses the one account of `.env`.
+- **nats-exporter** shares the network namespace of the NATS container (`network_mode:
+  service:nats`), because the secure NATS keeps its monitoring port on the container's loopback
+  interface; Prometheus reaches it as `nats:7777`. Stream and consumer names are metric labels;
+  message contents never are.
+
+Alerts (`facepay-hardware`): an exporter down for 5 minutes; a disk more than 90% full for 10
+minutes (critical: PostgreSQL, JetStream and the logs stop together); less than 10% memory
+available for 10 minutes; CPU more than 90% busy for 15 minutes; PostgreSQL not answering the
+exporter for 2 minutes. Starting values for the owner's stand, tested in `alerts_test.yml`.
 
 ## Backup and restore
 

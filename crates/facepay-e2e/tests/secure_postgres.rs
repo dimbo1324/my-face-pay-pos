@@ -115,6 +115,7 @@ impl Server {
                 ("FACEPAY_DB_GATEWAY_PASSWORD", "facepay_gateway"),
                 ("FACEPAY_DB_PAYMENTS_PASSWORD", "facepay_payments"),
                 ("FACEPAY_DB_BACKUP_PASSWORD", "facepay_backup"),
+                ("FACEPAY_DB_MONITOR_PASSWORD", "facepay_monitor"),
             ] {
                 image = image.with_env_var(variable, password(role));
             }
@@ -381,4 +382,62 @@ async fn the_audit_integrity_migration_applies_on_data_reverts_and_applies_again
         .unwrap();
 
     assert_eq!(head.get::<i64, _>("legacy_rows"), 4);
+}
+
+#[tokio::test]
+async fn the_monitoring_role_reads_statistics_and_no_table_data() {
+    TestLogging::install("facepay-e2e-secure-postgres");
+
+    let server = Server::start(true).await;
+    let migrator = server
+        .pool("facepay_migrator", &password("facepay_migrator"))
+        .await;
+
+    sqlx::migrate!("../../db/migrations")
+        .run(&migrator)
+        .await
+        .expect("the owner role applies every migration");
+
+    let monitor = server
+        .pool("facepay_monitor", &password("facepay_monitor"))
+        .await;
+
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity")
+        .fetch_one(&monitor)
+        .await
+        .expect("the exporter's role reads the activity view");
+    let databases: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_database WHERE datname = current_database()",
+    )
+    .fetch_one(&monitor)
+    .await
+    .expect("the exporter's role reads the database statistics");
+
+    assert!(sessions >= 1);
+    assert_eq!(databases, 1);
+
+    for table in [
+        "terminals",
+        "users",
+        "templates",
+        "payments",
+        "audit_events",
+    ] {
+        let readable: bool = sqlx::query_scalar("SELECT has_table_privilege($1, $2, 'SELECT')")
+            .bind("facepay_monitor")
+            .bind(table)
+            .fetch_one(&monitor)
+            .await
+            .unwrap();
+
+        assert!(!readable, "facepay_monitor must not read {table}");
+    }
+
+    assert!(
+        sqlx::query("SELECT count(*) FROM terminals")
+            .fetch_one(&monitor)
+            .await
+            .is_err(),
+        "a table read is refused"
+    );
 }

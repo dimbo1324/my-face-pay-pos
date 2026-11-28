@@ -68,16 +68,20 @@ API — название, используемая версия, сайт (от�
 
 ## Сервисы и образы Docker
 
-| Название            | Версия образа                                                    | Сайт                                               | Исходники                                          |
-| ------------------- | ---------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- |
-| NATS                | `nats:2.15.2-alpine`                                             | https://nats.io                                    | https://github.com/nats-io/nats-server             |
-| Qdrant              | `qdrant/qdrant:v1.20.0`                                          | https://qdrant.tech                                | https://github.com/qdrant/qdrant                   |
-| PostgreSQL          | `postgres:18.6-alpine`                                           | https://www.postgresql.org/download                | https://github.com/postgres/postgres               |
-| pgAudit             | `18.1` (`deploy/docker/postgres.Dockerfile`, PostgreSQL License) | https://www.pgaudit.org                            | https://github.com/pgaudit/pgaudit                 |
-| Prometheus          | `prom/prometheus:v3.16.0`                                        | https://prometheus.io/download                     | https://github.com/prometheus/prometheus           |
-| Grafana             | `grafana/grafana:13.2.5`                                         | https://grafana.com/grafana/download               | https://github.com/grafana/grafana                 |
-| Distroless          | `gcr.io/distroless/cc-debian13:nonroot`                          | https://github.com/GoogleContainerTools/distroless | https://github.com/GoogleContainerTools/distroless |
-| Rust (образ сборки) | `rust:1.99.1-slim-trixie`                                        | https://hub.docker.com/_/rust                      | https://github.com/rust-lang/docker-rust           |
+| Название            | Версия образа                                                    | Сайт                                                      | Исходники                                                 |
+| ------------------- | ---------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
+| NATS                | `nats:2.15.2-alpine`                                             | https://nats.io                                           | https://github.com/nats-io/nats-server                    |
+| Qdrant              | `qdrant/qdrant:v1.20.0`                                          | https://qdrant.tech                                       | https://github.com/qdrant/qdrant                          |
+| PostgreSQL          | `postgres:18.6-alpine`                                           | https://www.postgresql.org/download                       | https://github.com/postgres/postgres                      |
+| pgAudit             | `18.1` (`deploy/docker/postgres.Dockerfile`, PostgreSQL License) | https://www.pgaudit.org                                   | https://github.com/pgaudit/pgaudit                        |
+| Prometheus          | `prom/prometheus:v3.16.0`                                        | https://prometheus.io/download                            | https://github.com/prometheus/prometheus                  |
+| Grafana             | `grafana/grafana:13.2.5`                                         | https://grafana.com/grafana/download                      | https://github.com/grafana/grafana                        |
+| node_exporter       | `prom/node-exporter:v1.12.1` (Apache-2.0)                        | https://prometheus.io/docs/guides/node-exporter           | https://github.com/prometheus/node_exporter               |
+| cAdvisor            | `ghcr.io/google/cadvisor:v0.60.6` (Apache-2.0)                   | https://github.com/google/cadvisor                        | https://github.com/google/cadvisor                        |
+| postgres_exporter   | `prometheuscommunity/postgres-exporter:v0.20.1` (Apache-2.0)     | https://github.com/prometheus-community/postgres_exporter | https://github.com/prometheus-community/postgres_exporter |
+| NATS exporter       | `natsio/prometheus-nats-exporter:0.20.3` (Apache-2.0)            | https://github.com/nats-io/prometheus-nats-exporter       | https://github.com/nats-io/prometheus-nats-exporter       |
+| Distroless          | `gcr.io/distroless/cc-debian13:nonroot`                          | https://github.com/GoogleContainerTools/distroless        | https://github.com/GoogleContainerTools/distroless        |
+| Rust (образ сборки) | `rust:1.99.1-slim-trixie`                                        | https://hub.docker.com/_/rust                             | https://github.com/rust-lang/docker-rust                  |
 
 ## Rust: крейты
 

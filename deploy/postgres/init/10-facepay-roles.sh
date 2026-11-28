@@ -2,7 +2,7 @@
 # -----------
 # entry point
 # -----------
-# Creates the PostgreSQL roles of the secure profile: one per service, the migration owner and the read-only backup role.
+# Creates the PostgreSQL roles of the secure profile: one per service, the migration owner, the read-only backup role and the monitoring role.
 # The image entrypoint runs it once, when the data directory is first initialised, as the
 # bootstrap superuser. It can also be run by hand against a running server:
 #

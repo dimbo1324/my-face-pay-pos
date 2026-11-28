@@ -3,7 +3,7 @@
 #
 #   docker compose up -d                          infrastructure: NATS, Qdrant, PostgreSQL
 #   docker compose --profile app up -d --build    + the five FacePay services
-#   docker compose --profile observability up -d  + Prometheus and Grafana
+#   docker compose --profile observability up -d  + Prometheus, Grafana and the hardware exporters
 #   docker compose --profile backup up -d         + scheduled encrypted backups (out/backups/)
 #
 # DEVELOPMENT ONLY. NATS, PostgreSQL and Qdrant accept anonymous plain-text connections and
@@ -323,6 +323,75 @@ services:
       - grafana-data:/var/lib/grafana
     depends_on:
       - prometheus
+
+  # Hardware and infrastructure exporters (profile `observability`), scraped by Prometheus on the
+  # compose network; none of them publishes a port. Their metrics describe machines, containers,
+  # the database and the bus: no person, face or payment is in any of them.
+  #
+  # The host: CPU, frequency, temperature, memory, disks and network, read from the host's /proc
+  # and /sys through a read-only mount of its root.
+  node-exporter:
+    image: prom/node-exporter:v1.12.1
+    profiles: ["observability"]
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|host/(dev|proc|run|sys|var/lib/docker))($$|/)
+    pid: host
+    read_only: true
+    volumes:
+      - /:/host:ro
+
+  # Every container's CPU, memory, disk and network. It reads the Docker and containerd APIs for
+  # container names and statistics, so it holds their sockets: treat it as privileged as the
+  # Docker daemon (it is never published and runs only with this profile). A read-only mount of
+  # a socket does not limit the API; docs/architecture/operations.md records the risk.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.60.6
+    profiles: ["observability"]
+    restart: unless-stopped
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    devices:
+      - /dev/kmsg
+
+  # PostgreSQL: connections, transactions, cache hits, database sizes, locks. In this development
+  # stack it uses the one account of .env; the secure overlay gives it the read-only role
+  # facepay_monitor (pg_monitor) over TLS.
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.20.1
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB:-facepay}?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-facepay}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # NATS and JetStream: connections, messages and bytes, slow consumers, stream sizes. It shares
+  # the network namespace of the NATS container, because the secure NATS keeps its monitoring
+  # port on the container's loopback interface; Prometheus reaches it as nats:7777.
+  nats-exporter:
+    image: natsio/prometheus-nats-exporter:0.20.3
+    profiles: ["observability"]
+    restart: unless-stopped
+    command: ["-varz", "-connz", "-jsz=all", "-healthz", "-port=7777", "http://127.0.0.1:8222"]
+    network_mode: "service:nats"
+    depends_on:
+      nats:
+        condition: service_healthy
 
 secrets:
   # The bootstrap password of the development stand, as a file: never an argument or a

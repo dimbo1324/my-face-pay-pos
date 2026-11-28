@@ -5,7 +5,7 @@ facepay_roles_main() {
     set -eu
 
     (
-        for name in MIGRATOR IDENTITY AUDIT GATEWAY PAYMENTS BACKUP; do
+        for name in MIGRATOR IDENTITY AUDIT GATEWAY PAYMENTS BACKUP MONITOR; do
             variable="FACEPAY_DB_${name}_PASSWORD"
             file=$(printenv "${variable}_FILE" || true)
             value=$(printenv "${variable}" || true)
@@ -33,10 +33,12 @@ SET log_min_duration_sample = -1;
 \getenv gateway_password FACEPAY_DB_GATEWAY_PASSWORD
 \getenv payments_password FACEPAY_DB_PAYMENTS_PASSWORD
 \getenv backup_password FACEPAY_DB_BACKUP_PASSWORD
+\getenv monitor_password FACEPAY_DB_MONITOR_PASSWORD
 
 SELECT format('CREATE ROLE %I', role_name)
 FROM (VALUES ('facepay_migrator'), ('facepay_identity'), ('facepay_audit'),
-             ('facepay_gateway'), ('facepay_payments'), ('facepay_backup')) AS roles (role_name)
+             ('facepay_gateway'), ('facepay_payments'), ('facepay_backup'),
+             ('facepay_monitor')) AS roles (role_name)
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name)
 \gexec
 
@@ -57,12 +59,18 @@ ALTER ROLE facepay_backup LOGIN PASSWORD :'backup_password'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT pg_read_all_data TO facepay_backup;
 
+-- The metrics exporter reads statistics and settings only: pg_monitor is pg_read_all_settings,
+-- pg_read_all_stats and pg_stat_scan_tables, no table data and no write.
+ALTER ROLE facepay_monitor LOGIN PASSWORD :'monitor_password'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT pg_monitor TO facepay_monitor;
+
 -- The migrator owns the database, so it can create the schema objects and owns every table
 -- the migrations create; a service role can only connect.
 SELECT format('ALTER DATABASE %I OWNER TO facepay_migrator', current_database()) \gexec
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) \gexec
 SELECT format(
-    'GRANT CONNECT ON DATABASE %I TO facepay_identity, facepay_audit, facepay_gateway, facepay_payments, facepay_backup',
+    'GRANT CONNECT ON DATABASE %I TO facepay_identity, facepay_audit, facepay_gateway, facepay_payments, facepay_backup, facepay_monitor',
     current_database()
 ) \gexec
 

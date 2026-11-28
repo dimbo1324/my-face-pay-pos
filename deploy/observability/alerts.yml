@@ -145,3 +145,56 @@ groups:
         annotations:
           summary: "{{ $labels.job }} reached its handler limit on {{ $labels.subject }} (E4)"
           description: "Requests wait in the subscription and may time out; scale the service out."
+
+  # Hardware and infrastructure (the exporters of the `observability` profile). Starting values
+  # for the owner's stand: a full disk stops PostgreSQL, NATS JetStream and the logs at once.
+  - name: facepay-hardware
+    rules:
+      - alert: FacepayExporterDown
+        expr: up{job=~"node|cadvisor|postgres|nats"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The {{ $labels.job }} exporter is not answering"
+          description: "Prometheus could not scrape {{ $labels.job }} for 5 minutes; its part of the hardware dashboard is empty."
+
+      - alert: FacepayDiskAlmostFull
+        expr: |
+          max by (mountpoint) (
+            1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs|ramfs|devtmpfs"}
+              / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs|ramfs|devtmpfs"}
+          ) > 0.90
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is more than 90% full"
+          description: "{{ $value | humanizePercentage }} of {{ $labels.mountpoint }} is used; PostgreSQL, JetStream and the logs stop when it is full."
+
+      - alert: FacepayMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 10% of the host memory is available"
+          description: "Only {{ $value | humanizePercentage }} of the memory is available; the biometric worker is the first to be killed."
+
+      - alert: FacepayCpuSaturated
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The host CPU has been more than 90% busy for 15 minutes"
+          description: "CPU busy {{ $value | humanizePercentage }}; answers to terminals slow down (see the worker's slot limit in the load test)."
+
+      - alert: FacepayPostgresDown
+        expr: pg_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL does not answer the exporter"
+          description: "The exporter has not reached PostgreSQL for 2 minutes; enrolments, payments and the audit trail stop."

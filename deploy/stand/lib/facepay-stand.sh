@@ -8,6 +8,8 @@ readonly ENV_FILE="out/stand/stand.env"
 readonly LOG_DIR="out/logs/stand"
 # A second stand on one machine (or a fresh one beside old data volumes) takes another name.
 readonly PROJECT="${FACEPAY_STAND_PROJECT:-facepay-stand}"
+# Prometheus, Grafana and the hardware exporters run with the stand unless this is `off`.
+readonly MONITORING="${FACEPAY_STAND_MONITORING:-on}"
 readonly TOOLS_IMAGE="facepay/stand-tools:local"
 readonly PYTHON_IMAGE="python:3.14.7-slim-trixie"
 readonly SERVICE_UID=65532
@@ -53,7 +55,9 @@ Usage: deploy/stand/facepay-stand <command>
                                     report into out/reports/calibration-*
   log-level off|important|all       how much the services log; restarts them (audit is unaffected)
   log-terminal [on|off|status]      interactive web log & flow terminal at http://127.0.0.1:8086
-  status                            the containers of the stand
+  status                            the containers of the stand, the monitoring included
+                                    (Prometheus, Grafana, exporters; FACEPAY_STAND_MONITORING=off
+                                    leaves it out)
   logs [service]                    follow the logs
   logs --save [service]             write the logs so far into out/logs/stand/compose-<stamp>.log
   down                              stop the stand; data volumes are kept
@@ -103,10 +107,15 @@ unix_path() {
 }
 
 # A project name of its own: the stand never shares containers or volumes with a development
-# stack on the same machine.
+# stack on the same machine. The monitoring profile rides along with every command, so `down`
+# and `status` cover it too.
 compose() {
+  local profiles=()
+
+  [[ "$MONITORING" == off ]] || profiles=(--profile observability)
   docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" \
-    -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml "$@"
+    -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml \
+    "${profiles[@]}" "$@"
 }
 
 env_value() {
@@ -198,12 +207,13 @@ cmd_up() {
   ((${#hosts[@]})) || die "name the address terminals dial: up --host <name or IP>"
   check_docker
 
+  # An existing file keeps every secret; variables the templates gained since are added.
   if [[ -f "$ENV_FILE" ]]; then
-    say "$ENV_FILE exists, kept"
+    say "$ENV_FILE exists, kept (new variables are added)"
   else
     say "generating $ENV_FILE with fresh secrets"
-    tools stand env
   fi
+  tools stand env
 
   # The tool container runs as root, so the files it writes belong to root. The five services run
   # as uid 65532 (distroless nonroot): their keys and the shared log directory are handed to it.
@@ -218,9 +228,18 @@ cmd_up() {
 
   say "building the images and starting the stand (the first build takes a while)"
   compose --profile app up -d --build
+  ensure_monitor_role
 
   say "the stand is up"
   compose --profile app ps
+  if [[ "$MONITORING" != off ]]; then
+    cat <<MONITOR
+
+Monitoring: Grafana at http://127.0.0.1:3000 (user $(env_value GRAFANA_ADMIN_USER), password
+GRAFANA_ADMIN_PASSWORD in $ENV_FILE), dashboard FacePay / Hardware; Prometheus at
+http://127.0.0.1:9090. Both listen on the loopback interface: ssh -L 3000:127.0.0.1:3000 <server>.
+MONITOR
+  fi
   cat <<NEXT
 
 Next: register a terminal and install the app, see docs/architecture/deployment.md:
@@ -255,6 +274,19 @@ cmd_terminal() {
 Give the device out/pki/terminal-$id.p12 with the password in out/pki/terminal-$id.p12.password
 and the pin above, as described in docs/architecture/android.md.
 DONE
+}
+
+# A database volume created before the monitoring role existed does not have it. The role
+# script is idempotent (it creates what is missing and sets every password again from the
+# secret files), so it runs once more against the running server.
+ensure_monitor_role() {
+  local present
+
+  present="$(psql_stand -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'facepay_monitor'")"
+  if [[ "$present" != 1 ]]; then
+    say "adding the monitoring role to the existing database"
+    compose exec -T postgres sh /docker-entrypoint-initdb.d/10-facepay-roles.sh >/dev/null
+  fi
 }
 
 psql_stand() {

@@ -13,8 +13,8 @@ Certificates: [pki](pki.md). Backups, metrics and alerts: [operations](operation
 | `docker-compose.stand.yml`       | the owner's demo stand on top of the secure overlay (section "Demo stand")                                                                                                                 |
 | `docker-compose.security.yml`    | profile `security`: OpenBao, SPIRE (server API on `127.0.0.1:8091`), Falco ([security](security.md), 3.11); the SPIRE agent needs a bootstrap bundle and a join token, not provisioned yet |
 
-Profiles: `app` (the services), `observability` (Prometheus, Grafana), `backup` (scheduled
-backups). The overlays need Docker Compose 2.24 or newer (`!override`, `!reset`,
+Profiles: `app` (the services), `observability` (Prometheus, Grafana, hardware exporters),
+`backup` (scheduled backups). The overlays need Docker Compose 2.24 or newer (`!override`, `!reset`,
 `configs.content`, `secrets.environment`). CI validates both secure overlays with
 `docker compose ... config --quiet`.
 
@@ -277,13 +277,21 @@ whatever the level. Every run leaves a transcript in `out/logs/stand/<command>-<
 | 8086   | operator console (`log-terminal`)    | 127.0.0.1       |
 | 9090   | Prometheus (profile `observability`) | 127.0.0.1       |
 | 3000   | Grafana (profile `observability`)    | 127.0.0.1       |
+| none   | hardware exporters (compose network) | not published   |
 
 Docker publishes ports past `ufw`/`firewalld`; restrict 8443 in the `DOCKER-USER` chain
 (`iptables -I DOCKER-USER -p tcp --dport 8443 ! -s 192.168.1.0/24 -j DROP`). Reach Grafana,
 Prometheus and the bank screen over an SSH tunnel (`ssh -L 3000:127.0.0.1:3000 <server>`).
-Observability: `docker compose --project-name facepay-stand --env-file out/stand/stand.env -f
-docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml --profile
-observability up -d`.
+Monitoring: `facepay-stand up` starts the `observability` profile with the services —
+Prometheus, Grafana (user `GRAFANA_ADMIN_USER`, password `GRAFANA_ADMIN_PASSWORD` of
+`out/stand/stand.env`) and the hardware exporters, dashboard **FacePay / Hardware**
+([operations](operations.md#hardware-and-infrastructure)); `status` and `down` cover them too.
+`FACEPAY_STAND_MONITORING=off deploy/stand/facepay-stand up ...` leaves the monitoring out.
+
+An existing `out/stand/stand.env` keeps every secret: `up` only appends the variables the
+templates gained since (for example `POSTGRES_PASSWORD_MONITOR`), and adds the monitoring role
+to a database volume created before it existed by running the idempotent role script once
+more. Password statements reach the PostgreSQL log only as `PASSWORD <REDACTED>` (pgAudit).
 
 ### Terminals and the APK
 

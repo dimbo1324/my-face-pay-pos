@@ -54,7 +54,9 @@ Usage: cargo xtask stand <command>
 
   env [--force]                         out/stand/stand.env: .env.example and
                                         deploy/secure.env.example with every placeholder
-                                        replaced by a random secret (NATS bcrypt hashes included)
+                                        replaced by a random secret (NATS bcrypt hashes included);
+                                        an existing file keeps its values and only gains the
+                                        variables it lacks, --force replaces every secret
   pki --host HOST_OR_IP... [--key-owner UID]
                                         every CA and server certificate the stand needs; the
                                         gateway's certificate names each --host; --key-owner
@@ -225,6 +227,59 @@ impl StandEnvironment {
         Ok(output)
     }
 
+    /// The lines to append to an existing environment file: every assignment of a fresh render
+    /// whose key `existing` lacks, so a template that gained a variable (a new role's password)
+    /// reaches a stand without replacing a secret already in use. `None` when nothing is
+    /// missing. A missing NATS hash whose password is already in the file is refused: a fresh
+    /// hash would be of another password.
+    fn missing(
+        sources: &[(&str, String)],
+        existing: &str,
+        stamp: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let present: std::collections::BTreeSet<&str> = existing
+            .lines()
+            .filter_map(Self::assignment)
+            .map(|(key, _)| key)
+            .collect();
+        let rendered = Self::render(sources, stamp)?;
+        let mut added = Vec::new();
+
+        for line in rendered.lines() {
+            let Some((key, _)) = Self::assignment(line) else {
+                continue;
+            };
+
+            if present.contains(key) {
+                continue;
+            }
+
+            if let Some(service) = key.strip_prefix(HASH_PREFIX)
+                && present.contains(format!("NATS_PASSWORD_{service}").as_str())
+            {
+                bail!(
+                    "{ENV_FILE} has NATS_PASSWORD_{service} but no {key}; regenerate it with \
+                     `stand env --force` (every secret changes)"
+                );
+            }
+
+            added.push(line.to_owned());
+        }
+
+        if added.is_empty() {
+            return Ok(None);
+        }
+
+        let mut output = format!("\n# ---- added by `cargo xtask stand env` at {stamp} ----\n");
+
+        for line in added {
+            output.push_str(&line);
+            output.push('\n');
+        }
+
+        Ok(Some(output))
+    }
+
     fn secret_for(
         key: &str,
         passwords: &BTreeMap<String, String>,
@@ -308,11 +363,6 @@ impl<'a> Stand<'a> {
         force: bool,
     ) -> anyhow::Result<()> {
         let target = self.workspace.path(ENV_FILE);
-
-        if target.exists() && !force {
-            bail!("{ENV_FILE} already exists; pass --force to replace every secret in it");
-        }
-
         let sources = ENV_SOURCES
             .iter()
             .map(|name| {
@@ -321,12 +371,50 @@ impl<'a> Stand<'a> {
                     .map(|text| (*name, text))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
+
+        if target.exists() && !force {
+            return self.complete(&target, &sources);
+        }
+
         let rendered = StandEnvironment::render(&sources, &Workspace::now())?;
 
         Self::write_private(&target, rendered.as_bytes())?;
         self.workspace.log(&format!(
             "{ENV_FILE} written with fresh secrets (mode 0600 on Linux)"
         ));
+
+        Ok(())
+    }
+
+    /// An existing file keeps every value; only the variables the templates gained are added.
+    fn complete(
+        &self,
+        target: &Path,
+        sources: &[(&str, String)],
+    ) -> anyhow::Result<()> {
+        let existing = std::fs::read_to_string(target)
+            .with_context(|| format!("cannot read {}", target.display()))?;
+        let Some(addition) = StandEnvironment::missing(sources, &existing, &Workspace::now())?
+        else {
+            self.workspace
+                .log(&format!("{ENV_FILE} exists and has every variable, kept"));
+
+            return Ok(());
+        };
+        let names = addition
+            .lines()
+            .filter_map(StandEnvironment::assignment)
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(target)
+            .and_then(|mut file| file.write_all(addition.as_bytes()))
+            .with_context(|| format!("cannot append to {}", target.display()))?;
+        self.workspace
+            .log(&format!("{ENV_FILE} kept; added the new variables {names}"));
 
         Ok(())
     }

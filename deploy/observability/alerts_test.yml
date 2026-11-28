@@ -74,3 +74,75 @@ tests:
       - eval_time: 10m
         alertname: FacepayBiometricWorkerShedding
         exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor"}'
+        values: "1 0x10"
+      - series: 'node_filesystem_avail_bytes{job="node",mountpoint="/",fstype="ext4"}'
+        values: "50x5 5x20"
+      - series: 'node_filesystem_size_bytes{job="node",mountpoint="/",fstype="ext4"}'
+        values: "100x25"
+      - series: 'node_memory_MemAvailable_bytes{job="node"}'
+        values: "50x5 5x20"
+      - series: 'node_memory_MemTotal_bytes{job="node"}'
+        values: "100x25"
+      - series: 'pg_up{job="postgres"}'
+        values: "1 1 0x10"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: FacepayExporterDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: FacepayExporterDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: cadvisor
+            exp_annotations:
+              summary: "The cadvisor exporter is not answering"
+              description: "Prometheus could not scrape cadvisor for 5 minutes; its part of the hardware dashboard is empty."
+      - eval_time: 10m
+        alertname: FacepayDiskAlmostFull
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: FacepayDiskAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              mountpoint: /
+            exp_annotations:
+              summary: "Disk / is more than 90% full"
+              description: "95% of / is used; PostgreSQL, JetStream and the logs stop when it is full."
+      - eval_time: 17m
+        alertname: FacepayMemoryLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+            exp_annotations:
+              summary: "Less than 10% of the host memory is available"
+              description: "Only 5% of the memory is available; the biometric worker is the first to be killed."
+      - eval_time: 5m
+        alertname: FacepayPostgresDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: postgres
+            exp_annotations:
+              summary: "PostgreSQL does not answer the exporter"
+              description: "The exporter has not reached PostgreSQL for 2 minutes; enrolments, payments and the audit trail stop."
+
+  - interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{job="node",cpu="0",mode="idle"}'
+        values: "0+3x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: FacepayCpuSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The host CPU has been more than 90% busy for 15 minutes"
+              description: "CPU busy 95%; answers to terminals slow down (see the worker's slot limit in the load test)."

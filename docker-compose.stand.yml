@@ -13,7 +13,8 @@
 #   services start only after it exits successfully;
 # - the payment adapter as a DEBUG build with the bank simulator (decisions D-29, D-30): this
 #   is the owner's stand, never a customer's, and no money moves;
-# - `info` logs and Docker log rotation; Prometheus and Grafana on the loopback interface;
+# - `info` logs and Docker log rotation; Prometheus and Grafana on the loopback interface, with
+#   the hardware exporters (the script starts the `observability` profile with the services);
 # - the bank screen of the simulator on 127.0.0.1:8085, for the presenter's laptop only.
 #
 # Thresholds are variables of out/stand/stand.env (FACEPAY_MATCH_THRESHOLD,
@@ -132,6 +133,18 @@ services:
     logging: *stand-logging
     ports: !override
       - "127.0.0.1:3000:3000"
+
+  node-exporter:
+    logging: *stand-logging
+
+  cadvisor:
+    logging: *stand-logging
+
+  postgres-exporter:
+    logging: *stand-logging
+
+  nats-exporter:
+    logging: *stand-logging
 
 configs:
   migrator_credentials:
