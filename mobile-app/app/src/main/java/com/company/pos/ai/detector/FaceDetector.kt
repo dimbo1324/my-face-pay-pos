@@ -63,39 +63,64 @@ class FaceDetector(
     /** Faces in [bitmap] coordinates, best first. Empty when none is found or the model is absent. */
     fun detectFaces(bitmap: Bitmap): List<FaceBoundingBox> = synchronized(inference) { detect(bitmap) }
 
-    private fun detect(bitmap: Bitmap): List<FaceBoundingBox> {
-        val activeSession = session ?: return emptyList()
-        val activeEnvironment = environment ?: return emptyList()
-        val letterbox = Letterbox(bitmap.width, bitmap.height)
+    /**
+     * Runs the model once on a blank frame, for the shift-readiness check: true when the inference
+     * completes, false when the model is absent or the runtime fails. No camera frame is involved.
+     */
+    fun selfTest(): Boolean =
+        synchronized(inference) {
+            if (session == null) {
+                return@synchronized false
+            }
 
-        return try {
-            val input = bgrPlanes(bitmap, letterbox)
+            val blank = Bitmap.createBitmap(YuNetDecoder.INPUT_SIZE, YuNetDecoder.INPUT_SIZE, Bitmap.Config.ARGB_8888)
 
-            OnnxTensor
-                .createTensor(
-                    activeEnvironment,
-                    input,
-                    longArrayOf(
-                        BATCH_SIZE,
-                        BGR_CHANNELS.toLong(),
-                        YuNetDecoder.INPUT_SIZE.toLong(),
-                        YuNetDecoder.INPUT_SIZE.toLong(),
-                    ),
-                ).use { tensor ->
-                    activeSession.run(mapOf(activeSession.inputNames.first() to tensor)).use { result ->
-                        val heads =
-                            result.associate { (name, value) ->
-                                val buffer = (value as OnnxTensor).floatBuffer
-                                name to FloatArray(buffer.remaining()).also { buffer.get(it) }
-                            }
+            try {
+                infer(blank)
+                true
+            } catch (error: Exception) {
+                Timber.e(error, "face detector self-test failed")
+                false
+            } finally {
+                blank.recycle()
+            }
+        }
 
-                        decoder.decode(heads).map { toBoundingBox(it, letterbox) }
-                    }
-                }
+    private fun detect(bitmap: Bitmap): List<FaceBoundingBox> =
+        try {
+            infer(bitmap)
         } catch (error: Exception) {
             Timber.e(error, "face detection failed")
             emptyList()
         }
+
+    private fun infer(bitmap: Bitmap): List<FaceBoundingBox> {
+        val activeSession = session ?: return emptyList()
+        val activeEnvironment = environment ?: return emptyList()
+        val letterbox = Letterbox(bitmap.width, bitmap.height)
+        val input = bgrPlanes(bitmap, letterbox)
+
+        return OnnxTensor
+            .createTensor(
+                activeEnvironment,
+                input,
+                longArrayOf(
+                    BATCH_SIZE,
+                    BGR_CHANNELS.toLong(),
+                    YuNetDecoder.INPUT_SIZE.toLong(),
+                    YuNetDecoder.INPUT_SIZE.toLong(),
+                ),
+            ).use { tensor ->
+                activeSession.run(mapOf(activeSession.inputNames.first() to tensor)).use { result ->
+                    val heads =
+                        result.associate { (name, value) ->
+                            val buffer = (value as OnnxTensor).floatBuffer
+                            name to FloatArray(buffer.remaining()).also { buffer.get(it) }
+                        }
+
+                    decoder.decode(heads).map { toBoundingBox(it, letterbox) }
+                }
+            }
     }
 
     private fun toBoundingBox(

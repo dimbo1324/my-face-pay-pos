@@ -18,6 +18,7 @@ import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
+import com.company.pos.ui.readiness.ShiftReadinessViewModel
 import kotlinx.coroutines.flow.StateFlow
 import timber.log.Timber
 
@@ -30,6 +31,7 @@ fun TerminalRoute(
     feedbackPlayer: FeedbackPlayer,
     diagnostics: DiagnosticsViewModel? = null,
     enrollment: EnrollmentViewModel? = null,
+    readiness: ShiftReadinessViewModel? = null,
     exchangeRates: StateFlow<ExchangeRateTable?>? = null,
 ) {
     val context = LocalContext.current
@@ -59,6 +61,7 @@ fun TerminalRoute(
         onRequestCamera = { launcher.launch(Manifest.permission.CAMERA) },
         diagnostics = diagnostics,
         enrollment = enrollment,
+        readiness = readiness,
         exchangeRates = exchangeRates,
         camera = { lens, onFrame -> CameraPreview(lens = lens, onFrameAvailable = onFrame) },
     )

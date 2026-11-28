@@ -170,7 +170,9 @@ customer has proposed that terminals reach the processing themselves (open quest
   idempotency key per attempt; needs a terminal registered with `canEnroll`.
 - Languages: Uruguayan Spanish (default), English, Russian, switched live. Logs through Timber;
   one `PaymentTiming` line per attempt feeds `cargo xtask demo-timing`. Diagnostics screen with
-  connection, clock and certificate checks.
+  connection, clock and certificate checks. Shift-readiness screen (every build): one tap checks
+  mTLS with both certificates' remaining days and the terminal's admission, the clock, the camera,
+  a YuNet run and the sound, with a verdict per check (`domain/readiness`, `ui/readiness`).
 - Tests: JVM tests (Robolectric, Compose UI, MockWebServer), Kover line coverage at 95 % of the
   testable code (camera, ONNX, YUV, the activity shell and SoundPool excluded); screenshots to
   `out/screenshots/android/`.
@@ -188,6 +190,10 @@ customer has proposed that terminals reach the processing themselves (open quest
 - Docker: one multi-stage distroless non-root image for every Rust service, a PostgreSQL image
   with `pgaudit`, a backup image, a stand-tools image; compose files and profiles in
   [deployment](deployment.md).
+- Monitoring (profile `observability`, started by the stand): Prometheus, Grafana with five
+  dashboards, and node_exporter, cAdvisor, postgres_exporter (read-only role `facepay_monitor`
+  over TLS) and the NATS exporter behind the hardware dashboard; see
+  [operations](operations.md#hardware-and-infrastructure).
 - GitHub Actions: CI (full gate, image builds with a health smoke test, compose validation), CodeQL
   (Rust, Kotlin, Actions), release (GHCR images with provenance, draft release with a **debug**
   APK), Dependabot. All Actions are pinned by commit SHA.

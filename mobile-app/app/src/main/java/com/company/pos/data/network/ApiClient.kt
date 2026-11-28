@@ -7,6 +7,8 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManager
 import javax.net.ssl.KeyManagerFactory
@@ -199,6 +201,24 @@ internal object DeviceTls {
             false
         } catch (error: IOException) {
             false
+        }
+
+    /** The end of validity of the terminal's certificate, or null when there is no identity. */
+    fun certificateNotAfter(): Instant? =
+        try {
+            val certificate =
+                KeyStore
+                    .getInstance(KEYSTORE)
+                    .apply { load(null) }
+                    .getCertificate(CLIENT_KEY_ALIAS) as? X509Certificate
+
+            certificate?.notAfter?.toInstant()
+        } catch (error: GeneralSecurityException) {
+            Timber.w("terminal certificate unreadable: %s", error.javaClass.simpleName)
+            null
+        } catch (error: IOException) {
+            Timber.w("terminal certificate unreadable: %s", error.javaClass.simpleName)
+            null
         }
 
     /**

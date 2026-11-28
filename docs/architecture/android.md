@@ -45,7 +45,25 @@ The debug build dials `https://10.0.2.2:8443/` (the host machine seen from the e
 needs a terminal certificate. Without a stand the screens open, the camera runs, and a payment or
 enrollment attempt ends with the service-unavailable screen: that is the designed fail-closed
 behaviour, not a bug. Settings (the gear): currency, smile sensitivity and its switch, spoken
-prompt, diagnostics ("Проверить соединение"), and, in the debug build, operator enrollment.
+prompt, shift readiness (every build), diagnostics ("Проверить соединение"), and, in the debug
+build, operator enrollment.
+
+### Shift readiness
+
+Settings → **Готовность смены** (Preparación del turno, Shift readiness) runs five checks at once,
+each within 12 seconds, and shows a verdict per check and one for the terminal: ready, ready
+with remarks, or not ready. It touches no payment, enrollment or face.
+
+| Check            | What it does                                                                                | Fails when                                                                                                                | Warns when                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Connection, mTLS | `GET /api/v1/health` over the real TLS setup; the exchange-rate request admits the terminal | no answer, no terminal certificate, a certificate expired, terminal unknown (401) or blocked (403), request refused (400) | answer over 1.5 s, a certificate within 30 days of its end, registration not confirmed (404, 503) |
+| Clock            | the skew against the gateway's `serverTime`                                                 | more than 30 s, or not measurable                                                                                         | —                                                                                                 |
+| Camera           | opens and closes the configured camera through Camera2; no frame is taken                   | no permission, no such camera, it does not open                                                                           | —                                                                                                 |
+| Face model       | waits for the models, runs YuNet once on a blank frame                                      | YuNet missing, the inference fails                                                                                        | the inference takes over 400 ms, no MiniFASNet (the server decides liveness alone)                |
+| Sound            | cue and speech volumes; the speech engine says a test phrase in the app language            | —                                                                                                                         | sound off, cue volume under 20 %, no voice                                                        |
+
+The verdict cue plays at the end (silent when sound is off). The log gets one line per check
+with its verdict and the names of its findings, never a certificate, host or key.
 
 To point the app at a stand, build it with `deploy/stand/facepay-stand apk --host <address>` and
 import the terminal certificate (next section).

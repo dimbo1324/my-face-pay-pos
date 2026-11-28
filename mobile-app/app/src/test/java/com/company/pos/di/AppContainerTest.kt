@@ -92,6 +92,18 @@ class AppContainerTest {
         assertFalse("no terminal identity exists in a test", screen.state.value.clientCertificatePresent)
     }
 
+    @Test
+    fun `the shift readiness model is wired and waits for a tap`() {
+        val readiness = AppContainer(context, config()).newShiftReadiness()
+
+        assertFalse(readiness.state.value.running)
+        assertNull(readiness.state.value.report)
+        assertTrue(
+            readiness.state.value.results
+                .isEmpty(),
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `a release build refuses to start without certificate pins`() {
         config(isDebug = false, pins = emptyList())

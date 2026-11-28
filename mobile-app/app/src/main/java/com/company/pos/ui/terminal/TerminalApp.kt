@@ -42,6 +42,9 @@ import com.company.pos.ui.payment.PaymentScreen
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
 import com.company.pos.ui.payment.components.ResultActions
+import com.company.pos.ui.readiness.ReadinessActions
+import com.company.pos.ui.readiness.ShiftReadinessScreen
+import com.company.pos.ui.readiness.ShiftReadinessViewModel
 import com.company.pos.ui.settings.SettingsActions
 import com.company.pos.ui.settings.SettingsSheet
 import com.company.pos.ui.theme.PosMotion
@@ -70,6 +73,7 @@ fun TerminalApp(
     onRequestCamera: () -> Unit,
     diagnostics: DiagnosticsViewModel? = null,
     enrollment: EnrollmentViewModel? = null,
+    readiness: ShiftReadinessViewModel? = null,
     exchangeRates: StateFlow<ExchangeRateTable?>? = null,
     camera: @Composable (CameraLens, (ImageProxy) -> Unit) -> Unit,
 ) {
@@ -78,6 +82,7 @@ fun TerminalApp(
     var settingsOpen by remember { mutableStateOf(false) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
     var enrollmentOpen by remember { mutableStateOf(false) }
+    var readinessOpen by remember { mutableStateOf(false) }
     val settings = state.settings
     val rates by (exchangeRates ?: NO_EXCHANGE_RATES).collectAsState()
 
@@ -196,6 +201,29 @@ fun TerminalApp(
                             }
                         }
 
+                        if (readinessOpen && readiness != null) {
+                            val readinessState by readiness.state.collectAsState()
+
+                            Dialog(
+                                onDismissRequest = { readinessOpen = false },
+                                properties = DialogProperties(usePlatformDefaultWidth = false),
+                            ) {
+                                // A dialog gets the platform context again, so the chosen language
+                                // is applied once more inside it.
+                                LocalizedContent(settings.language) {
+                                    ShiftReadinessScreen(
+                                        state = readinessState,
+                                        actions =
+                                            ReadinessActions(
+                                                onRun = readiness::run,
+                                                onClose = { readinessOpen = false },
+                                            ),
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+
                         if (enrollmentOpen && enrollment != null) {
                             val enrollmentPhase by enrollment.state.collectAsState()
                             val closeEnrollment = {
@@ -233,6 +261,7 @@ fun TerminalApp(
                                 versionName = build.versionName,
                                 diagnostics = build.demo,
                                 enrollment = build.demo && enrollment != null,
+                                readiness = readiness != null,
                                 actions =
                                     SettingsActions(
                                         onLanguage = terminal::selectLanguage,
@@ -251,6 +280,11 @@ fun TerminalApp(
                                         onEnrollment = {
                                             settingsOpen = false
                                             enrollmentOpen = true
+                                        },
+                                        onReadiness = {
+                                            settingsOpen = false
+                                            readinessOpen = true
+                                            readiness?.run()
                                         },
                                         onVoice = terminal::setVoicePrompt,
                                         onExchangeHint = terminal::setExchangeHint,

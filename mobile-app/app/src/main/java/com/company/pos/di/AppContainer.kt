@@ -5,14 +5,18 @@ import com.company.pos.BuildConfig
 import com.company.pos.ai.BiometricPipeline
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.data.api.TerminalApi
+import com.company.pos.data.device.AndroidSoundProbe
+import com.company.pos.data.device.Camera2Probe
 import com.company.pos.data.network.ApiClient
 import com.company.pos.data.network.ApiConfig
 import com.company.pos.data.network.CertificatePins
 import com.company.pos.data.network.ClockMonitor
 import com.company.pos.data.network.DeviceTls
+import com.company.pos.data.network.GatewayAdmissionProbe
 import com.company.pos.data.network.GatewayCa
 import com.company.pos.data.network.GatewayClockMonitor
 import com.company.pos.data.network.GatewayConnectionProbe
+import com.company.pos.data.network.KeystoreTerminalCertificate
 import com.company.pos.data.network.NonceGenerator
 import com.company.pos.data.network.SecureNonceGenerator
 import com.company.pos.data.network.SystemWallClock
@@ -37,6 +41,8 @@ import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.TextToSpeechVoicePrompter
 import com.company.pos.ui.feedback.VoicePrompter
+import com.company.pos.ui.readiness.ReadinessProbes
+import com.company.pos.ui.readiness.ShiftReadinessViewModel
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Build-time configuration of one terminal build. */
@@ -171,6 +177,28 @@ class AppContainer(
             connection = GatewayConnectionProbe(terminalApi),
             clockMonitor = clockMonitor,
             pendingPayments = pendingPaymentStore,
+            wallClock = wallClock,
+        )
+
+    /** Builds the model behind the shift-readiness screen; it exists in every build. */
+    fun newShiftReadiness(): ShiftReadinessViewModel =
+        ShiftReadinessViewModel(
+            probes =
+                ReadinessProbes(
+                    connection = GatewayConnectionProbe(terminalApi),
+                    certificate = KeystoreTerminalCertificate,
+                    admission =
+                        GatewayAdmissionProbe(
+                            api = apiClient.create(ExchangeRatesApi::class.java),
+                            clock = wallClock,
+                            nonces = nonceGenerator,
+                        ),
+                    clock = clockMonitor,
+                    camera = Camera2Probe(context),
+                    models = faceProcessor::selfTest,
+                    sound = AndroidSoundProbe(context),
+                ),
+            settings = { settingsStore.settings.value },
             wallClock = wallClock,
         )
 

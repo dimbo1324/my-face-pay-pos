@@ -5,6 +5,8 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.X509Certificate
+import java.time.Instant
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -35,9 +37,14 @@ enum class ConnectionProblem {
 
 /** The outcome of asking the gateway for its health. */
 sealed interface ConnectionCheck {
+    /**
+     * [serverCertificateNotAfter] is the end of validity of the gateway's own certificate from the
+     * handshake; null when no TLS certificate was presented (a plain-HTTP debug build).
+     */
     data class Reachable(
         val httpStatus: Int,
         val latencyMs: Long,
+        val serverCertificateNotAfter: Instant? = null,
     ) : ConnectionCheck
 
     data class Failed(
@@ -64,7 +71,14 @@ class GatewayConnectionProbe(
             val latencyMs = (clock() - started) / NANOS_PER_MILLI
 
             if (response.isSuccessful) {
-                ConnectionCheck.Reachable(response.code(), latencyMs)
+                val leaf =
+                    response
+                        .raw()
+                        .handshake
+                        ?.peerCertificates
+                        ?.firstOrNull() as? X509Certificate
+
+                ConnectionCheck.Reachable(response.code(), latencyMs, leaf?.notAfter?.toInstant())
             } else {
                 ConnectionCheck.Failed(ConnectionProblem.HTTP_STATUS, httpStatus = response.code())
             }

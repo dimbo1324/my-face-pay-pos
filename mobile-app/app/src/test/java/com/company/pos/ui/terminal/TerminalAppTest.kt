@@ -37,6 +37,7 @@ import com.company.pos.testing.RecordingPayments
 import com.company.pos.testing.RecordingRepository
 import com.company.pos.testing.ScriptedFrameProcessor
 import com.company.pos.testing.TERMINAL_QUALIFIERS
+import com.company.pos.testing.passingReadiness
 import com.company.pos.testing.testCapture
 import com.company.pos.ui.diagnostics.BuildFacts
 import com.company.pos.ui.diagnostics.DiagnosticsViewModel
@@ -44,6 +45,7 @@ import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.Cue
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
+import com.company.pos.ui.readiness.ShiftReadinessViewModel
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,6 +84,7 @@ class TerminalAppTest {
     private fun show(
         granted: Boolean = true,
         diagnostics: DiagnosticsViewModel? = null,
+        readiness: ShiftReadinessViewModel? = null,
         enrollment: EnrollmentViewModel? = null,
     ) {
         compose.setContent {
@@ -93,6 +96,7 @@ class TerminalAppTest {
                 cameraGranted = granted,
                 onRequestCamera = { permissionRequests++ },
                 diagnostics = diagnostics,
+                readiness = readiness,
                 enrollment = enrollment,
                 camera = { lens, onFrame ->
                     lenses += lens
@@ -210,6 +214,31 @@ class TerminalAppTest {
         compose.onNodeWithTag("key-8").performClick()
 
         assertEquals(listOf(Cue.TAP), feedback.played)
+    }
+
+    @Test
+    fun `the shift readiness opens from the settings sheet, runs at once and closes`() {
+        show(readiness = passingReadiness())
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithTag("open-readiness").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("readiness-screen"))
+        compose.waitUntilExactlyOneExists(hasText("Listo para el turno"))
+
+        assertTrue(Cue.SUCCESS in feedback.played)
+
+        compose.onNodeWithTag("readiness-close").performScrollTo().performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("readiness-screen"))
+    }
+
+    @Test
+    fun `without a readiness model the settings sheet offers no readiness check`() {
+        show()
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+        compose.onNodeWithTag("open-readiness").assertDoesNotExist()
     }
 
     @Test

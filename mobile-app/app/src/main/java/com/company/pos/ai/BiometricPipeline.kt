@@ -59,6 +59,20 @@ data class ProcessorDiagnostics(
     }
 }
 
+/**
+ * What one self-test of the on-device models found, for the shift-readiness check:
+ * [detectorRanMs] is how long the detector took on a blank frame, null when it did not run.
+ */
+data class ModelSelfTest(
+    val detectorLoaded: Boolean,
+    val detectorRanMs: Long?,
+    val livenessLoaded: Boolean,
+) {
+    companion object {
+        val NONE = ModelSelfTest(detectorLoaded = false, detectorRanMs = null, livenessLoaded = false)
+    }
+}
+
 /** Turns camera frames into biometric results; the seam that lets the UI be tested. */
 interface FaceFrameProcessor {
     fun startNewTransaction()
@@ -73,6 +87,9 @@ interface FaceFrameProcessor {
 
     /** What the processor knows about its own state; nothing for a stand-in. */
     fun diagnostics(): ProcessorDiagnostics = ProcessorDiagnostics.NONE
+
+    /** Waits for the models and runs the detector once on a blank frame; nothing for a stand-in. */
+    suspend fun selfTest(): ModelSelfTest = ModelSelfTest.NONE
 }
 
 /**
@@ -243,7 +260,30 @@ class BiometricPipeline(
             frameLayout = lastLayout,
             timings = timings.snapshot(),
         )
+
+    /** One frame at a time, like the camera frames: the detector's buffers are shared. */
+    override suspend fun selfTest(): ModelSelfTest {
+        val ready = models.await()
+
+        return withContext(Dispatchers.Default) {
+            oneFrameAtATime.withLock {
+                val started = System.nanoTime()
+                val ran = ready.detector.selfTest()
+                val elapsedMs = (System.nanoTime() - started) / NANOS_PER_MILLI
+
+                Timber.i(
+                    "model self-test: detector ran=%s in %d ms, liveness loaded=%s",
+                    ran,
+                    elapsedMs,
+                    ready.liveness.isLoaded,
+                )
+                ModelSelfTest(ready.detector.isLoaded, elapsedMs.takeIf { ran }, ready.liveness.isLoaded)
+            }
+        }
+    }
 }
+
+private const val NANOS_PER_MILLI = 1_000_000L
 
 /** The two on-device models, loaded together. */
 private data class Models(

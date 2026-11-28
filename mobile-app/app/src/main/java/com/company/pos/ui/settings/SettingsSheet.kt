@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.PersonAddAlt1
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -66,6 +67,7 @@ data class SettingsActions(
     val onThemeMode: (ThemeMode) -> Unit = {},
     val onAccent: (AccentPalette) -> Unit = {},
     val onExchangeHint: (Boolean) -> Unit = {},
+    val onReadiness: () -> Unit = {},
 )
 
 /** Cashier settings, opened from the amount screen. Every change applies immediately. */
@@ -76,6 +78,7 @@ fun SettingsSheet(
     diagnostics: Boolean,
     actions: SettingsActions,
     enrollment: Boolean = false,
+    readiness: Boolean = false,
 ) {
     val colors = PosTheme.colors
 
@@ -88,7 +91,7 @@ fun SettingsSheet(
         // The sheet is a window of its own and gets the platform context again, so the chosen
         // language is applied once more inside it.
         LocalizedContent(settings.language) {
-            SettingsContent(settings, versionName, diagnostics, actions, enrollment)
+            SettingsContent(settings, versionName, diagnostics, actions, enrollment, readiness)
         }
     }
 }
@@ -100,6 +103,7 @@ private fun SettingsContent(
     diagnostics: Boolean,
     actions: SettingsActions,
     enrollment: Boolean,
+    readiness: Boolean,
 ) {
     val colors = PosTheme.colors
 
@@ -220,6 +224,15 @@ private fun SettingsContent(
                 icon = Icons.Rounded.MonitorHeart,
                 trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 modifier = Modifier.fillMaxWidth().testTag("open-diagnostics"),
+            )
+        }
+        if (readiness) {
+            SecondaryButton(
+                text = stringResource(R.string.ready_title),
+                onClick = actions.onReadiness,
+                icon = Icons.Rounded.TaskAlt,
+                trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                modifier = Modifier.fillMaxWidth().testTag("open-readiness"),
             )
         }
         if (enrollment) {
