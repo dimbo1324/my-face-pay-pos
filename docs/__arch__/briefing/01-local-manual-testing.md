@@ -19,39 +19,44 @@ Desktop на этой же машине, терминал — эмулятор A
 
 ## Где вводить команды
 
-- Команды `deploy/stand/facepay-stand …` — это bash-скрипт. Запускайте их из **Git Bash** в корне
-  проекта (скрипт сам выставляет `MSYS_NO_PATHCONV=1`). Если удобнее PowerShell — через
-  `& "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand …`.
-- Команды `cargo xtask …` и `adb` работают и в PowerShell, и в Git Bash.
-- В Git Bash перед командами `adb shell` с путями устройства выполните `export MSYS_NO_PATHCONV=1`.
+- Все команды в этом документе — для **PowerShell**, из корня проекта.
+- `deploy/stand/facepay-stand` — bash-скрипт: PowerShell сам его не выполнит (молча вернёт
+  приглашение). Поэтому он запускается через bash из Git полным путём
+  (`C:\Program Files\Git\bin\bash.exe`). Просто `bash` может оказаться bash из WSL.
+- Слово ЗАГЛАВНЫМИ в команде (например `НОМЕР`) замените своим значением.
+- Один раз после клонирования или чистки проекта поставьте git-хуки:
+  ```powershell
+  cargo xtask install-hooks
+  ```
 
 ## 0. Подготовка (один раз)
 
-- [ ] Запущен Docker Desktop (значок кита «Engine running»).
-- [ ] Инструменты на месте:
+- [x] Запущен Docker Desktop (значок кита «Engine running»).
+- [x] Инструменты на месте:
   ```powershell
   cargo xtask doctor
   ```
   Ошибок нет; предупреждения про необязательные инструменты допустимы.
-- [ ] Свободно ~15 ГБ на диске (образы, модели, тома).
-- [ ] Если раньше был стенд, а `out/stand/stand.env` удалён, а тома Docker остались, `up`
+- [x] Свободно ~15 ГБ на диске (образы, модели, тома).
+- [x] Если раньше был стенд, а `out/stand/stand.env` удалён, а тома Docker остались, `up`
       упадёт с «password authentication failed». Тогда тома нужно удалить сознательно
       (данные стенда пропадут):
-  ```bash
+  ```powershell
   docker compose -p facepay-stand down
-  docker volume rm $(docker volume ls -q --filter label=com.docker.compose.project=facepay-stand)
+  docker volume ls -q --filter label=com.docker.compose.project=facepay-stand | ForEach-Object { docker volume rm $_ }
   ```
+  Предупреждение «No resource found» и пустой вывод означают, что удалять нечего.
 
 ## 1. Поднять стенд
 
-- [ ] Стенд с адресами для эмулятора и для браузера (Git Bash, 20–30 минут в первый раз: образы,
+- [ ] Стенд с адресами для эмулятора и для браузера (20–30 минут в первый раз: образы,
       модели, сертификаты, миграции):
-  ```bash
-  deploy/stand/facepay-stand up --host 10.0.2.2 --host localhost
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand up --host 10.0.2.2 --host localhost
   ```
 - [ ] Все контейнеры запущены и здоровы:
-  ```bash
-  deploy/stand/facepay-stand status
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand status
   ```
   Ожидается: gateway, biometric-worker, identity-service, audit-service, payment-adapter, NATS,
   PostgreSQL, Qdrant, Prometheus, Grafana и четыре экспортёра — `Up (healthy)`.
@@ -61,17 +66,17 @@ Desktop на этой же машине, терминал — эмулятор A
 ## 2. Идентичность терминала и APK
 
 - [ ] Выпустить сертификат терминала, которому разрешена регистрация людей:
-  ```bash
-  deploy/stand/facepay-stand terminal pos-1-enroll --enroll
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand terminal pos-1-enroll --enroll
   ```
   Появятся `out/pki/terminal-pos-1-enroll.p12` и `out/pki/terminal-pos-1-enroll.p12.password`.
 - [ ] (по желанию) Второй терминал только для оплаты — чтобы проверить отказ в регистрации:
-  ```bash
-  deploy/stand/facepay-stand terminal pos-1
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand terminal pos-1
   ```
 - [ ] Собрать debug-APK, который звонит на `10.0.2.2:8443` (5–10 минут):
-  ```bash
-  deploy/stand/facepay-stand apk --host 10.0.2.2
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand apk --host 10.0.2.2
   ```
   APK лежит в `dist/stand/facepay-pos-10.0.2.2-<время>.apk`.
 
@@ -82,13 +87,12 @@ Desktop на этой же машине, терминал — эмулятор A
   & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd POS-terminal -camera-back webcam0 -camera-front webcam0
   ```
 - [ ] Эмулятор загрузился, `adb devices` показывает `emulator-5554 device`.
-- [ ] Установить APK (подставьте имя файла):
+- [ ] Установить самый свежий APK из `dist/stand/`:
   ```powershell
-  adb install -r dist/stand/facepay-pos-10.0.2.2-<время>.apk
+  adb install -r (Get-ChildItem dist/stand/*.apk | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
   ```
-- [ ] Положить в приложение сертификат терминала (Git Bash, из корня проекта):
-  ```bash
-  export MSYS_NO_PATHCONV=1
+- [ ] Положить в приложение сертификат терминала (из корня проекта):
+  ```powershell
   adb push out/pki/terminal-pos-1-enroll.p12 /data/local/tmp/dev-terminal.p12
   adb push out/pki/terminal-pos-1-enroll.p12.password /data/local/tmp/dev-terminal.p12.password
   adb shell run-as com.company.pos cp /data/local/tmp/dev-terminal.p12 files/dev-terminal.p12
@@ -121,8 +125,8 @@ Desktop на этой же машине, терминал — эмулятор A
 ## 5. Наблюдение со стороны сервера (открыть до тестов)
 
 - [ ] Операторская консоль: `http://127.0.0.1:8086` — сервисы, логи, трассы запросов терминала.
-  ```bash
-  deploy/stand/facepay-stand log-terminal on
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand log-terminal on
   ```
 - [ ] Экран банка-симулятора: `http://127.0.0.1:8085` — балансы и последние операции.
 - [ ] Grafana: `http://127.0.0.1:3000`, логин и пароль — `GRAFANA_ADMIN_USER` /
@@ -143,8 +147,8 @@ Desktop на этой же машине, терминал — эмулятор A
 
 Перед серией оплат включите отметку сессии, чтобы потом получить отчёт по порогам (шаг 11):
 
-```bash
-deploy/stand/facepay-stand mark genuine
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark genuine
 ```
 
 - [ ] Ввести сумму → **Оплатить лицом**.
@@ -163,28 +167,34 @@ deploy/stand/facepay-stand mark genuine
 
 ## 9. Атаки — отказ
 
-```bash
-deploy/stand/facepay-stand mark screen
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark screen
 ```
 
 - [ ] Фото зарегистрированного лица на экране телефона (яркость на максимум) перед веб-камерой →
       отказ «Не удалось подтвердить присутствие», списания нет.
-- [ ] (по желанию) `mark print` и распечатка фото → отказ.
-- [ ] (по желанию) `mark impostor` и другой, не зарегистрированный человек → «Мы вас не нашли».
+- [ ] (по желанию) Распечатка фото → отказ. Перед этим:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark print
+  ```
+- [ ] (по желанию) Другой, не зарегистрированный человек → «Мы вас не нашли». Перед этим:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark impostor
+  ```
 - [ ] Закончить отметки:
-  ```bash
-  deploy/stand/facepay-stand mark end
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark end
   ```
 
 ## 10. Отзыв биометрии
 
 - [ ] Список людей, зарегистрированных этим терминалом (без имён, только хвосты id):
-  ```bash
-  deploy/stand/facepay-stand revoke pos-1-enroll --list
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand revoke pos-1-enroll --list
   ```
 - [ ] Отозвать по номеру из шага 6:
-  ```bash
-  deploy/stand/facepay-stand revoke pos-1-enroll <номер>
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand revoke pos-1-enroll НОМЕР
   ```
   Команда сама проверяет: пользователь `erased`, векторов не осталось, событие аудита пришло.
 - [ ] Оплата лицом этим человеком → «Мы вас не нашли» (критерий MVP №6).
@@ -192,8 +202,8 @@ deploy/stand/facepay-stand mark screen
 ## 11. Отчёты и проверки после прогона
 
 - [ ] Отчёт по порогам из отмеченных сессий:
-  ```bash
-  deploy/stand/facepay-stand calibrate
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand calibrate
   ```
   Файл `out/reports/calibration-<время>.md`. Меньше 20 попыток в группе — отчёт это отметит.
 - [ ] Время «улыбка → ответ» (медиана и p90):
@@ -205,7 +215,10 @@ deploy/stand/facepay-stand mark screen
 - [ ] Аудит: в консоли (8086) у каждой регистрации, оплаты, отказа и отзыва есть событие аудита.
       Проверка хеш-цепочки (`cargo xtask audit-verify`) требует отдельной роли с правом чтения
       аудита (`FACEPAY_AUDIT_CHAIN__DATABASE_URL`) — в локальном прогоне её можно пропустить.
-- [ ] Логи стенда сохранить: `deploy/stand/facepay-stand logs --save`.
+- [ ] Логи стенда сохранить:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand logs --save
+  ```
 - [ ] Проверить, что в логах нет картинок, векторов и имён (быстрый поиск):
   ```powershell
   Get-ChildItem out\logs -Recurse -Include *.jsonl,*.log | Select-String -Pattern '"embedding"\s*:\s*\[' -List
@@ -214,8 +227,11 @@ deploy/stand/facepay-stand mark screen
 
 ## 12. Пороги (если отказы не те)
 
-Пороги — в `out/stand/stand.env`, после правки снова `facepay-stand up --host 10.0.2.2 --host
-localhost` (пересборки нет):
+Пороги — в `out/stand/stand.env`. После правки поднимите стенд снова (пересборки нет):
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand up --host 10.0.2.2 --host localhost
+```
 
 | Симптом                              | Что крутить                                         |
 | ------------------------------------ | --------------------------------------------------- |
@@ -232,8 +248,8 @@ localhost` (пересборки нет):
 
 - [ ] Записать итоги: сколько регистраций, оплат, отказов, атак; выбранные пороги; замечания.
 - [ ] Остановить стенд (тома и данные сохранятся):
-  ```bash
-  deploy/stand/facepay-stand down
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand down
   ```
 - [ ] Удалить локальные копии `.p12`, если копировали их куда-то кроме `out/pki/`.
 

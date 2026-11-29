@@ -37,12 +37,17 @@
 
 ## Чек-лист подготовки (до выхода из дома)
 
+Все команды — для PowerShell, из корня проекта. Слова ЗАГЛАВНЫМИ (например `АДРЕС`) замените
+своими значениями.
+
 ### Ноутбук и стенд
 
 - [ ] Репозиторий на последнем `main`, `cargo xtask gate --quick` проходит.
 - [ ] Стенд поднят и проверен дома по `01-local-manual-testing.md` (весь сценарий на эмуляторе).
 - [ ] Образы Docker и модели скачаны заранее (в офисе может не быть быстрого интернета):
-      `deploy/stand/facepay-stand models`, затем `up` один раз дома.
+      сначала модели, затем один раз полный `up` (раздел 1 инструкции 01):
+      `powershell
+      & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand models `
 - [ ] Зарядка ноутбука, удлинитель, USB-кабели для терминала (USB-C и micro-USB — уточнить
       разъём NEW9220), USB-хаб.
 - [ ] `adb devices` работает на ноутбуке; драйвер ADB для Windows установлен.
@@ -55,14 +60,19 @@
 - [ ] **Вариант А (рекомендуется): своя сеть.** Взять свой роутер или раздать Wi-Fi с телефона;
       ноутбуку дать постоянный адрес (например `192.168.50.10`); терминал подключить к этой сети.
       Тогда всё готовится дома:
-  ```bash
-  deploy/stand/facepay-stand up --host 192.168.50.10 --host 10.0.2.2 --host localhost
-  deploy/stand/facepay-stand apk --host 192.168.50.10
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand up --host 192.168.50.10 --host 10.0.2.2 --host localhost
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand apk --host 192.168.50.10
   ```
 - [ ] **Вариант Б: офисная сеть.** На месте узнать адрес ноутбука (`ipconfig`), затем пересобрать
-      сертификат шлюза и APK с этим адресом (~15 минут): удалить `out/pki/server-gateway.*`,
-      `facepay-stand down`, `up --host <адрес> …`, `apk --host <адрес>`. Уточнить у Влада, не
-      изолирует ли офисный Wi-Fi устройства друг от друга (client isolation).
+      сертификат шлюза и APK с этим адресом (~15 минут). Уточнить у Влада, не изолирует ли
+      офисный Wi-Fi устройства друг от друга (client isolation).
+  ```powershell
+  Remove-Item out/pki/server-gateway.*
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand down
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand up --host АДРЕС --host 10.0.2.2 --host localhost
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand apk --host АДРЕС
+  ```
 - [ ] Брандмауэр Windows: разрешить входящие на TCP 8443 для частной сети (один раз, PowerShell
       от администратора):
   ```powershell
@@ -73,10 +83,10 @@
 ### Терминальные идентичности
 
 - [ ] Выпущены сертификаты на каждый терминал, отдельно для регистрации и оплаты:
-  ```bash
-  deploy/stand/facepay-stand terminal new9220-1-enroll --enroll
-  deploy/stand/facepay-stand terminal new9220-1
-  deploy/stand/facepay-stand terminal new9220-2-enroll --enroll
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand terminal new9220-1-enroll --enroll
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand terminal new9220-1
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand terminal new9220-2-enroll --enroll
   ```
 - [ ] APK собран под выбранный адрес (вариант А — дома). SHA-256 APK записан из журнала
       `out/logs/stand/apk-*.log`.
@@ -108,14 +118,18 @@
 - [ ] Подключить терминал по USB, разрешить отладку на экране терминала.
   ```powershell
   adb devices
-  cargo xtask device-report --serial <серийный номер>
+  cargo xtask device-report --serial СЕРИЙНЫЙ_НОМЕР
   ```
 - [ ] Отчёт в `out/reports/devices/<serial>.md`: свободная память в покое, камеры (задняя 5 МП?),
       `hardware_keystore`, `strongbox_keystore`. Повторить для второго терминала.
 
 ### 3. Установка и сертификат
 
-- [ ] `adb install -r dist/stand/facepay-pos-<адрес>-<время>.apk`.
+- [ ] Установить самый свежий APK на каждый терминал (если подключены два, добавьте
+      `-s СЕРИЙНЫЙ_НОМЕР` после `adb`):
+  ```powershell
+  adb install -r (Get-ChildItem dist/stand/*.apk | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+  ```
 - [ ] Импорт `.p12` по шагам из `01-local-manual-testing.md`, раздел 3 (Android 10 читает только
       «старый» формат PKCS#12 — наш `pki` пишет именно его).
 - [ ] `cargo xtask android-logs` → строка `dev terminal certificate imported into the keystore`.
@@ -134,7 +148,10 @@
 ### 5. Функциональный прогон
 
 - [ ] Регистрация 3–5 человек (сотрудники Влада и Фёдора с их согласия). Время каждой.
-- [ ] Оплата улыбкой каждым: минимум по 5 оплат, всего не меньше 20 (`mark genuine` перед серией).
+- [ ] Оплата улыбкой каждым: минимум по 5 оплат, всего не меньше 20. Перед серией:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark genuine
+  ```
 - [ ] Без улыбки — отказ, списания нет.
 - [ ] Отмена платежа с терминала.
 - [ ] «Недостаточно средств»: сумма больше демо-баланса.
@@ -157,11 +174,24 @@
 
 ### 7. Атаки и чужие
 
-- [ ] `mark screen`: фото зарегистрированного на экране телефона — 20 попыток, разные углы и
-      расстояния.
-- [ ] `mark print`: распечатка — 10–20 попыток.
-- [ ] `mark impostor`: 5–10 незарегистрированных людей, по 2–3 попытки.
-- [ ] `mark end`, затем `deploy/stand/facepay-stand calibrate` → `out/reports/calibration-*.md`.
+- [ ] Фото зарегистрированного на экране телефона — 20 попыток, разные углы и расстояния.
+      Перед серией:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark screen
+  ```
+- [ ] Распечатка — 10–20 попыток. Перед серией:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark print
+  ```
+- [ ] 5–10 незарегистрированных людей, по 2–3 попытки. Перед серией:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark impostor
+  ```
+- [ ] Закончить отметки и получить отчёт `out/reports/calibration-*.md`:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand mark end
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand calibrate
+  ```
 
 ### 8. Условия съёмки (если остаётся время)
 
@@ -180,7 +210,11 @@
 
 ### 10. Перед уходом
 
-- [ ] `deploy/stand/facepay-stand logs --save`, `cargo xtask android-logs`.
+- [ ] Сохранить логи стенда и терминала:
+  ```powershell
+  & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand logs --save
+  cargo xtask android-logs
+  ```
 - [ ] Удалить наш APK с терминалов или договориться оставить (с сертификатом!) — решение Влада.
 - [ ] Не оставлять на терминале `.p12` в `/data/local/tmp` (импорт сам удаляет файлы из
       `files/`).
