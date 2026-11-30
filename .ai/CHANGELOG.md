@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-11-30
+
+- New `18-agent-modes.md` (extended tier): standard mode by default; multi-agent mode only on the
+  owner's request, with the lead on Opus 5.5 / High and 2–3 subagents on Sonnet 5.5 / Medium, a
+  `main-dev…` integration branch from the latest `main` (an owner-approved exception to the
+  `type/description` branch format), subagent work branches in their own worktrees, queue-based
+  orchestration, and a merge into `main` only after a green gate or a direct owner instruction,
+  preferably after asking. `CLAUDE.md` imports it. Why: owner instruction 2026-11-30. Decided by:
+  owner; wording by executor.
+
 ## 2026-11-27
 
 - `11-commands.md`: listed `cargo xtask audit-anchor` and `cargo xtask audit-verify-anchors`.

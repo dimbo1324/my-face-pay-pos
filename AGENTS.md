@@ -646,3 +646,9 @@ Log every step into `out/` (git-ignored): Rust through `tracing` spans with `#[i
 File: `.ai/project/16-command-reference.md`
 
 Lookup material — raw per-layer commands behind xtask, Docker Compose usage, ports, environment variables, Windows quirks and reading a red CI run; the gate and always-apply policies live in `11-commands.md`.
+
+## Agent Modes
+
+File: `.ai/project/18-agent-modes.md`
+
+Subagents on request only: Opus 5.5/High leads 2–3 Sonnet 5.5/Medium via `main-dev`.
