@@ -146,11 +146,19 @@ in the `debug` source set; a release build contains an empty `DevStartup` and no
 ## Look and brand assets
 
 - Themes are a mode (dark or light) times an accent palette, chosen in the settings sheet.
-  The default is the StreamPay palette in dark mode: an indigo base (`#111344`) with the brand's
-  sky blue accent; in light mode it is the brand's white and soft grey surfaces, indigo text and
-  the brand blue. The six older colour accents stay selectable on the neutral base. Colours live
-  in `ui/theme/` (`StreamPayColors.kt`, `Color.kt`); `ThemeContrastTest` holds every theme to
-  WCAG contrast limits.
+  The default is the StreamPay palette in dark mode, built from the reference palette in
+  `docs/__arch__/reference/2026-11-30-streampay-palette/`: a near-black indigo base (`#0B0A22`)
+  deepened from the brand navy, the navy (`#241E6B`) on raised surfaces, the sky blue accent (`#A2D3F8`) running into the header blue (`#7899C5`)
+  with navy labels on it. In light mode it is the site's `#F7F8FB` and white surfaces, navy text,
+  the brand blue (`#507DB9`) into navy on buttons and the hero blue (`#3F60A0`) for thin accent
+  text, which the brand blue cannot carry at AA. The six older colour accents stay selectable on
+  the neutral base. Colours live in `ui/theme/` (`StreamPayColors.kt`, `Color.kt`);
+  `ThemeContrastTest` holds every theme to WCAG contrast limits.
+- The face oval on the payment screen is ringed by 72 short marks standing on its outside edge
+  (`ScanRing.kt`). They light up from the top down both sides as the face aligns and close at the
+  chin; their colour tells the state (accent, caution, success, refusal). While the server works
+  a soft wave runs round the marks, and during verification a light line scans the face. Every
+  mark is computed on the oval itself (`ScanPresentationTest`).
 - The header shows the StreamPay wordmark: `streampay_logo_white.webp` on a dark theme,
   `streampay_logo_color.webp` on a light one (both trimmed, 144 px high, lossless WebP).
 - With Spanish and the peso the amount card stands on `uruguay_flag_field.webp` (1600 x 615,

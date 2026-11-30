@@ -1,5 +1,7 @@
 package com.company.pos.ui.payment
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.company.pos.R
 import com.company.pos.domain.IdentificationOutcome
@@ -8,6 +10,7 @@ import com.company.pos.testing.RecordingRepository
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.payment.components.FailureTexts
 import com.company.pos.ui.payment.components.ScanGeometry
+import com.company.pos.ui.payment.components.ScanRing
 import com.company.pos.ui.payment.components.ScanStatus
 import com.company.pos.ui.theme.NightPosColors
 import org.junit.Assert.assertEquals
@@ -144,6 +147,53 @@ class ScanPresentationTest {
         assertEquals(c.accent, ScanGeometry.ringColor(Phase.Processing, c))
         assertEquals(c.success, ScanGeometry.ringColor(Phase.Success(null, "ref"), c))
         assertEquals(c.danger, ScanGeometry.ringColor(Phase.Failure(FailureReason.UNKNOWN), c))
+    }
+
+    @Test
+    fun `the ring marks stand on the oval and point out of it`() {
+        val oval = Rect(100f, 200f, 412f, 600f)
+
+        for (index in 0 until ScanRing.TICKS) {
+            val position = ScanRing.position(index)
+            val anchor = ScanRing.anchor(oval, position)
+            val outward = ScanRing.outward(oval, position)
+
+            assertEquals(1f, ellipse(oval, anchor), 0.001f)
+            assertEquals(1f, outward.getDistance(), 0.001f)
+            assertTrue(ellipse(oval, anchor + outward * 12f) > 1f)
+        }
+
+        assertEquals(oval.top, ScanRing.anchor(oval, 0f).y, 0.01f)
+        assertTrue(ScanRing.anchor(oval, 0.25f).x > oval.center.x)
+    }
+
+    @Test
+    fun `progress lights the marks from the top down both sides`() {
+        assertEquals(0f, ScanRing.lit(0f, progress = 0f))
+        assertEquals(1f, ScanRing.lit(0.5f, progress = 1f))
+        assertEquals(1f, ScanRing.lit(0.02f, progress = 0.5f))
+        assertEquals(0f, ScanRing.lit(0.45f, progress = 0.5f))
+        assertEquals(ScanRing.lit(0.2f, progress = 0.4f), ScanRing.lit(0.8f, progress = 0.4f), 0.0001f)
+        assertTrue(ScanRing.lit(0.1f, progress = 0.3f) >= ScanRing.lit(0.2f, progress = 0.3f))
+    }
+
+    @Test
+    fun `the wave peaks at its crest, wraps round and runs only while the server works`() {
+        assertEquals(1f, ScanRing.wave(0.3f, crest = 0.3f))
+        assertEquals(0f, ScanRing.wave(0.8f, crest = 0.3f))
+        assertEquals(ScanRing.wave(0.02f, crest = 0.98f), ScanRing.wave(0.94f, crest = 0.98f), 0.0001f)
+        assertTrue(ScanRing.isWorking(Phase.Processing) && ScanRing.isWorking(Phase.Paying))
+        assertTrue(!ScanRing.isWorking(Phase.WaitingForFace) && !ScanRing.isWorking(Phase.ConfirmSmile))
+    }
+
+    private fun ellipse(
+        oval: Rect,
+        point: Offset,
+    ): Float {
+        val x = (point.x - oval.center.x) / (oval.width / 2f)
+        val y = (point.y - oval.center.y) / (oval.height / 2f)
+
+        return x * x + y * y
     }
 
     @Test

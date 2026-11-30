@@ -28,7 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.company.pos.ui.payment.PaymentUiState.Phase
@@ -123,9 +123,11 @@ object ScanGeometry {
 
 /**
  * Darkens everything but the face oval and animates it. While nobody is in front of the
- * terminal the oval is a small breathing invitation under the amount; once a face is
- * found it grows into the full scanner, the ring fills as the face aligns, and during
- * verification a second comet counter-rotates while a light line scans the face.
+ * terminal the oval is a small breathing invitation under the amount; once a face is found it
+ * grows into the full scanner and a ring of marks appears round it. The marks light up from the
+ * top down both sides as the face aligns and close at the chin; their colour tells the state
+ * (accent, caution, success, refusal). While the server works, a soft wave runs round the marks,
+ * and during verification a light line scans the face.
  *
  * Size, position and colour change in the draw phase only — no layout pass per frame.
  */
@@ -137,12 +139,12 @@ fun ScanOverlay(
 ) {
     val colors = PosTheme.colors
     val infinite = rememberInfiniteTransition(label = "scan")
-    val rotation =
+    val crest =
         infinite.animateFloat(
             0f,
-            360f,
-            infiniteRepeatable(tween(PosMotion.SCAN_ROTATION, easing = LinearEasing)),
-            label = "orbit",
+            1f,
+            infiniteRepeatable(tween(PosMotion.SCAN_WAVE, easing = LinearEasing)),
+            label = "crest",
         )
     val breathe =
         infinite.animateFloat(
@@ -172,18 +174,10 @@ fun ScanOverlay(
             tween(PosMotion.LONG * 2, easing = PosMotion.Emphasized),
             label = "ringProgress",
         )
+    val working =
+        animateFloatAsState(if (ScanRing.isWorking(phase)) 1f else 0f, tween(PosMotion.MEDIUM), label = "working")
     val verifying =
-        animateFloatAsState(
-            if (phase ==
-                Phase.Processing
-            ) {
-                1f
-            } else {
-                0f
-            },
-            tween(PosMotion.MEDIUM),
-            label = "verifying",
-        )
+        animateFloatAsState(if (phase == Phase.Processing) 1f else 0f, tween(PosMotion.MEDIUM), label = "verifying")
 
     Spacer(
         modifier
@@ -207,7 +201,6 @@ fun ScanOverlay(
                         addRect(Rect(Offset.Zero, size))
                         addOval(oval)
                     }
-                val ring = Stroke(width = (3f + 2f * e).dp.toPx(), cap = StrokeCap.Round)
 
                 drawPath(mask, colors.scrim)
                 drawOval(
@@ -216,48 +209,62 @@ fun ScanOverlay(
                     oval.size,
                     style = Stroke(width = 18.dp.toPx()),
                 )
-                drawOval(colors.outlineStrong, oval.topLeft, oval.size, style = Stroke(width = 2.dp.toPx()))
-                drawComet(oval, rotation.value, ringColor.value, ring, alpha = 1f - progress.value * 0.6f)
-                drawComet(oval, -rotation.value * 1.4f + 180f, colors.highlight, ring, alpha = verifying.value)
-                drawArc(
-                    color = ringColor.value,
-                    startAngle = -90f,
-                    sweepAngle = 360f * progress.value,
-                    useCenter = false,
-                    topLeft = oval.topLeft,
-                    size = oval.size,
-                    style = ring,
+                drawOval(
+                    lerp(colors.outlineStrong, ringColor.value, progress.value),
+                    oval.topLeft,
+                    oval.size,
+                    style = Stroke(width = (2f + 0.5f * e).dp.toPx()),
+                )
+                drawTicks(
+                    oval = oval,
+                    marks = TickStyle(track = colors.outline, lit = ringColor.value, crest = colors.highlight),
+                    progress = progress.value,
+                    crest = crest.value,
+                    working = working.value,
+                    visibility = e,
                 )
                 drawScanLine(ovalPath, oval, scanLine, colors.accent, verifying.value)
             },
     )
 }
 
-private fun DrawScope.drawComet(
+/** The colours of the marks: unlit, lit and at the crest of the verification wave. */
+private class TickStyle(
+    val track: Color,
+    val lit: Color,
+    val crest: Color,
+)
+
+private fun DrawScope.drawTicks(
     oval: Rect,
-    angle: Float,
-    color: Color,
-    stroke: Stroke,
-    alpha: Float,
+    marks: TickStyle,
+    progress: Float,
+    crest: Float,
+    working: Float,
+    visibility: Float,
 ) {
-    if (alpha <= 0.01f) {
+    if (visibility <= 0.01f) {
         return
     }
 
-    rotate(angle, pivot = oval.center) {
-        drawArc(
-            brush =
-                Brush.sweepGradient(
-                    0f to Color.Transparent,
-                    COMET_SPAN / 360f to color.copy(alpha = alpha),
-                    center = oval.center,
-                ),
-            startAngle = 0f,
-            sweepAngle = COMET_SPAN,
-            useCenter = false,
-            topLeft = oval.topLeft,
-            size = oval.size,
-            style = stroke,
+    val gap = 12.dp.toPx()
+    val length = 10.dp.toPx() * visibility
+    val width = 3.dp.toPx()
+
+    for (index in 0 until ScanRing.TICKS) {
+        val position = ScanRing.position(index)
+        val wave = working * ScanRing.wave(position, crest)
+        val outward = ScanRing.outward(oval, position)
+        val start = ScanRing.anchor(oval, position) + outward * gap
+        val end = start + outward * (length * (1f + 0.8f * wave))
+        val color = lerp(lerp(marks.track, marks.lit, ScanRing.lit(position, progress)), marks.crest, wave)
+
+        drawLine(
+            color.copy(alpha = color.alpha * visibility),
+            start,
+            end,
+            strokeWidth = width,
+            cap = StrokeCap.Round,
         )
     }
 }
@@ -290,5 +297,3 @@ private fun DrawScope.drawScanLine(
         )
     }
 }
-
-private const val COMET_SPAN = 110f

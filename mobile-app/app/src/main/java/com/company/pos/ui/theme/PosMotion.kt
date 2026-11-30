@@ -10,7 +10,7 @@ object PosMotion {
     const val MEDIUM = 320
     const val LONG = 560
     const val AMBIENT = 9_000
-    const val SCAN_ROTATION = 2_400
+    const val SCAN_WAVE = 2_400
     val Emphasized: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
