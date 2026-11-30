@@ -43,8 +43,8 @@ export const THEME_LIST: ReadonlyArray<ThemeMeta> = [
     label: "StreamPay Dark",
     mode: "dark",
     defaultBrand: "streampay",
-    bgSwatch: "#10122E",
-    accentSwatch: "#A0D3F4",
+    bgSwatch: "#0B0A22",
+    accentSwatch: "#A2D3F8",
   },
   {
     id: "streampay-light",
@@ -52,7 +52,7 @@ export const THEME_LIST: ReadonlyArray<ThemeMeta> = [
     mode: "light",
     defaultBrand: "streampay",
     bgSwatch: "#F7F8FB",
-    accentSwatch: "#3F60A0",
+    accentSwatch: "#507DB9",
   },
   {
     id: "graphite",

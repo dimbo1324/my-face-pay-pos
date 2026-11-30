@@ -18,7 +18,7 @@ import {
 import { useConsoleStore } from "@/store/useConsoleStore";
 
 const BRAND_OPTIONS: ReadonlyArray<{ id: ConsoleBrand; label: string; color: string }> = [
-  { id: "streampay", label: "StreamPay", color: "#3f60a0" },
+  { id: "streampay", label: "StreamPay", color: "#507db9" },
   { id: "teal", label: "Teal", color: "#14b8a6" },
   { id: "emerald", label: "Emerald", color: "#10b981" },
   { id: "cobalt", label: "Cobalt", color: "#3b82f6" },

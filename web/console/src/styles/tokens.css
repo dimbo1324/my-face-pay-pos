@@ -56,31 +56,31 @@
   --status-danger-border: rgba(220, 38, 38, 0.24);
 }
 
-/* StreamPay (default): sky accent on indigo, brand blue on light surfaces */
+/* StreamPay (default): sky accent on navy, brand blue on light surfaces */
 :root,
 [data-brand="streampay"] {
-  --accent: #a0d3f4;
-  --accent-2: #9295bb;
-  --accent-hover: #c2e4f9;
-  --accent-soft: rgba(160, 211, 244, 0.12);
-  --accent-soft-hover: rgba(160, 211, 244, 0.18);
-  --accent-border: rgba(160, 211, 244, 0.36);
-  --accent-glow: rgba(160, 211, 244, 0.2);
-  --accent-on: #10122e;
-  --selection-bg: rgba(160, 211, 244, 0.26);
-  --brand-gradient: linear-gradient(100deg, #3f60a0 0%, #6e81b0 50%, #9295bb 100%);
+  --accent: #a2d3f8;
+  --accent-2: #7899c5;
+  --accent-hover: #c6e5fb;
+  --accent-soft: rgba(162, 211, 248, 0.12);
+  --accent-soft-hover: rgba(162, 211, 248, 0.18);
+  --accent-border: rgba(162, 211, 248, 0.4);
+  --accent-glow: rgba(162, 211, 248, 0.22);
+  --accent-on: #241e6b;
+  --selection-bg: rgba(162, 211, 248, 0.28);
+  --brand-gradient: linear-gradient(90deg, #3f60a0 0%, #9a99bc 100%);
 }
 
 [data-brand="streampay"][data-mode="light"] {
-  --accent: #3f60a0;
-  --accent-2: #6e81b0;
-  --accent-hover: #34508a;
-  --accent-soft: rgba(63, 96, 160, 0.08);
-  --accent-soft-hover: rgba(63, 96, 160, 0.13);
-  --accent-border: rgba(63, 96, 160, 0.32);
-  --accent-glow: rgba(63, 96, 160, 0.16);
+  --accent: #507db9;
+  --accent-2: #241e6b;
+  --accent-hover: #3f60a0;
+  --accent-soft: #ebf3fa;
+  --accent-soft-hover: rgba(80, 125, 185, 0.14);
+  --accent-border: rgba(80, 125, 185, 0.4);
+  --accent-glow: rgba(80, 125, 185, 0.16);
   --accent-on: #ffffff;
-  --selection-bg: rgba(63, 96, 160, 0.16);
+  --selection-bg: rgba(80, 125, 185, 0.18);
 }
 
 [data-brand="teal"] {

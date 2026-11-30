@@ -41,9 +41,9 @@ class ThemeContrastTest {
     }
 
     @Test
-    fun `the default theme is the StreamPay indigo night`() {
+    fun `the default theme is the StreamPay navy night`() {
         assertEquals(PosColors.of(ThemeMode.DARK, AccentPalette.STREAMPAY), NightPosColors)
-        assertEquals(Color(0xFF111344), NightPosColors.background)
+        assertEquals(Color(0xFF0B0A22), NightPosColors.background)
     }
 
     @Test

@@ -6,7 +6,7 @@ import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.ThemeMode
 
 /**
- * The terminal palette: a base (deep night or soft day, or the StreamPay indigo night and white
+ * The terminal palette: a base (deep night or soft day, or the StreamPay navy night and white
  * day), glass surfaces and an accent. The
  * accent runs from [accent] into [accentDeep] on buttons; [highlight] is the second light of
  * the background and of the celebrations. [accentInk] is the accent for thin text and lines on
@@ -135,7 +135,7 @@ private object Accents {
     private fun night(palette: AccentPalette): Accent =
         when (palette) {
             AccentPalette.STREAMPAY -> {
-                with(StreamPayColors) { accent(ACCENT_SKY, MID_BLUE, ACCENT_SKY, NIGHT_INDIGO, PERIWINKLE) }
+                with(StreamPayColors) { accent(SKY, HEADER_BLUE, SKY, NAVY, BLUE) }
             }
 
             AccentPalette.BLUE -> {
@@ -166,7 +166,7 @@ private object Accents {
     private fun day(palette: AccentPalette): Accent =
         when (palette) {
             AccentPalette.STREAMPAY -> {
-                with(StreamPayColors) { accent(BRAND_BLUE, DEEP_INDIGO, BRAND_BLUE, 0xFFFFFFFF, ACCENT_SKY) }
+                with(StreamPayColors) { accent(BLUE, NAVY, HERO_BLUE, WHITE, SKY) }
             }
 
             AccentPalette.BLUE -> {
@@ -195,5 +195,5 @@ private object Accents {
         }
 }
 
-/** The default theme: the StreamPay indigo night. */
+/** The default theme: the StreamPay navy night. */
 val NightPosColors: PosColors = PosColors.of(ThemeMode.DEFAULT, AccentPalette.DEFAULT)

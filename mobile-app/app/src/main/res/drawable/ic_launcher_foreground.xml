@@ -5,12 +5,12 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:strokeColor="#A0D3F4"
+        android:strokeColor="#A2D3F8"
         android:strokeWidth="5"
         android:strokeLineCap="round"
         android:pathData="M54,30 C66,30 74,40 74,54 C74,68 66,78 54,78 C42,78 34,68 34,54 C34,40 42,30 54,30 Z" />
     <path
-        android:strokeColor="#F4F6FA"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="5"
         android:strokeLineCap="round"
         android:pathData="M45,60 Q54,68 63,60" />

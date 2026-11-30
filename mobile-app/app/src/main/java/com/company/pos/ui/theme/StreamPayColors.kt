@@ -3,35 +3,39 @@ package com.company.pos.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * The StreamPay brand palette (brand book colours) and the two terminal bases built from it.
- * Night is the deep indigo of the brand's dark sections with the sky blue as the accent; day is
- * the brand's white and soft grey surfaces with the brand blue and the heading indigo. Body text
- * and the muted label of the brand book are a touch too light for AA on a terminal, so text
- * uses slightly deeper tones of the same hue.
+ * The StreamPay palette (`docs/__arch__/reference/2026-11-30-streampay-palette/`) and the two
+ * terminal bases built from it. Night is a near-black indigo deepened from the brand navy, with
+ * the navy and the brand blues on raised layers and the sky blue as the accent; day is the site's soft grey and white surfaces
+ * with the brand blue and navy text. Where a reference colour misses AA on a terminal (the brand
+ * blue as thin text on a light background, the navy label on the brand blue), the accent runs
+ * into the neighbouring stop of the site's own gradients instead.
  */
 internal object StreamPayColors {
-    const val BRAND_BLUE = 0xFF3F60A0
-    const val MID_BLUE = 0xFF6E81B0
-    const val PERIWINKLE = 0xFF9295BB
-    const val DEEP_INDIGO = 0xFF272A79
-    const val ACCENT_SKY = 0xFFA0D3F4
-    const val NIGHT_INDIGO = 0xFF111344
-    private val HeadingIndigo = Color(0xFF241E6B)
+    const val NIGHT = 0xFF0B0A22
+    const val NAVY = 0xFF241E6B
+    const val BLUE = 0xFF507DB9
+    const val SKY = 0xFFA2D3F8
+    const val HEADER_BLUE = 0xFF7899C5
+    const val HERO_BLUE = 0xFF3F60A0
+    const val WHITE = 0xFFFFFFFF
 
-    /** The default base of the terminal: the indigo night. */
+    /**
+     * The default base of the terminal: a near-black indigo night rising to the brand navy on
+     * raised surfaces, so the sky accent and the brand blue carry the colour.
+     */
     fun night(accent: Accent): PosColors =
         PosColors(
             isLight = false,
-            background = Color(NIGHT_INDIGO),
-            backgroundRaised = Color(0xFF181B55),
-            scrim = Color(0xD9111344),
-            surface = Color(0x1AFFFFFF),
-            surfaceStrong = Color(0xFF1E2366),
-            outline = Color(0x24FFFFFF),
-            outlineStrong = Color(0x4DFFFFFF),
-            textPrimary = Color(0xFFF5F7FF),
-            textSecondary = Color(0xFFB9C2E6),
-            textTertiary = Color(0xFF8890C4),
+            background = Color(NIGHT),
+            backgroundRaised = Color(0xFF16134A),
+            scrim = Color(0xE00B0A22),
+            surface = Color(0x14A2D3F8),
+            surfaceStrong = Color(NAVY),
+            outline = Color(0x337899C5),
+            outlineStrong = Color(0x80A2D3F8),
+            textPrimary = Color(WHITE),
+            textSecondary = Color(0xFFC3C9F3),
+            textTertiary = Color(0xFF9A99BC),
             accent = accent.light,
             accentDeep = accent.deep,
             accentInk = accent.ink,
@@ -42,20 +46,20 @@ internal object StreamPayColors {
             caution = Color(0xFFFFC15E),
         )
 
-    /** The light base: white and soft grey surfaces and indigo text. */
+    /** The light base: the site's soft grey and white surfaces and navy text. */
     fun day(accent: Accent): PosColors =
         PosColors(
             isLight = true,
             background = Color(0xFFF7F8FB),
-            backgroundRaised = Color(0xFFEDF3FC),
+            backgroundRaised = Color(0xFFEBF3FA),
             scrim = Color(0xD9F7F8FB),
             surface = Color(0x0F241E6B),
-            surfaceStrong = Color(0xFFFFFFFF),
-            outline = Color(0xFFE5E6EB),
+            surfaceStrong = Color(WHITE),
+            outline = Color(0xFFE5E7EB),
             outlineStrong = Color(0xFFC9CCDA),
-            textPrimary = HeadingIndigo,
-            textSecondary = Color(0xFF575A66),
-            textTertiary = Color(0xFF767987),
+            textPrimary = Color(NAVY),
+            textSecondary = Color(0xFF6B7280),
+            textTertiary = Color(0xFF8A8F9C),
             accent = accent.light,
             accentDeep = accent.deep,
             accentInk = accent.ink,

@@ -51,7 +51,7 @@
 }
 
 [data-brand="streampay"] .env-accent-strip {
-  background: linear-gradient(90deg, #0071b9 0%, #3f60a0 40%, #6e81b0 70%, #9295bb 100%);
+  background: linear-gradient(90deg, #436ba9 0%, #9db8d6 50%, #adc3de 79%, #9fb9da 100%);
 }
 
 [data-env="remote"] .env-accent-strip {
