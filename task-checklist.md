@@ -1,33 +1,39 @@
-# Task: project cleanup, quick audit and documentation refresh (owner, 2026-11-28)
+# Task: multi-agent mode rules, StreamPay palette, face-scan ring (owner, 2026-11-30)
 
-Before the owner's live face tests: clean the repository, run a quick audit, bring the state
-documents in line with the code, publish to `origin/main` and delete every other branch, so the
-last commit sits on the remote `main`.
+Three owner tasks, done in single-assistant mode: (1) rules for the multi-agent (subagent)
+mode, (2) bring the Android app and the web console to the StreamPay reference palette with the
+StreamPay dark theme as the default, (3) replace the rotating arcs around the face oval with a
+clearer, modern indicator. Then merge into `main`, push, delete every other branch and check the
+whole project.
 
-Branch `docs/cleanup-and-audit` from `main`.
+Branch `feat/streampay-dark-scan-ring-agent-modes` from `main`.
 `+` done, `-` not done / partially done.
 
-## Cleanup
+## Preparation
 
-[+] Stale agent worktrees removed (the uncommitted draft saved as a patch under `out/backup/`);
-    two empty git-ignored folders under `.claude/worktrees/` stay: a running process holds them
-[+] No stray tracked files, debug leftovers or temporary files in the repository
+[ ] Orientation: git, ROADMAP, overview, previous checklist, open questions
+[ ] Reference palette read (`streampay-color-palette.md`); current brand colours located
 
-## Quick audit
+## Multi-agent mode rules
 
-[+] Code against the rules: no oversized files, no `TODO`/`FIXME`, `println!` only in the
-    load-test CLI and build scripts, no `console.log`, raw `Log.e` only as the log tree's fallback
-[+] Documents against the code: no dangling file references; xtask commands match the module;
-    ROADMAP S9 was "—" with M6 done (now "частично"); the demo scenario used the old connection
-    check instead of the shift-readiness screen
-[+] Findings outside the cleanup recorded in the report, not fixed (MVP freeze)
+[ ] New rule module for the standard and the multi-agent mode (models, efforts, integration
+    branch, subagent branches, orchestration, merge policy); CLAUDE.md import; changelog
+[ ] `cargo xtask sync-agents` regenerated `AGENTS.md`
 
-## Documentation
+## StreamPay palette
 
-[+] ROADMAP: S9 state, M7 preparation of 2026-11-27; demo scenario: shift readiness and the
-    hardware dashboard in the checks before the show and in the troubleshooting table
+[ ] Android: StreamPay night and day built from the reference colours; night stays the default;
+    contrast test green
+[ ] Web console: StreamPay dark and light themes and accent tokens from the reference; dark stays
+    the default; embedded bundle rebuilt
+[ ] Brand palette notes and docs updated
+
+## Face-scan indicator
+
+[ ] Rotating comets removed; a tick ring that follows the oval shows progress and verification
+[ ] Unit test: the ticks lie on the oval's outside and progress lights them in order
 
 ## Verification and completion
 
-[+] Full `cargo xtask gate` green (12 stages, finished 2026-11-28T08:39:52Z)
-[+] Merged into `main` fast-forward, pushed; every other local and remote branch deleted
+[ ] Full `cargo xtask gate` green
+[ ] Merged into `main` fast-forward, pushed; every other local and remote branch deleted
