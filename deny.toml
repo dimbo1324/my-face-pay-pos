@@ -12,6 +12,7 @@ yanked = "deny"
 # Every exception names its reason and when to look at it again. Owner decision needed to add one.
 ignore = [
     { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is pulled in only by testcontainers (dev-dependency of facepay-e2e); it is unmaintained, not vulnerable, and ships in no service or image. Revisit when testcontainers moves to a maintained tar crate (check again 2027-02-01)." },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 comes through async-nats -> nkeys 0.4 -> ed25519-dalek 2; even async-nats 0.53 keeps nkeys 0.4, so no fixed version is reachable. 4.1.3 is affected only when built on nightly and run on an AVX-512 CPU; every build uses the pinned stable toolchain (rust-toolchain.toml). Owner decision 2026-11-30. Revisit when async-nats moves to nkeys 0.5 (check again 2027-02-01)." },
 ]
 
 [licenses]
