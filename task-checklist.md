@@ -1,43 +1,35 @@
-# Task: multi-agent mode rules, StreamPay palette, face-scan ring (owner, 2026-11-30)
+# Task: findings of the 2026-12-01 manual audit, briefing folders, audit media (owner, 2026-12-01)
 
-Three owner tasks, done in single-assistant mode: (1) rules for the multi-agent (subagent)
-mode, (2) bring the Android app and the web console to the StreamPay reference palette with the
-StreamPay dark theme as the default, (3) replace the rotating arcs around the face oval with a
-clearer, modern indicator. Then merge into `main`, push, delete every other branch and check the
-whole project.
+The owner ran the local manual testing plan (`docs/__arch__/briefing/01-local-manual-testing.md`)
+on the emulator against the local stand. Four owner tasks: (1) commit the ticked plan on its own,
+(2) write a detailed, objective findings document for that run in the briefing folder and mark what
+can be fixed before the first benchmark on the customer's stand and terminals (Thursday
+2026-12-03), (3) move the presentation and the system-flow video into their own folder, (4) collect
+useful stills and short clips from the run into a second folder for a future presentation. Commit
+and push the branch; no merge into `main`. Single-assistant mode; no code changes.
 
-Branch `feat/streampay-dark-scan-ring-agent-modes` from `main`.
+Branch `docs/manual-audit-2026-12-01` from `main`.
 `+` done, `-` not done / partially done.
 
 ## Preparation
 
-[+] Orientation: git, ROADMAP, overview, previous checklist, open questions
-[+] Reference palette read (`streampay-color-palette.md`); current brand colours located
+[ ] Ticked audit plan committed on its own
+[ ] Facts for every finding re-checked against the app, stand and server logs and the code
 
-## Multi-agent mode rules
+## Findings document
 
-[+] New rule module `18-agent-modes.md` (extended tier; AGENTS.md is now 6 bytes under its
-    30 KiB budget) for the standard and the multi-agent mode (models, efforts, integration
-    branch, subagent branches, orchestration, merge policy); CLAUDE.md import; changelog
-[+] `cargo xtask sync-agents` regenerated `AGENTS.md`
+[ ] `07-manual-audit-findings-2026-12-01.md` (Russian): scope, environment, results per step,
+    every finding with evidence, severity and cause, what is not a defect, what is fixable before
+    the benchmark and what waits for the terminal
+[ ] The neutral-currency sign `¤` is not listed as a finding (owner's decision)
 
-## StreamPay palette
+## Briefing folders
 
-[+] Android: StreamPay night and day built from the reference colours; night stays the default
-    and, on the owner's word, is deepened to a near-black indigo with navy raised surfaces;
-    contrast test green
-[+] Web console: StreamPay dark and light themes and accent tokens from the reference; dark stays
-    the default; embedded bundle rebuilt
-[+] Brand palette notes and docs updated
+[ ] Presentation, MP4 and GIF moved into their own folder with `git mv`; references updated
+[ ] Audit media folder: stills and short clips from the run, cropped and captioned, with an index
 
-## Face-scan indicator
+## Completion
 
-[+] Rotating comets removed; a tick ring that follows the oval shows progress and verification
-[+] Unit test: the ticks lie on the oval's outside and progress lights them in order
-
-## Verification and completion
-
-[+] cargo-deny failed on a new advisory RUSTSEC-2026-0620 (curve25519-dalek 4.1.3, no upgrade
-    path, not exploitable on the stable toolchain): exception added on the owner's decision (D-50)
-[+] Full `cargo xtask gate` green (12 stages, finished 2026-11-30T19:30:00Z)
-[+] Merged into `main` fast-forward, pushed; every other local and remote branch deleted
+[ ] Diff self-review: only documents and media, no secrets, no certificates, no stand files
+[ ] Quick gate (pre-push hook) green; branch pushed; no merge into `main`
+[ ] Checklist filled; report to the owner
