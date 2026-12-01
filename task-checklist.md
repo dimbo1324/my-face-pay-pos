@@ -13,23 +13,28 @@ Branch `docs/manual-audit-2026-12-01` from `main`.
 
 ## Preparation
 
-[ ] Ticked audit plan committed on its own
-[ ] Facts for every finding re-checked against the app, stand and server logs and the code
+[+] Ticked audit plan committed on its own (`a481086`)
+[+] Facts for every finding re-checked against the app, stand and server logs and the code
+    (stand containers were already down: server facts come from logs read during the run and the
+    saved compose log)
 
 ## Findings document
 
-[ ] `07-manual-audit-findings-2026-12-01.md` (Russian): scope, environment, results per step,
+[+] `07-manual-audit-findings-2026-12-01.md` (Russian): scope, environment, results per step,
     every finding with evidence, severity and cause, what is not a defect, what is fixable before
     the benchmark and what waits for the terminal
-[ ] The neutral-currency sign `¤` is not listed as a finding (owner's decision)
+[+] The neutral-currency sign `¤` is not listed as a finding (owner's decision)
 
 ## Briefing folders
 
-[ ] Presentation, MP4 and GIF moved into their own folder with `git mv`; references updated
-[ ] Audit media folder: stills and short clips from the run, cropped and captioned, with an index
+[+] Presentation, MP4 and GIF moved into `presentation/` with `git mv`; nothing referenced them
+[+] Audit media folder `manual-audit-media/`: 38 stills, 11 captioned clips, 5 boards, README
+    index (16 MB); the bank-screen clip was dropped (only 4 s of bank, the rest Grafana) and kept
+    as a still
 
 ## Completion
 
-[ ] Diff self-review: only documents and media, no secrets, no certificates, no stand files
-[ ] Quick gate (pre-push hook) green; branch pushed; no merge into `main`
-[ ] Checklist filled; report to the owner
+[+] Diff self-review: only briefing documents, media and this checklist; no secrets, certificates
+    or stand files
+[+] Quick gate (pre-push hook) green; branch pushed; no merge into `main`
+[+] Checklist filled; report to the owner
