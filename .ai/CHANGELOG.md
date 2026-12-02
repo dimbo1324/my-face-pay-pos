@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-12-02
+
+- `14-logging.md`: one named exception to "never log liveness or biometric scores": the
+  terminal's smile check may log the relative mouth widening against the customer's own neutral
+  face (percent), the frame counts and the outcome, never absolute geometry and never with a
+  `user_id`. Why: finding F-08 of the 2026-12-01 manual audit, the smile threshold had no numbers
+  to be calibrated with. Decided by: owner (2026-12-01, in the conversation); wording by executor.
+
 ## 2026-11-30
 
 - New `18-agent-modes.md` (extended tier): standard mode by default; multi-agent mode only on the

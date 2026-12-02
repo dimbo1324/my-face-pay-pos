@@ -48,6 +48,11 @@ account data, tokens, keys, certificates, request bodies of biometric endpoints.
 fact and the size (`embedding_dimension = 512`), never the value. `#[instrument]` uses
 `skip_all` and lists safe fields explicitly.
 
+One exception (owner, 2026-12-01): the terminal's smile check logs, at its decision, only the
+mouth widening relative to the same customer's neutral face in percent, the frame counts and the
+outcome — never the mouth or eye geometry itself, never with a `user_id`. Without these numbers
+the smile threshold cannot be calibrated.
+
 ## Levels and configuration
 
 - Services: `FACEPAY_LOG__FILTER` (default
