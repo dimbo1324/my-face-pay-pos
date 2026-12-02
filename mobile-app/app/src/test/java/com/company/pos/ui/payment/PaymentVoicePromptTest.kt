@@ -54,6 +54,7 @@ class PaymentVoicePromptTest {
     private val pendingStore = InMemoryPendingPaymentStore()
     private val voice = RecordingVoicePrompter()
     private var ids = 0
+    private var frameClockMs = 0L
 
     private fun model(): PaymentViewModel =
         PaymentViewModel(
@@ -64,6 +65,7 @@ class PaymentVoicePromptTest {
             FixedWallClock(),
             timing,
             voice = voice,
+            monotonic = { frameClockMs },
         ) { "tx-${++ids}" }
 
     private fun frame(): ImageProxy = mockk(relaxed = true)
@@ -80,13 +82,14 @@ class PaymentVoicePromptTest {
             480,
         )
 
-    private val neutralThenSmile = arrayOf(mouth(50f), mouth(50f), mouth(50f), mouth(62f), mouth(62f))
+    private val neutralThenSmile = Array(6) { mouth(50f) } + Array(5) { mouth(62f) }
 
     private fun TestScope.feed(
         viewModel: PaymentViewModel,
         vararg results: PipelineResult,
     ) {
         for (result in results) {
+            frameClockMs += 200L
             processor.enqueue(result)
             viewModel.onFrame(frame())
             runCurrent()

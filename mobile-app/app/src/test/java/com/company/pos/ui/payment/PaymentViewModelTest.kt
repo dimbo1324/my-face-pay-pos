@@ -56,15 +56,15 @@ class PaymentViewModelTest {
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
                 assertEquals(emptyList<SaleRequest>(), payments.sales)
 
-                feed(mouth(50f), mouth(50f), mouth(50f), mouth(62f))
+                feed(*neutralFrames(), *smileFrames(4))
 
                 assertEquals(emptyList<SaleRequest>(), payments.sales)
 
-                feed(mouth(62f))
+                feed(*smileFrames(1))
 
                 assertEquals(1, payments.sales.size)
                 assertTrue(viewModel.state.value.phase is Phase.Success)
-                assertEquals(5, processor.tracked)
+                assertEquals(11, processor.tracked)
             }
         }
 
@@ -73,7 +73,7 @@ class PaymentViewModelTest {
         runTest(main.dispatcher) {
             with(fixture) {
                 viewModel.begin(amount, mirrored = false, smile = withSmile)
-                feed(completed(), mouth(50f), mouth(50f), mouth(50f))
+                feed(completed(), *neutralFrames())
                 advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
 
                 assertEquals(Phase.Failure(FailureReason.SMILE_MISSING), viewModel.state.value.phase)
@@ -86,16 +86,8 @@ class PaymentViewModelTest {
         runTest(main.dispatcher) {
             with(fixture) {
                 viewModel.begin(amount, mirrored = false, smile = withSmile)
-                feed(
-                    completed(),
-                    mouth(50f),
-                    mouth(50f),
-                    mouth(50f),
-                    mouth(62f),
-                    PipelineResult.NoFaceDetected,
-                    mouth(62f),
-                )
-                feed(PipelineResult.SeveralPeople, mouth(62f), mouth(62f))
+                feed(completed(), *neutralFrames(), *smileFrames(4), PipelineResult.NoFaceDetected, *smileFrames(1))
+                feed(PipelineResult.SeveralPeople, *smileFrames(5))
 
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
                 assertEquals(emptyList<SaleRequest>(), payments.sales)
@@ -107,9 +99,9 @@ class PaymentViewModelTest {
         runTest(main.dispatcher) {
             with(fixture) {
                 viewModel.begin(amount, mirrored = false, smile = withSmile)
-                feed(completed(), mouth(50f), mouth(50f), mouth(50f))
+                feed(completed(), *neutralFrames())
                 viewModel.cancel()
-                feed(mouth(62f), mouth(62f))
+                feed(*smileFrames())
                 advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
 
                 assertEquals(emptyList<SaleRequest>(), payments.sales)
@@ -129,13 +121,15 @@ class PaymentViewModelTest {
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
                 assertTrue(payments.sales.isEmpty())
 
-                // Relax once, then alternate smile and neutral without two consecutive smiling frames.
-                feed(mouth(50f), mouth(65f), mouth(50f), mouth(65f), completed())
+                // Relax, then alternate smile and neutral without five consecutive smiling frames.
+                repeat(5) { feed(mouth(50f)) }
+                feed(mouth(65f), mouth(50f), mouth(65f), mouth(50f), completed())
+                repeat(4) { feed(mouth(65f)) }
 
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
                 assertTrue(payments.sales.isEmpty())
 
-                // A second consecutive smiling frame confirms and charges exactly once.
+                // The fifth consecutive smiling frame confirms and charges exactly once.
                 feed(mouth(65f))
 
                 assertEquals(1, payments.sales.size)
@@ -167,7 +161,7 @@ class PaymentViewModelTest {
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
                 assertEquals(amount, viewModel.state.value.amount)
 
-                feed(mouth(50f), mouth(50f), mouth(50f), mouth(62f), mouth(62f), mouth(62f), mouth(62f))
+                feed(*neutralFrames(), *smileFrames(7))
 
                 assertEquals(1, payments.sales.size)
                 assertTrue(viewModel.state.value.phase is Phase.Success)

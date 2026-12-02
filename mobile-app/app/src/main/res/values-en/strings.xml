@@ -11,7 +11,8 @@
     <string name="phase_aligned_title">Perfect, hold still</string>
     <string name="phase_aligned_subtitle">Capturing your face</string>
     <string name="phase_smile_title">Smile to pay</string>
-    <string name="phase_smile_subtitle">Your smile confirms the payment</string>
+    <string name="phase_smile_subtitle">First look calmly at the camera, then smile</string>
+    <string name="voice_smile_prompt">First look calmly at the camera, then smile to pay</string>
     <string name="hint_closer">Move a little closer</string>
     <string name="hint_back">Move back a little</string>
     <string name="hint_center">Center your face</string>
@@ -79,7 +80,7 @@
     <string name="fail_clock_title">The terminal clock is wrong</string>
     <string name="fail_clock_subtitle">Set the correct date and time on the terminal, then try again</string>
     <string name="fail_smile_title">No smile seen</string>
-    <string name="fail_smile_subtitle">Nothing was charged. Try again or pay another way</string>
+    <string name="fail_smile_subtitle">Nothing was charged. Look calmly at the camera, then smile, or pay another way</string>
     <string name="fail_unavailable_title">Service unavailable</string>
     <string name="fail_unavailable_subtitle">We couldn\'t reach the server. Pay another way</string>
     <string name="action_pay_another_way">Pay another way</string>
@@ -102,7 +103,7 @@
     <string name="pay_limit_exceeded_title">Limit exceeded</string>
     <string name="pay_limit_exceeded_subtitle">Nothing was charged. Pay another way</string>
     <string name="pay_processor_unavailable_title">Payment processor unavailable</string>
-    <string name="pay_processor_unavailable_subtitle">Nothing was charged. Try again or pay another way</string>
+    <string name="pay_processor_unavailable_subtitle">Nothing was charged. Look calmly at the camera, then smile, or pay another way</string>
     <string name="pay_declined_title">Payment declined</string>
     <string name="pay_declined_subtitle">Nothing was charged. Pay another way</string>
     <string name="pay_not_confirmed_title">Payment not confirmed</string>

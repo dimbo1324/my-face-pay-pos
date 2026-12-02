@@ -21,17 +21,23 @@ enum class SmileProgress {
  * far the face is. A smile widens the mouth: it counts when that measure reaches
  * (1 + [widening]) times the neutral one on [confirmFrames] frames in a row.
  *
- * The neutral measure is the median of the first [baselineFrames] frames and then the lowest seen,
- * so a customer who already smiles when asked has to relax first: a photo of a smiling face does
- * not confirm. Not a liveness check on its own, a video can still smile; the server's check does
- * that part. The thresholds are uncalibrated until measured on the terminal (stage S8).
+ * The neutral measure is the median of the frames seen during the first [baselineDurationMs]
+ * (and at least [baselineFrames] of them), judged by the timestamps the caller passes in. It is
+ * then lowered only to the median of the last [RELAX_WINDOW] frames that were not a smile, so one
+ * frame of landmark jitter cannot pull it down, while a customer who already smiles when asked
+ * still has to relax first: a photo of a smiling face does not confirm. Not a liveness check on
+ * its own, a video can still smile; the server's check does that part. The thresholds are
+ * uncalibrated until measured on the terminal (stage S8).
  */
 class SmileDetector(
     private val widening: Float,
     private val baselineFrames: Int = DEFAULT_BASELINE_FRAMES,
     private val confirmFrames: Int = DEFAULT_CONFIRM_FRAMES,
+    private val baselineDurationMs: Long = DEFAULT_BASELINE_DURATION_MS,
 ) {
     private val calibration = mutableListOf<Float>()
+    private val relaxed = ArrayDeque<Float>()
+    private var calibrationStartMs = 0L
     private var baseline: Float? = null
     private var streak = 0
     private var confirmed = false
@@ -39,18 +45,30 @@ class SmileDetector(
     init {
         require(widening > 0f && widening < 1f) { "the widening is a fraction between 0 and 1" }
         require(baselineFrames > 0 && confirmFrames > 0) { "frame counts must be positive" }
+        require(baselineDurationMs >= 0) { "the neutral duration cannot be negative" }
     }
 
-    /** Takes the landmarks of one frame; a frame without usable landmarks changes nothing. */
-    fun offer(landmarks: FloatArray): SmileProgress {
+    /**
+     * Takes the landmarks of one frame and its [timestampMs] on a monotonic clock; a frame without
+     * usable landmarks changes nothing.
+     */
+    fun offer(
+        landmarks: FloatArray,
+        timestampMs: Long,
+    ): SmileProgress {
         if (confirmed) return SmileProgress.CONFIRMED
 
         val ratio = ratio(landmarks) ?: return progress()
         val neutral = baseline
 
         if (neutral == null) {
+            if (calibration.isEmpty()) calibrationStartMs = timestampMs
+
             calibration += ratio
-            if (calibration.size >= baselineFrames) baseline = calibration.sorted()[calibration.size / 2]
+
+            if (calibration.size >= baselineFrames && timestampMs - calibrationStartMs >= baselineDurationMs) {
+                baseline = median(calibration)
+            }
 
             return progress()
         }
@@ -60,7 +78,10 @@ class SmileDetector(
             confirmed = streak >= confirmFrames
         } else {
             streak = 0
-            baseline = minOf(neutral, ratio)
+            relaxed.addLast(ratio)
+
+            if (relaxed.size > RELAX_WINDOW) relaxed.removeFirst()
+            if (relaxed.size == RELAX_WINDOW) baseline = minOf(neutral, median(relaxed))
         }
 
         return progress()
@@ -69,6 +90,7 @@ class SmileDetector(
     /** Forgets everything: the next frames calibrate again, as for a new face. */
     fun reset() {
         calibration.clear()
+        relaxed.clear()
         baseline = null
         streak = 0
         confirmed = false
@@ -98,9 +120,13 @@ class SmileDetector(
         return if (eyes >= MIN_EYE_DISTANCE) mouth / eyes else null
     }
 
+    private fun median(values: Collection<Float>): Float = values.sorted()[values.size / 2]
+
     companion object {
-        const val DEFAULT_BASELINE_FRAMES = 3
-        const val DEFAULT_CONFIRM_FRAMES = 2
+        const val DEFAULT_BASELINE_FRAMES = 5
+        const val DEFAULT_BASELINE_DURATION_MS = 1_000L
+        const val DEFAULT_CONFIRM_FRAMES = 5
+        const val RELAX_WINDOW = 5
 
         private const val LANDMARK_VALUES = 10
         private const val LEFT_EYE_X = 0

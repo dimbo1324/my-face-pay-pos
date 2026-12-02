@@ -11,7 +11,8 @@
     <string name="phase_aligned_title">Отлично, не двигайтесь</string>
     <string name="phase_aligned_subtitle">Фиксируем лицо</string>
     <string name="phase_smile_title">Улыбнитесь, чтобы оплатить</string>
-    <string name="phase_smile_subtitle">Оплата подтверждается улыбкой</string>
+    <string name="phase_smile_subtitle">Сначала спокойно посмотрите в камеру, потом улыбнитесь</string>
+    <string name="voice_smile_prompt">Сначала спокойно посмотрите в камеру, потом улыбнитесь, чтобы оплатить</string>
     <string name="hint_closer">Подойдите ближе</string>
     <string name="hint_back">Отойдите чуть дальше</string>
     <string name="hint_center">Встаньте по центру</string>
@@ -79,7 +80,7 @@
     <string name="fail_clock_title">Часы терминала неверны</string>
     <string name="fail_clock_subtitle">Исправьте дату и время на терминале и повторите</string>
     <string name="fail_smile_title">Улыбка не распознана</string>
-    <string name="fail_smile_subtitle">Деньги не списаны. Попробуйте ещё раз или оплатите иначе</string>
+    <string name="fail_smile_subtitle">Деньги не списаны. Спокойно посмотрите в камеру, потом улыбнитесь, или оплатите иначе</string>
     <string name="fail_unavailable_title">Сервис недоступен</string>
     <string name="fail_unavailable_subtitle">Не удалось связаться с сервером. Оплатите другим способом</string>
     <string name="action_pay_another_way">Оплатить другим способом</string>

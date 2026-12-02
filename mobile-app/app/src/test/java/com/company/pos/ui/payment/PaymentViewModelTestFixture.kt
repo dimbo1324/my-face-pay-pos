@@ -38,6 +38,7 @@ internal class PaymentViewModelTestFixture {
     val amount = Money(125_050, Currency.UYU)
     val timing = PaymentTiming(successHoldMs = 1_000, failureTimeoutMs = 5_000)
     private var ids = 0
+    private var frameClockMs = 0L
     val processor = ScriptedFrameProcessor()
     val repository = RecordingRepository()
     val payments = RecordingPayments()
@@ -66,6 +67,7 @@ internal class PaymentViewModelTestFixture {
             clock = clock,
             timing = timing,
             clockMonitor = monitor,
+            monotonic = { frameClockMs },
             newTransactionId = idGenerator,
         )
 
@@ -83,6 +85,12 @@ internal class PaymentViewModelTestFixture {
             480,
         )
 
+    /** Enough neutral frames, 200 ms apart, for the detector to know the customer's neutral face. */
+    fun neutralFrames(): Array<PipelineResult> = Array(6) { mouth(50f) }
+
+    /** [count] frames of a clear smile after [neutralFrames]. */
+    fun smileFrames(count: Int = 5): Array<PipelineResult> = Array(count) { mouth(62f) }
+
     fun face(
         left: Float = 200f,
         right: Float = 440f,
@@ -96,6 +104,7 @@ internal class PaymentViewModelTestFixture {
         model: PaymentViewModel = viewModel,
     ) {
         for (result in results) {
+            frameClockMs += FRAME_STEP_MS
             processor.enqueue(result)
             model.onFrame(frame())
             runCurrent()
@@ -162,5 +171,9 @@ internal class PaymentViewModelTestFixture {
 
             return voidAnswer.await()
         }
+    }
+
+    private companion object {
+        const val FRAME_STEP_MS = 200L
     }
 }

@@ -120,7 +120,7 @@ class PaymentTimingLogTest {
             480,
         )
 
-    private val neutralThenSmile = arrayOf(mouth(50f), mouth(50f), mouth(50f), mouth(62f), mouth(62f))
+    private val neutralThenSmile = Array(6) { mouth(50f) } + Array(5) { mouth(62f) }
 
     private fun TestScope.feed(
         viewModel: PaymentViewModel,
@@ -184,7 +184,10 @@ class PaymentTimingLogTest {
             assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
 
             wait(1_000)
-            feed(viewModel, *neutralThenSmile)
+            neutralThenSmile.forEach {
+                wait(200)
+                feed(viewModel, it)
+            }
             wait(payMs)
 
             assertTrue(viewModel.state.value.phase is Phase.Success)
@@ -193,7 +196,7 @@ class PaymentTimingLogTest {
 
             assertEquals(
                 listOf(
-                    "payment timing: sale=tx-2 outcome=APPROVED smile_to_answer_ms=500 frame_to_answer_ms=1800 " +
+                    "payment timing: sale=tx-2 outcome=APPROVED smile_to_answer_ms=500 frame_to_answer_ms=4000 " +
                         "identify_ms=300 pay_ms=500",
                 ),
                 timingLines(),
@@ -212,9 +215,9 @@ class PaymentTimingLogTest {
                 listOf(
                     "best_shot_sent since_start_ms=0",
                     "identified since_start_ms=300",
-                    "smile_confirmed since_start_ms=1300",
-                    "payment_sent since_start_ms=1300",
-                    "answer_received since_start_ms=1800",
+                    "smile_confirmed since_start_ms=3500",
+                    "payment_sent since_start_ms=3500",
+                    "answer_received since_start_ms=4000",
                 ),
                 steps,
             )

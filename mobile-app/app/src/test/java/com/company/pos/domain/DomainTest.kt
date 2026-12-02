@@ -50,8 +50,9 @@ class SmileCheckTest {
 
     @Test
     fun `an unknown sensitivity name falls back to the default`() {
-        assertEquals(SmileSensitivity.MEDIUM, SmileSensitivity.fromName(null))
-        assertEquals(SmileSensitivity.MEDIUM, SmileSensitivity.fromName("LOUD"))
+        assertEquals(SmileSensitivity.LOW, SmileSensitivity.DEFAULT)
+        assertEquals(SmileSensitivity.LOW, SmileSensitivity.fromName(null))
+        assertEquals(SmileSensitivity.LOW, SmileSensitivity.fromName("LOUD"))
         assertEquals(SmileSensitivity.LOW, SmileSensitivity.fromName("LOW"))
         assertTrue(SmileSensitivity.LOW.widening > SmileSensitivity.HIGH.widening)
     }

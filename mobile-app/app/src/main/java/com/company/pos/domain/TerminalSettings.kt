@@ -26,7 +26,7 @@ enum class CameraLens {
 enum class SmileSensitivity(
     val widening: Float,
 ) {
-    /** Needs a broad smile. */
+    /** Needs a broad smile; the default until the thresholds are calibrated. */
     LOW(0.20f),
     MEDIUM(0.14f),
 
@@ -35,7 +35,7 @@ enum class SmileSensitivity(
     ;
 
     companion object {
-        val DEFAULT: SmileSensitivity = MEDIUM
+        val DEFAULT: SmileSensitivity = LOW
 
         fun fromName(name: String?): SmileSensitivity = entries.firstOrNull { it.name == name } ?: DEFAULT
     }

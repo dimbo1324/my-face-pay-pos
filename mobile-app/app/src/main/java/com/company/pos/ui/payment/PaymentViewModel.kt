@@ -96,7 +96,7 @@ class PaymentViewModel(
     /** Production passes the gateway monitor; the default measures nothing and blocks nothing. */
     private val clockMonitor: ClockMonitor = StaticClockMonitor(),
     private val voice: VoicePrompter = SilentVoicePrompter,
-    monotonic: MonotonicClock = SystemMonotonicClock(),
+    private val monotonic: MonotonicClock = SystemMonotonicClock(),
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PaymentUiState())
@@ -418,7 +418,9 @@ class PaymentViewModel(
             is PipelineResult.FaceDetected -> {
                 mutableState.update { it.copy(face = FaceGuide.track(result, mirrored)) }
 
-                if (wait.detector.offer(result.boundingBox.landmarks) == SmileProgress.CONFIRMED) {
+                if (wait.detector.offer(result.boundingBox.landmarks, monotonic.elapsedMillis()) ==
+                    SmileProgress.CONFIRMED
+                ) {
                     smileWait = null
                     smileDeadline?.cancel()
                     stopPrompt()

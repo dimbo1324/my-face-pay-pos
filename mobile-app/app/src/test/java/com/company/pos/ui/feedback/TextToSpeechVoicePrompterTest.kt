@@ -39,7 +39,12 @@ class TextToSpeechVoicePrompterTest {
         assertTrue(prompter.speak(VoicePrompt.SMILE_TO_PAY, AppLanguage.RUSSIAN))
 
         assertEquals(
-            listOf("Sonreí para pagar", "Sonreí para pagar", "Smile to pay", "Улыбнитесь, чтобы оплатить"),
+            listOf(
+                "Primero mirá tranquilo a la cámara, después sonreí para pagar",
+                "Primero mirá tranquilo a la cámara, después sonreí para pagar",
+                "First look calmly at the camera, then smile to pay",
+                "Сначала спокойно посмотрите в камеру, потом улыбнитесь, чтобы оплатить",
+            ),
             engine.spokenTextList,
         )
         assertEquals(AppLanguage.RUSSIAN.locale, engine.currentLanguage)

@@ -8,11 +8,11 @@ import com.company.pos.R
 import com.company.pos.domain.AppLanguage
 import timber.log.Timber
 
-/** The phrases the terminal can say aloud; the text is the on-screen string of the same moment. */
+/** The phrases the terminal can say aloud; the text is the on-screen wording of the same moment. */
 enum class VoicePrompt(
     @param:StringRes val text: Int,
 ) {
-    SMILE_TO_PAY(R.string.phase_smile_title),
+    SMILE_TO_PAY(R.string.voice_smile_prompt),
 }
 
 /**
