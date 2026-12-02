@@ -323,7 +323,7 @@ async fn two_different_users_ambiguity_exact_margin_boundary() {
 }
 
 #[tokio::test]
-async fn runner_up_below_match_threshold_does_not_cause_ambiguity() {
+async fn runner_up_below_match_threshold_but_within_margin_is_still_ambiguous() {
     TestLogging::install(env!("CARGO_CRATE_NAME"));
 
     let directory = Arc::new(InMemoryDirectory::new());
@@ -351,11 +351,78 @@ async fn runner_up_below_match_threshold_does_not_cause_ambiguity() {
         .await;
 
     assert_eq!(response.outcome, Outcome::Ok as i32);
+    assert_eq!(response.decision, Decision::Ambiguous as i32);
+    assert!(response.r#match.is_none());
+    assert_eq!(response.display_name, "");
+}
+
+#[tokio::test]
+async fn runner_up_below_match_threshold_and_outside_margin_lets_the_best_match() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let directory = Arc::new(InMemoryDirectory::new());
+    let tenant = directory.add_tenant(true);
+    let user_a = directory.create_user(tenant, Some("Alice")).await.unwrap();
+    let user_b = directory.create_user(tenant, Some("Bob")).await.unwrap();
+    let collection = collection_name("m", "1");
+    let tpl_a = seed_template(&directory, tenant, user_a, &collection).await;
+    let tpl_b = seed_template(&directory, tenant, user_b, &collection).await;
+    let index = Arc::new(HitIndex::new(vec![
+        VectorHit {
+            template_id: tpl_a,
+            user_id: user_a,
+            score: 0.95,
+        },
+        VectorHit {
+            template_id: tpl_b,
+            user_id: user_b,
+            score: 0.85,
+        },
+    ]));
+    let engine = IdentityEngine::new(directory, index, config());
+    let response = engine
+        .identify(identify(tenant, vec![1.0, 0.0, 0.0, 0.0]))
+        .await;
+
+    assert_eq!(response.outcome, Outcome::Ok as i32);
     assert_eq!(response.decision, Decision::Matched as i32);
     assert_eq!(
         response.r#match.as_ref().unwrap().user_id,
         user_a.to_string()
     );
+}
+
+#[tokio::test]
+async fn a_runner_up_score_that_is_not_a_number_is_ambiguous() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let directory = Arc::new(InMemoryDirectory::new());
+    let tenant = directory.add_tenant(true);
+    let user_a = directory.create_user(tenant, Some("Alice")).await.unwrap();
+    let user_b = directory.create_user(tenant, Some("Bob")).await.unwrap();
+    let collection = collection_name("m", "1");
+    let tpl_a = seed_template(&directory, tenant, user_a, &collection).await;
+    let tpl_b = seed_template(&directory, tenant, user_b, &collection).await;
+    let index = Arc::new(HitIndex::new(vec![
+        VectorHit {
+            template_id: tpl_a,
+            user_id: user_a,
+            score: 0.95,
+        },
+        VectorHit {
+            template_id: tpl_b,
+            user_id: user_b,
+            score: f32::NAN,
+        },
+    ]));
+    let engine = IdentityEngine::new(directory, index, config());
+    let response = engine
+        .identify(identify(tenant, vec![1.0, 0.0, 0.0, 0.0]))
+        .await;
+
+    assert_eq!(response.outcome, Outcome::Ok as i32);
+    assert_eq!(response.decision, Decision::Ambiguous as i32);
+    assert!(response.r#match.is_none());
 }
 
 #[tokio::test]

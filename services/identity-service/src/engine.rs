@@ -282,12 +282,14 @@ impl IdentityEngine {
             return (Decision::NotFound, Some(best));
         }
 
+        // Another person this close makes the answer ambiguous even below the match threshold:
+        // a face almost as near to someone else must not charge either of them. A gap that is
+        // not a number is ambiguous too.
         let runner_up = hits.iter().find(|hit| hit.user_id != best.user_id);
 
         match runner_up {
             Some(other)
-                if other.score >= self.config.match_threshold
-                    && best.score - other.score < self.config.ambiguity_margin =>
+                if !Self::reaches(best.score - other.score, self.config.ambiguity_margin) =>
             {
                 (Decision::Ambiguous, Some(best))
             }
