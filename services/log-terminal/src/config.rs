@@ -45,7 +45,10 @@ pub struct ServiceConfig {
     pub prometheus_url: Option<String>,
     #[serde(default = "default_grafana_url")]
     pub grafana_url: String,
-    #[serde(default)]
+    /// Health probe targets of the `health` command: a list, or the text
+    /// `NAME=BASE_URL,NAME=BASE_URL` an environment variable carries. A container reaches its
+    /// neighbours by service name; `127.0.0.1` is the container itself.
+    #[serde(default, deserialize_with = "deserialize_health_targets")]
     pub health_targets: Vec<HealthTargetConfig>,
     /// Probe latency (milliseconds) above which a live and ready service is reported `degraded`.
     #[serde(default = "default_health_degraded_latency_ms")]
@@ -88,6 +91,40 @@ impl ServiceConfig {
             })
             .filter(|(name, url)| !name.is_empty() && !url.is_empty())
             .collect()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum HealthTargetsSetting {
+    List(Vec<HealthTargetConfig>),
+    Text(String),
+}
+
+fn deserialize_health_targets<'de, D>(deserializer: D) -> Result<Vec<HealthTargetConfig>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match HealthTargetsSetting::deserialize(deserializer)? {
+        HealthTargetsSetting::List(list) => Ok(list),
+        HealthTargetsSetting::Text(text) => text
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(|item| {
+                item.split_once('=')
+                    .map(|(name, url)| HealthTargetConfig {
+                        name: name.trim().to_owned(),
+                        url: url.trim().to_owned(),
+                    })
+                    .filter(|target| !target.name.is_empty() && !target.url.is_empty())
+                    .ok_or_else(|| {
+                        serde::de::Error::custom(format!(
+                            "health target `{item}` must be NAME=BASE_URL"
+                        ))
+                    })
+            })
+            .collect(),
     }
 }
 

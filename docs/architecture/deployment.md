@@ -293,6 +293,12 @@ templates gained since (for example `POSTGRES_PASSWORD_MONITOR`), and adds the m
 to a database volume created before it existed by running the idempotent role script once
 more. Password statements reach the PostgreSQL log only as `PASSWORD <REDACTED>` (pgAudit).
 
+The console's `health` command probes the services named in `FACEPAY_LOG_TERMINAL__HEALTH_TARGETS`
+(`NAME=BASE_URL,...`, set in `docker-compose.yml` to the Compose service names); inside its
+container `127.0.0.1:8080` is its own probe, listed as `log-terminal`. The web console refuses
+`health --target`. Without the setting (a developer machine) the targets are the host ports on
+`127.0.0.1`.
+
 ### Terminals and the APK
 
 ```text

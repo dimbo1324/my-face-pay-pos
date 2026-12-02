@@ -245,6 +245,9 @@ services:
       FACEPAY_LOG_TERMINAL__BIND_ADDRESS: 0.0.0.0:8086
       FACEPAY_LOG_TERMINAL__OUT_DIRECTORY: /var/log/facepay-out
       FACEPAY_LOG_TERMINAL__ENABLED: ${FACEPAY_LOG_TERMINAL_ENABLED:-true}
+      # Inside this container 127.0.0.1:8080 is the console's own health probe, so the
+      # `health` command probes the neighbours by service name and labels the own probe.
+      FACEPAY_LOG_TERMINAL__HEALTH_TARGETS: gateway=http://gateway:8080,identity-service=http://identity-service:8080,biometric-worker=http://biometric-worker:8080,audit-service=http://audit-service:8080,payment-adapter=http://payment-adapter:8080,log-terminal=http://127.0.0.1:8080
       FACEPAY_HEALTH__BIND_ADDRESS: 0.0.0.0:8080
     volumes:
       - ./out:/var/log/facepay-out

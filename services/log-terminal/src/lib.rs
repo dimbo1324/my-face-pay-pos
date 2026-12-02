@@ -27,6 +27,8 @@ pub mod simulator;
 pub mod source;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_config;
 pub mod ui;
 
 pub use config::HealthTargetConfig;
