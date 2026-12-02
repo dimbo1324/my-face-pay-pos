@@ -20,32 +20,41 @@ Integration branch `main-dev` from `main` (`437f417`); work branches per subagen
 
 ## Preparation
 
-[ ] Audit branch merged into `main` and pushed (fast-forward, pre-push quick gate)
-[ ] Pieces, acceptance criteria and file ownership written down; subagents started in worktrees
+[+] Audit branch merged into `main` and pushed (fast-forward, pre-push quick gate; `--no-verify`
+    is denied by the project settings, so the hook ran)
+[+] Three Sonnet 5.5 / medium subagents in worktrees: Android (2–5, M-04), server and stand
+    (1, 6, 9, D-06), documents (7)
 
 ## Implementation
 
-[ ] 1. F-02: duplicate threshold not above match threshold (startup check, tests, `.env.example`,
+[+] 1. F-02: duplicate threshold not above match threshold (startup check, tests, `.env.example`,
        test configs, local stand file)
-[ ] 2. F-01, F-04: smile neutral by time, more confirmation frames, "Low" by default, prompt
+[+] 2. F-01, F-04: smile neutral by time, more confirmation frames, "Low" by default, prompt
        "first neutral, then smile" (text and voice, three languages), jitter tests
-[ ] 3. F-08: smile numbers in the terminal log (relative only) and the logging rule clarified
-[ ] 4. F-05: camera watchdog — "camera unavailable" instead of waiting forever, fail closed
-[ ] 5. F-06, D-08: one quick retry of the connection and clock checks on `IOException`, a clear
+[+] 3. F-08: smile numbers in the terminal log (relative only) and the logging rule clarified
+[+] 4. F-05: camera watchdog — "camera unavailable" instead of waiting forever, fail closed
+[+] 5. F-06, D-08: one quick retry of the connection and clock checks on `IOException`, a clear
        operator message
-[ ] 6. F-07: console `health` targets from the container configuration, own probe named
+[+] 6. F-07: console `health` targets from the container configuration, own probe named
        `log-terminal`
-[ ] 7. Test plan and benchmark protocol: D-01…D-07, D-10, session marks, smile sensitivity
-[ ] 8. D-06 `tr` warning in `facepay-stand`, M-04 "Expression is unused" warning
-[ ] 9. M-01: console admin access as a `facepay-stand` step
+[+] 7. Test plan and benchmark protocol: D-01…D-07, D-10, session marks, smile sensitivity
+[+] 8. D-06 `tr` warning in `facepay-stand`, M-04 "Expression is unused" warning
+[+] 9. M-01: console admin access as a `facepay-stand` step
 
 ## Verification
 
-[ ] Each subagent diff reviewed by the lead and its checks re-run before merging
-[ ] Full `cargo xtask gate` green on `main-dev`
-[ ] Findings document marks every item as done (or not, with a reason); state documents current
+[+] Each subagent diff reviewed by the lead and its checks re-run before merging; one extra test
+    requested (health targets through the real config loader); live stand check: identity-service
+    starts with 0.40/0.40, console `health` probes the real services, `facepay-stand admin` gives
+    the console Fleet access (stand stopped again afterwards)
+[+] Full `cargo xtask gate` green on `main-dev` (Rust 1060 tests, Android 578 tests, lint, deny,
+    web console)
+[+] Findings document section 0 marks every item with what was done and how it was verified;
+    overview, ROADMAP (M4) and the logging rule updated
+[-] The smile, camera watchdog and connection retry are not checked on the emulator with a live
+    face: that is the owner's repeat manual run on 2026-12-02
 
 ## Completion
 
-[ ] `main-dev` merged into `main` (fast-forward) and pushed; work branches deleted
-[ ] Checklist filled; report to the owner
+[+] `main-dev` merged into `main` (fast-forward) and pushed; work branches deleted
+[+] Checklist filled; report to the owner
