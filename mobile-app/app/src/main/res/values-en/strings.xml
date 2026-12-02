@@ -81,6 +81,8 @@
     <string name="fail_clock_subtitle">Set the correct date and time on the terminal, then try again</string>
     <string name="fail_smile_title">No smile seen</string>
     <string name="fail_smile_subtitle">Nothing was charged. Look calmly at the camera, then smile, or pay another way</string>
+    <string name="fail_camera_title">Camera unavailable</string>
+    <string name="fail_camera_subtitle">Pay another way</string>
     <string name="fail_unavailable_title">Service unavailable</string>
     <string name="fail_unavailable_subtitle">We couldn\'t reach the server. Pay another way</string>
     <string name="action_pay_another_way">Pay another way</string>
@@ -167,6 +169,7 @@
     <string name="enr_refused_replayed">Refused: check the terminal\'s clock</string>
     <string name="enr_refused_rate">Too many attempts, wait a moment</string>
     <string name="enr_refused_other">The server refused the enrollment</string>
+    <string name="enr_refused_camera">Camera unavailable: no picture arrives</string>
     <string name="enr_unconfirmed">No answer arrived. Sending again is safe: it never enrolls twice.</string>
     <string name="enr_resend">Send again</string>
     <string name="enr_next">Next person</string>

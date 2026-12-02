@@ -82,7 +82,7 @@ class FaceGuide(
         mirrored: Boolean,
     ): FaceGuidance? =
         when (result) {
-            PipelineResult.NoFaceDetected -> {
+            PipelineResult.NoFaceDetected, PipelineResult.BlankFrame -> {
                 reset()
                 FaceGuidance.NoFace
             }

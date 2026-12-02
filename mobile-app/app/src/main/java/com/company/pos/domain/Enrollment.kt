@@ -54,4 +54,7 @@ enum class EnrollmentRefusal {
     REPLAYED,
     RATE_LIMITED,
     REJECTED,
+
+    /** The camera delivers no picture; nothing was sent. */
+    CAMERA_UNAVAILABLE,
 }

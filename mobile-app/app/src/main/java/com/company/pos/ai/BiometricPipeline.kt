@@ -1,6 +1,7 @@
 package com.company.pos.ai
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
 import com.company.pos.ai.bestshot.BestShotCandidate
 import com.company.pos.ai.bestshot.BestShotSelector
@@ -24,6 +25,12 @@ import timber.log.Timber
 
 sealed interface PipelineResult {
     data object NoFaceDetected : PipelineResult
+
+    /**
+     * No face, and the frame itself holds no picture (black, covered lens, one flat colour): the
+     * camera is probably not delivering. Everywhere a lost face is handled this counts as one.
+     */
+    data object BlankFrame : PipelineResult
 
     /** A second person stands about as close as the customer; nothing is chosen and nothing is sent. */
     data object SeveralPeople : PipelineResult
@@ -169,7 +176,7 @@ class BiometricPipeline(
                         val primaryFace =
                             when (val choice = primaryFaces.choose(faces.map { it.region() })) {
                                 FaceSelection.NoFace -> {
-                                    return@withContext PipelineResult.NoFaceDetected
+                                    return@withContext noFaceResult(bitmap)
                                 }
 
                                 FaceSelection.SeveralPeople -> {
@@ -202,6 +209,9 @@ class BiometricPipeline(
                 complete(bestShot, frameWidth, livenessDetector)
             }
         }
+
+    private fun noFaceResult(frame: Bitmap): PipelineResult =
+        if (FrameStatistics.sample(frame).isBlank) PipelineResult.BlankFrame else PipelineResult.NoFaceDetected
 
     /** Reads the liveness hint of [bestShot] and packs it for the server; its bitmaps are recycled here. */
     private fun complete(

@@ -3,6 +3,7 @@ package com.company.pos.ui.payment
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.company.pos.ai.CameraWatchdog
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
 import com.company.pos.ai.smile.SmileDetector
@@ -61,11 +62,14 @@ data class PaymentTiming(
     val failureTimeoutMs: Long = DEFAULT_FAILURE_TIMEOUT_MS,
     /** How long an identified customer has to smile; well inside the gateway's 120 s decision window. */
     val smileTimeoutMs: Long = DEFAULT_SMILE_TIMEOUT_MS,
+    /** How long the camera may deliver only blank frames before the checkout gives up on it. */
+    val cameraBlankTimeoutMs: Long = DEFAULT_CAMERA_BLANK_TIMEOUT_MS,
 ) {
     companion object {
         const val DEFAULT_SUCCESS_HOLD_MS = 15_000L
         const val DEFAULT_FAILURE_TIMEOUT_MS = 20_000L
         const val DEFAULT_SMILE_TIMEOUT_MS = 15_000L
+        const val DEFAULT_CAMERA_BLANK_TIMEOUT_MS = CameraWatchdog.DEFAULT_BLANK_TIMEOUT_MS
     }
 }
 
@@ -115,6 +119,7 @@ class PaymentViewModel(
     private var smileWait: SmileWait? = null
     private var smileDeadline: Job? = null
     private val attemptTimer = PaymentAttemptTimer(monotonic)
+    private val cameraWatchdog = CameraWatchdog(monotonic, timing.cameraBlankTimeoutMs)
     private var voiceEnabled = false
     private var voiceLanguage = AppLanguage.DEFAULT
     private var prompting = false
@@ -322,6 +327,12 @@ class PaymentViewModel(
             return
         }
 
+        if (cameraWatchdog.observe(result)) {
+            cameraUnavailable()
+
+            return
+        }
+
         if (result is PipelineResult.Completed) {
             identify(result.capture, mine)
 
@@ -329,6 +340,16 @@ class PaymentViewModel(
         }
 
         faceGuide.follow(result, mirrored)?.let(::showGuidance)
+    }
+
+    /** Nothing was sent: no face has reached the network and nothing is charged. */
+    private fun cameraUnavailable() {
+        Timber.w(
+            "camera delivers only blank frames, nothing sent or charged: request=%s blank_timeout_ms=%d",
+            transactionId,
+            timing.cameraBlankTimeoutMs,
+        )
+        showResult(Phase.Failure(FailureReason.CAMERA_UNAVAILABLE))
     }
 
     private fun showGuidance(guidance: FaceGuidance) {
@@ -435,7 +456,7 @@ class PaymentViewModel(
                 }
             }
 
-            PipelineResult.NoFaceDetected, PipelineResult.SeveralPeople -> {
+            PipelineResult.NoFaceDetected, PipelineResult.BlankFrame, PipelineResult.SeveralPeople -> {
                 logSmileDecision(wait, SmileOutcome.FACE_CHANGED)
                 wait.detector.reset()
                 stopPrompt()
@@ -686,6 +707,7 @@ class PaymentViewModel(
         abandonAttempt()
         timeoutJob?.cancel()
         faceGuide.reset()
+        cameraWatchdog.reset()
         processor.startNewTransaction()
         transactionId = identificationRequestId
         saleRequestId = null

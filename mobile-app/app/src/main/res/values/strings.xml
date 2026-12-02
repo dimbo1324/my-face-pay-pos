@@ -84,6 +84,8 @@
     <string name="fail_clock_subtitle">Corregí la fecha y la hora del terminal y probá de nuevo</string>
     <string name="fail_smile_title">No vimos la sonrisa</string>
     <string name="fail_smile_subtitle">No se cobró nada. Mirá tranquilo a la cámara y después sonreí, o pagá de otra forma</string>
+    <string name="fail_camera_title">Cámara no disponible</string>
+    <string name="fail_camera_subtitle">Pagá de otra forma</string>
     <string name="fail_unavailable_title">Servicio no disponible</string>
     <string name="fail_unavailable_subtitle">No pudimos contactar al servidor. Pagá de otra forma</string>
     <string name="action_pay_another_way">Pagar de otra forma</string>
@@ -170,6 +172,7 @@
     <string name="enr_refused_replayed">Rechazado: revisá la hora del terminal</string>
     <string name="enr_refused_rate">Demasiados intentos, esperá un momento</string>
     <string name="enr_refused_other">El servidor rechazó el registro</string>
+    <string name="enr_refused_camera">Cámara no disponible: no llega imagen</string>
     <string name="enr_unconfirmed">No llegó la respuesta. Reenviar es seguro: no registra dos veces.</string>
     <string name="enr_resend">Reenviar</string>
     <string name="enr_next">Siguiente persona</string>

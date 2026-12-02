@@ -85,6 +85,7 @@ object FailureTexts {
             FailureReason.VOID_NOT_CONFIRMED -> R.string.void_not_confirmed_title
             FailureReason.CLOCK_WRONG -> R.string.fail_clock_title
             FailureReason.SMILE_MISSING -> R.string.fail_smile_title
+            FailureReason.CAMERA_UNAVAILABLE -> R.string.fail_camera_title
         }
 
     fun subtitle(reason: FailureReason): Int =
@@ -106,6 +107,7 @@ object FailureTexts {
             FailureReason.VOID_NOT_CONFIRMED -> R.string.void_not_confirmed_subtitle
             FailureReason.CLOCK_WRONG -> R.string.fail_clock_subtitle
             FailureReason.SMILE_MISSING -> R.string.fail_smile_subtitle
+            FailureReason.CAMERA_UNAVAILABLE -> R.string.fail_camera_subtitle
         }
 }
 

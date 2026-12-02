@@ -81,6 +81,8 @@
     <string name="fail_clock_subtitle">Исправьте дату и время на терминале и повторите</string>
     <string name="fail_smile_title">Улыбка не распознана</string>
     <string name="fail_smile_subtitle">Деньги не списаны. Спокойно посмотрите в камеру, потом улыбнитесь, или оплатите иначе</string>
+    <string name="fail_camera_title">Камера недоступна</string>
+    <string name="fail_camera_subtitle">Оплатите другим способом</string>
     <string name="fail_unavailable_title">Сервис недоступен</string>
     <string name="fail_unavailable_subtitle">Не удалось связаться с сервером. Оплатите другим способом</string>
     <string name="action_pay_another_way">Оплатить другим способом</string>
@@ -167,6 +169,7 @@
     <string name="enr_refused_replayed">Отказ: проверьте время на терминале</string>
     <string name="enr_refused_rate">Слишком много попыток, подождите</string>
     <string name="enr_refused_other">Сервер отклонил регистрацию</string>
+    <string name="enr_refused_camera">Камера недоступна: изображения нет</string>
     <string name="enr_unconfirmed">Ответ не пришёл. Повторная отправка безопасна: дважды не зарегистрирует.</string>
     <string name="enr_resend">Отправить снова</string>
     <string name="enr_next">Следующий клиент</string>

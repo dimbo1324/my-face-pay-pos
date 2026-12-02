@@ -54,6 +54,9 @@ enum class FailureReason {
 
     /** The customer was identified but did not smile in time; nothing was charged. */
     SMILE_MISSING,
+
+    /** The camera delivers no picture; nothing was sent or charged and the customer pays another way. */
+    CAMERA_UNAVAILABLE,
     ;
 
     /**

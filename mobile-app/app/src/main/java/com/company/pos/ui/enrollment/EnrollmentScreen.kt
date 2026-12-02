@@ -63,6 +63,7 @@ object EnrollmentTexts {
             EnrollmentRefusal.REPLAYED -> R.string.enr_refused_replayed
             EnrollmentRefusal.RATE_LIMITED -> R.string.enr_refused_rate
             EnrollmentRefusal.REJECTED -> R.string.enr_refused_other
+            EnrollmentRefusal.CAMERA_UNAVAILABLE -> R.string.enr_refused_camera
         }
 }
 

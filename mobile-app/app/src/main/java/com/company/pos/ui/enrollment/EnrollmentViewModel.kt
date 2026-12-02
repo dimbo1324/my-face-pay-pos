@@ -3,6 +3,7 @@ package com.company.pos.ui.enrollment
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.company.pos.ai.CameraWatchdog
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
 import com.company.pos.data.network.WallClock
@@ -12,6 +13,8 @@ import com.company.pos.domain.EnrollmentConsent
 import com.company.pos.domain.EnrollmentOutcome
 import com.company.pos.domain.EnrollmentRefusal
 import com.company.pos.domain.FaceCapture
+import com.company.pos.domain.MonotonicClock
+import com.company.pos.domain.SystemMonotonicClock
 import com.company.pos.ui.payment.FaceGuidance
 import com.company.pos.ui.payment.FaceGuide
 import com.company.pos.ui.payment.FaceHint
@@ -69,10 +72,12 @@ class EnrollmentViewModel(
     private val enrollments: EnrollmentRepository,
     private val clock: WallClock,
     val consentVersion: String,
+    monotonic: MonotonicClock = SystemMonotonicClock(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<EnrollmentPhase>(EnrollmentPhase.Consent)
     private val faceGuide = FaceGuide()
+    private val cameraWatchdog = CameraWatchdog(monotonic, CameraWatchdog.DEFAULT_BLANK_TIMEOUT_MS)
     private val inFlight = AtomicBoolean(false)
     private var attempt: EnrollmentAttempt? = null
     private var consent: EnrollmentConsent? = null
@@ -177,6 +182,13 @@ class EnrollmentViewModel(
             return
         }
 
+        if (cameraWatchdog.observe(result)) {
+            Timber.w("camera delivers only blank frames, nothing sent: request=%s", attempt?.requestId)
+            finish(EnrollmentPhase.Refused(EnrollmentRefusal.CAMERA_UNAVAILABLE))
+
+            return
+        }
+
         if (result is PipelineResult.Completed) {
             capture = result.capture
             faceGuide.reset()
@@ -241,6 +253,7 @@ class EnrollmentViewModel(
         attempt = null
         consent = null
         faceGuide.reset()
+        cameraWatchdog.reset()
     }
 
     private companion object {

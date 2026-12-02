@@ -269,4 +269,43 @@ class EnrollmentViewModelTest {
                 .size,
         )
     }
+
+    @Test
+    fun `a camera that stays blank refuses the enrollment without sending anything`() =
+        runTest(main.dispatcher) {
+            var now = 0L
+            val blankCamera =
+                EnrollmentViewModel(processor, enrollments, clock, "es-UY-2026-11", { now }) { "id-${++ids}" }
+
+            blankCamera.confirmConsent()
+
+            repeat(41) {
+                now += 200L
+                processor.enqueue(PipelineResult.BlankFrame)
+                blankCamera.onFrame(frame())
+                advanceUntilIdle()
+            }
+
+            assertEquals(EnrollmentPhase.Refused(EnrollmentRefusal.CAMERA_UNAVAILABLE), blankCamera.state.value)
+            assertTrue(enrollments.calls.isEmpty())
+        }
+
+    @Test
+    fun `a long wait with no face but a real picture is not a camera failure`() =
+        runTest(main.dispatcher) {
+            var now = 0L
+            val patient =
+                EnrollmentViewModel(processor, enrollments, clock, "es-UY-2026-11", { now }) { "id-${++ids}" }
+
+            patient.confirmConsent()
+
+            repeat(100) {
+                now += 1_000L
+                processor.enqueue(PipelineResult.NoFaceDetected)
+                patient.onFrame(frame())
+                advanceUntilIdle()
+            }
+
+            assertEquals(EnrollmentPhase.WaitingForFace, patient.state.value)
+        }
 }
