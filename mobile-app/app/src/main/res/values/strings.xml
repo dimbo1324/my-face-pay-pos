@@ -150,6 +150,7 @@
     <string name="diag_conn_unreachable">no responde en esa dirección</string>
     <string name="diag_conn_timeout">tiempo de espera agotado</string>
     <string name="diag_conn_http">el servidor respondió HTTP %1$d</string>
+    <string name="diag_conn_no_answer">el servidor no respondió. Revisá la red y reintentá</string>
     <string name="diag_conn_other">error desconocido</string>
     <string name="diag_no_frames">aún no llegó ningún cuadro</string>
     <string name="diag_unresolved_format">%1$s · %2$s · hace %3$d s</string>

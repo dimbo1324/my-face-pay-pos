@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.format.DateTimeParseException
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,28 +73,23 @@ class GatewayClockMonitor(
     private val api: TerminalApi,
     private val clock: WallClock,
     private val tolerance: Duration = DEFAULT_TOLERANCE,
+    private val retryDelayMs: Long = DEFAULT_RETRY_DELAY_MS,
 ) : ClockMonitor {
     private val mutable = MutableStateFlow<ClockStatus>(ClockStatus.Unknown)
 
     override val status: StateFlow<ClockStatus> = mutable.asStateFlow()
 
     override suspend fun refresh(): ClockStatus {
-        val sent = clock.now()
         val result =
             try {
-                val response = api.health()
-                val serverTime = response.body()?.serverTime?.let(::parse)
-
-                if (response.isSuccessful && serverTime != null) {
-                    classify(estimateSkew(sent, clock.now(), serverTime))
-                } else {
-                    Timber.w("clock check: the gateway gave no usable time, status=%d", response.code())
-                    ClockStatus.Unknown
-                }
+                measureWithRetry()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                Timber.w("clock check: the gateway could not be reached")
+                Timber.e(
+                    "clock check: the gateway could not be reached after the retry: attempt=2 error=%s",
+                    error.javaClass.simpleName,
+                )
                 ClockStatus.Unknown
             } catch (error: RuntimeException) {
                 Timber.w(error, "clock check failed")
@@ -107,6 +103,32 @@ class GatewayClockMonitor(
         }
 
         return result
+    }
+
+    /** One quick retry on an [IOException] only: the first request after a pause often meets a closed connection. */
+    private suspend fun measureWithRetry(): ClockStatus =
+        try {
+            measure()
+        } catch (error: IOException) {
+            Timber.w(
+                "clock check: the gateway could not be reached, retrying once: attempt=1 error=%s",
+                error.javaClass.simpleName,
+            )
+            delay(retryDelayMs)
+            measure()
+        }
+
+    private suspend fun measure(): ClockStatus {
+        val sent = clock.now()
+        val response = api.health()
+        val serverTime = response.body()?.serverTime?.let(::parse)
+
+        return if (response.isSuccessful && serverTime != null) {
+            classify(estimateSkew(sent, clock.now(), serverTime))
+        } else {
+            Timber.w("clock check: the gateway gave no usable time, status=%d", response.code())
+            ClockStatus.Unknown
+        }
     }
 
     private fun classify(skew: Duration): ClockStatus {
@@ -129,6 +151,8 @@ class GatewayClockMonitor(
     companion object {
         /** Half of the window the gateway enforces, so the warning comes before the refusals. */
         val DEFAULT_TOLERANCE: Duration = Duration.ofSeconds(30)
+
+        const val DEFAULT_RETRY_DELAY_MS = 300L
 
         /**
          * The gateway's clock minus the terminal's, for a request sent at [sent] and answered at

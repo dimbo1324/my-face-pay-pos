@@ -2,7 +2,9 @@ package com.company.pos.data.network
 
 import com.company.pos.data.api.HealthDto
 import com.company.pos.data.api.TerminalApi
+import com.company.pos.testing.RecordingTree
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import java.io.IOException
 import java.net.ConnectException
@@ -15,8 +17,10 @@ import javax.net.ssl.SSLPeerUnverifiedException
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
+import timber.log.Timber
 
 class ConnectionProbeTest {
     private fun problem(error: IOException) = GatewayConnectionProbe.describe(error).problem
@@ -57,7 +61,7 @@ class ConnectionProbeTest {
         assertEquals(ConnectionProblem.TIMEOUT, problem(SocketTimeoutException("timeout")))
         assertEquals(ConnectionProblem.UNREACHABLE, problem(ConnectException("refused")))
         assertEquals(ConnectionProblem.UNREACHABLE, problem(UnknownHostException("gateway.test")))
-        assertEquals(ConnectionProblem.OTHER, problem(IOException("boom")))
+        assertEquals(ConnectionProblem.NO_ANSWER, problem(IOException("boom")))
     }
 
     @Test
@@ -107,5 +111,97 @@ class ConnectionProbeTest {
                 ConnectionCheck.Failed(ConnectionProblem.CERTIFICATE_NOT_TRUSTED),
                 GatewayConnectionProbe(api).check(),
             )
+        }
+
+    @Test
+    fun `an IOException on the first request is retried once and the retry decides`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+            val tree = RecordingTree()
+
+            coEvery { api.health() } throws IOException("closed") andThen
+                Response.success(HealthDto("up", "0.1.0", "2026-11-16T12:00:00Z"))
+            Timber.plant(tree)
+
+            val check =
+                try {
+                    GatewayConnectionProbe(api).check()
+                } finally {
+                    Timber.uproot(tree)
+                }
+
+            assertTrue(check is ConnectionCheck.Reachable)
+            coVerify(exactly = 2) { api.health() }
+            assertEquals(
+                listOf("connection check failed, retrying once: attempt=1 error=IOException"),
+                tree.messages(),
+            )
+        }
+
+    @Test
+    fun `two IOExceptions in a row end in the clear no answer problem`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+            val tree = RecordingTree()
+
+            coEvery { api.health() } throws IOException("closed")
+            Timber.plant(tree)
+
+            val check =
+                try {
+                    GatewayConnectionProbe(api).check()
+                } finally {
+                    Timber.uproot(tree)
+                }
+
+            assertEquals(ConnectionCheck.Failed(ConnectionProblem.NO_ANSWER, detail = "IOException"), check)
+            coVerify(exactly = 2) { api.health() }
+            assertEquals(
+                listOf(
+                    "connection check failed, retrying once: attempt=1 error=IOException",
+                    "connection check failed after the retry: attempt=2 error=IOException",
+                ),
+                tree.messages(),
+            )
+        }
+
+    @Test
+    fun `the retry waits before asking again`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+
+            coEvery { api.health() } throws IOException("closed")
+
+            val started = testScheduler.currentTime
+
+            GatewayConnectionProbe(api, retryDelayMs = 300L).check()
+
+            assertEquals(300L, testScheduler.currentTime - started)
+        }
+
+    @Test
+    fun `a failure that is not an IOException is not retried`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+
+            coEvery { api.health() } throws IllegalStateException("bug")
+
+            assertEquals(
+                ConnectionCheck.Failed(ConnectionProblem.OTHER, detail = "IllegalStateException"),
+                GatewayConnectionProbe(api).check(),
+            )
+            coVerify(exactly = 1) { api.health() }
+        }
+
+    @Test
+    fun `a gateway that answers with an error is not retried`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+
+            coEvery { api.health() } returns Response.error(503, "".toResponseBody())
+
+            GatewayConnectionProbe(api).check()
+
+            coVerify(exactly = 1) { api.health() }
         }
 }

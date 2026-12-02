@@ -147,6 +147,7 @@
     <string name="diag_conn_unreachable">по этому адресу никто не отвечает</string>
     <string name="diag_conn_timeout">время ожидания истекло</string>
     <string name="diag_conn_http">сервер ответил HTTP %1$d</string>
+    <string name="diag_conn_no_answer">сервер не ответил. Проверьте сеть и повторите</string>
     <string name="diag_conn_other">неизвестная ошибка</string>
     <string name="diag_no_frames">ни один кадр ещё не пришёл</string>
     <string name="diag_unresolved_format">%1$s · %2$s · %3$d с назад</string>

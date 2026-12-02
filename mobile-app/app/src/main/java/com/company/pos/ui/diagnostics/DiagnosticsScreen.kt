@@ -45,6 +45,7 @@ object DiagnosticsTexts {
             ConnectionProblem.UNREACHABLE -> R.string.diag_conn_unreachable
             ConnectionProblem.TIMEOUT -> R.string.diag_conn_timeout
             ConnectionProblem.HTTP_STATUS -> R.string.diag_conn_http
+            ConnectionProblem.NO_ANSWER -> R.string.diag_conn_no_answer
             ConnectionProblem.OTHER -> R.string.diag_conn_other
         }
 }

@@ -2,7 +2,9 @@ package com.company.pos.data.network
 
 import com.company.pos.data.api.HealthDto
 import com.company.pos.data.api.TerminalApi
+import com.company.pos.testing.RecordingTree
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import java.io.IOException
 import java.time.Duration
@@ -14,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
+import timber.log.Timber
 
 class ClockMonitorTest {
     private val start = Instant.parse("2026-11-16T12:00:00Z")
@@ -156,5 +159,59 @@ class ClockMonitorTest {
             coEvery { api.health() } throws CancellationException("stop")
 
             GatewayClockMonitor(api, SteppingClock(start, Duration.ZERO)).refresh()
+        }
+
+    @Test
+    fun `an IOException on the first request is retried once and the retry decides`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+
+            coEvery { api.health() } throws IOException("closed") andThen
+                Response.success(HealthDto("up", "0.1.0", "2026-11-16T12:00:10Z"))
+
+            val monitor = GatewayClockMonitor(api, SteppingClock(start, Duration.ZERO))
+
+            assertEquals(ClockStatus.InSync(10), monitor.refresh())
+            coVerify(exactly = 2) { api.health() }
+        }
+
+    @Test
+    fun `two IOExceptions leave the clock unknown and are logged by attempt`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+            val tree = RecordingTree()
+
+            coEvery { api.health() } throws IOException("closed")
+            Timber.plant(tree)
+
+            try {
+                val monitor = GatewayClockMonitor(api, SteppingClock(start, Duration.ZERO))
+
+                assertEquals(ClockStatus.Unknown, monitor.refresh())
+            } finally {
+                Timber.uproot(tree)
+            }
+
+            coVerify(exactly = 2) { api.health() }
+            assertEquals(
+                listOf(
+                    "clock check: the gateway could not be reached, retrying once: attempt=1 error=IOException",
+                    "clock check: the gateway could not be reached after the retry: attempt=2 error=IOException",
+                ),
+                tree.messages(),
+            )
+        }
+
+    @Test
+    fun `a failure that is not an IOException is not retried`() =
+        runTest {
+            val api = mockk<TerminalApi>()
+
+            coEvery { api.health() } throws IllegalStateException("bug")
+
+            val monitor = GatewayClockMonitor(api, SteppingClock(start, Duration.ZERO))
+
+            assertEquals(ClockStatus.Unknown, monitor.refresh())
+            coVerify(exactly = 1) { api.health() }
         }
 }

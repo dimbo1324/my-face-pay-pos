@@ -11,6 +11,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import timber.log.Timber
 
 /** Why a connection to the gateway did not work, in the words a person on site needs. */
@@ -26,6 +27,9 @@ enum class ConnectionProblem {
 
     /** Nothing answered at that address and port. */
     UNREACHABLE,
+
+    /** The connection broke or closed without an answer, twice in a row: the network or the server. */
+    NO_ANSWER,
 
     TIMEOUT,
 
@@ -59,41 +63,60 @@ interface ConnectionProbe {
     suspend fun check(): ConnectionCheck
 }
 
+/**
+ * An [IOException] on the first request is retried once after [retryDelayMs]: the first request
+ * after a pause often meets a connection the gateway has already closed. Any other failure, and
+ * a second [IOException], is reported as it is.
+ */
 class GatewayConnectionProbe(
     private val api: TerminalApi,
+    private val retryDelayMs: Long = DEFAULT_RETRY_DELAY_MS,
     private val clock: () -> Long = System::nanoTime,
 ) : ConnectionProbe {
-    override suspend fun check(): ConnectionCheck {
-        val started = clock()
-
-        return try {
-            val response = api.health()
-            val latencyMs = (clock() - started) / NANOS_PER_MILLI
-
-            if (response.isSuccessful) {
-                val leaf =
-                    response
-                        .raw()
-                        .handshake
-                        ?.peerCertificates
-                        ?.firstOrNull() as? X509Certificate
-
-                ConnectionCheck.Reachable(response.code(), latencyMs, leaf?.notAfter?.toInstant())
-            } else {
-                ConnectionCheck.Failed(ConnectionProblem.HTTP_STATUS, httpStatus = response.code())
-            }
+    override suspend fun check(): ConnectionCheck =
+        try {
+            probeWithRetry()
         } catch (error: CancellationException) {
             throw error
         } catch (error: IOException) {
-            Timber.w("connection check failed: %s", error.javaClass.simpleName)
+            Timber.e("connection check failed after the retry: attempt=2 error=%s", error.javaClass.simpleName)
             describe(error)
         } catch (error: RuntimeException) {
             Timber.w(error, "connection check failed unexpectedly")
             ConnectionCheck.Failed(ConnectionProblem.OTHER, detail = error.javaClass.simpleName)
         }
+
+    private suspend fun probeWithRetry(): ConnectionCheck =
+        try {
+            probeOnce()
+        } catch (error: IOException) {
+            Timber.w("connection check failed, retrying once: attempt=1 error=%s", error.javaClass.simpleName)
+            delay(retryDelayMs)
+            probeOnce()
+        }
+
+    private suspend fun probeOnce(): ConnectionCheck {
+        val started = clock()
+        val response = api.health()
+        val latencyMs = (clock() - started) / NANOS_PER_MILLI
+
+        return if (response.isSuccessful) {
+            val leaf =
+                response
+                    .raw()
+                    .handshake
+                    ?.peerCertificates
+                    ?.firstOrNull() as? X509Certificate
+
+            ConnectionCheck.Reachable(response.code(), latencyMs, leaf?.notAfter?.toInstant())
+        } else {
+            ConnectionCheck.Failed(ConnectionProblem.HTTP_STATUS, httpStatus = response.code())
+        }
     }
 
     companion object {
+        const val DEFAULT_RETRY_DELAY_MS = 300L
+
         private const val NANOS_PER_MILLI = 1_000_000L
 
         /**
@@ -132,7 +155,7 @@ class GatewayConnectionProbe(
                 }
 
                 else -> {
-                    ConnectionCheck.Failed(ConnectionProblem.OTHER, detail = error.javaClass.simpleName)
+                    ConnectionCheck.Failed(ConnectionProblem.NO_ANSWER, detail = error.javaClass.simpleName)
                 }
             }
     }

@@ -147,6 +147,7 @@
     <string name="diag_conn_unreachable">nothing answers at that address</string>
     <string name="diag_conn_timeout">timed out</string>
     <string name="diag_conn_http">the server answered HTTP %1$d</string>
+    <string name="diag_conn_no_answer">the server did not answer. Check the network and retry</string>
     <string name="diag_conn_other">unknown error</string>
     <string name="diag_no_frames">no frame has arrived yet</string>
     <string name="diag_unresolved_format">%1$s · %2$s · %3$d s ago</string>
