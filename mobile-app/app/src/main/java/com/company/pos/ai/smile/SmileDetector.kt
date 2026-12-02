@@ -1,6 +1,7 @@
 package com.company.pos.ai.smile
 
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Where the confirmation by smile stands after a frame. */
 enum class SmileProgress {
@@ -38,6 +39,9 @@ class SmileDetector(
     private val calibration = mutableListOf<Float>()
     private val relaxed = ArrayDeque<Float>()
     private var calibrationStartMs = 0L
+    private var calibrationEndMs = 0L
+    private var peakWidening = 0f
+    private var confirmWidening: Float? = null
     private var baseline: Float? = null
     private var streak = 0
     private var confirmed = false
@@ -65,6 +69,7 @@ class SmileDetector(
             if (calibration.isEmpty()) calibrationStartMs = timestampMs
 
             calibration += ratio
+            calibrationEndMs = timestampMs
 
             if (calibration.size >= baselineFrames && timestampMs - calibrationStartMs >= baselineDurationMs) {
                 baseline = median(calibration)
@@ -73,9 +78,13 @@ class SmileDetector(
             return progress()
         }
 
+        peakWidening = maxOf(peakWidening, ratio / neutral - 1f)
+
         if (ratio >= neutral * (1f + widening)) {
             streak += 1
             confirmed = streak >= confirmFrames
+
+            if (confirmed) confirmWidening = ratio / neutral - 1f
         } else {
             streak = 0
             relaxed.addLast(ratio)
@@ -87,8 +96,22 @@ class SmileDetector(
         return progress()
     }
 
+    /** The relative numbers behind the decision so far, for the log; see [SmileSummary]. */
+    fun summary(outcome: SmileOutcome): SmileSummary =
+        SmileSummary(
+            outcome = outcome,
+            requiredWideningPercent = percent(widening),
+            peakWideningPercent = percent(peakWidening),
+            confirmWideningPercent = confirmWidening?.let(::percent),
+            neutralFrames = calibration.size,
+            neutralDurationMs = if (calibration.isEmpty()) 0L else calibrationEndMs - calibrationStartMs,
+            confirmFrames = confirmFrames,
+        )
+
     /** Forgets everything: the next frames calibrate again, as for a new face. */
     fun reset() {
+        peakWidening = 0f
+        confirmWidening = null
         calibration.clear()
         relaxed.clear()
         baseline = null
@@ -120,6 +143,8 @@ class SmileDetector(
         return if (eyes >= MIN_EYE_DISTANCE) mouth / eyes else null
     }
 
+    private fun percent(fraction: Float): Int = (fraction * PERCENT).roundToInt()
+
     private fun median(values: Collection<Float>): Float = values.sorted()[values.size / 2]
 
     companion object {
@@ -127,6 +152,8 @@ class SmileDetector(
         const val DEFAULT_BASELINE_DURATION_MS = 1_000L
         const val DEFAULT_CONFIRM_FRAMES = 5
         const val RELAX_WINDOW = 5
+
+        private const val PERCENT = 100f
 
         private const val LANDMARK_VALUES = 10
         private const val LEFT_EYE_X = 0

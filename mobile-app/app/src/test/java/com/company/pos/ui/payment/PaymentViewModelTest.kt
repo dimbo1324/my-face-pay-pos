@@ -9,6 +9,7 @@ import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
 import com.company.pos.domain.SaleRequest
 import com.company.pos.testing.MainDispatcherRule
+import com.company.pos.testing.RecordingTree
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -66,6 +68,58 @@ class PaymentViewModelTest {
                 assertTrue(viewModel.state.value.phase is Phase.Success)
                 assertEquals(11, processor.tracked)
             }
+        }
+
+    @Test
+    fun `the smile decision is logged once with relative numbers and no customer data`() =
+        runTest(main.dispatcher) {
+            val tree = RecordingTree()
+
+            Timber.plant(tree)
+
+            try {
+                with(fixture) {
+                    viewModel.begin(amount, mirrored = false, smile = withSmile)
+                    feed(completed(), *neutralFrames(), *smileFrames(5))
+                }
+            } finally {
+                Timber.uproot(tree)
+            }
+
+            val lines = tree.messages().filter { it.startsWith("smile decision") }
+
+            assertEquals(
+                listOf(
+                    "smile decision: request=tx-2 sensitivity=MEDIUM outcome=CONFIRMED required_widening_pct=14 " +
+                        "peak_widening_pct=24 confirm_widening_pct=24 neutral_frames=6 neutral_duration_ms=1000 " +
+                        "confirm_frames=5",
+                ),
+                lines,
+            )
+        }
+
+    @Test
+    fun `an expired smile window logs its decision as well`() =
+        runTest(main.dispatcher) {
+            val tree = RecordingTree()
+
+            Timber.plant(tree)
+
+            try {
+                with(fixture) {
+                    viewModel.begin(amount, mirrored = false, smile = withSmile)
+                    feed(completed(), *neutralFrames())
+                    advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
+                }
+            } finally {
+                Timber.uproot(tree)
+            }
+
+            val lines = tree.messages().filter { it.startsWith("smile decision") }
+
+            assertEquals(1, lines.size)
+            assertTrue(lines.single().contains("outcome=WINDOW_EXPIRED"))
+            assertTrue(lines.single().contains("confirm_widening_pct=none"))
         }
 
     @Test

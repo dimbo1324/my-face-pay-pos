@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
 import com.company.pos.ai.smile.SmileDetector
+import com.company.pos.ai.smile.SmileOutcome
 import com.company.pos.ai.smile.SmileProgress
 import com.company.pos.data.network.ClockMonitor
 import com.company.pos.data.network.ClockStatus
@@ -398,7 +399,10 @@ class PaymentViewModel(
             viewModelScope.launch {
                 delay(timing.smileTimeoutMs)
 
-                if (mine == attempt && smileWait != null) {
+                val expired = smileWait
+
+                if (mine == attempt && expired != null) {
+                    logSmileDecision(expired, SmileOutcome.WINDOW_EXPIRED)
                     smileWait = null
                     stopPrompt()
                     Timber.i("no smile in time, nothing charged: request=%s", identificationId)
@@ -421,6 +425,7 @@ class PaymentViewModel(
                 if (wait.detector.offer(result.boundingBox.landmarks, monotonic.elapsedMillis()) ==
                     SmileProgress.CONFIRMED
                 ) {
+                    logSmileDecision(wait, SmileOutcome.CONFIRMED)
                     smileWait = null
                     smileDeadline?.cancel()
                     stopPrompt()
@@ -431,6 +436,7 @@ class PaymentViewModel(
             }
 
             PipelineResult.NoFaceDetected, PipelineResult.SeveralPeople -> {
+                logSmileDecision(wait, SmileOutcome.FACE_CHANGED)
                 wait.detector.reset()
                 stopPrompt()
                 mutableState.update { it.copy(face = null) }
@@ -440,6 +446,25 @@ class PaymentViewModel(
                 Unit
             }
         }
+    }
+
+    /** One line with relative numbers only: never a ratio, a landmark or the customer's id. */
+    private fun logSmileDecision(
+        wait: SmileWait,
+        outcome: SmileOutcome,
+    ) {
+        val summary = wait.detector.summary(outcome)
+
+        if (outcome == SmileOutcome.FACE_CHANGED && summary.neutralFrames == 0) {
+            return
+        }
+
+        Timber.i(
+            "smile decision: request=%s sensitivity=%s %s",
+            wait.identificationId,
+            smile.sensitivity,
+            summary.toLogText(),
+        )
     }
 
     /** Says "smile to pay" once per identification, when the voice prompt is on. */
