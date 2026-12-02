@@ -349,6 +349,9 @@ impl GatewayService {
             Some(id) => Some(Uuid::parse_str(id).map_err(|_| fail(ApiErrorKind::InvalidRequest))?),
             None => None,
         };
+        let display_name = request
+            .checked_display_name()
+            .ok_or_else(|| fail(ApiErrorKind::InvalidRequest))?;
         let consent = match &request.consent {
             Some(consent) => Some(
                 consent
@@ -389,7 +392,7 @@ impl GatewayService {
         let response = if extracted.outcome == Outcome::Ok as i32 {
             let candidate = Candidate {
                 user_id,
-                display_name: request.display_name.clone().unwrap_or_default(),
+                display_name,
                 quality,
             };
 

@@ -305,6 +305,30 @@ async fn a_malformed_consent_is_refused_whether_required_or_not() {
 }
 
 #[tokio::test]
+async fn a_display_name_outside_the_contract_is_refused_before_anything_is_enrolled() {
+    let world = world(1_000, LivenessVerdict::Live).await;
+
+    for name in ["x".repeat(81), "Mar\u{1b}[31mtina".to_owned()] {
+        let mut call = Call::from(ENROLLING_TERMINAL);
+        let mut body = Stack::face_body(1, 0, "live");
+
+        call.idempotency_key = Some(Uuid::new_v4());
+        body["displayName"] = name.clone().into();
+
+        let answer = world
+            .stack
+            .send("POST", "/api/v1/enrollments", &call, Some(body))
+            .await;
+
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{name:?}");
+        assert_eq!(answer.json["code"], "invalid_request");
+    }
+
+    assert_eq!(world.directory.active_templates(), 0);
+    assert!(recorded_reasons(&world).is_empty(), "nothing was enrolled");
+}
+
+#[tokio::test]
 async fn without_the_requirement_an_enrollment_needs_no_consent() {
     let world = world(1_000, LivenessVerdict::Live).await;
 

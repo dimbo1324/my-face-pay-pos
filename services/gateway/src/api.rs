@@ -32,6 +32,9 @@ pub(crate) const CROP_SIDE: u32 = 112;
 pub(crate) const CROP_BYTES: usize = 112 * 112 * 3;
 pub(crate) const MAX_REFERENCE_CHARS: usize = 64;
 
+/// Longest display name, in characters: the contract's `maxLength` and the `users` column check.
+pub(crate) const MAX_DISPLAY_NAME_CHARS: usize = 80;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CropJson {
@@ -146,6 +149,18 @@ pub(crate) struct EnrollmentRequestJson {
     /// requires it (`require_enrollment_consent`).
     #[serde(default)]
     pub(crate) consent: Option<ConsentJson>,
+}
+
+impl EnrollmentRequestJson {
+    /// The display name to store, empty when none was given; `None` when it is longer than the
+    /// contract allows or carries a control character. It is shown later on terminals and in
+    /// operator tools, so an escape sequence must never reach the store.
+    pub(crate) fn checked_display_name(&self) -> Option<String> {
+        let name = self.display_name.as_deref().unwrap_or_default();
+
+        (name.chars().count() <= MAX_DISPLAY_NAME_CHARS && !name.chars().any(char::is_control))
+            .then(|| name.to_owned())
+    }
 }
 
 /// Longest consent version, the same bound as on the bank channel.
@@ -495,6 +510,56 @@ mod tests {
         assert!(liveness("spoof", 0.1).to_proto().is_some());
         assert!(liveness("maybe", 0.5).to_proto().is_none());
         assert!(liveness("live", 2.0).to_proto().is_none());
+    }
+
+    #[test]
+    fn a_display_name_is_bounded_by_characters_and_refuses_control_characters() {
+        let enrollment = |name: Option<String>| EnrollmentRequestJson {
+            user_id: None,
+            display_name: name,
+            crop: crop(""),
+            quality: QualityJson {
+                face_confidence: 1.0,
+                sharpness: 1.0,
+                yaw: 0.0,
+                pitch: 0.0,
+                roll: 0.0,
+                face_width_ratio: 0.0,
+            },
+            liveness: LivenessJson {
+                verdict: "live".to_owned(),
+                score: 1.0,
+                model_id: "m".to_owned(),
+                model_version: "1".to_owned(),
+            },
+            context: None,
+            consent: None,
+        };
+        let longest = "ñ".repeat(MAX_DISPLAY_NAME_CHARS);
+
+        assert_eq!(enrollment(None).checked_display_name(), Some(String::new()));
+        assert_eq!(
+            enrollment(Some("Martina".to_owned())).checked_display_name(),
+            Some("Martina".to_owned())
+        );
+        assert_eq!(
+            enrollment(Some(longest.clone())).checked_display_name(),
+            Some(longest)
+        );
+
+        for refused in [
+            "a".repeat(MAX_DISPLAY_NAME_CHARS + 1),
+            "Mar\u{1b}[2Jtina".to_owned(),
+            "Martina\nAdmin".to_owned(),
+            "Martina\u{0}".to_owned(),
+            "Martina\u{9b}".to_owned(),
+        ] {
+            assert_eq!(
+                enrollment(Some(refused.clone())).checked_display_name(),
+                None,
+                "{refused:?}"
+            );
+        }
     }
 
     #[test]
