@@ -91,8 +91,8 @@ Desktop на этой же машине, терминал — эмулятор A
   & "C:\Program Files\Git\bin\bash.exe" deploy/stand/facepay-stand status
   ```
   Ожидается: gateway, biometric-worker, identity-service, audit-service, payment-adapter, NATS,
-  PostgreSQL, Qdrant, Prometheus, Grafana и экспортёры — все `Up`; у NATS и PostgreSQL ещё и
-  `(healthy)` (проверка здоровья в Compose объявлена только у них).
+  PostgreSQL, Qdrant, Prometheus, Grafana и экспортёры — все `Up`; у NATS, PostgreSQL и cAdvisor
+  ещё и `(healthy)` (проверка здоровья объявлена только у них; у cAdvisor — в самом образе).
 - [ ] Секреты появились в `out/stand/stand.env`, сертификаты — в `out/pki/`. Файлы никому не
       пересылать и в git не добавлять (они git-ignored).
 
