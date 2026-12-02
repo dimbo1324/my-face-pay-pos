@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -273,6 +274,7 @@ class PaymentViewModel(
     }
 
     /** CameraX entry point. Every frame is closed exactly once, whatever happens. */
+    @OptIn(DelicateCoroutinesApi::class)
     fun onFrame(image: ImageProxy) {
         if (!active || !framesAllowed || !mutableState.value.phase.acceptsFrames ||
             !inFlight.compareAndSet(false, true)
@@ -464,7 +466,7 @@ class PaymentViewModel(
             }
 
             is PipelineResult.Completed -> {
-                Unit
+                Timber.w("best shot ignored while the smile is awaited: request=%s", wait.identificationId)
             }
         }
     }

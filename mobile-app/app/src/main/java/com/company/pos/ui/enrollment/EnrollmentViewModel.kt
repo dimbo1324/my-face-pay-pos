@@ -22,6 +22,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,6 +108,7 @@ class EnrollmentViewModel(
     }
 
     /** CameraX entry point. Every frame is closed exactly once, whatever happens. */
+    @OptIn(DelicateCoroutinesApi::class)
     fun onFrame(image: ImageProxy) {
         if (!mutableState.value.acceptsFrames || !inFlight.compareAndSet(false, true)) {
             image.close()

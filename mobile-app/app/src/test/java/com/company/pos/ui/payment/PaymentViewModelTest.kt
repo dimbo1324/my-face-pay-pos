@@ -123,6 +123,25 @@ class PaymentViewModelTest {
         }
 
     @Test
+    fun `a best shot arriving while the smile is awaited neither identifies nor charges`() =
+        runTest(main.dispatcher) {
+            with(fixture) {
+                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                feed(completed(), *neutralFrames())
+                feed(completed(), completed())
+
+                assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
+                assertEquals(1, repository.requests.size)
+                assertTrue(payments.sales.isEmpty())
+
+                feed(*smileFrames())
+
+                assertEquals(1, repository.requests.size)
+                assertEquals(1, payments.sales.size)
+            }
+        }
+
+    @Test
     fun `no smile in time ends the attempt without a charge`() =
         runTest(main.dispatcher) {
             with(fixture) {
