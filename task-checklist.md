@@ -1,40 +1,51 @@
-# Task: findings of the 2026-12-01 manual audit, briefing folders, audit media (owner, 2026-12-01)
+# Task: fix the nine pre-benchmark items of the 2026-12-01 manual audit (owner, 2026-12-01)
 
-The owner ran the local manual testing plan (`docs/__arch__/briefing/01-local-manual-testing.md`)
-on the emulator against the local stand. Four owner tasks: (1) commit the ticked plan on its own,
-(2) write a detailed, objective findings document for that run in the briefing folder and mark what
-can be fixed before the first benchmark on the customer's stand and terminals (Thursday
-2026-12-03), (3) move the presentation and the system-flow video into their own folder, (4) collect
-useful stills and short clips from the run into a second folder for a future presentation. Commit
-and push the branch; no merge into `main`. Single-assistant mode; no code changes.
+The owner asked to implement all nine items of section 5 of
+`docs/__arch__/briefing/07-manual-audit-findings-2026-12-01.md` before a repeat manual audit
+(2026-12-02) and the first benchmark on the customer's stand and terminals (2026-12-03), with
+tests and current documentation, and to mark in the findings document what was done.
+Multi-agent mode (owner's words): Opus 5.5 lead, two or three Sonnet 5.5 / medium subagents.
 
-Branch `docs/manual-audit-2026-12-01` from `main`.
+Owner decisions in this conversation:
+
+- F-02: duplicate threshold equal to the match threshold, both `0.40`; `identity-service` refuses
+  to start when the duplicate threshold is above the match threshold.
+- F-08: the terminal may log the relative mouth widening against the neutral face (percent), the
+  frame counts and the outcome; no absolute geometry, no `user_id`. `14-logging.md` is clarified.
+- F-01: default smile sensitivity becomes "Low" (0.20).
+- When everything is done and the full gate is green, `main-dev` is merged into `main` and pushed.
+
+Integration branch `main-dev` from `main` (`437f417`); work branches per subagent.
 `+` done, `-` not done / partially done.
 
 ## Preparation
 
-[+] Ticked audit plan committed on its own (`a481086`)
-[+] Facts for every finding re-checked against the app, stand and server logs and the code
-    (stand containers were already down: server facts come from logs read during the run and the
-    saved compose log)
+[ ] Audit branch merged into `main` and pushed (fast-forward, pre-push quick gate)
+[ ] Pieces, acceptance criteria and file ownership written down; subagents started in worktrees
 
-## Findings document
+## Implementation
 
-[+] `07-manual-audit-findings-2026-12-01.md` (Russian): scope, environment, results per step,
-    every finding with evidence, severity and cause, what is not a defect, what is fixable before
-    the benchmark and what waits for the terminal
-[+] The neutral-currency sign `¤` is not listed as a finding (owner's decision)
+[ ] 1. F-02: duplicate threshold not above match threshold (startup check, tests, `.env.example`,
+       test configs, local stand file)
+[ ] 2. F-01, F-04: smile neutral by time, more confirmation frames, "Low" by default, prompt
+       "first neutral, then smile" (text and voice, three languages), jitter tests
+[ ] 3. F-08: smile numbers in the terminal log (relative only) and the logging rule clarified
+[ ] 4. F-05: camera watchdog — "camera unavailable" instead of waiting forever, fail closed
+[ ] 5. F-06, D-08: one quick retry of the connection and clock checks on `IOException`, a clear
+       operator message
+[ ] 6. F-07: console `health` targets from the container configuration, own probe named
+       `log-terminal`
+[ ] 7. Test plan and benchmark protocol: D-01…D-07, D-10, session marks, smile sensitivity
+[ ] 8. D-06 `tr` warning in `facepay-stand`, M-04 "Expression is unused" warning
+[ ] 9. M-01: console admin access as a `facepay-stand` step
 
-## Briefing folders
+## Verification
 
-[+] Presentation, MP4 and GIF moved into `presentation/` with `git mv`; nothing referenced them
-[+] Audit media folder `manual-audit-media/`: 38 stills, 11 captioned clips, 5 boards, README
-    index (16 MB); the bank-screen clip was dropped (only 4 s of bank, the rest Grafana) and kept
-    as a still
+[ ] Each subagent diff reviewed by the lead and its checks re-run before merging
+[ ] Full `cargo xtask gate` green on `main-dev`
+[ ] Findings document marks every item as done (or not, with a reason); state documents current
 
 ## Completion
 
-[+] Diff self-review: only briefing documents, media and this checklist; no secrets, certificates
-    or stand files
-[+] Quick gate (pre-push hook) green; branch pushed; no merge into `main`
-[+] Checklist filled; report to the owner
+[ ] `main-dev` merged into `main` (fast-forward) and pushed; work branches deleted
+[ ] Checklist filled; report to the owner
