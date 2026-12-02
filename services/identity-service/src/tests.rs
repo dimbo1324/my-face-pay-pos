@@ -46,7 +46,7 @@ fn config() -> IdentityConfig {
         dimension: DIMENSION,
         match_threshold: 0.9,
         ambiguity_margin: 0.05,
-        duplicate_threshold: 0.95,
+        duplicate_threshold: 0.9,
         search_limit: 5,
     }
 }

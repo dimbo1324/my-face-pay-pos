@@ -95,14 +95,14 @@ async fn two_close_people_make_the_result_ambiguous_but_one_person_with_two_temp
         .await;
     let second = f
         .engine
-        .enroll(enroll(f.tenant, vec![0.93, 0.37, 0.0, 0.0], "B"))
+        .enroll(enroll(f.tenant, vec![0.8, 0.6, 0.0, 0.0], "B"))
         .await;
 
     assert_eq!(second.outcome, Outcome::Ok as i32);
 
     let ambiguous = f
         .engine
-        .identify(identify(f.tenant, vec![0.97, 0.2, 0.0, 0.0]))
+        .identify(identify(f.tenant, vec![0.95, 0.32, 0.0, 0.0]))
         .await;
 
     assert_eq!(ambiguous.outcome, Outcome::Ok as i32);

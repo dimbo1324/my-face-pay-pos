@@ -32,6 +32,37 @@ fn config_accepts_exact_valid_boundaries() {
 }
 
 #[test]
+fn a_duplicate_threshold_above_the_match_threshold_stops_the_service() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let above = IdentityConfig {
+        match_threshold: 0.4,
+        duplicate_threshold: 0.6,
+        ..config()
+    };
+
+    assert_eq!(
+        above.validate(),
+        Err(ConfigError(crate::config::DUPLICATE_ABOVE_MATCH))
+    );
+}
+
+#[test]
+fn equal_or_lower_duplicate_threshold_is_accepted() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    for duplicate_threshold in [0.4, 0.3] {
+        let accepted = IdentityConfig {
+            match_threshold: 0.4,
+            duplicate_threshold,
+            ..config()
+        };
+
+        assert_eq!(accepted.validate(), Ok(()));
+    }
+}
+
+#[test]
 fn thresholds_that_would_match_anybody_or_nobody_stop_the_service() {
     type Break = fn(&mut IdentityConfig);
 

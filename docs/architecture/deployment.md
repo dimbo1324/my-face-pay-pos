@@ -332,6 +332,13 @@ person may erase it. `--list` shows the last 20 people as id suffixes, state and
 
 ### Thresholds and calibration
 
+`FACEPAY_DUPLICATE_THRESHOLD` must not exceed `FACEPAY_MATCH_THRESHOLD` (both `0.40` in
+`.env.example`; equal values are valid). With the duplicate threshold higher, a face that payment
+recognises (similarity in the gap between the two) would still enroll as a new person, and one
+person would own several accounts. `identity-service` refuses to start with such a pair and logs
+the refused setting. `cargo xtask stand env` lowers a duplicate threshold of an existing
+`out/stand/stand.env` that is above the match threshold to the match value and says so.
+
 Edit `out/stand/stand.env` and run `up` again; containers are recreated, nothing is rebuilt.
 
 | Variable                                                                        | Meaning                                                    |

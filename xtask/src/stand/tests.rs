@@ -129,6 +129,30 @@ fn an_existing_file_gains_only_the_variables_it_lacks() {
 }
 
 #[test]
+fn a_duplicate_threshold_above_the_match_threshold_is_lowered_to_it() {
+    let existing = "A=1\nFACEPAY_MATCH_THRESHOLD=0.40\nFACEPAY_DUPLICATE_THRESHOLD=0.60\nB=2\n";
+    let (text, note) = StandEnvironment::align_thresholds(existing).expect("inconsistent pair");
+
+    assert_eq!(
+        text,
+        "A=1\nFACEPAY_MATCH_THRESHOLD=0.40\nFACEPAY_DUPLICATE_THRESHOLD=0.40\nB=2\n"
+    );
+    assert!(note.contains("0.60") && note.contains("0.40"));
+}
+
+#[test]
+fn consistent_or_absent_thresholds_are_left_alone() {
+    for existing in [
+        "FACEPAY_MATCH_THRESHOLD=0.40\nFACEPAY_DUPLICATE_THRESHOLD=0.40\n",
+        "FACEPAY_MATCH_THRESHOLD=0.40\nFACEPAY_DUPLICATE_THRESHOLD=0.30\n",
+        "FACEPAY_MATCH_THRESHOLD=0.40\n",
+        "FACEPAY_MATCH_THRESHOLD=0.40\nFACEPAY_DUPLICATE_THRESHOLD=high\n",
+    ] {
+        assert!(StandEnvironment::align_thresholds(existing).is_none());
+    }
+}
+
+#[test]
 fn a_missing_hash_of_a_kept_password_is_refused() {
     let sources = sources();
     let existing = StandEnvironment::render(&sources, "first")

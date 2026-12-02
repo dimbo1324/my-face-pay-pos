@@ -9,6 +9,8 @@ const MAX_SIMILARITY_THRESHOLD: f32 = 1.0;
 
 const MAX_AMBIGUITY_MARGIN: f32 = 0.5;
 
+pub const DUPLICATE_ABOVE_MATCH: &str = "duplicate_threshold_above_match_threshold";
+
 const SEARCH_LIMIT_RANGE: RangeInclusive<u64> = 2..=100;
 
 /// The model this deployment accepts, and the decision thresholds. Thresholds come from a
@@ -23,7 +25,9 @@ pub struct IdentityConfig {
     /// A runner-up (another person) within this distance of the best score makes the
     /// result ambiguous.
     pub ambiguity_margin: f32,
-    /// Similarity at which a new enrollment counts as a duplicate of an existing person.
+    /// Similarity at which a new enrollment counts as a duplicate of an existing person. It
+    /// must not exceed `match_threshold`: otherwise a face that payment recognises can still
+    /// enroll as a new person.
     pub duplicate_threshold: f32,
     pub search_limit: u64,
 }
@@ -31,7 +35,7 @@ pub struct IdentityConfig {
 /// A decision setting that would make the service say yes to the wrong person, or never say
 /// anything but no.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
-#[error("identity setting {0} is out of range")]
+#[error("identity setting {0} is out of range or contradicts another setting")]
 pub struct ConfigError(pub &'static str);
 
 impl IdentityConfig {
@@ -51,6 +55,10 @@ impl IdentityConfig {
 
         if !open_unit(self.duplicate_threshold) {
             return Err(ConfigError("duplicate_threshold"));
+        }
+
+        if self.duplicate_threshold > self.match_threshold {
+            return Err(ConfigError(DUPLICATE_ABOVE_MATCH));
         }
 
         if !(self.ambiguity_margin.is_finite()

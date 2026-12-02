@@ -63,7 +63,14 @@ pub async fn run(
     registry: facepay_platform::MetricsRegistry,
     shutdown: facepay_platform::ShutdownSignal,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    config.identity.validate()?;
+    if let Err(error) = config.identity.validate() {
+        tracing::error!(
+            setting = error.0,
+            "identity settings refused, the service does not start"
+        );
+
+        return Err(error.into());
+    }
 
     let transport = facepay_messaging::NatsTransport::new(
         facepay_messaging::connect_with(

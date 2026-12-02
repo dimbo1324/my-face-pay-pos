@@ -43,6 +43,8 @@ const DEMO_TENANT: &str = "FacePay demo";
 const BCRYPT_COST: u32 = 11;
 const SECRET_BYTES: usize = 32;
 const DIGEST_KEY: &str = "FACEPAY_ENROLLMENT_DIGEST_KEY";
+const MATCH_THRESHOLD: &str = "FACEPAY_MATCH_THRESHOLD";
+const DUPLICATE_THRESHOLD: &str = "FACEPAY_DUPLICATE_THRESHOLD";
 const HASH_PREFIX: &str = "NATS_PASSWORD_HASH_";
 const PLACEHOLDER_PREFIX: &str = "replace-with";
 const LOCAL_ONLY_PLACEHOLDER: &str = "change-me-local-only";
@@ -280,6 +282,55 @@ impl StandEnvironment {
         Ok(Some(output))
     }
 
+    /// An existing file whose duplicate threshold is above its match threshold would stop
+    /// identity-service at start. Returns the text with the duplicate value set to the match
+    /// value (the fail-closed direction) and the note to report, or `None` when the pair is
+    /// consistent, absent or not a number.
+    fn align_thresholds(existing: &str) -> Option<(String, String)> {
+        let find = |key: &str| {
+            existing
+                .lines()
+                .filter_map(Self::assignment)
+                .rfind(|(name, _)| *name == key)
+                .map(|(_, value)| value.trim_matches(['"', '\'']).to_owned())
+        };
+        let matching = find(MATCH_THRESHOLD)?;
+        let duplicate = find(DUPLICATE_THRESHOLD)?;
+        let match_value = matching.parse::<f32>().ok()?;
+        let duplicate_value = duplicate.parse::<f32>().ok()?;
+
+        if !match_value.is_finite()
+            || !duplicate_value.is_finite()
+            || duplicate_value <= match_value
+        {
+            return None;
+        }
+
+        let prefix = format!("{DUPLICATE_THRESHOLD}=");
+        let mut text = existing
+            .lines()
+            .map(|line| {
+                if line.starts_with(&prefix) {
+                    format!("{prefix}{matching}")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        if existing.ends_with('\n') {
+            text.push('\n');
+        }
+
+        let note = format!(
+            "{DUPLICATE_THRESHOLD}={duplicate} was above {MATCH_THRESHOLD}={matching} and would \
+             stop identity-service; set to {matching}"
+        );
+
+        Some((text, note))
+    }
+
     fn secret_for(
         key: &str,
         passwords: &BTreeMap<String, String>,
@@ -392,8 +443,15 @@ impl<'a> Stand<'a> {
         target: &Path,
         sources: &[(&str, String)],
     ) -> anyhow::Result<()> {
-        let existing = std::fs::read_to_string(target)
+        let mut existing = std::fs::read_to_string(target)
             .with_context(|| format!("cannot read {}", target.display()))?;
+
+        if let Some((aligned, note)) = StandEnvironment::align_thresholds(&existing) {
+            Self::write_private(target, aligned.as_bytes())?;
+            self.workspace.log(&format!("{ENV_FILE}: {note}"));
+            existing = aligned;
+        }
+
         let Some(addition) = StandEnvironment::missing(sources, &existing, &Workspace::now())?
         else {
             self.workspace
