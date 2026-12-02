@@ -456,7 +456,7 @@ cmd_mark() {
     die "mark needs: genuine, impostor, photo, screen or print (optionally with -suffix, e.g. impostor-anna), or end"
   mkdir -p out/stand
   printf '{"at":"%s","label":"%s","note":"%s"}\n' "$(utc_now)" "$label" \
-    "$(printf '%s' "$*" | tr -d '"\' | tr -c '[:print:]' ' ' | cut -c1-120)" >>out/stand/marks.jsonl
+    "$(printf '%s' "$*" | tr -d '"\\' | tr -c '[:print:]' ' ' | cut -c1-120)" >>out/stand/marks.jsonl
   say "mark '$label' written to out/stand/marks.jsonl"
 }
 
