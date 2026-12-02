@@ -2426,6 +2426,7 @@ dependencies = [
  "axum",
  "facepay-admin",
  "facepay-platform",
+ "figment",
  "futures",
  "regex",
  "serde",

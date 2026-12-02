@@ -73,3 +73,50 @@ fn without_targets_a_developer_machine_keeps_the_loopback_defaults() {
         Some(&("gateway".to_owned(), "http://127.0.0.1:8080".to_owned()))
     );
 }
+
+const COMPOSE: &str = include_str!("../../../docker-compose.yml");
+
+#[test]
+#[expect(
+    clippy::result_large_err,
+    reason = "figment::Jail fixes the closure error type"
+)]
+fn the_compose_value_of_the_health_targets_survives_the_real_loader() {
+    TestLogging::install(env!("CARGO_CRATE_NAME"));
+
+    let value = COMPOSE
+        .lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("FACEPAY_LOG_TERMINAL__HEALTH_TARGETS:")
+        })
+        .expect("docker-compose.yml sets the health targets")
+        .trim()
+        .to_owned();
+
+    figment::Jail::expect_with(|jail| {
+        jail.set_env("FACEPAY_LOG_TERMINAL__HEALTH_TARGETS", &value);
+
+        let config: ServiceConfig = facepay_platform::load_service_config("log-terminal")
+            .map_err(|error| error.to_string())?;
+        let names_and_urls: Vec<(&str, &str)> = config
+            .health_targets
+            .iter()
+            .map(|target| (target.name.as_str(), target.url.as_str()))
+            .collect();
+
+        assert_eq!(
+            names_and_urls,
+            vec![
+                ("gateway", "http://gateway:8080"),
+                ("identity-service", "http://identity-service:8080"),
+                ("biometric-worker", "http://biometric-worker:8080"),
+                ("audit-service", "http://audit-service:8080"),
+                ("payment-adapter", "http://payment-adapter:8080"),
+                ("log-terminal", "http://127.0.0.1:8080"),
+            ]
+        );
+
+        Ok(())
+    });
+}
