@@ -9,7 +9,7 @@ const MAX_SIMILARITY_THRESHOLD: f32 = 1.0;
 
 const MAX_AMBIGUITY_MARGIN: f32 = 0.5;
 
-pub const DUPLICATE_ABOVE_MATCH: &str = "duplicate_threshold_above_match_threshold";
+pub(crate) const DUPLICATE_ABOVE_MATCH: &str = "duplicate_threshold_above_match_threshold";
 
 const SEARCH_LIMIT_RANGE: RangeInclusive<u64> = 2..=100;
 

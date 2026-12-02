@@ -43,7 +43,7 @@ fn a_duplicate_threshold_above_the_match_threshold_stops_the_service() {
 
     assert_eq!(
         above.validate(),
-        Err(ConfigError(crate::config::DUPLICATE_ABOVE_MATCH))
+        Err(ConfigError(config::DUPLICATE_ABOVE_MATCH))
     );
 }
 
