@@ -11,6 +11,7 @@ Certificates: [pki](pki.md). Backups, metrics and alerts: [operations](operation
 | `docker-compose.secure.yml`      | overlay: TLS and authentication on every link, one NATS user and PostgreSQL role per service, gateway with mTLS on 8443, payment adapter                                                   |
 | `docker-compose.secure.bank.yml` | optional overlay on the secure one: the bank enrollment channel over TLS on 8090                                                                                                           |
 | `docker-compose.stand.yml`       | the owner's demo stand on top of the secure overlay (section "Demo stand")                                                                                                                 |
+| `docker-compose.stand-admin.yml` | added by `facepay-stand admin`: the gateway admin listener (Compose network only) and the console as its administrator                                                                     |
 | `docker-compose.security.yml`    | profile `security`: OpenBao, SPIRE (server API on `127.0.0.1:8091`), Falco ([security](security.md), 3.11); the SPIRE agent needs a bootstrap bundle and a join token, not provisioned yet |
 
 Profiles: `app` (the services), `observability` (Prometheus, Grafana, hardware exporters),
@@ -198,7 +199,7 @@ overwrites; the directory must be write-once at the storage layer.
 
 ### Admin listener
 
-Off unless `FACEPAY_GATEWAY__ADMIN__BIND_ADDRESS` is set; the compose files do not enable it.
+Off unless `FACEPAY_GATEWAY__ADMIN__BIND_ADDRESS` is set; only `docker-compose.stand-admin.yml` (the stand's `admin` step) enables it.
 
 | Variable (`FACEPAY_GATEWAY__` prefix)                                  | Meaning                                                                             |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -323,6 +324,25 @@ SHA-256 in the transcript. To rename the gateway, delete `out/pki/server-gateway
 `up` with every `--host`, and rebuild the APK. For the Android emulator, add `--host 10.0.2.2` (the emulator's address of the
 host machine). Then install the terminal identity
 ([android](android.md), "Development certificate").
+
+### The console as an administrator
+
+```text
+deploy/stand/facepay-stand admin [--id console]
+```
+
+Without it the web console (`http://127.0.0.1:8086`) shows "Admin API not configured": the
+terminals, users and payments commands and the Fleet tab need an administrator. `admin` issues the
+certificate `out/pki/admin-<id>.crt` (administrator CA, once; the key is given to the services' uid
+with mode 0400), writes `out/stand/admin.env` (operator id, certificate fingerprint, demo tenant)
+and recreates the gateway and the console with `docker-compose.stand-admin.yml`: the gateway opens
+the admin listener on 8444 inside the Compose network only (not published; it admits that one
+fingerprint and trusts the administrator CA alone), the console presents the certificate to
+`https://gateway:8444` and takes the tenant from `FACEPAY_ADMIN__TENANT_ID`. The console is still
+published on `127.0.0.1:8086` only, and the gateway audits every call under the operator id. Rerun
+it to renew the settings (a kept certificate is reused); delete `out/stand/admin.env` and recreate
+the gateway to withdraw the access. The overlay is added by `facepay-stand` itself whenever that
+file exists, so `up`, `status` and `down` keep it.
 
 ### Revoking a person
 

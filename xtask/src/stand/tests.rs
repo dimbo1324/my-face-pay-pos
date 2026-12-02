@@ -196,6 +196,21 @@ fn commands_parse_and_wrong_ones_are_refused() {
         }
     );
 
+    assert_eq!(
+        StandCommand::parse(&options("admin")).unwrap(),
+        StandCommand::Admin {
+            operator: Label::parse("operator id", "console").unwrap(),
+            key_owner: None,
+        }
+    );
+    assert_eq!(
+        StandCommand::parse(&options("admin --id alice --key-owner 65532")).unwrap(),
+        StandCommand::Admin {
+            operator: Label::parse("operator id", "alice").unwrap(),
+            key_owner: Some(65532),
+        }
+    );
+
     for wrong in [
         "",
         "pki",
@@ -204,6 +219,9 @@ fn commands_parse_and_wrong_ones_are_refused() {
         "env --enroll",
         "register",
         "register ../x",
+        "admin ../x",
+        "admin --id",
+        "admin extra",
         "launch",
     ] {
         assert!(
@@ -240,4 +258,16 @@ fn the_fingerprint_is_the_sha256_of_the_der() {
         TerminalRegistration::fingerprint(&certificate.pem()).unwrap(),
         expected
     );
+}
+
+#[test]
+fn the_admin_environment_names_the_operator_and_its_fingerprint() {
+    let text = AdminAccess::environment("console", &"ab".repeat(32));
+
+    assert_eq!(value(&text, "FACEPAY_STAND_ADMIN_ID"), "console");
+    assert_eq!(
+        value(&text, "FACEPAY_STAND_ADMIN_FINGERPRINT"),
+        "ab".repeat(32)
+    );
+    assert!(text.starts_with('#'));
 }

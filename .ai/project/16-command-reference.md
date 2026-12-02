@@ -73,6 +73,7 @@ deploy/stand/facepay-stand status | logs | down
 deploy/stand/facepay-stand logs --save [service] # compose logs into out/logs/stand/
 deploy/stand/facepay-stand apk --host <address>  # debug APK for the stand (developer machine)
 deploy/stand/facepay-stand revoke <terminal> --list | <number>  # erase a person through the gateway, with audit
+deploy/stand/facepay-stand admin [--id console]  # admin certificate and mTLS wiring of the web console
 deploy/stand/facepay-stand mark <label> | calibrate  # label sessions, then the threshold report
 deploy/stand/facepay-stand log-level off|important|all  # services' logging, restarts them
 ```

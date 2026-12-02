@@ -1,0 +1,33 @@
+# The console's administrator on the demo stand: added to the compose files by
+# deploy/stand/facepay-stand once `facepay-stand admin` has written out/stand/admin.env.
+#
+# - the gateway opens its admin listener on 8444 inside the Compose network only (no port is
+#   published) and admits one operator: the certificate `out/pki/admin-<id>.crt`, by fingerprint;
+#   the listener trusts the admin CA alone and reuses the gateway's server certificate;
+# - the console container presents that certificate and key over mTLS to https://gateway:8444.
+#   The console itself still listens on 127.0.0.1:8086 only.
+# Every call is audited by the gateway under the operator id. Remove out/stand/admin.env (and
+# restart the gateway) to take the access away.
+
+services:
+  gateway:
+    environment:
+      FACEPAY_GATEWAY__ADMIN__BIND_ADDRESS: 0.0.0.0:8444
+      FACEPAY_GATEWAY__ADMIN__TLS__CERT_FILE: /etc/facepay/pki/tls.crt
+      FACEPAY_GATEWAY__ADMIN__TLS__KEY_FILE: /etc/facepay/pki/tls.key
+      FACEPAY_GATEWAY__ADMIN__TLS__CLIENT_CA_FILE: /etc/facepay/pki/admin-ca.crt
+      FACEPAY_GATEWAY__ADMIN__OPERATORS: '[{id="${FACEPAY_STAND_ADMIN_ID:?run facepay-stand admin}",fingerprint="${FACEPAY_STAND_ADMIN_FINGERPRINT:?run facepay-stand admin}"}]'
+    volumes:
+      - ./out/pki/admin-ca.crt:/etc/facepay/pki/admin-ca.crt:ro
+
+  log-terminal:
+    environment:
+      FACEPAY_ADMIN__URL: https://gateway:8444
+      FACEPAY_ADMIN__CA_FILE: /etc/facepay/admin/ca.crt
+      FACEPAY_ADMIN__CERT_FILE: /etc/facepay/admin/tls.crt
+      FACEPAY_ADMIN__KEY_FILE: /etc/facepay/admin/tls.key
+      FACEPAY_ADMIN__TENANT_ID: ${FACEPAY_STAND_ADMIN_TENANT_ID:?run facepay-stand admin}
+    volumes:
+      - ./out/pki/ca.crt:/etc/facepay/admin/ca.crt:ro
+      - ./out/pki/admin-${FACEPAY_STAND_ADMIN_ID:?run facepay-stand admin}.crt:/etc/facepay/admin/tls.crt:ro
+      - ./out/pki/admin-${FACEPAY_STAND_ADMIN_ID:?run facepay-stand admin}.key:/etc/facepay/admin/tls.key:ro

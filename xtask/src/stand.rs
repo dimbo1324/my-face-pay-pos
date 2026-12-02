@@ -21,6 +21,8 @@ use std::io::Write as _;
 use std::path::Path;
 
 const ENV_FILE: &str = "out/stand/stand.env";
+const ADMIN_ENV_FILE: &str = "out/stand/admin.env";
+const DEFAULT_ADMIN_ID: &str = "console";
 const ENV_SOURCES: [&str; 2] = [".env.example", "deploy/secure.env.example"];
 const INFRASTRUCTURE: [&str; 3] = ["nats", "postgres", "qdrant"];
 const DISTROLESS_SERVICES: [&str; 5] = [
@@ -64,6 +66,11 @@ Usage: cargo xtask stand <command>
                                         gateway's certificate names each --host; --key-owner
                                         gives the keys of the distroless services to UID with
                                         mode 0400 (Linux, run as root)
+  admin [--id OPERATOR] [--key-owner UID]
+                                        the console's administrator (default `console`): its
+                                        certificate in out/pki/ (made once) and
+                                        out/stand/admin.env with the operator and its
+                                        fingerprint; --key-owner gives the key to UID, mode 0400
   register <terminal-id> [--enroll]     out/stand/register-<id>.sql: the demo tenant and the
                                         terminal with the fingerprint of out/pki/terminal-<id>.crt
 
@@ -82,6 +89,10 @@ enum StandCommand {
         terminal: Label,
         enroll: bool,
     },
+    Admin {
+        operator: Label,
+        key_owner: Option<u32>,
+    },
 }
 
 impl StandCommand {
@@ -93,6 +104,7 @@ impl StandCommand {
         let mut enroll = false;
         let mut hosts = Vec::new();
         let mut key_owner = None;
+        let mut operator = None;
         let mut positional = Vec::new();
         let mut arguments = rest.iter();
 
@@ -108,7 +120,12 @@ impl StandCommand {
                     SubjectName::validate(host)?;
                     hosts.push(host.clone());
                 }
-                "--key-owner" if verb == "pki" => {
+                "--id" if verb == "admin" => {
+                    let id = arguments.next().context("--id needs an operator id")?;
+
+                    operator = Some(Label::parse("operator id", id)?);
+                }
+                "--key-owner" if verb == "pki" || verb == "admin" => {
                     let uid = arguments
                         .next()
                         .context("--key-owner needs a numeric uid")?;
@@ -132,9 +149,34 @@ impl StandCommand {
                 terminal: Label::parse("terminal id", terminal)?,
                 enroll,
             }),
-            ("env" | "pki" | "register", _) => bail!("wrong arguments\n\n{USAGE}"),
+            ("admin", []) => Ok(Self::Admin {
+                operator: match operator {
+                    Some(operator) => operator,
+                    None => Label::parse("operator id", DEFAULT_ADMIN_ID)?,
+                },
+                key_owner,
+            }),
+            ("env" | "pki" | "register" | "admin", _) => bail!("wrong arguments\n\n{USAGE}"),
             (unknown, _) => bail!("unknown stand command `{unknown}`\n\n{USAGE}"),
         }
+    }
+}
+
+/// The console's administrator: the variables `deploy/stand/facepay-stand` hands to
+/// `docker-compose.stand-admin.yml` so the gateway admits this certificate on its admin listener.
+#[derive(Debug)]
+struct AdminAccess;
+
+impl AdminAccess {
+    fn environment(
+        operator: &str,
+        fingerprint: &str,
+    ) -> String {
+        format!(
+            "# written by `cargo xtask stand admin`; the administrator the console acts as\n\
+             FACEPAY_STAND_ADMIN_ID={operator}\n\
+             FACEPAY_STAND_ADMIN_FINGERPRINT={fingerprint}\n"
+        )
     }
 }
 
@@ -406,6 +448,10 @@ impl<'a> Stand<'a> {
             StandCommand::Env { force } => self.env(force),
             StandCommand::Pki { hosts, key_owner } => self.pki(&hosts, key_owner),
             StandCommand::Register { terminal, enroll } => self.register(terminal, enroll),
+            StandCommand::Admin {
+                operator,
+                key_owner,
+            } => self.admin(&operator, key_owner),
         }
     }
 
@@ -564,6 +610,59 @@ impl<'a> Stand<'a> {
             registration.terminal.as_str(),
             registration.fingerprint,
             target.display()
+        ));
+
+        Ok(())
+    }
+
+    fn admin(
+        &self,
+        operator: &Label,
+        key_owner: Option<u32>,
+    ) -> anyhow::Result<()> {
+        let pki = Pki::new(self.workspace);
+        let directory = self.workspace.path("out/pki");
+        let certificate = directory.join(format!("admin-{}.crt", operator.as_str()));
+
+        if AUTHORITY_FILES
+            .iter()
+            .any(|name| !directory.join(name).exists())
+        {
+            pki.run(&["init".to_owned()])?;
+        }
+
+        if certificate.exists() {
+            self.workspace.log(&format!(
+                "admin-{0}.crt kept; delete admin-{0}.crt, .key and .p12 to reissue it",
+                operator.as_str()
+            ));
+        } else {
+            pki.run(&["admin".to_owned(), operator.as_str().to_owned()])?;
+        }
+
+        let pem = std::fs::read_to_string(&certificate)
+            .with_context(|| format!("cannot read {}", certificate.display()))?;
+        let fingerprint = TerminalRegistration::fingerprint(&pem)?;
+
+        if let Some(uid) = key_owner {
+            let key = directory.join(format!("admin-{}.key", operator.as_str()));
+
+            Self::hand_over(&key, uid).with_context(|| {
+                format!("cannot give admin-{}.key to uid {uid}", operator.as_str())
+            })?;
+        }
+
+        let target = self.workspace.path(ADMIN_ENV_FILE);
+
+        std::fs::create_dir_all(target.parent().unwrap_or(Path::new(".")))?;
+        std::fs::write(
+            &target,
+            AdminAccess::environment(operator.as_str(), &fingerprint),
+        )
+        .with_context(|| format!("cannot write {}", target.display()))?;
+        self.workspace.log(&format!(
+            "administrator {} (fingerprint {fingerprint}): {ADMIN_ENV_FILE}",
+            operator.as_str()
         ));
 
         Ok(())

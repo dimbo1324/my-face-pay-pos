@@ -5,6 +5,8 @@ set -euo pipefail
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 readonly SELF="$ROOT/deploy/stand/facepay-stand"
 readonly ENV_FILE="out/stand/stand.env"
+# Written by `admin`: the console's administrator; its presence adds docker-compose.stand-admin.yml.
+readonly ADMIN_ENV_FILE="out/stand/admin.env"
 readonly LOG_DIR="out/logs/stand"
 # A second stand on one machine (or a fresh one beside old data volumes) takes another name.
 readonly PROJECT="${FACEPAY_STAND_PROJECT:-facepay-stand}"
@@ -37,6 +39,10 @@ Usage: deploy/stand/facepay-stand <command>
                                     apply migrations and start the stand; HOST is the name or
                                     IP address the terminals dial (it goes into the gateway's
                                     certificate)
+  admin [--id OPERATOR]             give the web console an administrator (default `console`):
+                                    certificate, the gateway's admin listener inside the compose
+                                    network and the console's mTLS settings, so terminals, users
+                                    and payments work there; restarts the gateway and the console
   terminal <id> [--enroll]          issue a terminal certificate (.p12) and register it in the
                                     demo tenant; --enroll registers it for enrollment
   apk --host HOST [--ca FILE] [--gateway-cert FILE] [--pin PIN]
@@ -110,11 +116,15 @@ unix_path() {
 # stack on the same machine. The monitoring profile rides along with every command, so `down`
 # and `status` cover it too.
 compose() {
-  local profiles=()
+  local profiles=() files=(-f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml)
+  local env_files=(--env-file "$ENV_FILE")
 
   [[ "$MONITORING" == off ]] || profiles=(--profile observability)
-  docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" \
-    -f docker-compose.yml -f docker-compose.secure.yml -f docker-compose.stand.yml \
+  if grep -qs '^FACEPAY_STAND_ADMIN_TENANT_ID=' "$ADMIN_ENV_FILE"; then
+    env_files+=(--env-file "$ADMIN_ENV_FILE")
+    files+=(-f docker-compose.stand-admin.yml)
+  fi
+  docker compose --project-name "$PROJECT" "${env_files[@]}" "${files[@]}" \
     "${profiles[@]}" "$@"
 }
 
@@ -245,7 +255,45 @@ MONITOR
 Next: register a terminal and install the app, see docs/architecture/deployment.md:
   deploy/stand/facepay-stand terminal pos-1
   deploy/stand/facepay-stand terminal pos-1-enroll --enroll
+and, for the console's terminals, users and payments pages:
+  deploy/stand/facepay-stand admin
 NEXT
+}
+
+# The console acts as one named administrator (audited by the gateway under that id). Its
+# certificate and key stay in out/pki/ (the key is readable by the services' uid only); the
+# admin listener is not published, the console still listens on 127.0.0.1 only.
+cmd_admin() {
+  local operator=console tenant
+
+  while (($#)); do
+    case "$1" in
+      --id)
+        [[ $# -ge 2 ]] || die "--id needs a value"
+        operator="$2"
+        shift 2
+        ;;
+      *) die "unknown option $1 (see: facepay-stand help)" ;;
+    esac
+  done
+
+  [[ "$operator" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "'$operator' is not an operator id"
+  [[ -f "$ENV_FILE" ]] || die "run up first"
+  check_docker
+
+  tenant="$(psql_stand -tA <<'SQL' | tail -n 1
+INSERT INTO tenants (name)
+SELECT 'FacePay demo' WHERE NOT EXISTS (SELECT 1 FROM tenants WHERE name = 'FacePay demo');
+SELECT id FROM tenants WHERE name = 'FacePay demo' ORDER BY created_at LIMIT 1;
+SQL
+  )"
+  [[ "$tenant" =~ ^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$ ]] || die "the demo tenant could not be read"
+
+  tools stand admin --id "$operator" --key-owner "$SERVICE_UID"
+  printf 'FACEPAY_STAND_ADMIN_TENANT_ID=%s\n' "$tenant" >>"$ADMIN_ENV_FILE"
+
+  compose --profile app up -d gateway log-terminal
+  say "the console administers as '$operator' on tenant $tenant: http://127.0.0.1:8086"
 }
 
 cmd_terminal() {
@@ -733,6 +781,7 @@ main() {
   case "$command" in
     up) cmd_up "$@" ;;
     terminal) cmd_terminal "$@" ;;
+    admin) cmd_admin "$@" ;;
     apk) cmd_apk "$@" ;;
     models) cmd_models ;;
     revoke) cmd_revoke "$@" ;;

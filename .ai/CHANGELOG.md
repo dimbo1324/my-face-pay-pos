@@ -9,6 +9,9 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
   face (percent), the frame counts and the outcome, never absolute geometry and never with a
   `user_id`. Why: finding F-08 of the 2026-12-01 manual audit, the smile threshold had no numbers
   to be calibrated with. Decided by: owner (2026-12-01, in the conversation); wording by executor.
+- `16-command-reference.md`: listed `deploy/stand/facepay-stand admin` in the demo stand commands.
+  Why: the command ships with the stand fixes (finding M-01) and the catalog must name it.
+  Decided by: executor, factual addition.
 
 ## 2026-11-30
 
