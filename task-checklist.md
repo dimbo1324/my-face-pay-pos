@@ -1,57 +1,57 @@
-# Task: second presentation from the manual audit, and video versions of both decks (owner, 2026-12-02)
+# Task: polish both briefing decks and the briefing texts (owner, 2026-12-02)
 
-The owner asked for a second deck next to the first one (`docs/__arch__/briefing/presentation/`):
-a short story of the project and what it can do now, then the results of the 2026-12-01 manual
-audit and the fixes of 2026-12-02, built on the real stills and clips in
-`docs/__arch__/briefing/manual-audit-media/`, answering concrete questions with objective numbers.
-A different dark palette (not the indigo of the first deck), higher quality than the first deck,
-one or two animated diagrams that move more naturally than the first deck's flow (packets follow
-the wires, never cross blocks). Media may be cropped and retouched for the slides. Then an MP4
-walk-through of each deck (slides, transitions and embedded video play by themselves), so the
-decks can be sent to people who will not click through them.
+The owner reviewed both decks (`docs/__arch__/briefing/presentation/`,
+`docs/__arch__/briefing/presentation-audit/`) and the five briefing documents and found signs of
+machine-made text and design. Work from the owner's current files (their manual deletions stay
+deleted), make both decks equally polished, keep deck 1 navy and deck 2 graphite and jade.
 
 Rule conflict, said out loud: `01-workflow.md` forbids work on `main`; the owner's explicit
-instruction in this conversation ("работай прямо в ветке main") wins (`07-multi-assistant.md`).
+instruction in this conversation (commit and push to `main`) wins (`07-multi-assistant.md`).
 
-Branch `main` (`5909fd2`). `+` done, `-` not done / partially done.
+Branch `main` (`76bea12`). `+` done, `-` not done / partially done.
 
 ## Preparation
 
-[+] Project re-read after the overnight changes (audit fixes, security audit), first deck and its
-    animation studied, media inventoried
+[ ] Current decks, assets and the owner's manual edits studied; project state re-checked
+    (overview, ROADMAP, open questions, audit findings) for the statuses and numbers
 
-## Implementation
+## Both decks
 
-[+] Animated diagram 1: the path of one payment, packets travel along routed wires (MP4)
-    — `presentation-audit/09-facepay-payment-path.mp4`, 49 s, 1080p
-[+] Animated diagram 2: where the system says "no" (fail-closed gates with the audit's numbers)
-    — `presentation-audit/10-facepay-fail-closed.mp4`, 32 s, 1080p
-[+] Stills and clips prepared for the slides (crops, frames, no new content invented) — crops
-    only; browser bookmarks and the taskbar were cut out of the Grafana and bank screenshots
-[+] Deck 2 (`.pptx`, Russian, 16:9) in a new folder next to `presentation/`: project, capabilities,
-    audit method and numbers, refusals and attacks, findings, fixes, open points, benchmark plan
-    — `presentation-audit/08-facepay-audit-presentation.pptx`, 19 slides, palette "graphite and
-    jade", five embedded videos that start with their slide, timed slides
-[+] MP4 walk-through of deck 1 (the original deck file is not changed)
-    — `presentation/05-facepay-mvp-presentation.mp4`; the embedded flow video was made to start
-    with its slide in a scratch copy only
-[+] MP4 walk-through of deck 2 — `presentation-audit/08-facepay-audit-presentation.mp4`
+[ ] No long dash anywhere: "—" and "–" replaced by "-" (also in the animations)
+[ ] Russian rewritten plainly: no bureaucratic phrasing, no filler, facts only
+[ ] Every number and status matches the code, the tests or a recorded measurement
 
-## Verification
+## Deck 1 (`presentation/`)
 
-[+] Every number on the slides traced to the findings document, the gate run or the code
-[+] Every slide rendered by PowerPoint and inspected (overflow, overlap, contrast) — the skill's
-    `validate.py` cannot load its XSD schemas on this machine (it fails the same way on deck 1),
-    so the check is PowerPoint itself: open, export every slide, inspect the images
-[+] Both videos checked: length, every slide present, embedded video plays, file size acceptable
-    — deck 1: 5:24, 22.8 MB; deck 2: 6:05, 24.9 MB; 1080p, 30 fps, no sound (the decks have
-    none); frames sampled on every video slide: each embedded video starts with its slide
-[+] Full `cargo xtask gate` green on the final tree (2026-12-02T19:16:40Z): 12 stages, 1 064 Rust
-    tests, 578 Android unit tests. The first run at 18:52Z failed 40 container tests because
-    Docker Desktop was down (a stale `docker-secrets-engine/engine.sock` stopped its start; the
-    folder was moved aside as `docker-secrets-engine.stale-20261202` and Docker restarted)
+[ ] Footer with the name and the project removed from every slide except the title slide
+[ ] New animated scheme: the first deck's logic, the second deck's craft, navy palette,
+    status badges (done / open question / not done) set by the real project state
+[ ] Sound in the scheme: a light chime when the packet touches a block, a soft background
+[ ] Slides brought to the second deck's level (readable screenshots, current numbers, tidy title)
 
-## Completion
+## Deck 2 (`presentation-audit/`)
 
-[+] Committed and pushed to `main` (pre-push quick gate)
-[+] Checklist filled; report to the owner
+[ ] Footer phrase about the manual audit and the fixes removed from every slide
+[ ] The date 2026-12-02 appears exactly once in the deck
+[ ] List markers and kicker dots aligned on every slide (or replaced by a design without drift)
+[ ] Icons replaced everywhere by a cleaner, consistent set
+[ ] Sound in both animations
+
+## Delivery
+
+[ ] Folders `ассеты` renamed to `assets`; each deck folder holds its `.pptx` and its video,
+    `assets/` holds the animations and the graphics used; references to old paths updated
+[ ] Walk-through videos of both decks rebuilt, with a quiet background track
+
+## Briefing texts
+
+[ ] `01`, `02`, `03`, `04`, `07` rewritten in plain Russian, official header blocks removed
+[ ] Facts in the texts checked against the code, tests and measurements; unverifiable claims
+    removed or marked as not confirmed
+
+## Verification and completion
+
+[ ] Every slide of both decks rendered by PowerPoint and inspected
+[ ] Videos checked: every slide present, embedded videos play, sound present
+[ ] Full `cargo xtask gate` green
+[ ] Committed and pushed to `main`; checklist filled; report to the owner
