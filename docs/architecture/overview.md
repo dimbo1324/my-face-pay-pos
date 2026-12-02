@@ -157,10 +157,16 @@ customer has proposed that terminals reach the processing themselves (open quest
   Gradle properties; release refuses plain HTTP and empty pins. Terminal identity is the mTLS
   certificate in the Android Keystore; only a debug build can import one ([android](android.md)).
 - Smile (D-31): `SmileDetector` measures mouth width over eye distance from the five YuNet points
-  against a neutral baseline; two frames in a row above (1 + sensitivity) count; a lost face or a
-  second person restarts; no smile in 15 s is `SMILE_MISSING` and no charge. Required by default;
+  against a neutral baseline (median over at least 1 s and 5 frames, lowered only to the median of
+  the last 5 non-smile frames); five frames in a row above (1 + sensitivity) count; "Low" (20 %) is
+  the default; the prompt asks to look calmly first, then smile; a lost face or a second person
+  restarts; no smile in 15 s is `SMILE_MISSING` and no charge. The decision is logged with relative
+  numbers only (widening in percent, frame counts). Required by default;
   only a debug build can turn it off. Checked on the terminal only. The prompt is spoken through
   `TextToSpeech` in the terminal's language, with a beep as fallback.
+- Camera watchdog: a face-less frame whose sampled brightness is flat or black counts as blank; 8 s
+  of blank frames during payment or enrollment end in "camera unavailable", with nothing sent or
+  charged. Gateway connection and clock checks retry once after 300 ms on an `IOException`.
 - Payment: `POST /api/v1/payments`; only an explicit `approved` with a payment id shows the
   receipt. The attempt is persisted in `PendingPaymentStore` before sending and cleared only after
   an approved or declined result; while unresolved no new sale starts and the same request is
