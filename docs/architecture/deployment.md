@@ -405,13 +405,13 @@ The gateway of the stand serves the exchange-rate hint from ExchangeRate-API hou
 `out/logs/docker/exchange-rates/history.json`; without outgoing HTTPS the terminals show the
 average or the built-in reference values, labelled as such.
 
-The investor show is scripted in Russian in [demo-scenario](../__arch__/demo-scenario.md).
+The investor show is scripted in Russian in [demo-scenario](../../internal/docs/demo-scenario.md).
 
 ### What the demo does not prove
 
 Accuracy (no FAR/FRR), liveness against every attack (MiniFASNet checked on few samples), a real
 bank (a real processor answered in about 4 s in the customer's trace,
-`docs/__arch__/reference/2026-11-21-sm3000-iso8583/`), production security (development CA, keys in
+`internal/docs/reference/2026-11-21-sm3000-iso8583/`), production security (development CA, keys in
 files, one host, backups only with the `backup` profile).
 
 ## Still insecure in any compose deployment

@@ -148,7 +148,7 @@ in the `debug` source set; a release build contains an empty `DevStartup` and no
 
 - Themes are a mode (dark or light) times an accent palette, chosen in the settings sheet.
   The default is the StreamPay palette in dark mode, built from the reference palette in
-  `docs/__arch__/reference/2026-11-30-streampay-palette/`: a near-black indigo base (`#0B0A22`)
+  `internal/docs/reference/2026-11-30-streampay-palette/`: a near-black indigo base (`#0B0A22`)
   deepened from the brand navy, the navy (`#241E6B`) on raised surfaces, the sky blue accent (`#A2D3F8`) running into the header blue (`#7899C5`)
   with navy labels on it. In light mode it is the site's `#F7F8FB` and white surfaces, navy text,
   the brand blue (`#507DB9`) into navy on buttons and the hero blue (`#3F60A0`) for thin accent
@@ -210,4 +210,4 @@ the customer's office (D-25); no passport has been collected yet.
 
 S2 is complete when the NEW9220 passport is committed under `docs/architecture/devices/` and
 the resolution, runtime and keystore decisions above are recorded in
-`docs/__arch__/open-questions.md`.
+`internal/docs/open-questions.md`.

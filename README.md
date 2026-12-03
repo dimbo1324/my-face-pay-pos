@@ -19,19 +19,19 @@ What is built: [overview](docs/architecture/overview.md) · what must never brea
 
 ## Repository layout
 
-| Path                          | Contents                                                                                                                            |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `mobile-app/`                 | Android app: CameraX, on-device detection, smile confirmation, Compose UI                                                           |
-| `services/`                   | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `db-migrator`, `log-terminal` |
-| `crates/`                     | Shared crates (`facepay-platform`, `-proto`, `-messaging`, `-store`, `-e2e`, `-loadtest`) and the CLI `facepay-admin`               |
-| `web/console/`                | Operator web console (React/TypeScript/Vite), embedded and served by `log-terminal`                                                 |
-| `proto/`, `contracts/`, `db/` | Protobuf, OpenAPI and PostgreSQL migrations                                                                                         |
-| `xtask/`                      | Task runner and quality gate (`cargo xtask …`)                                                                                      |
-| `deploy/`                     | Dockerfiles, NATS, PostgreSQL, observability, backup, stand and security-perimeter configuration                                    |
-| `models-storage/`             | Model fetch and conversion scripts, the model licence register                                                                      |
-| `docs/`                       | `architecture/` (English) and `__arch__/` (internal, Russian)                                                                       |
-| `vendor/`                     | Third-party sources kept as received for study (`VENDORED.md` in each); never built                                                 |
-| `out/`, `dist/`               | Run output (logs, tests, reports) and build results; both git-ignored                                                               |
+| Path                          | Contents                                                                                                                                                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mobile-app/`                 | Android app: CameraX, on-device detection, smile confirmation, Compose UI                                                                                                                                                   |
+| `services/`                   | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `db-migrator`, `log-terminal`                                                                                         |
+| `crates/`                     | Shared crates (`facepay-platform`, `-proto`, `-messaging`, `-store`, `-e2e`, `-loadtest`) and the CLI `facepay-admin`                                                                                                       |
+| `web/console/`                | Operator web console (React/TypeScript/Vite), embedded and served by `log-terminal`                                                                                                                                         |
+| `proto/`, `contracts/`, `db/` | Protobuf, OpenAPI and PostgreSQL migrations                                                                                                                                                                                 |
+| `xtask/`                      | Task runner and quality gate (`cargo xtask …`)                                                                                                                                                                              |
+| `deploy/`                     | Dockerfiles, NATS, PostgreSQL, observability, backup, stand and security-perimeter configuration                                                                                                                            |
+| `models-storage/`             | Model fetch and conversion scripts, the model licence register                                                                                                                                                              |
+| `docs/`                       | `architecture/` (English)                                                                                                                                                                                                   |
+| `internal/`                   | Service files the build does not need: assistant rules (`ai/`), internal documents in Russian (`docs/`), the task checklist, third-party sources kept as received for study (`vendor/`, `VENDORED.md` in each; never built) |
+| `out/`, `dist/`               | Run output (logs, tests, reports) and build results; both git-ignored                                                                                                                                                       |
 
 ## Requirements
 
@@ -64,7 +64,7 @@ deploy/stand/facepay-stand terminal pos-1
 deploy/stand/facepay-stand apk --host <address the terminals dial>   # on a developer machine; APK in dist/stand/
 ```
 
-The investor show is scripted in `docs/__arch__/demo-scenario.md` (Russian). Development
+The investor show is scripted in `internal/docs/demo-scenario.md` (Russian). Development
 certificates: [pki](docs/architecture/pki.md) (`out/pki/`, never for production).
 
 Android app (from `mobile-app/`): `./gradlew assembleDebug` (the build fetches and checks the
@@ -87,13 +87,13 @@ certificate: [android](docs/architecture/android.md).
 | `cargo xtask backup`/`restore` | encrypted backup; verified restore that re-applies erasures        |
 | `cargo xtask dist`             | release server programs and the debug APK into `dist/<stamp>/`     |
 
-The full catalog is `.ai/project/11-commands.md`; backups and monitoring are in
+The full catalog is `internal/ai/project/11-commands.md`; backups and monitoring are in
 [operations](docs/architecture/operations.md), the admin CLI in
 [facepay-admin-cli](docs/architecture/facepay-admin-cli.md).
 
 ## Working with AI assistants
 
-Rules for Claude Code, Codex, Gemini and other assistants live in `.ai/`. `CLAUDE.md` imports
+Rules for Claude Code, Codex, Gemini and other assistants live in `internal/ai/`. `CLAUDE.md` imports
 them; `AGENTS.md` is generated from them (`cargo xtask sync-agents`).
 
 ## Licence

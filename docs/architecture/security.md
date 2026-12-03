@@ -22,7 +22,7 @@ PostgreSQL, Qdrant, the processor link, and the build, model and release supply 
 scope: the bank's own app and KYC, the customer's processing internals, shop premises, card
 scheme certification, the terminal manufacturer's firmware and store.
 
-Product facts the model relies on (`docs/__arch__/open-questions.md`): 1:N identification inside
+Product facts the model relies on (`internal/docs/open-questions.md`): 1:N identification inside
 a tenant; the server computes the reference embedding (SFace, 128 values) from an aligned
 112x112 crop plus a wide context view; raw images live only in memory; always online, any error
 is a refusal with "pay another way"; launch country Uruguay (Ley 18.331, biometrics treated as
@@ -393,7 +393,7 @@ fixes).
 
 ## 6. Questions for the owner, the customer and counsel
 
-The numbered questions live in `docs/__arch__/open-questions.md` ("Открытые вопросы к
+The numbered questions live in `internal/docs/open-questions.md` ("Открытые вопросы к
 заказчику"); the ones that decide security are 1 (FAR target), 4 (APK signing), 8 (terminal
 enrollment), 9, 14, 15 (voids and caps), 10, 11 (CA and key custody), 12 (bank TLS), 20, 21
 (reconciler and stuck payments), 23–28 (PAD, terminal trust, customer protection, bank perimeter,

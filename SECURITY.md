@@ -5,4 +5,4 @@ repository owner. Do not open a public issue and do not include real biometric s
 personal data in a report.
 
 Security guardrails for contributors and AI assistants:
-`.ai/project/15-biometric-security.md` and `docs/architecture/invariants.md`.
+`internal/ai/project/15-biometric-security.md` and `docs/architecture/invariants.md`.

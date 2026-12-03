@@ -2,8 +2,8 @@
 
 What exists in the code, checked against the repository on 2026-11-27 (branch `audit/docs`, based
 on `05597ae`, 2026-11-27T00:33:34-03:00). The intended product is
-`docs/__arch__/BLUEPRINT.md`; the plan and the stage states are `docs/__arch__/ROADMAP.md`. The
-project is in its MVP phase (`.ai/project/17-mvp-scope.md`).
+`internal/docs/BLUEPRINT.md`; the plan and the stage states are `internal/docs/ROADMAP.md`. The
+project is in its MVP phase (`internal/ai/project/17-mvp-scope.md`).
 
 | Topic                                   | Document                                  |
 | --------------------------------------- | ----------------------------------------- |
@@ -100,7 +100,7 @@ bank systems ──/bank/v1──▶ gateway        operators ──/admin/v1 (m
   loopback `Host` check (421), loopback `Origin`, a per-process `HttpOnly` `SameSite=Strict`
   session cookie and a strict CSP. The gate's `web console` step runs typecheck, Biome and Vitest
   and checks the embedded bundle against a fresh build. Guide (Russian):
-  `docs/__arch__/web-console-guide.md`.
+  `internal/docs/web-console-guide.md`.
 
 Known limits: thresholds and the liveness threshold are uncalibrated (S8) and liveness was checked
 only on the authors' sample photos; the crop's quality scores are the terminal's; the rate limiter
@@ -187,14 +187,14 @@ customer has proposed that terminals reach the processing themselves (open quest
 
 ## Tooling
 
-- `xtask` is the one door for routine jobs (`.ai/project/11-commands.md`): gate, fmt, lint, test,
+- `xtask` is the one door for routine jobs (`internal/ai/project/11-commands.md`): gate, fmt, lint, test,
   deny, sync-agents, sync-admin-docs, install-hooks, doctor, android-logs, device-report,
   db-migrate, pki, stand, demo-timing, calibration, dist, log-level, log-terminal, load-test,
   ci-logs, backup, restore, audit-verify, audit-export, audit-anchor, audit-verify-anchors,
   web-console. The gate sizes cargo jobs, test threads and the Gradle heap from the machine.
-- `vendor/newpos-android/`: the customer's card-payment app for NEWPOS terminals (SM3000), kept
+- `internal/vendor/newpos-android/`: the customer's card-payment app for NEWPOS terminals (SM3000), kept
   as received for a later integration; not built, skipped by the formatters and the entry-point
-  check, closed binaries left out (`vendor/newpos-android/VENDORED.md`).
+  check, closed binaries left out (`internal/vendor/newpos-android/VENDORED.md`).
 - Git hooks in `.githooks/`: pre-commit formats staged files, commit-msg enforces the message
   format, pre-push runs the quick gate.
 - Docker: one multi-stage distroless non-root image for every Rust service, a PostgreSQL image

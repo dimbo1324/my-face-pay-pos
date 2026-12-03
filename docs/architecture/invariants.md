@@ -1,7 +1,7 @@
 # Invariants — What Must Never Break
 
 Changing an entry here requires the owner's explicit approval (see
-`.ai/universal/08-rules-evolution.md`).
+`internal/ai/universal/08-rules-evolution.md`).
 
 1. **No biometric data outside its store.** Images, face crops and embeddings never
    reach logs, error messages, files on disk, analytics, crash reports or any database

@@ -268,7 +268,7 @@ trace of the original message. So the trace exists before the message is sent.
   A retry of a stored sale burns one number: the draw happens before the key is looked up.
 - Not built yet: the states `reversal_pending` and `reversed`, the reversal queue, the response
   code table, the payer abstraction, the acceptor ids, the ISO 8583 codec and transport. They
-  wait for the specification, or are the next slices (`docs/__arch__/ROADMAP.md`, backlog item Г-05).
+  wait for the specification, or are the next slices (`internal/docs/ROADMAP.md`, backlog item Г-05).
 
 ## Reconciler
 
@@ -465,7 +465,7 @@ tenant, terminal and that id (see [contracts](contracts.md)).
 
 Since the meeting of 2026-12-03 the customer's processing is known to be SM3000 speaking
 ISO 8583 (field layout and key exchange read from the customer's terminal app in
-`vendor/newpos-android/`), reached through a separate adapter. Questions 1 and 2 are therefore
+`internal/vendor/newpos-android/`), reached through a separate adapter. Questions 1 and 2 are therefore
 superseded; who writes that adapter and what our core hands it is open (owner's internal
 documents, questions 39, 44 and 45). Questions 3–13 still apply to the ISO 8583 host.
 
@@ -621,7 +621,7 @@ the names below. To remove the feature:
    `data/settings/SettingsStore.kt`, `setExchangeHint` in `TerminalViewModel.kt`, `onExchangeHint`
    and the toggle row in `ui/settings/SettingsSheet.kt`, the strings `settings_exchange_hint`,
    `fx_caption`, `fx_caption_average` and `fx_caption_reference` in the three `strings.xml`.
-5. Documents: this section, D-48 in `docs/__arch__/open-questions.md`, the line in
+5. Documents: this section, D-48 in `internal/docs/open-questions.md`, the line in
    `docs/architecture/overview.md`.
 
 To replace only the source of the rates, set another `URL` of the same format or implement
