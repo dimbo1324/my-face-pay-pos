@@ -524,10 +524,10 @@ GET /api/v1/exchange-rates (mTLS, nonce)  ──▶  terminal: ExchangeRateFeed 
 
 #### Gateway
 
-- The server side is three files: `services/gateway/src/exchange_rates.rs` (settings, table and
-  its rules, `RateSource`, `FileRateSource`, the book with its fallbacks, the route),
-  `exchange_rates_live.rs` (the internet source) and `exchange_rates_history.rs` (daily history,
-  average, plausibility, built-in reference values). Tests: `exchange_rates_tests.rs`,
+- The server side is four files: `services/gateway/src/exchange_rates.rs` (table and its rules,
+  `RateSource`, `FileRateSource`, the book with its fallbacks, the route),
+  `exchange_rates_config.rs` (settings), `exchange_rates_live.rs` (the internet source) and
+  `exchange_rates_history.rs` (daily history, average, plausibility, built-in reference values). Tests: `exchange_rates_tests.rs`,
   `exchange_rates_live_tests.rs`.
 - Off unless configured; then the route does not exist (`404`). Exactly one of `URL` and `FILE`:
 
@@ -603,11 +603,13 @@ GET /api/v1/exchange-rates (mTLS, nonce)  ──▶  terminal: ExchangeRateFeed 
 Every place outside the two feature folders carries the comment "exchange-rate hint (D-48)" or
 the names below. To remove the feature:
 
-1. Gateway: delete `services/gateway/src/exchange_rates*.rs` (five files) and the `ureq`
-   dependency (`Cargo.toml` of the workspace and of the gateway); in `lib.rs` the `mod` lines, the `pub use exchange_rates::…` lines, the `exchange_rates` field
-   of `ServiceConfig`, its check in `validate_settings` and the `.with_exchange_rates(…)` call;
-   in `service.rs` the `exchange_rates` field and `with_exchange_rates`; in `router.rs` the merge
-   of the route; in `metrics.rs` the `ExchangeRates` route.
+1. Gateway: delete `services/gateway/src/exchange_rates*.rs` (six files) and the `ureq` dependency
+   of the gateway (`services/gateway/Cargo.toml`; the workspace keeps it for `facepay-platform` and
+   `facepay-admin`); in `lib.rs` the `mod` lines, the `pub use exchange_rates::…` lines, the
+   `exchange_rates` field of `ServiceConfig`, its check in `validate_settings` and the
+   `.with_exchange_rates(…)` call; in `service.rs` the `exchange_rates` field and
+   `with_exchange_rates`; in `router.rs` the merge of the route; in `metrics.rs` the `ExchangeRates`
+   route.
 2. Contract: the `/api/v1/exchange-rates` path, the `Information` tag and the `ExchangeRates` /
    `ExchangeRate` schemas in `contracts/openapi/terminal-v1.yaml`; `deploy/exchange-rates/`.
 3. Terminal: delete the `fx` package and its tests; in `di/AppContainer.kt` the `exchangeRates`
