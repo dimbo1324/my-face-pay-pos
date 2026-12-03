@@ -35,10 +35,10 @@ What is built: [overview](docs/architecture/overview.md) · what must never brea
 
 ## Requirements
 
-Rust 1.99 (`rust-toolchain.toml`), the format nightly named in `xtask/src/toolchain.rs`,
-cargo-nextest, cargo-deny, JDK 25, Android SDK (platform 37, NDK 30), protoc, buf, dprint, Node
-and pnpm (web console), Python 3 (models), Docker with Compose 2.24+. Check with
-`cargo xtask doctor`.
+Rust 1.99.1 (`rust-toolchain.toml`), the format nightly named in `xtask/src/toolchain.rs`,
+cargo-nextest, cargo-deny, JDK 25, Android SDK (platform 37), protoc, buf, dprint, Node and pnpm
+(web console), Python 3 (models), Docker with Compose 2.24+.
+`cargo xtask doctor` checks the Rust tools, protoc, buf, dprint, Java and Docker.
 
 ## Getting started
 
@@ -50,8 +50,9 @@ docker compose --env-file .env.example --profile app up -d --build
 
 The base compose is a development stack, not a stand: anonymous plain-text infrastructure,
 published on the loopback interface only; copy `.env.example` to `.env` to adjust it. Health:
-`http://localhost:8080/health/live` (gateway), 8081–8084 for the other services. A release gateway
-needs a `tls` block and does not start in this stack.
+`http://localhost:8081/health/live` (identity-service), 8082–8084 for the worker, the audit
+service and the payment adapter. The gateway image is a release build: it needs a `tls` block and
+the enrollment digest key, so it exits on start in this stack.
 
 The secure overlay (TLS and authentication on every link, one NATS user and PostgreSQL role per
 service, gateway with mTLS on 8443) and the owner's demo stand on a Linux server (Docker only on

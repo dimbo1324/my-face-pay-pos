@@ -55,12 +55,12 @@ MiniFASNet checked again on 2026-11-20 against the rule above.
   marks this model "Open Source" and its more accurate model "Private" (not published), and
   has no research-only reservation. Training data are not described. Three issues from
   October–November 2026 (#146, #147, #150) ask the authors to confirm the weights' licence
-  and data; none is answered, and the repository has had no push since 2023-10-03. Use only
-  `resources/anti_spoof_models`: `resources/detection_model` is RetinaFace with InsightFace
-  weights (non-commercial). Apache-2.0 obligations: ship the licence text and state that the
-  weights were converted to ONNX. The model needs a crop wider than the face (scales 2.7 and
-  4.0 of the face box), which the terminal already sends as the context image. Our own
-  liveness model on terminal images is planned after the MVP.
+  and data; as checked on 2026-11-20, none is answered and the repository has had no push since
+  2023-10-03. Use only `resources/anti_spoof_models`: `resources/detection_model` is RetinaFace
+  with InsightFace weights (non-commercial). Apache-2.0 obligations: ship the licence text and
+  state that the weights were converted to ONNX. The model needs a crop wider than the face
+  (scales 2.7 and 4.0 of the face box), which the terminal already sends as the context image.
+  Our own liveness model on terminal images is planned after the MVP.
 - **AuraFace**: the card says it was trained on commercially usable data and its licence
   is Apache-2.0. The 261 MB weights could not be fetched (connection reset by the host
   on 2026-11-05), so no checksum or embedding dimension is recorded. Do not register it
