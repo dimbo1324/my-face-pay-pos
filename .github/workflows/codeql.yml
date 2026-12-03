@@ -56,7 +56,7 @@ jobs:
       # GitHub Code Security. Until the repository variable CODE_SCANNING_ENABLED is set to
       # `true` the SARIF files are kept as a workflow artifact instead, the database is not
       # uploaded either, and the job does not fail on the missing feature.
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
           upload: ${{ vars.CODE_SCANNING_ENABLED == 'true' && 'always' || 'never' }}
