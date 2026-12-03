@@ -9,7 +9,7 @@ description: Use when CI or a local gate step is red — locate the failing step
    - local: `out/reports/gate-latest.json`, newest `out/logs/xtask/*.log`;
    - CI: `gh run list --limit 5`, `gh run view <id> --log-failed`, or download the
      `out-<job>` artifact (`gh run download <id>`).
-2. Reproduce with the narrowest command from `.ai/project/16-command-reference.md`.
+2. Reproduce with the narrowest command from `internal/ai/project/16-command-reference.md`.
 3. Classify: code defect, formatting drift (`cargo xtask fmt`), generated-file drift
    (`cargo xtask sync-agents`), lock-file drift, toolchain/environment problem.
 4. Fix the root cause. Forbidden: deleting or ignoring tests, `#[allow]` without a

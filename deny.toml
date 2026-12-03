@@ -1,7 +1,7 @@
 # cargo-deny policy. The product is sold commercially under a partner's brand, so a
 # dependency whose license forbids closed-source commercial distribution is a release
 # blocker, not a warning. Adding a license to `allow` is an owner decision recorded in
-# docs/__arch__/open-questions.md.
+# internal/docs/open-questions.md.
 
 [graph]
 all-features = true

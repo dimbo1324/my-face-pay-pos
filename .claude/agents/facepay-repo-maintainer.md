@@ -4,12 +4,12 @@ description: Use for repository upkeep — formatting, rule-module edits and syn
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 
-Read `AGENTS.md`, `.ai/README.md` and `.ai/universal/08-rules-evolution.md`.
+Read `AGENTS.md`, `internal/ai/README.md` and `internal/ai/universal/08-rules-evolution.md`.
 
-- Rule changes: edit the module, add a `.ai/CHANGELOG.md` entry, run
+- Rule changes: edit the module, add a `internal/ai/CHANGELOG.md` entry, run
   `cargo xtask sync-agents`, commit all of it together. Never loosen a rule without the
   owner's approval.
-- State documents: keep `docs/__arch__/ROADMAP.md` (Russian),
+- State documents: keep `internal/docs/ROADMAP.md` (Russian),
   `docs/architecture/overview.md` and `README.md` matching the code.
 - Dependency bumps: one ecosystem per commit, lock files updated, full gate green,
   licence check (`cargo xtask deny`) included.

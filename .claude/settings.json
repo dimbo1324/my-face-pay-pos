@@ -38,7 +38,7 @@
       "Bash(git commit --no-verify*)",
       "Bash(git push --no-verify*)",
       "Bash(rm -rf docs*)",
-      "Bash(rm -rf .ai*)",
+      "Bash(rm -rf internal*)",
       "Bash(cargo publish*)",
       "Bash(docker compose down -v*)",
       "Read(./.env)",

@@ -24,7 +24,7 @@ const MARKER: [&str; 3] = ["-----------", "entry point", "-----------"];
 const EXEMPT: [&str; 2] = ["mobile-app/gradlew", "mobile-app/gradlew.bat"];
 
 /// Third-party sources kept byte for byte as received, for study; never built by the gate.
-pub(crate) const VENDOR_ROOT: &str = "vendor/";
+pub(crate) const VENDOR_ROOT: &str = "internal/vendor/";
 
 /// The comment syntax of an entry file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

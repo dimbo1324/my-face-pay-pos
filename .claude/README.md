@@ -1,6 +1,6 @@
 # Claude Code Project Configuration
 
-Durable rules live in the shared modules under `.ai/`; `CLAUDE.md` imports them. Codex,
+Durable rules live in the shared modules under `internal/ai/`; `CLAUDE.md` imports them. Codex,
 Gemini and other tools read the same modules through the generated `AGENTS.md`.
 
 ## Files

@@ -1,5 +1,5 @@
 //! Task runner and quality gate. Run with `cargo xtask <command>`; the command list is
-//! in `.ai/project/11-commands.md`. The binary (`main.rs`) only calls [`cli::run`].
+//! in `internal/ai/project/11-commands.md`. The binary (`main.rs`) only calls [`cli::run`].
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 

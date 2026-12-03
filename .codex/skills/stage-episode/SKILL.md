@@ -5,8 +5,8 @@ description: Use to plan and execute one ROADMAP stage end to end — orientatio
 
 # Executing a Roadmap Stage
 
-One stage of `docs/__arch__/ROADMAP.md` is one task. Do not merge two stages, and do not
-skip the order without an owner decision recorded in `docs/__arch__/open-questions.md`.
+One stage of `internal/docs/ROADMAP.md` is one task. Do not merge two stages, and do not
+skip the order without an owner decision recorded in `internal/docs/open-questions.md`.
 
 ## 1. Orientation (mandatory)
 
@@ -15,14 +15,14 @@ git status --short --branch
 git log -15 --date=iso-strict --pretty=format:"%h %cd %s"
 ```
 
-Then read: `docs/__arch__/ROADMAP.md` (first stage without `**Статус.**` is yours),
-`docs/architecture/overview.md`, `task-checklist.md`, `docs/__arch__/open-questions.md`.
+Then read: `internal/docs/ROADMAP.md` (first stage without `**Статус.**` is yours),
+`docs/architecture/overview.md`, `internal/task-checklist.md`, `internal/docs/open-questions.md`.
 Resolve open `[ ]` items of a previous task first.
 
 ## 2. Planning
 
 For a large stage, delegate scoping to the `facepay-stage-planner` agent. Write
-`task-checklist.md` (preparation / implementation / verification / completion) and commit
+`internal/task-checklist.md` (preparation / implementation / verification / completion) and commit
 it before writing code.
 
 ## 3. Branch
@@ -47,7 +47,7 @@ through the `facepay-security` agent.
 ## 6. Completion
 
 - Mark checklist items `+`/`-` honestly.
-- Add the `**Статус.**` line to the stage in `docs/__arch__/ROADMAP.md` (Russian).
+- Add the `**Статус.**` line to the stage in `internal/docs/ROADMAP.md` (Russian).
 - Update `docs/architecture/overview.md` if the system's shape changed.
 - Apply the `rules-evolution` skill if the stage exposed stale or missing rules.
 - Fast-forward merge into `main` only with a green full gate and the owner's go-ahead.

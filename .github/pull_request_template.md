@@ -8,7 +8,7 @@
 - [ ] Tests added or updated for new behaviour / fixed bugs
 - [ ] Meaningful steps are logged; no biometric data, personal data or secrets in logs
 - [ ] Contracts (proto, REST, DB, log format) unchanged, or the change is versioned and named below
-- [ ] `docs/architecture/overview.md`, `docs/__arch__/ROADMAP.md`, `README.md` updated if affected
+- [ ] `docs/architecture/overview.md`, `internal/docs/ROADMAP.md`, `README.md` updated if affected
 
 ## Risks and follow-ups
 

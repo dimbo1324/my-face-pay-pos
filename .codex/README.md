@@ -6,7 +6,7 @@ Codex reads the rules through the generated `AGENTS.md` in the repository root.
 - `agents/*.toml` — **generated** from `.claude/agents/*.md`.
 - `skills/<name>/SKILL.md` — **generated** from `.claude/skills/<name>/SKILL.md`.
 
-Never edit the generated files. Change the source under `.ai/` or `.claude/`, then run:
+Never edit the generated files. Change the source under `internal/ai/` or `.claude/`, then run:
 
 ```text
 cargo xtask sync-agents

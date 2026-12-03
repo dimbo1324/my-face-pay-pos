@@ -14,7 +14,7 @@ Constraints:
 - Secrets come from GitHub secrets or `.env` (untracked); `.env.example` documents every
   variable with a safe value.
 - A change to how the project is built or run updates
-  `.ai/project/16-command-reference.md` and `README.md` in the same task.
+  `internal/ai/project/16-command-reference.md` and `README.md` in the same task.
 
 Verify: `docker compose config`, `docker compose build`, `cargo xtask gate`.
 '''

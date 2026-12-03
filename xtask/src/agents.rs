@@ -1,7 +1,8 @@
 //! Keeps every AI assistant on one rule set.
 //!
 //! Sources of truth (hand-edited):
-//!   `.ai/universal/*.md`, `.ai/project/*.md`  rule modules; `CLAUDE.md` imports them
+//!   `internal/ai/universal/*.md`, `internal/ai/project/*.md`
+//!                                             rule modules; `CLAUDE.md` imports them
 //!   `.claude/agents/*.md`                     subagents
 //!   `.claude/skills/<name>/SKILL.md`          skills
 //!
@@ -23,15 +24,16 @@ const BUDGET_BYTES: usize = 30 * 1024;
 const TIER_MARKER: &str = "<!-- tier: extended -->";
 const ESSENCE_PREFIX: &str = "> **Essence.**";
 const GROUPS: [&str; 2] = ["universal", "project"];
+const RULES_ROOT: &str = "internal/ai/";
 const BANNER: &str = "<!--
 GENERATED FILE - DO NOT EDIT.
-Source of truth: .ai/universal/*.md and .ai/project/*.md.
+Source of truth: internal/ai/universal/*.md, internal/ai/project/*.md.
 Edit a module, then run: cargo xtask sync-agents
 -->
 
 # FacePay POS - working notes for Codex, Gemini and other AI assistants
 
-This file is assembled from the shared rule modules in `.ai/`, so every assistant follows
+This file is assembled from the shared rule modules in `internal/ai/`, so every assistant follows
 identical rules. Later sections override earlier ones; an explicit owner instruction in the
 current conversation overrides everything. Start every task with the orientation ritual in
 the progress-tracking module.";
@@ -239,7 +241,7 @@ impl<'a> AgentSync<'a> {
             } else {
                 sections.push(format!(
                     "<!-- module: {} -->\n\n{}",
-                    module.path,
+                    module.path.trim_start_matches(RULES_ROOT),
                     module.body.trim()
                 ));
             }
@@ -265,7 +267,7 @@ impl<'a> AgentSync<'a> {
         let mut modules = Vec::new();
 
         for group in GROUPS {
-            let directory = self.workspace.root().join(".ai").join(group);
+            let directory = self.workspace.root().join(RULES_ROOT).join(group);
             let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
                 .with_context(|| format!("cannot list {}", directory.display()))?
                 .filter_map(Result::ok)
@@ -283,7 +285,7 @@ impl<'a> AgentSync<'a> {
                     .unwrap_or_default();
 
                 modules.push(Module {
-                    path: format!(".ai/{group}/{name}"),
+                    path: format!("{RULES_ROOT}{group}/{name}"),
                     body,
                 });
             }

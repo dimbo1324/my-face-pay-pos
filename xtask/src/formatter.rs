@@ -247,7 +247,7 @@ impl<'a> Formatter<'a> {
         self.shell.run(&invocation).context(
             "if the log says \"Unable to establish loopback connection\", the JVM cannot open its \
              socket directory: set JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a short ASCII \
-             directory> (.ai/project/16-command-reference.md)",
+             directory> (internal/ai/project/16-command-reference.md)",
         )
     }
 
@@ -463,7 +463,7 @@ mod tests {
             "xtask/src/lib.rs",
             "mobile-app/app/src/main/java/Pos.kt",
             "proto/facepay/v1/payments.proto",
-            "docs/__arch__/ROADMAP.md",
+            "internal/docs/ROADMAP.md",
             "deploy/docker/gateway.Dockerfile",
             "mobile-app/app/src/main/res/drawable/logo.png",
         ] {
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(
             files.dprint,
             [
-                PathBuf::from("docs/__arch__/ROADMAP.md"),
+                PathBuf::from("internal/docs/ROADMAP.md"),
                 PathBuf::from("deploy/docker/gateway.Dockerfile"),
             ]
         );
@@ -493,8 +493,8 @@ mod tests {
         let mut files = StagedFiles::default();
 
         for path in [
-            "vendor/newpos-android/app/src/main/java/com/pos/MainActivity.kt",
-            "vendor/newpos-android/VENDORED.md",
+            "internal/vendor/newpos-android/app/src/main/java/com/pos/MainActivity.kt",
+            "internal/vendor/newpos-android/VENDORED.md",
             "mobile-app/vendor/Pos.kt",
         ] {
             files.sort(PathBuf::from(path));

@@ -62,13 +62,16 @@ fn libraries_tests_and_generated_files_are_not_entry_points() {
 fn third_party_sources_kept_as_received_are_not_checked() {
     assert_eq!(
         classify(
-            "vendor/newpos-android/app/src/main/java/com/pos/MainActivity.kt",
+            "internal/vendor/newpos-android/app/src/main/java/com/pos/MainActivity.kt",
             "class MainActivity : AppCompatActivity() {\n}\n"
         ),
         None
     );
     assert_eq!(
-        classify("vendor/newpos-android/gradlew", "#!/bin/sh\nexec java\n"),
+        classify(
+            "internal/vendor/newpos-android/gradlew",
+            "#!/bin/sh\nexec java\n"
+        ),
         None
     );
     assert_eq!(

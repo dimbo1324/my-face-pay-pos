@@ -37,7 +37,7 @@ Commands:
   lint                    Clippy, buf lint, ktlint and Android lint
   test                    Rust tests (nextest, JUnit in out/) and Android unit tests
   deny                    cargo-deny: advisories, licenses, bans, sources
-  sync-agents [--check]   Regenerate AGENTS.md and .codex/ from .ai/ and .claude/
+  sync-agents [--check]   Regenerate AGENTS.md and .codex/ from internal/ai/ and .claude/
   sync-admin-docs [--check]
                           Regenerate (or verify) docs/architecture/facepay-admin-cli.md from clap
   install-hooks           Point git at .githooks/ (format on commit, gate on push)

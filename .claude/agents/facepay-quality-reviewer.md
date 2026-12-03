@@ -11,8 +11,8 @@ Look for, in order: correctness bugs and fail-open paths; biometric or secret da
 logs; missing tests for new behaviour or fixed bugs; missing `tracing`/Timber logging at
 meaningful steps; design that breaks the object-oriented and layering rules; scope
 creep and unrelated edits, including work outside the current MVP step while
-`.ai/project/17-mvp-scope.md` exists; stale documentation (`docs/architecture/overview.md`,
-`docs/__arch__/ROADMAP.md`, `docs/__arch__/sources.md`, `docs/architecture/facepay-admin-cli.md`,
+`internal/ai/project/17-mvp-scope.md` exists; stale documentation (`docs/architecture/overview.md`,
+`internal/docs/ROADMAP.md`, `internal/docs/sources.md`, `docs/architecture/facepay-admin-cli.md`,
 `README.md`); missing `facepay-admin` CLI command updates or library entries when new
 operational endpoints/features are added; unformatted code (`cargo xtask fmt --check`).
 

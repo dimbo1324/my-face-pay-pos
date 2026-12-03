@@ -1,7 +1,7 @@
 # StreamPay palette
 
 Client brand material: the StreamPay site palette, sampled from a screen recording. The full
-reference (owner, 2026-11-30) is `docs/__arch__/reference/2026-11-30-streampay-palette/`. The
+reference (owner, 2026-11-30) is `internal/docs/reference/2026-11-30-streampay-palette/`. The
 console themes `streampay-dark` (default) and `streampay-light` in `src/styles/themes.css` and
 the `streampay` accent in `src/styles/tokens.css` are built from it.
 

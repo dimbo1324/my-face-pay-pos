@@ -3,7 +3,7 @@ package com.company.pos.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * The StreamPay palette (`docs/__arch__/reference/2026-11-30-streampay-palette/`) and the two
+ * The StreamPay palette (`internal/docs/reference/2026-11-30-streampay-palette/`) and the two
  * terminal bases built from it. Night is a near-black indigo deepened from the brand navy, with
  * the navy and the brand blues on raised layers and the sky blue as the accent; day is the site's soft grey and white surfaces
  * with the brand blue and navy text. Where a reference colour misses AA on a terminal (the brand

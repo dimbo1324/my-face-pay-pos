@@ -1,19 +1,19 @@
 <!--
 GENERATED FILE - DO NOT EDIT.
-Source of truth: .ai/universal/*.md and .ai/project/*.md.
+Source of truth: internal/ai/universal/*.md, internal/ai/project/*.md.
 Edit a module, then run: cargo xtask sync-agents
 -->
 
 # FacePay POS - working notes for Codex, Gemini and other AI assistants
 
-This file is assembled from the shared rule modules in `.ai/`, so every assistant follows
+This file is assembled from the shared rule modules in `internal/ai/`, so every assistant follows
 identical rules. Later sections override earlier ones; an explicit owner instruction in the
 current conversation overrides everything. Start every task with the orientation ritual in
 the progress-tracking module.
 
 ---
 
-<!-- module: .ai/universal/01-workflow.md -->
+<!-- module: universal/01-workflow.md -->
 
 # Workflow: Git, Branches, Commits
 
@@ -57,7 +57,7 @@ branch commit and report instead of pushing.
 
 ---
 
-<!-- module: .ai/universal/02-task-checklist.md -->
+<!-- module: universal/02-task-checklist.md -->
 
 # Task Checklist and Definition of Done
 
@@ -66,8 +66,8 @@ ends, in a file any reviewer can read without the conversation.
 
 ## task-checklist.md protocol
 
-A file named `task-checklist.md` lives in the repository root and is always tracked by
-git (never in `.gitignore`).
+A file named `task-checklist.md` lives where the project map says (default: the
+repository root) and is always tracked by git (never in `.gitignore`).
 
 Before starting a task:
 
@@ -106,7 +106,7 @@ honestly — anything that was not done or failed.
 
 ---
 
-<!-- module: .ai/universal/03-scope-and-code-style.md -->
+<!-- module: universal/03-scope-and-code-style.md -->
 
 # Scope Control and Code Style
 
@@ -175,7 +175,7 @@ The file opens with this marker in its comment syntax (after a required shebang)
 
 ---
 
-<!-- module: .ai/universal/05-security-and-secrets.md -->
+<!-- module: universal/05-security-and-secrets.md -->
 
 # Security, Secrets, Dependencies, Portability
 
@@ -216,7 +216,7 @@ Security is part of every task.
 
 ---
 
-<!-- module: .ai/universal/06-quality-and-testing.md -->
+<!-- module: universal/06-quality-and-testing.md -->
 
 # Quality: Tests, Errors, Data, Contracts, Performance
 
@@ -268,7 +268,7 @@ Purpose: changes are verified, honest about failure, and safe to release.
 
 ---
 
-<!-- module: .ai/universal/07-multi-assistant.md -->
+<!-- module: universal/07-multi-assistant.md -->
 
 # Multi-Assistant Collaboration
 
@@ -288,8 +288,7 @@ sessions; git is the coordination surface and the rule modules are shared.
 
 ## Shared rule modules
 
-- All assistants obey the same rules from `.ai/universal/` and `.ai/project/`. There is
-  exactly one source of truth.
+- All assistants obey the same shared rule modules. There is exactly one source of truth.
 - Claude Code loads the modules through `CLAUDE.md` imports. Every other assistant
   (Codex, Gemini, Cursor, Copilot and any tool that reads `AGENTS.md`) gets the same
   modules through the GENERATED `AGENTS.md`. Never hand-edit a generated file; edit the
@@ -311,7 +310,7 @@ sessions; git is the coordination surface and the rule modules are shared.
 
 ---
 
-<!-- module: .ai/project/10-project-map.md -->
+<!-- module: project/10-project-map.md -->
 
 # Project: FacePay POS
 
@@ -358,16 +357,18 @@ authoritative reference embedding.
 - `xtask/` — task runner and quality gate (`cargo xtask …`).
 - `deploy/` — Dockerfiles, NATS config, observability; root `docker-compose.yml`.
 - `demo/` — demo-only assets (never in release); `models-storage/` — model scripts (no binaries).
-- `docs/` — internal (`docs/__arch__/`, Russian) and external (`docs/architecture/`, English).
-- `.ai/`, `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` — assistant rules.
+- `docs/architecture/` — external docs (English).
+- `internal/` — what the build does not need: `ai/` rules, `docs/` (internal, Russian),
+  `vendor/` (third-party sources for study), `task-checklist.md`.
+- `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` — assistant entry points.
 - `out/` — git-ignored run output (logs, tests, reports); `dist/` — build artifacts.
 
 ## Language policy
 
-- **English**: code, identifiers, comments, commit messages, test names, `.ai/`,
-  `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `task-checklist.md`, `README.md`,
+- **English**: code, identifiers, comments, commit messages, test names, `internal/ai/`,
+  `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `internal/task-checklist.md`, `README.md`,
   `docs/architecture/`.
-- **Russian**: internal documents in `docs/__arch__/` and every report to the owner.
+- **Russian**: internal documents in `internal/docs/` and every report to the owner.
 - User-facing strings in the Android app live in `res/values*/strings.xml`, never as
   literals in Kotlin code.
 
@@ -375,13 +376,13 @@ Do not mix languages inside one file.
 
 ## Documentation policy
 
-`docs/__arch__/BLUEPRINT.md` changes only by owner agreement. `docs/__arch__/reference/`
+`internal/docs/BLUEPRINT.md` changes only by owner agreement. `internal/docs/reference/`
 holds customer materials (read-only, superseded by later decisions). State docs map:
 `13-progress-tracking.md`.
 
 ---
 
-<!-- module: .ai/project/12-engineering-rules.md -->
+<!-- module: project/12-engineering-rules.md -->
 
 # Engineering Rules and House Style
 
@@ -451,7 +452,7 @@ These sharpen the universal rules for this codebase. Stricter wins.
 
 ---
 
-<!-- module: .ai/project/13-progress-tracking.md -->
+<!-- module: project/13-progress-tracking.md -->
 
 # Project Progress Tracking
 
@@ -460,27 +461,27 @@ project stands and where it is going — **from files, not from memory**.
 
 ## Where the truth lives
 
-| Question                                     | File                                        |
-| -------------------------------------------- | ------------------------------------------- |
-| What the product is                          | `docs/__arch__/BLUEPRINT.md`                |
-| What is planned, in what order, what is done | `docs/__arch__/ROADMAP.md`                  |
-| What is actually built right now             | `docs/architecture/overview.md`             |
-| What must never break                        | `docs/architecture/invariants.md`           |
-| Owner decisions and open questions           | `docs/__arch__/open-questions.md`           |
-| What the current or last task was            | `task-checklist.md`                         |
-| What actually happened recently              | `git log`, as in the ritual below           |
-| What the last gate run found                 | `out/reports/gate-latest.json` (local only) |
-| How the rules themselves changed             | `.ai/CHANGELOG.md`                          |
+| Question                           | File                                   |
+| ---------------------------------- | -------------------------------------- |
+| What the product is                | `internal/docs/BLUEPRINT.md`           |
+| The plan, its order, what is done  | `internal/docs/ROADMAP.md`             |
+| What is actually built right now   | `docs/architecture/overview.md`        |
+| What must never break              | `docs/architecture/invariants.md`      |
+| Owner decisions and open questions | `internal/docs/open-questions.md`      |
+| What the current or last task was  | `internal/task-checklist.md`           |
+| What actually happened recently    | `git log`, as in the ritual below      |
+| What the last gate run found       | `out/reports/gate-latest.json` (local) |
+| How the rules themselves changed   | `internal/ai/CHANGELOG.md`             |
 
 ## Orientation ritual — at the start of EVERY task
 
 1. `git status --short --branch` and
    `git log -15 --date=iso-strict --pretty=format:"%h %cd %s"`.
-2. `docs/__arch__/ROADMAP.md`: during the MVP the next task is the first open step of its
+2. `internal/docs/ROADMAP.md`: during the MVP the next task is the first open step of its
    MVP section; a stage's state is the word in the summary table, not its `**Статус.**` line.
 3. `docs/architecture/overview.md` — what exists in the code right now.
-4. `task-checklist.md` — the previous task, and whether it finished cleanly.
-5. `docs/__arch__/open-questions.md` — whether a decision changes the plan.
+4. `internal/task-checklist.md` — the previous task, and whether it finished cleanly.
+5. `internal/docs/open-questions.md` — whether a decision changes the plan.
 6. Only then plan the new task.
 
 ## For any model, however small
@@ -497,16 +498,16 @@ project stands and where it is going — **from files, not from memory**.
 ## Update duties when finishing work
 
 - Completed a stage or a significant slice → add or refresh the `**Статус.**` line in
-  `docs/__arch__/ROADMAP.md` (Russian).
+  `internal/docs/ROADMAP.md` (Russian).
 - Changed the system's shape → update `docs/architecture/overview.md`.
-- Owner decision that constrains the future → `docs/__arch__/open-questions.md`.
+- Owner decision that constrains the future → `internal/docs/open-questions.md`.
 - New invariant → `docs/architecture/invariants.md`.
-- Changed a rule module → `.ai/CHANGELOG.md` and `cargo xtask sync-agents`.
+- Changed a rule module → `internal/ai/CHANGELOG.md` and `cargo xtask sync-agents`.
 - Changed what a user can install or run → `README.md`.
 - Stack changed (language, tool, library, model, image, API) → its row in
-  `docs/__arch__/sources.md`.
+  `internal/docs/sources.md`.
 - New operational capability or admin endpoint → update `facepay-admin` CLI, its libraries
-  in `docs/__arch__/sources.md`, and run `cargo xtask sync-admin-docs`.
+  in `sources.md`, and run `cargo xtask sync-admin-docs`.
 
 ## Drift guard
 
@@ -515,12 +516,12 @@ is the intent. Reconcile them in the same task or report the mismatch explicitly
 
 ## Unfinished-task rule
 
-If `task-checklist.md` still holds open `[ ]` items from a previous session, resolve them
+If `internal/task-checklist.md` still holds open `[ ]` items from a previous session, resolve them
 first: finish them, or mark them `-` with an honest note.
 
 ---
 
-<!-- module: .ai/project/15-biometric-security.md -->
+<!-- module: project/15-biometric-security.md -->
 
 # Biometric Security Guardrails
 
@@ -565,11 +566,11 @@ These rules hold in every task and override convenience.
 
 ---
 
-<!-- module: .ai/project/17-mvp-scope.md -->
+<!-- module: project/17-mvp-scope.md -->
 
 # MVP Scope and Working Mode
 
-Owner decision 2026-11-20 (D-29…D-37 in `docs/__arch__/open-questions.md`). It holds until
+Owner decision 2026-11-20 (D-29…D-37 in the open questions). It holds until
 the owner declares the MVP finished; then this module is deleted.
 
 ## Goal
@@ -581,11 +582,11 @@ everything before the bank is real.
 
 ## Scope
 
-- Work only on the steps of the MVP section of `docs/__arch__/ROADMAP.md`, one at a time,
+- Work only on the steps of the MVP section of the ROADMAP, one at a time,
   in order. Its stop criteria define done for the whole MVP.
 - Keep the architecture as it is (services, NATS, PostgreSQL, Qdrant, mTLS). Do not rewrite
   it or extend it beyond what a step needs.
-- Audit items (`Г-xx`, open ones in the audit backlog of `docs/__arch__/ROADMAP.md`) and
+- Audit items (`Г-xx`, open ones in the audit backlog of the ROADMAP) and
   findings not listed in a step are frozen: record what you notice in the step report, do not
   fix it.
 - Fail closed in the demo too: no pass-through liveness, no mock success. The smile is
@@ -613,42 +614,42 @@ that is an obligation, not a suggestion.
 
 ## Architecture Boundaries, Workarounds, Tech Debt
 
-File: `.ai/universal/04-architecture-boundaries.md`
+File: `internal/ai/universal/04-architecture-boundaries.md`
 
 Follow the existing layering (no business logic in handlers or UI, no storage access around repositories, no circular dependencies); propose a structural change instead of hacking around it; every workaround and tech-debt item is recorded explicitly, never hidden.
 
 ## Rules Evolution: Keeping the Instructions Current
 
-File: `.ai/universal/08-rules-evolution.md`
+File: `internal/ai/universal/08-rules-evolution.md`
 
 Never weaken a rule to make a task easier — propose changes instead; autonomous edits may only clarify or correct, never loosen; every change needs a changelog entry and a regenerated entry point.
 
 ## Time and Timestamps: Never Take a Date Without Its Moment
 
-File: `.ai/universal/09-time-and-timestamps.md`
+File: `internal/ai/universal/09-time-and-timestamps.md`
 
 Read and report every date at full precision — hours, minutes, seconds, zone. For git use `--date=iso-strict` (`git log --pretty=format:"%h %cd %s"`); `--oneline`, `--date=short` and "2 days ago" never answer *when*.
 
 ## Project Commands and Quality Gates
 
-File: `.ai/project/11-commands.md`
+File: `internal/ai/project/11-commands.md`
 
-Every routine job goes through `cargo xtask …` (gate, fmt, lint, test, deny, sync-agents, pki, db-migrate, backup); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `.ai/` and `.claude/` sources, then `cargo xtask sync-agents`.
+Every routine job goes through `cargo xtask …` (gate, fmt, lint, test, deny, sync-agents, pki, db-migrate, backup); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `internal/ai/` and `.claude/` sources, then `cargo xtask sync-agents`.
 
 ## Logging and Observability
 
-File: `.ai/project/14-logging.md`
+File: `internal/ai/project/14-logging.md`
 
 Log every step into `out/` (git-ignored): Rust through `tracing` spans with `#[instrument(skip_all, fields(...))]` on every public operation, Kotlin through Timber, every Rust test starts with `TestLogging::install(env!("CARGO_CRATE_NAME"))`; carry the request id; never log images, crops, embeddings, personal data or secrets; never `println!`.
 
 ## Command Reference: Per-Layer Commands and Platform Notes
 
-File: `.ai/project/16-command-reference.md`
+File: `internal/ai/project/16-command-reference.md`
 
 Lookup material — raw per-layer commands behind xtask, Docker Compose usage, ports, environment variables, Windows quirks and reading a red CI run; the gate and always-apply policies live in `11-commands.md`.
 
 ## Agent Modes
 
-File: `.ai/project/18-agent-modes.md`
+File: `internal/ai/project/18-agent-modes.md`
 
 Subagents on request only: Opus 5.5/High leads 2–3 Sonnet 5.5/Medium via `main-dev`.

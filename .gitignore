@@ -86,7 +86,7 @@ venv/
 
 # --- Web projects Node dependencies and local build/test artifacts ------------------------
 /web/*/node_modules/
-/docs/__arch__/briefing/tooling/icons/node_modules/
+/internal/docs/briefing/tooling/icons/node_modules/
 /web/*/dist/
 /web/*/playwright-report/
 /web/*/test-results/
@@ -103,7 +103,7 @@ venv/
 Thumbs.db
 desktop.ini
 
-# --- Assistant-local state (shared rules live in .ai/, .claude/, .codex/) ---------------
+# --- Assistant-local state (shared rules live in internal/ai/, .claude/, .codex/) ---------------
 .claude/settings.local.json
 .claude/worktrees/
 .codex/*.local.toml

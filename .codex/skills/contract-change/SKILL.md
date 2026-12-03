@@ -12,7 +12,7 @@ subject names, sqlx migrations, the JSON-lines log format, Qdrant collection sch
 2. Prefer additive changes: new optional fields, new endpoints, new subjects. Never
    reuse a field number or rename a field in place.
 3. Breaking change → new version (`facepay.<domain>.v2`, `/api/v2/...`, a new Qdrant
-   collection) and an owner decision recorded in `docs/__arch__/open-questions.md`.
+   collection) and an owner decision recorded in `internal/docs/open-questions.md`.
 4. Edit the contract, then:
    - `buf format -w proto && buf lint proto`;
    - `buf breaking proto --against '.git#branch=main,subdir=proto'` — a reported break

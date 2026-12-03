@@ -16,7 +16,7 @@ const ALLOWED: [&str; 21] = [
     "dist/",
     "target/",
     "web/console/node_modules/",
-    "docs/__arch__/briefing/tooling/icons/node_modules/",
+    "internal/docs/briefing/tooling/icons/node_modules/",
     "web/console/dist/",
     "web/console/playwright-report/",
     "web/console/test-results/",
@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn results_and_personal_files_are_fine() {
-        let listing = "out/\ntarget/\nmobile-app/app/build/\nmobile-app/local.properties\nmodels-storage/cache/\nmodels-storage/__pycache__/\ndocs/__arch__/briefing/tooling/icons/node_modules/\n.env\n.idea/\n";
+        let listing = "out/\ntarget/\nmobile-app/app/build/\nmobile-app/local.properties\nmodels-storage/cache/\nmodels-storage/__pycache__/\ninternal/docs/briefing/tooling/icons/node_modules/\n.env\n.idea/\n";
 
         assert_eq!(irreplaceable(listing), Vec::<&str>::new());
     }

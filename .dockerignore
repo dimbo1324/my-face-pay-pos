@@ -1,7 +1,7 @@
 # Only the Rust workspace and the Protobuf contracts are needed to build service images.
 .git
 .github
-.ai
+internal
 .claude
 .codex
 target
