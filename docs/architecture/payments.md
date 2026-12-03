@@ -463,10 +463,16 @@ tenant, terminal and that id (see [contracts](contracts.md)).
 
 ## Questions for the customer
 
-1. Transport: which NATS server and subjects does the stand use; is it a cluster we join,
-   a leaf node or a bridge; authentication (credentials, NKeys, mTLS) and TLS; request-reply
-   or JetStream?
-2. Format: JSON, Protobuf or something else; field names, versioning, character set.
+Since the meeting of 2026-12-03 the customer's processing is known to be SM3000 speaking
+ISO 8583 (field layout and key exchange read from the customer's terminal app in
+`vendor/newpos-android/`), reached through a separate adapter. Questions 1 and 2 are therefore
+superseded; who writes that adapter and what our core hands it is open (owner's internal
+documents, questions 39, 44 and 45). Questions 3–13 still apply to the ISO 8583 host.
+
+1. ~~Transport: which NATS server and subjects does the stand use~~ — superseded: ISO 8583
+   over TCP to SM3000.
+2. ~~Format: JSON, Protobuf or something else~~ — superseded: ISO 8583 (descriptor
+   `0A0C0000`, keys in field 47).
 3. Idempotency: does the stand de-duplicate on an id we send (our `paymentId`), and for how
    long? What happens if the same sale arrives twice?
 4. Payer: what identifies the customer to the bank. We send a pseudonymous `userId`; if the

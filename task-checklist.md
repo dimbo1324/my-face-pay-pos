@@ -14,21 +14,21 @@ Branch `docs/meeting-2026-12-03-actualize` from `main` after the newpos-android 
 
 [+] Material studied: scheme, transcript (the audio itself not listened to, as the owner
     allowed), sources, camera notes, the 2026-12-03 terminal log notes
-[ ] Checklist committed before the main work
+[+] Checklist committed before the main work
 
 ## Implementation
 
-[ ] Customer's target scheme as a Mermaid diagram with processes 1 and 2 and the mapping to our
+[+] Customer's target scheme as a Mermaid diagram with processes 1 and 2 and the mapping to our
     components: `docs/__arch__/bio-system-sm3000.md`; the "core and adapters" mechanism and how
     to build it here
-[ ] Meeting record without names, private talk or oral commercial terms:
+[+] Meeting record without names, private talk or oral commercial terms:
     `docs/__arch__/reference/2026-12-03-office-meeting.md`; ideas in `ideas.md`, section 13
-[ ] Urgent step M8 (terminal payment screen): `docs/__arch__/m8-terminal-payment-screen.md`,
+[+] Urgent step M8 (terminal payment screen): `docs/__arch__/m8-terminal-payment-screen.md`,
     ROADMAP row and status, decision D-51
-[ ] ROADMAP statuses (M7, S2, S5, S6, S10, after-MVP list) brought up to date
-[ ] Open questions: answered ones closed or marked, new 45–47, decisions D-51 and D-52, meeting
+[+] ROADMAP statuses (M7, S2, S5, S6, S10, after-MVP list) brought up to date
+[+] Open questions: answered ones closed or marked, new 45–47, decisions D-51 and D-52, meeting
     section; superseded processing questions marked in `payments.md`
-[ ] First benchmark notes (`briefing/09-…`) kept in the repository with the camera finding
+[+] First benchmark notes (`briefing/09-…`) kept in the repository with the camera finding
 
 ## Verification and completion
 
