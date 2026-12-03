@@ -24,10 +24,12 @@ Other components rely on these names.
 | `out/pki/admin-<id>.crt`, `.key`          | Administrator client certificate (clientAuth only), 1 year, from `admin-ca` |
 | `out/pki/admin-<id>.p12`, `.p12.password` | PKCS#12 of the administrator certificate and its random password            |
 
-Keys are PKCS#8 PEM. `<name>` and `<id>` are 1-64 characters of `[A-Za-z0-9._-]`.
+Keys are PKCS#8 PEM. `<name>` and `<id>` are 1-64 characters of `[A-Za-z0-9._-]`, not starting
+with a dot.
 Server names in use: `gateway` (terminal listener), `bank` (bank listener), `nats`,
 `postgres`, `qdrant`, `identity-service`, `biometric-worker`, `audit-service`,
-`payment-adapter`. The terminal subject is `CN=terminal-<id>`.
+`payment-adapter`, and `openbao` in `docker-compose.security.yml`. The terminal subject is
+`CN=terminal-<id>`.
 
 ## Two CAs, two trust anchors
 
@@ -95,8 +97,9 @@ the line to add to the gateway's `admin.operators`:
 operators = [{ id = "alice", fingerprint = "<sha256 of the DER certificate>" }]
 ```
 
-The operator id is 1 to 64 characters of `[A-Za-z0-9._@-]` (the certificate subject is
-`CN=admin-<id>`). The gateway reads the list at startup: add an entry and restart to admit an
+The gateway accepts an operator id of 1 to 64 characters of `[A-Za-z0-9._@-]`; `pki admin` takes
+the narrower file-name set above (`[A-Za-z0-9._-]`, no leading dot). The certificate subject is
+`CN=admin-<id>`. The gateway reads the list at startup: add an entry and restart to admit an
 operator, remove it and restart to revoke one (the certificate then stays useless until it
 expires). There is no revocation list or OCSP; see "Not covered".
 
