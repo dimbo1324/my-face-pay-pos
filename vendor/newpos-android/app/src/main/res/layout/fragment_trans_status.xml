@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.terminal.TransStatusFragment">
+
+        <TextView
+            android:id="@+id/amt_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAlignment="center"
+            android:layout_marginTop="40sp"
+            android:textColor="#C5C5C5"
+            android:textSize="30sp" />
+        <ImageView
+            android:id="@+id/status_image"
+            android:layout_marginTop="100sp"
+            android:layout_centerHorizontal="true"
+            android:layout_width="200sp"
+            android:layout_height="200sp"
+             />
+
+<!--        <View-->
+<!--            android:id="@+id/ellipse"-->
+<!--            android:layout_width="match_parent"-->
+<!--            android:layout_height="match_parent"-->
+<!--            android:layout_alignParentTop="true"-->
+<!--            android:background="@drawable/el_w"-->
+<!--            />-->
+        <TextView
+            android:id="@+id/status_text"
+            android:layout_width="match_parent"
+            android:layout_height="200sp"
+            android:layout_below="@id/status_image"
+            android:textAlignment="center"
+            android:textColor="#C5C5C5"
+            android:textSize="50sp" />
+
+        <android.widget.Button
+            android:id="@+id/btnOK"
+            android:layout_below="@id/status_text"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="wrap_content"
+            android:visibility="invisible"
+            android:text="CONTINUE"
+            android:background="@drawable/common_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="34sp"/>
+
+    </RelativeLayout>
+</layout>

@@ -1,0 +1,74 @@
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <RelativeLayout
+        android:id="@+id/frameLayout2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.settings.SettingsFragment">
+
+        <RelativeLayout
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:clipToOutline="true">
+
+            <TextView
+                android:id="@+id/terminal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:layout_centerVertical="true"
+                android:text="System Logs"
+                android:textAppearance="@style/headText"
+                android:lineSpacingExtra="-45sp"
+                android:gravity="center_horizontal|top" />
+
+            <android.widget.Button
+                android:id="@+id/btnBack"
+                android:layout_marginLeft="15sp"
+                android:layout_marginTop="5sp"
+                android:layout_width="75sp"
+                android:layout_height="wrap_content"
+                android:text="Back"
+                android:drawableLeft="@drawable/arrowleft"
+                android:background="@drawable/back_btn"
+                android:textColor="#C5C5C5"
+                android:elevation="6dp"
+                android:stateListAnimator="@null"
+                android:translationZ="4dp"
+                android:textSize="16sp" />
+        </RelativeLayout>
+
+        <ScrollView
+            android:id="@+id/scrollView"
+            android:layout_below="@id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginTop="8dp"
+            android:layout_marginLeft="20dp"
+            android:layout_marginRight="20dp"
+            android:layout_marginBottom="20dp"
+            android:background="#FFFFFF">
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/auditTextView"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:padding="8dp"
+                    android:gravity="start|top"
+                    android:textColor="#000000"
+                    android:textSize="14sp"
+                    android:background="#FFFFFF"
+                    android:lineSpacingExtra="4dp" />
+            </HorizontalScrollView>
+        </ScrollView>
+
+    </RelativeLayout>
+</layout>

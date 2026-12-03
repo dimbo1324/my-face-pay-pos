@@ -1,0 +1,39 @@
+<resources>
+    <string name="app_name">SM3000</string>
+    <string name="username_placeholder">Enter username</string>
+    <string name="password_placeholder">Enter password</string>
+    <string name="login_button">Sign in</string>
+    <string name="error_login_failed">Invalid username or password</string>
+    <string name="login_title">Login</string>
+
+
+    <!-- Общие тексты -->
+    <string name="desc_menu_icon">Open menu</string>
+
+
+    <!-- Экраны -->
+    <string name="screen_terminal">Terminal</string>
+    <string name="screen_settings">Settings</string>
+
+    <!-- Категории меню -->
+    <string name="menu_category_operations">Operations</string>
+    <string name="menu_category_account">Account</string>
+
+    <!-- Main Screen -->
+    <string name="menu_title">MENU</string>
+    <string name="menu_operations">Operations</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_logout">Logout</string>
+
+    <!-- Terminal Screen -->
+    <string name="terminal_title">Terminal</string>
+    <string name="label_amount">Amount</string>
+    <string name="label_rrn">Reference Number</string>
+    <string name="label_sale">SALE</string>
+    <string name="label_refund">REFUND</string>
+    <string name="label_conversion">CONVERSION</string>
+
+
+    <string name="text_rrn_err">RRN should be 12 characters</string>
+    <string name="text_amt_err">Zero amount not allowed</string>
+</resources>

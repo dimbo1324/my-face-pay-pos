@@ -1,0 +1,678 @@
+package com.pos.core.config
+
+data class Config(
+    var general : General? = null,
+    var terminal : Terminal? = null,
+    var apps : List<App>? = null,
+    var capks : List<Capk>? = null,
+    var currencies: List<Currency>? = null,
+    var users: List<User>? = null
+)
+
+
+data class General(
+    var transHostIp: String? = null,
+    var transHostPort: Int? = null,
+    var TMSHost: String? = null,
+    var TMSPort: Int? = null,
+    var allowed_operations: String? = null,
+    var currency_request_rate_list: String? = null,
+    var useSSL: Int? = null
+    )
+
+
+data class Terminal(
+    var TerminalID : String? = null,
+    var MerchantID : String? = null,
+    var header : String? = null,
+    var termCapabilities: String? = null,
+    var contactlessTermCap: String? = null,
+    var terminalType: String? = null,
+    var additionalTermCapabilities: String? = null,
+    var contactlessAdditionalTermCap: String? = null,
+    var termCountryCode: Int? = null,
+    var MCC :Int? = null,
+)
+
+data class Currency(
+    var currencyName: String? = null,
+    var transCurrencyExponent: Int? = null,
+    var currencyCode: Int? = null,
+    var termFloorLimit : String? = null,
+    var contactlessOfflineFloorLimit : String? = null,
+    var contactlessTransLimit : String? = null,
+    var executeCVMLimit : String? = null,
+    var contactlessExecuteCVMLimit : String? = null,
+    var DF52 : String? = null,
+    var DF53 : String? = null,
+    var DF54 : String? = null,
+    var DF78 : String? = null,
+    var DF8123 : String? = null,
+    var DF8124 : String? = null,
+    var DF8125 : String? = null,
+    var DF8126 : String? = null,
+
+)
+
+
+data class App(
+    var aid : String? = null,
+    var appVerNumber :String? = null,
+    var riskManData : String? = null,
+    var appSelID : String? = null,
+    var TACdefault : String? = null,
+    var TAConline : String? = null,
+    var TACdenial : String? = null,
+    var DDOLdefault : String? = null,
+    var thresholdVal : String? = null,
+    var maxTargetPercent : String? = null,
+    var targetPercent : String? = null,
+    var TTQ : String? = null,
+    var contactlessTACdefault : String? = null,
+    var contactlessTAConline: String? = null,
+    var contactlessTACdenial: String? = null,
+    var TDOLdefault : String? = null,
+    //MasterCard specific
+    var DF8117 : String? = null,
+    var DF8118 : String? = null,
+    var DF8119 : String? = null,
+    var DF811F : String? = null,
+    var DF8120 : String? = null,
+    var DF8121 : String? = null,
+    var DF8122 : String? = null,
+    //MIR specific
+//    var DF51 : String? = null,
+    var DF55 : String? = null,
+)
+
+data class Capk(
+    var RID : String? = null,
+    var publicKeyIndex : String? = null,
+    var publicKeyModule : String? = null,
+    var publicKeyCheckValue : String? = null,
+    var publicKeyExponent : String? = null,
+    var publicKeyExpiryDate : String? = null,
+    var publicKeyHashAlg : String? = null,
+    var publicKeyAlg : String? = null
+)
+
+data class User(
+    var login : String? = null,
+    var password : String? = null,
+    var access : String? = null,
+    var adminpassword : String? = null,
+    var operpassword : String? = null,
+)
+
+
+val DEFAULT_CONFIG = """
+        {"general":
+        	{
+        	"transHostIp":"0.0.0.0",
+        	"transHostPort": 20001,
+            "TMSHost":"tms-api-test.streampay.com",
+            "TMSPort": 443,
+            "allowed_operations": "00",
+            "currency_request_rate_list": "",
+            "useSSL": 0
+        	},
+        "users":[
+            {
+            "login":"Maintenance",
+            "password":"REDACTED-MD5-HASH",
+            "adminpassword":"REDACTED-MD5-HASH",
+            "operpassword": "REDACTED-MD5-HASH"
+            }
+        ]
+        }
+""".trimIndent()
+
+val DEFAULT_CONFIG_DEMO = """
+    {"apps":
+    	[{
+    	"aid":"A0000000031010",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"D84000A800",
+    	"TACdenial":"0010000000",
+    	"TAConline":"D84004F800",
+    	"TDOLdefault":"9F1A0295059A039C01",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0096",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"",
+    	"DF8118":"",
+    	"DF8119":"",
+    	"DF811F":"",
+    	"DF8120":"",
+    	"DF8121":"",
+    	"DF8122":"",
+    	"DF55":""
+    	},	
+    	{
+    	"aid":"A0000000032010",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"D84000A800",
+    	"TACdenial":"0010000000",
+    	"TAConline":"D84004F800",
+    	"TDOLdefault":"9F1A0295059A039C01",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0096",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"",
+    	"DF8118":"",
+    	"DF8119":"",
+    	"DF811F":"",
+    	"DF8120":"",
+    	"DF8121":"",
+    	"DF8122":"",
+    	"DF55":""
+    	},
+    	{
+    	"aid":"A0000000041010",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"FC50ACA000",
+    	"TACdenial":"0010000000",
+    	"TAConline":"FC50BCF800",
+    	"TDOLdefault":"9F02065F2A029A039C0195059F3704",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0002",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"20",
+    	"DF8118":"48",
+    	"DF8119":"08",
+    	"DF811F":"48",
+    	"DF8120":"FC50ACA000",
+    	"DF8121":"0010000000",
+    	"DF8122":"FC50BCF800",
+    	"DF55":""
+    	},
+    	{
+    	"aid":"A0000000042010",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"FC50ACA000",
+    	"TACdenial":"0010000000",
+    	"TAConline":"FC50BCF800",
+    	"TDOLdefault":"9F02065F2A029A039C0195059F3704",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0002",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"20",
+    	"DF8118":"48",
+    	"DF8119":"08",
+    	"DF811F":"48",
+    	"DF8120":"FC50ACA000",
+    	"DF8121":"0010000000",
+    	"DF8122":"FC50BCF800",
+    	"DF55":""
+    	},
+    	{
+    	"aid":"A0000000043060",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"FC50ACA000",
+    	"TACdenial":"0010000000",
+    	"TAConline":"FC50BCF800",
+    	"TDOLdefault":"9F02065F2A029A039C0195059F3704",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0002",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"20",
+    	"DF8118":"48",
+    	"DF8119":"08",
+    	"DF811F":"48",
+    	"DF8120":"FC50ACA000",
+    	"DF8121":"0010000000",
+    	"DF8122":"FC50BCF800",
+    	"DF55":""
+    	},
+    	{
+    	"aid":"A0000000046000",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"FC50ACA000",
+    	"TACdenial":"0010000000",
+    	"TAConline":"FC50BCF800",
+    	"TDOLdefault":"9F02065F2A029A039C0195059F3704",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0002",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"20",
+    	"DF8118":"48",
+    	"DF8119":"08",
+    	"DF811F":"48",
+    	"DF8120":"FC50ACA000",
+    	"DF8121":"0010000000",
+    	"DF8122":"FC50BCF800",
+    	"DF55":""
+    	},
+    	{
+    	"aid":"A000000333",
+    	"DDOLdefault":"9F3704",
+    	"TACdefault":"D84000A800",
+    	"TACdenial":"0010000000",
+    	"TAConline":"D84004F800",
+    	"TDOLdefault":"9F02065F2A029A039C0195059F3704",
+    	"contactlessTACdefault":"D84000A800",
+    	"contactlessTACdenial":"0010000000",
+    	"contactlessTAConline":"D84004F800",
+    	"appVerNumber":"0030",
+    	"TTQ":"36A04000",
+    	"appSelID":"01",
+    	"maxTargetPercent":"00",
+    	"riskManData":"000000000000",
+    	"targetPercent":"00",
+    	"termFloorLimit":"00000000",
+    	"thresholdVal":"000000000000",
+    	"DF8117":"",
+    	"DF8118":"",
+    	"DF8119":"",
+    	"DF811F":"",
+    	"DF8120":"",
+    	"DF8121":"",
+    	"DF8122":"",
+    	"DF55":""
+    	},
+        {
+        "aid":"A0000006581010",
+        "TACdefault":"BC40ACA800",
+        "TACdenial":"0210C00000",
+        "TAConline":"BC40ACF800",
+        "contactlessTACdefault":"0000000000",
+        "contactlessTACdenial":"0010000000",
+        "contactlessTAConline":"B6408C8000",
+        "appVerNumber":"0001",
+        "appSelID":"01",
+        "maxTargetPercent":"00",
+        "riskManData":"000000000000",
+        "targetPercent":"00",
+        "thresholdVal":"000000000000",
+	    "DF55":"A800"
+        },
+        {
+        "aid":"A00000065810103333",
+        "TACdefault":"BC40ACA800",
+        "TACdenial":"0210C00000",
+        "TAConline":"BC40ACF800",
+        "contactlessTACdefault":"0000000000",
+        "contactlessTACdenial":"0010000000",
+        "contactlessTAConline":"B6408C8000",
+        "appVerNumber":"0001",
+        "appSelID":"01",
+        "maxTargetPercent":"00",
+        "riskManData":"000000000000",
+        "targetPercent":"00",
+        "thresholdVal":"000000000000",
+	    "DF55":"A800"
+        },
+        {
+        "aid":"A0000006582010",
+        "TACdefault":"BC40ACA800",
+        "TACdenial":"0210C00000",
+        "TAConline":"BC40ACF800",
+        "contactlessTACdefault":"0000000000",
+        "contactlessTACdenial":"0010000000",
+        "contactlessTAConline":"B6408C8000",
+        "appVerNumber":"0001",
+        "appSelID":"01",
+        "maxTargetPercent":"00",
+        "riskManData":"000000000000",
+        "targetPercent":"00",
+        "thresholdVal":"000000000000",
+	    "DF55":"A800"
+        }],
+    "capks":
+    	[{
+    	"RID":"A000000003",
+    	"publicKeyAlg":"01",
+    	"publicKeyCheckValue":"B4BC56CC4E88324932CBC643D6898F6FE593B172",
+    	"publicKeyExpiryDate":"20311217",
+    	"publicKeyExponent":"000003",
+    	"publicKeyHashAlg":"01",
+    	"publicKeyIndex":"07",
+    	"publicKeyModule":"A89F25A56FA6DA258C8CA8B40427D927B4A1EB4D7EA326BBB12F97DED70AE5E4480FC9C5E8A972177110A1CC318D06D2F8F5C4844AC5FA79A4DC470BB11ED635699C17081B90F1B984F12E92C1C529276D8AF8EC7F28492097D8CD5BECEA16FE4088F6CFAB4A1B42328A1B996F9278B0B7E3311CA5EF856C2F888474B83612A82E4E00D0CD4069A6783140433D50725F"
+    	}, 
+    	{
+    	"RID":"A000000003",
+    	"publicKeyAlg":"01",
+    	"publicKeyCheckValue":"20D213126955DE205ADC2FD2822BD22DE21CF9A8",
+    	"publicKeyExpiryDate":"20311223",
+    	"publicKeyExponent":"000003",
+    	"publicKeyHashAlg":"01",
+    	"publicKeyIndex":"08",
+    	"publicKeyModule":"D9FD6ED75D51D0E30664BD157023EAA1FFA871E4DA65672B863D255E81E137A51DE4F72BCC9E44ACE12127F87E263D3AF9DD9CF35CA4A7B01E907000BA85D24954C2FCA3074825DDD4C0C8F186CB020F683E02F2DEAD3969133F06F7845166ACEB57CA0FC2603445469811D293BFEFBAFAB57631B3DD91E796BF850A25012F1AE38F05AA5C4D6D03B1DC2E568612785938BBC9B3CD3A910C1DA55A5A9218ACE0F7A21287752682F15832A678D6E1ED0B"
+    	},
+    	{
+    	"RID":"A000000003",
+    	"publicKeyAlg":"01",
+    	"publicKeyCheckValue":"1FF80A40173F52D7D27E0F26A146A1C8CCB29046",
+    	"publicKeyExpiryDate":"20311222",
+    	"publicKeyExponent":"000003",
+    	"publicKeyHashAlg":"01",
+    	"publicKeyIndex":"09",
+    	"publicKeyModule":"9D912248DE0A4E39C1A7DDE3F6D2588992C1A4095AFBD1824D1BA74847F2BC4926D2EFD904B4B54954CD189A54C5D1179654F8F9B0D2AB5F0357EB642FEDA95D3912C6576945FAB897E7062CAA44A4AA06B8FE6E3DBA18AF6AE3738E30429EE9BE03427C9D64F695FA8CAB4BFE376853EA34AD1D76BFCAD15908C077FFE6DC5521ECEF5D278A96E26F57359FFAEDA19434B937F1AD999DC5C41EB11935B44C18100E857F431A4A5A6BB65114F174C2D7B59FDF237D6BB1DD0916E644D709DED56481477C75D95CDD68254615F7740EC07F330AC5D67BCD75BF23D28A140826C026DBDE971A37CD3EF9B8DF644AC385010501EFC6509D7A41"
+    	},
+    	{
+    	"RID":"A000000004",
+    	"publicKeyAlg":"01",
+    	"publicKeyCheckValue":"381A035DA58B482EE2AF75F4C3F2CA469BA4AA6C",
+    	"publicKeyExpiryDate":"20311217",
+    	"publicKeyExponent":"000003",
+    	"publicKeyHashAlg":"01",
+    	"publicKeyIndex":"04",
+    	"publicKeyModule":"A6DA428387A502D7DDFB7A74D3F412BE762627197B25435B7A81716A700157DDD06F7CC99D6CA28C2470527E2C03616B9C59217357C2674F583B3BA5C7DCF2838692D023E3562420B4615C439CA97C44DC9A249CFCE7B3BFB22F68228C3AF13329AA4A613CF8DD853502373D62E49AB256D2BC17120E54AEDCED6D96A4287ACC5C04677D4A5A320DB8BEE2F775E5FEC5"
+    	},
+    	{
+    	"RID":"A000000004",
+    	"publicKeyAlg":"01",
+    	"publicKeyCheckValue":"EBFA0D5D06D8CE702DA3EAE890701D45E274C845",
+    	"publicKeyExpiryDate":"20311223",
+    	"publicKeyExponent":"000003",
+    	"publicKeyHashAlg":"01",
+    	"publicKeyIndex":"05",
+    	"publicKeyModule":"B8048ABC30C90D976336543E3FD7091C8FE4800DF820ED55E7E94813ED00555B573FECA3D84AF6131A651D66CFF4284FB13B635EDD0EE40176D8BF04B7FD1C7BACF9AC7327DFAA8AA72D10DB3B8E70B2DDD811CB4196525EA386ACC33C0D9D4575916469C4E4F53E8E1C912CC618CB22DDE7C3568E90022E6BBA770202E4522A2DD623D180E215BD1D1507FE3DC90CA310D27B3EFCCD8F83DE3052CAD1E48938C68D095AAC91B5F37E28BB49EC7ED597"
+    	},
+    	{
+    	"RID":"A000000004",
+    	"publicKeyAlg":"01",
+    	"publicKeyCheckValue":"F910A1504D5FFB793D94F3B500765E1ABCAD72D9",
+    	"publicKeyExpiryDate":"20311223",
+    	"publicKeyExponent":"000003",
+    	"publicKeyHashAlg":"01",
+    	"publicKeyIndex":"06",
+    	"publicKeyModule":"CB26FC830B43785B2BCE37C81ED334622F9622F4C89AAE641046B2353433883F307FB7C974162DA72F7A4EC75D9D657336865B8D3023D3D645667625C9A07A6B7A137CF0C64198AE38FC238006FB2603F41F4F3BB9DA1347270F2F5D8C606E420958C5F7D50A71DE30142F70DE468889B5E3A08695B938A50FC980393A9CBCE44AD2D64F630BB33AD3F5F5FD495D31F37818C1D94071342E07F1BEC2194F6035BA5DED3936500EB82DFDA6E8AFB655B1EF3D0D7EBF86B66DD9F29F6B1D324FE8B26CE38AB2013DD13F611E7A594D675C4432350EA244CC34F3873CBA06592987A1D7E852ADC22EF5A2EE28132031E48F74037E3B34AB747F"
+    	}],
+"currencies":
+        [
+        {
+        "currencyCode":840,
+        "currencyName":"USD",
+        "transCurrencyExponent":100,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },{
+        "currencyCode":784,
+        "currencyName":"AED",
+        "transCurrencyExponent":100,
+	"contactlessExecuteCVMLimit":"000000001000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":978,
+        "currencyName":"EUR",
+        "transCurrencyExponent":100,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":106,
+        "currencyName":"XFI",
+        "transCurrencyExponent":1000000,
+	"contactlessExecuteCVMLimit":"000000001000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":858,
+        "currencyName":"UYU",
+        "transCurrencyExponent":100,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":986,
+        "currencyName":"BRL",
+        "transCurrencyExponent":100,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":101,
+        "currencyName":"BTC",
+        "transCurrencyExponent":1000000,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":103,
+        "currencyName":"ETH",
+        "transCurrencyExponent":1000000,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":105,
+        "currencyName":"TRX",
+        "transCurrencyExponent":1000000,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":102,
+        "currencyName":"USDT",
+        "transCurrencyExponent":1000000,
+	"contactlessExecuteCVMLimit":"000000010000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"000000120001",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000000003000",
+	"DF53":"000000120001",
+	"DF54":"000000120001",
+	"DF78":"000000003000",
+	"DF8123":"000000000000",
+	"DF8124":"000000120001",
+	"DF8125":"000000120001",
+	"DF8126":"000000005000"
+        },
+        {
+        "currencyCode":107,
+        "currencyName":"CRN",
+        "transCurrencyExponent":1000000,
+	"contactlessExecuteCVMLimit":"000100000000",
+	"contactlessOfflineFloorLimit":"000000000000",
+	"contactlessTransLimit":"001200010000",
+	"executeCVMLimit":"000000000000",
+	"termFloorLimit":"00000000",
+	"DF52":"000030000000",
+	"DF53":"001200010000",
+	"DF54":"001200010000",
+	"DF78":"000030000000",
+	"DF8123":"000000000000",
+	"DF8124":"001200010000",
+	"DF8125":"001200010000",
+	"DF8126":"000050000000"
+        }],
+    "general":
+    	{
+    	"transHostIp":"REDACTED-HOST",
+    	"transHostPort": 20001,
+        "TMSHost":"tms-api-test.streampay.com",
+        "TMSPort": 443,
+        "allowed_operations": "FE",
+        "useSSL": 0,        
+        "currency_request_rate_list": "101,102,103,105,107"
+    	},
+    "terminal":
+    	{
+    	"MerchantID":"StreamPay S.A.",
+    	"TerminalID":"TERMTEST",
+    	"additionalTermCapabilities":"6000F0A001",
+    	"contactlessAdditionalTermCap":"F000F0A001",
+    	"contactlessTermCap":"204848",
+    	"termCapabilities":"20D048",
+    	"terminalType":"22",
+    	"termCountryCode":840,
+    	"MCC":5999,
+        "header":"StreamPay S.A.\nRUT: 217300360018\nAv. Agraciada 2770, Montevideo, 11800, Uruguay"
+    	},
+    "users":[
+        {
+        "login":"REDACTED-LOGIN",
+        "password":"REDACTED-MD5-HASH",
+        "adminpassword":"REDACTED-MD5-HASH",
+        "operpassword": "REDACTED-MD5-HASH"
+        }
+    ]
+    }
+""".trimIndent()
+
+
+val CERT_NTWK_CA = """
+-----BEGIN CERTIFICATE-----
+MIIB+TCCAX+gAwIBAgIUZfLb+WA5+Ujqug9UC/RcuIlW29gwCgYIKoZIzj0EAwQw
+FTETMBEGA1UEAwwKb3BlbnZwbi1jYTAeFw0yNDExMTYxNDA0MzhaFw0zNDExMTQx
+NDA0MzhaMBUxEzARBgNVBAMMCm9wZW52cG4tY2EwdjAQBgcqhkjOPQIBBgUrgQQA
+IgNiAAR+SeIflldRzuTxO+92pXEXRm8fj48eMUCE/Xa7flNKqEqz1h8egiPz6QcV
+y7EzhnM9k5SkyTrRnCG+9YHRTerGTlEA8obPRSPj+AbfcWTxijlB0khJ0fRxrkNS
+GchaS7ajgY8wgYwwDAYDVR0TBAUwAwEB/zAdBgNVHQ4EFgQUmGfdylfX3LGEabqv
+mLqrlw0Gg3YwUAYDVR0jBEkwR4AUmGfdylfX3LGEabqvmLqrlw0Gg3ahGaQXMBUx
+EzARBgNVBAMMCm9wZW52cG4tY2GCFGXy2/lgOflI6roPVAv0XLiJVtvYMAsGA1Ud
+DwQEAwIBBjAKBggqhkjOPQQDBANoADBlAjEAr9md3XkaYdbH46CSEzlTTnCOlI8Z
+wdqy/I/LxL5h02xyzk/28fVTqZGQI2t8tmDqAjBYnE+JO7z5Aw5yCoT0MsjC1CM+
+JQ1xEukg+2rx3pY/agvE3sBPf3j1jvjDcozbJyY=
+-----END CERTIFICATE-----    
+""".trimIndent()

@@ -1,0 +1,37 @@
+# Android build folders
+/build/
+/**/build/
+/.cxx/
+/.externalNativeBuild/
+
+# Gradle
+.gradle/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Log files
+*.log
+
+# Keystore and secrets
+*.jks
+*.keystore
+*.pem
+*.key
+
+# APKs, compiled binaries
+*.apk
+*.ap_
+*.aab
+
+# VS Code
+.vscode/
+
+# Misc
+captures/

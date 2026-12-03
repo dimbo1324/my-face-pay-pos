@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetBottom="10dp"
+    android:insetLeft="10dp"
+    android:insetRight="10dp"
+    android:insetTop="10dp">
+    <ripple android:color="?attr/colorControlHighlight">
+        <item>
+            <shape android:shape="rectangle"
+                android:tint="#151929">
+                <corners android:radius="5sp"/>
+                <solid android:color="#151929"/>
+                <padding android:bottom="5sp"/>
+            </shape>
+        </item>
+    </ripple>
+</inset>

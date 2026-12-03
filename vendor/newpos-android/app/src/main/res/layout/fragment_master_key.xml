@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.operations.DetailsFragment">
+        <android.widget.Button
+            android:id="@+id/btnBack"
+            android:layout_marginLeft="15sp"
+            android:layout_marginTop="5sp"
+            android:layout_width="75sp"
+            android:layout_height="wrap_content"
+            android:text="Back"
+            android:drawableLeft="@drawable/arrowleft"
+            android:background="@drawable/back_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="16sp"/>
+        <RelativeLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_alignParentLeft="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginTop="0dp"
+            android:clipToOutline="true"
+            >
+            <TextView
+                android:id="@+id/terminal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:layout_centerVertical="true"
+                android:text="Master key"
+                android:textAppearance="@style/headText"
+                android:lineSpacingExtra="-45sp"
+                android:gravity="center_horizontal|top"
+                />
+        </RelativeLayout>
+
+        <RelativeLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            android:id="@+id/MKFrame"
+            android:layout_width="328dp"
+            android:layout_height="208.5dp"
+            android:layout_centerHorizontal="true"
+            android:layout_alignParentTop="true"
+            android:layout_below="@id/top_bar"
+            android:layout_marginTop="100dp"
+            android:background="@drawable/frame"
+            >
+
+            <FrameLayout
+                xmlns:android="http://schemas.android.com/apk/res/android"
+                android:id="@+id/component_frame"
+                android:layout_width="wrap_content"
+                android:layout_height="70dp"
+                android:layout_marginLeft="15sp"
+                android:layout_marginRight="15sp"
+                android:layout_marginTop="15sp">
+                <TextView
+                    android:id="@+id/MKText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="3sp"
+                    android:textSize="20sp"
+                    android:textColor="#FFFFFF"
+                    android:text="MK Component:" />
+
+                <EditText
+                    android:id="@+id/component"
+                    android:layout_marginTop="30sp"
+                    android:layout_below="@+id/MKText"
+                    android:layout_width="300sp"
+                    android:layout_height="wrap_content"
+
+                    android:fontFeatureSettings="tnum, lnum"
+                    android:lineSpacingExtra="6sp"
+                    android:gravity="center_vertical"
+                    android:cursorVisible="false"
+                    android:ems="10"
+                    android:inputType="textCapCharacters"
+                    android:text=""
+                    android:textSize="13sp"
+                    android:textColor="#FFFFFF"
+                    android:backgroundTint="#5A5D68"
+                    android:textStyle="bold" />
+
+            </FrameLayout>
+
+            <TextView
+                android:layout_below="@id/component_frame"
+                android:id="@+id/kcv_t"
+                android:layout_marginLeft="20sp"
+                android:layout_marginTop="25sp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAlignment="textStart"
+                android:textColor="#FFFFFF"
+                android:text="Component KCV:"
+                android:textSize="15sp" />
+            <TextView
+                android:layout_below="@id/component_frame"
+                android:id="@+id/kcv"
+                android:layout_marginLeft="150sp"
+                android:layout_marginTop="25sp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAlignment="textStart"
+                android:textColor="#FFFFFF"
+                android:text="000000"
+                android:textSize="15sp" />
+
+
+            <TextView
+                android:layout_below="@id/kcv_t"
+                android:id="@+id/kcv_all_t"
+                android:layout_marginLeft="20sp"
+                android:layout_marginTop="10sp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAlignment="textStart"
+                android:textColor="#FFFFFF"
+                android:text="Combined KCV:"
+                android:textSize="15sp" />
+            <TextView
+                android:layout_below="@id/kcv_t"
+                android:id="@+id/kcv_all"
+                android:layout_marginLeft="150sp"
+                android:layout_marginTop="10sp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAlignment="textStart"
+                android:textColor="#FFFFFF"
+                android:text="000000"
+                android:textSize="15sp" />
+
+        </RelativeLayout>
+
+
+        <android.widget.Button
+            android:id="@+id/enterBtn"
+            android:layout_width="300sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/MKFrame"
+            android:layout_centerHorizontal="true"
+            android:layout_marginTop="10sp"
+            android:text="ENTER COMPONENT"
+            android:background="@drawable/common_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="25sp" />
+
+        <android.widget.Button
+            android:id="@+id/saveBtn"
+            android:layout_width="300sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/enterBtn"
+            android:layout_centerHorizontal="true"
+            android:layout_marginTop="10sp"
+            android:text="SAVE MASTER KEY"
+            android:background="@drawable/common_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="25sp" />
+
+
+
+    </RelativeLayout>
+</layout>

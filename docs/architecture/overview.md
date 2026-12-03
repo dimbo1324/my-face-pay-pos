@@ -191,6 +191,9 @@ customer has proposed that terminals reach the processing themselves (open quest
   db-migrate, pki, stand, demo-timing, calibration, dist, log-level, log-terminal, load-test,
   ci-logs, backup, restore, audit-verify, audit-export, audit-anchor, audit-verify-anchors,
   web-console. The gate sizes cargo jobs, test threads and the Gradle heap from the machine.
+- `vendor/newpos-android/`: the customer's card-payment app for NEWPOS terminals (SM3000), kept
+  as received for a later integration; not built, skipped by the formatters and the entry-point
+  check, closed binaries left out (`vendor/newpos-android/VENDORED.md`).
 - Git hooks in `.githooks/`: pre-commit formats staged files, commit-msg enforces the message
   format, pre-push runs the quick gate.
 - Docker: one multi-stage distroless non-root image for every Rust service, a PostgreSQL image

@@ -32,7 +32,8 @@
     ".codex/skills",
     "Cargo.lock",
     "task-checklist.md",
-    "docs/__arch__/reference"
+    "docs/__arch__/reference",
+    "vendor"
   ],
   "plugins": [
     "https://plugins.dprint.dev/markdown-0.28.2.wasm",

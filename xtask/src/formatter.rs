@@ -1,3 +1,4 @@
+use crate::entry_points::VENDOR_ROOT;
 use crate::resources::BuildBudget;
 use crate::shell::Invocation;
 use crate::shell::Shell;
@@ -35,6 +36,38 @@ struct StagedFiles {
     proto: Vec<PathBuf>,
     dprint: Vec<PathBuf>,
     partially_staged: Vec<PathBuf>,
+}
+
+impl StagedFiles {
+    /// Puts a fully staged file on its formatter's list. Third-party sources under
+    /// [`VENDOR_ROOT`] are kept as received and never reformatted.
+    fn sort(
+        &mut self,
+        path: PathBuf,
+    ) {
+        if path.starts_with(VENDOR_ROOT) {
+            return;
+        }
+
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        let is_dockerfile = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .is_some_and(|name| name == "Dockerfile" || name.ends_with(".Dockerfile"));
+
+        match extension {
+            "rs" => self.rust.push(path),
+            "kt" | "kts" => self.kotlin.push(path),
+            "proto" => self.proto.push(path),
+            _ if is_dockerfile || DPRINT_EXTENSIONS.contains(&extension) => {
+                self.dprint.push(path);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl<'a> Formatter<'a> {
@@ -367,24 +400,7 @@ impl<'a> Formatter<'a> {
                 continue;
             }
 
-            let extension = path
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or_default();
-            let is_dockerfile = path
-                .file_name()
-                .and_then(|value| value.to_str())
-                .is_some_and(|name| name == "Dockerfile" || name.ends_with(".Dockerfile"));
-
-            match extension {
-                "rs" => files.rust.push(path),
-                "kt" | "kts" => files.kotlin.push(path),
-                "proto" => files.proto.push(path),
-                _ if is_dockerfile || DPRINT_EXTENSIONS.contains(&extension) => {
-                    files.dprint.push(path);
-                }
-                _ => {}
-            }
+            files.sort(path);
         }
 
         Ok(files)
@@ -432,5 +448,59 @@ impl<'a> Formatter<'a> {
         ));
 
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_files_go_to_their_formatter() {
+        let mut files = StagedFiles::default();
+
+        for path in [
+            "xtask/src/lib.rs",
+            "mobile-app/app/src/main/java/Pos.kt",
+            "proto/facepay/v1/payments.proto",
+            "docs/__arch__/ROADMAP.md",
+            "deploy/docker/gateway.Dockerfile",
+            "mobile-app/app/src/main/res/drawable/logo.png",
+        ] {
+            files.sort(PathBuf::from(path));
+        }
+
+        assert_eq!(files.rust, [PathBuf::from("xtask/src/lib.rs")]);
+        assert_eq!(
+            files.kotlin,
+            [PathBuf::from("mobile-app/app/src/main/java/Pos.kt")]
+        );
+        assert_eq!(
+            files.proto,
+            [PathBuf::from("proto/facepay/v1/payments.proto")]
+        );
+        assert_eq!(
+            files.dprint,
+            [
+                PathBuf::from("docs/__arch__/ROADMAP.md"),
+                PathBuf::from("deploy/docker/gateway.Dockerfile"),
+            ]
+        );
+    }
+
+    #[test]
+    fn third_party_sources_kept_as_received_are_never_formatted() {
+        let mut files = StagedFiles::default();
+
+        for path in [
+            "vendor/newpos-android/app/src/main/java/com/pos/MainActivity.kt",
+            "vendor/newpos-android/VENDORED.md",
+            "mobile-app/vendor/Pos.kt",
+        ] {
+            files.sort(PathBuf::from(path));
+        }
+
+        assert_eq!(files.kotlin, [PathBuf::from("mobile-app/vendor/Pos.kt")]);
+        assert_eq!(files.dprint, Vec::<PathBuf>::new());
     }
 }

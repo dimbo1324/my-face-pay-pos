@@ -1,0 +1,721 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:tools="http://schemas.android.com/tools"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10sp"
+        android:background="@drawable/cfg_item">
+
+        <TextView
+            android:id="@+id/text_application"
+            android:layout_width="250sp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="15sp"
+            android:text="EMV APP:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="20sp" />
+
+        <android.widget.Button
+            android:id="@+id/removeAppBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10sp"
+            android:layout_toRightOf="@id/text_application"
+            android:background="@drawable/spec_btn"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:text="REMOVE"
+            android:textColor="#4f9d3b"
+            android:textSize="10sp"
+            android:translationZ="4dp" />
+
+        <TextView
+            android:id="@+id/text_aid"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_application"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="20sp"
+            android:text="AID:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/aid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_application"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_aid"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_appvernum"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_aid"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="15sp"
+            android:text="App Version Number:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/appvernum"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/aid"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_appvernum"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+
+        <TextView
+            android:id="@+id/text_riskmandata"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_appvernum"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="Risk Man. Data:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/riskmandata"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/appvernum"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_riskmandata"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+        <TextView
+            android:id="@+id/text_appselid"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_riskmandata"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="App Select ID:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/appselid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/riskmandata"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_appselid"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+        <TextView
+            android:id="@+id/text_tacdefault"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_appselid"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="TAC Default:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/tacdefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/appselid"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_tacdefault"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_taconline"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_tacdefault"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="30sp"
+            android:text="TAC Online:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/taconline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/tacdefault"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_taconline"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_tacdenial"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_taconline"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="30sp"
+            android:text="TAC Delinal:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/tacdenial"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/taconline"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_tacdenial"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_ddoldefault"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_tacdenial"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="DDOL Default:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/ddoldefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/tacdenial"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_ddoldefault"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_threshold"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_ddoldefault"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="Threshold:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/threshold"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/ddoldefault"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_threshold"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_maxtargpercent"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_threshold"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="15sp"
+            android:text="Max Target Percent:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/maxtargpercent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/threshold"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_maxtargpercent"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_targpercent"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_maxtargpercent"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="Target Percent:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/targpercent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/maxtargpercent"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_targpercent"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+
+        <TextView
+            android:id="@+id/text_ttq"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_targpercent"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="TTQ:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/ttq"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/targpercent"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_ttq"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_cltacdefault"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_ttq"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="TAC Default (CL):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/cltacdefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/ttq"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_cltacdefault"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_cltaconline"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_cltacdefault"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="TAC Online (CL):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/cltaconline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/cltacdefault"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_cltaconline"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_cltacdenial"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_cltaconline"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="TAC Denial (CL):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/cltacdenial"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/cltaconline"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_cltacdenial"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_tdoldefault"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_cltacdenial"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="30sp"
+            android:text="TDOL Default:"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/tdoldefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/cltacdenial"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_tdoldefault"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+        <TextView
+            android:id="@+id/text_df8117"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_tdoldefault"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="DF8117 (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df8117"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/tdoldefault"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df8117"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_df8118"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df8117"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="DF8118 (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df8118"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df8117"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df8118"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_df8119"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df8118"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="DF8119 (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df8119"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df8118"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df8119"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_df811f"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df8119"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="30sp"
+            android:text="DF811F (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df811f"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df8119"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df811f"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_df8120"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df811f"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="30sp"
+            android:text="DF8120 (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df8120"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df811f"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df8120"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+        <TextView
+            android:id="@+id/text_df8121"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df8120"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="30sp"
+            android:text="DF8121 (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df8121"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df8120"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df8121"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_df8122"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df8121"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="DF8122 (MC):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df8122"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df8121"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df8122"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_df55"
+            android:layout_width="120sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/text_df8122"
+            android:layout_marginStart="10sp"
+            android:layout_marginTop="25sp"
+            android:text="DF55 (MIR):"
+            android:textAlignment="textStart"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/df55"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/df8122"
+            android:layout_marginLeft="5sp"
+            android:layout_toRightOf="@id/text_df55"
+            android:backgroundTint="#C5C5C5"
+            android:cursorVisible="false"
+            android:ems="10"
+            android:inputType="text"
+            android:textColor="#C5C5C5"
+            android:textColorHint="#C5C5C5"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+    </RelativeLayout>
+</layout>

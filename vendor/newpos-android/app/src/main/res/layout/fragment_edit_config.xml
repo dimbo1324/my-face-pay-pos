@@ -1,0 +1,546 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:id="@+id/frameLayout3"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.settings.EditConfigFragment" >
+        <android.widget.Button
+            android:id="@+id/btnBack"
+            android:layout_marginLeft="15sp"
+            android:layout_marginTop="5sp"
+            android:layout_width="75sp"
+            android:layout_height="wrap_content"
+            android:text="Back"
+            android:drawableLeft="@drawable/arrowleft"
+            android:background="@drawable/back_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="16sp"/>
+        <RelativeLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_alignParentLeft="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginTop="0dp"
+            android:clipToOutline="true"
+            >
+            <TextView
+                android:id="@+id/terminal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:layout_centerVertical="true"
+                android:text="Config"
+                android:textAppearance="@style/headText"
+                android:lineSpacingExtra="-45sp"
+                android:gravity="center_horizontal|top"
+                />
+        </RelativeLayout>
+
+        <ScrollView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/top_bar"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <RelativeLayout
+                    android:id="@+id/CfgGeneral"
+                    android:background="@drawable/cfg_item"
+                    android:layout_marginTop="10sp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/top_bar" >
+
+                    <TextView
+                        android:id = "@+id/text_general"
+                        android:layout_marginTop="15sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="100sp"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="20sp"
+                        android:text="GENERAL:" />
+
+                    <TextView
+                        android:id = "@+id/text_ip"
+                        android:layout_below="@id/text_general"
+                        android:layout_marginTop="15sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="100sp"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="20sp"
+                        android:text="Host IP:" />
+                    <EditText
+                        android:id="@+id/Ip"
+                        android:layout_below="@id/text_general"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_toRightOf="@id/text_ip"
+                        android:layout_marginLeft="5sp"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id = "@+id/text_port"
+                        android:layout_marginTop="20sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="100sp"
+                        android:layout_below="@id/text_ip"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="20sp"
+                        android:text="Host Port:" />
+                    <EditText
+                        android:id="@+id/Port"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/Ip"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_port"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="number"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_rate_need"
+                        android:layout_marginTop="20sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="100sp"
+                        android:layout_below="@id/text_port"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="20sp"
+                        android:text="Need rate:" />
+                    <EditText
+                        android:id="@+id/rate_need"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/Port"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_port"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="number"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_rate_curr"
+                        android:layout_marginTop="20sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="100sp"
+                        android:layout_below="@id/text_rate_need"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="20sp"
+                        android:text="Rate Curr:" />
+                    <EditText
+                        android:id="@+id/rate_curr"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/rate_need"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_port"
+                        android:layout_marginLeft="5sp"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                </RelativeLayout>
+
+
+
+                <RelativeLayout
+                    android:id="@+id/CfgTerminal"
+                    android:background="@drawable/cfg_item"
+                    android:layout_marginTop="5sp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/CfgGeneral" >
+
+                    <TextView
+                        android:id = "@+id/text_terminal"
+                        android:layout_marginTop="15sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="20sp"
+                        android:text="TERMINAL PARAMS:" />
+
+                    <TextView
+                        android:id = "@+id/text_tid"
+                        android:layout_below="@id/text_terminal"
+                        android:layout_marginTop="20sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Terminal ID:" />
+                    <EditText
+                        android:id="@+id/tid"
+                        android:layout_below="@id/text_terminal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_toRightOf="@id/text_tid"
+                        android:layout_marginLeft="5sp"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id = "@+id/text_mid"
+                        android:layout_marginTop="25sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_tid"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Merchant ID:" />
+                    <EditText
+                        android:id="@+id/mid"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/tid"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_mid"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_termcap"
+                        android:layout_marginTop="15sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_mid"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Terminal Capabilities:" />
+                    <EditText
+                        android:id="@+id/termcap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/mid"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_termcap"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_cltermcap"
+                        android:layout_marginTop="10sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_termcap"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Terminal Capabilities (CL):" />
+                    <EditText
+                        android:id="@+id/cltermcap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/termcap"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_cltermcap"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_termtype"
+                        android:layout_marginTop="25sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_cltermcap"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Terminal Type:" />
+                    <EditText
+                        android:id="@+id/termtype"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/cltermcap"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_cltermcap"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_addtermcap"
+                        android:layout_marginTop="10sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_termtype"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Add. Terminal Capabilities:" />
+                    <EditText
+                        android:id="@+id/addtermcap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/termtype"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_termtype"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_claddtermcap"
+                        android:layout_marginTop="15sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_addtermcap"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Add. Terminal Capabilities (CL):" />
+                    <EditText
+                        android:id="@+id/claddtermcap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/addtermcap"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_termtype"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="text"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+
+                    <TextView
+                        android:id = "@+id/text_countrycode"
+                        android:layout_marginTop="25sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_claddtermcap"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="Country Code:" />
+                    <EditText
+                        android:id="@+id/countrycode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/claddtermcap"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_countrycode"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="number"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+
+                    <TextView
+                        android:id = "@+id/text_mcc"
+                        android:layout_marginTop="25sp"
+                        android:layout_marginStart="10sp"
+                        android:layout_width="120sp"
+                        android:layout_below="@id/text_countrycode"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="textStart"
+                        android:textColor="#C5C5C5"
+                        android:textSize="15sp"
+                        android:text="MCC:" />
+                    <EditText
+                        android:id="@+id/mcc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/countrycode"
+                        android:backgroundTint="#C5C5C5"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:layout_toRightOf="@id/text_mcc"
+                        android:layout_marginLeft="5sp"
+                        android:inputType="number"
+                        android:textColor="#C5C5C5"
+                        android:textColorHint="#C5C5C5"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        />
+                </RelativeLayout>
+
+                <android.widget.Button
+                    android:id="@+id/editCurrencyBtn"
+                    android:layout_gravity="center"
+                    android:layout_width="300sp"
+                    android:layout_height="50sp"
+                    android:text="  Edit Currency"
+                    android:background="@drawable/btn_settings"
+                    android:textColor="#FFFFFF"
+                    android:textAlignment="textStart"
+                    android:elevation="6dp"
+                    android:stateListAnimator="@null"
+                    android:translationZ="4dp"
+                    android:textSize="12sp"
+                    android:drawableLeft="@drawable/config"
+                    android:drawableRight="@drawable/arrow_right"
+                    android:padding="10sp"
+                    android:textAllCaps="false"/>
+
+                <android.widget.Button
+                    android:id="@+id/editAppsBtn"
+                    android:layout_gravity="center"
+                    android:layout_width="300sp"
+                    android:layout_height="50sp"
+                    android:text="  Edit EMV Apps"
+                    android:background="@drawable/btn_settings"
+                    android:textColor="#FFFFFF"
+                    android:textAlignment="textStart"
+                    android:elevation="6dp"
+                    android:stateListAnimator="@null"
+                    android:translationZ="4dp"
+                    android:textSize="12sp"
+                    android:drawableLeft="@drawable/config"
+                    android:drawableRight="@drawable/arrow_right"
+                    android:padding="10sp"
+                    android:textAllCaps="false"/>
+
+                <android.widget.Button
+                    android:id="@+id/editCapkBtn"
+                    android:layout_gravity="center"
+                    android:layout_width="300sp"
+                    android:layout_height="50sp"
+                    android:text="  Edit EMV CAPK"
+                    android:background="@drawable/btn_settings"
+                    android:textColor="#FFFFFF"
+                    android:textAlignment="textStart"
+                    android:elevation="6dp"
+                    android:stateListAnimator="@null"
+                    android:translationZ="4dp"
+                    android:textSize="12sp"
+                    android:drawableLeft="@drawable/config"
+                    android:drawableRight="@drawable/arrow_right"
+                    android:padding="10sp"
+                    android:textAllCaps="false"/>
+
+
+
+
+                <android.widget.Button
+                    android:id="@+id/btnSaveConfig"
+
+                    android:layout_gravity="center_horizontal"
+                    android:layout_width="300sp"
+                    android:layout_height="wrap_content"
+                    android:text="SAVE"
+                    android:background="@drawable/common_btn"
+                    android:textColor="#C5C5C5"
+                    android:elevation="6dp"
+                    android:stateListAnimator="@null"
+                    android:translationZ="4dp"
+                    android:textSize="34sp"/>
+
+            </LinearLayout>
+        </ScrollView>
+
+
+
+
+    </RelativeLayout>
+</layout>

@@ -1,0 +1,26 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        jcenter()
+        mavenCentral()
+        flatDir { dirs 'libs',"../paysdk/libs" }
+        flatDir { dirs 'libs',"../paysdk/external" }
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        jcenter()
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+        flatDir { dirs 'libs',"../paysdk/libs" }
+        flatDir { dirs 'libs',"../paysdk/external" }
+    }
+}
+rootProject.name = "SM3000"
+include ':app'
+include ':paysdk'
+include ':emvlib'
+

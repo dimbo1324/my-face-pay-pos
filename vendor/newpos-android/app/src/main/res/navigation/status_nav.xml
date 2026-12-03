@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/status_nav"
+    app:startDestination="@id/TransStatusFragment">
+    <fragment
+        android:id="@+id/TransStatusFragment"
+        android:name="com.pos.ui.terminal.TransStatusFragment"
+        android:label="TransStatusFragment">
+        <action
+            android:id="@+id/action_TransStatusFragment_self"
+            app:destination="@id/TransStatusFragment" />
+    </fragment>
+</navigation>

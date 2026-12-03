@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.terminal.TerminalFragment">
+
+        <RelativeLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_alignParentLeft="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginTop="0dp"
+            android:clipToOutline="true"
+            >
+            <TextView
+                android:id="@+id/terminal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:layout_centerVertical="true"
+                android:text="Terminal"
+                android:textAppearance="@style/headText"
+                android:lineSpacingExtra="-45sp"
+                android:gravity="center_horizontal|top"
+                />
+            <android.widget.Button
+                android:id="@+id/btnLogout"
+                android:layout_marginLeft="5sp"
+                android:layout_marginTop="5sp"
+                android:layout_width="100sp"
+                android:layout_height="wrap_content"
+                android:text="Log Out"
+                android:drawableLeft="@drawable/arrowleft"
+                android:background="@drawable/back_btn"
+                android:textColor="#C5C5C5"
+                android:elevation="6dp"
+                android:stateListAnimator="@null"
+                android:translationZ="4dp"
+                android:textSize="16sp"/>
+        </RelativeLayout>
+
+        <RelativeLayout
+            android:id="@+id/amt_pad_frame"
+            android:layout_width="330dp"
+            android:layout_height="300dp"
+            android:layout_alignParentLeft="true"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="16dp"
+            android:layout_below="@id/top_bar"
+            android:background="@drawable/frame"
+            >
+
+            <FrameLayout
+                xmlns:android="http://schemas.android.com/apk/res/android"
+                android:id="@+id/amt_frame"
+                android:layout_width="wrap_content"
+                android:layout_height="70dp"
+                android:layout_marginLeft="15sp"
+                android:layout_marginRight="15sp"
+                android:layout_marginTop="15sp">
+
+
+                    <TextView
+                        android:id="@+id/AmountText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="3sp"
+                        android:text="Amount"
+                        android:textSize="20sp"
+                        android:textColor="#FFFFFF"
+                        />
+
+                    <EditText
+                        android:id="@+id/amountField"
+                        android:layout_marginTop="15sp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/AmountText"
+                        android:fontFeatureSettings="tnum, lnum"
+                        android:lineSpacingExtra="6sp"
+                        android:gravity="center_vertical"
+                        android:cursorVisible="false"
+                        android:ems="10"
+                        android:inputType="numberDecimal"
+                        android:text="0"
+                        android:textSize="24sp"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#5A5D68"
+                        android:textStyle="bold" />
+
+
+                    <TextView
+                        android:id="@+id/Currency"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@id/AmountText"
+                        android:layout_toEndOf="@id/amountField"
+                        android:text="N/A"
+                        android:layout_marginTop="30sp"
+                        android:layout_marginRight="10sp"
+                        android:layout_gravity="right"
+                        android:textColor="#FFFFFF"
+                        android:textSize="24sp" />
+
+                </FrameLayout>
+                <RelativeLayout
+                    android:id = "@+id/amtPad"
+                    android:layout_below="@+id/amt_frame"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_centerHorizontal="true">
+
+
+                    <android.widget.Button
+                        android:id="@+id/b1"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:background="@drawable/pad_btn"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textSize="26sp"
+                        android:textStyle="bold"
+                        android:text="1"/>
+                    <android.widget.Button
+                        android:id="@+id/b2"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b1"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="2" />
+                    <android.widget.Button
+                        android:id="@+id/b3"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b2"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="3" />
+
+                    <android.widget.Button
+                        android:id="@+id/b4"
+                        android:layout_below="@+id/b1"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="4" />
+                    <android.widget.Button
+                        android:id="@+id/b5"
+                        android:layout_below="@+id/b2"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b4"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="5" />
+                    <android.widget.Button
+                        android:id="@+id/b6"
+                        android:layout_below="@+id/b3"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b5"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="6" />
+
+
+                    <android.widget.Button
+                        android:id="@+id/b7"
+                        android:layout_below="@+id/b4"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="7" />
+                    <android.widget.Button
+                        android:id="@+id/b8"
+                        android:layout_below="@+id/b5"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b7"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="8" />
+                    <android.widget.Button
+                        android:id="@+id/b9"
+                        android:layout_below="@+id/b6"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b8"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="9" />
+
+
+
+                    <android.widget.Button
+                        android:id="@+id/bC"
+                        android:layout_below="@+id/b7"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="." />
+                    <android.widget.Button
+                        android:id="@+id/b0"
+                        android:layout_below="@+id/b8"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/bC"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:text="0" />
+                    <android.widget.ImageButton
+                        android:id="@+id/bE"
+                        android:layout_below="@+id/b9"
+                        android:layout_width="94sp"
+                        android:layout_height="51sp"
+                        android:layout_toRightOf="@id/b0"
+                        android:background="@drawable/pad_btn"
+                        android:textSize="26sp"
+                        android:textAppearance="@style/pad_n"
+                        android:textColor="#FFFFFF"
+                        android:src="@drawable/backspace"
+                        />
+
+                </RelativeLayout>
+
+        </RelativeLayout>
+
+        <android.widget.Button
+            android:id="@+id/chargeBtn"
+            android:layout_width="300sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/amt_pad_frame"
+            android:layout_centerHorizontal="true"
+            android:layout_marginTop="10sp"
+            android:background="@drawable/common_btn"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:text="SALE"
+            android:textColor="#C5C5C5"
+            android:textSize="34sp"
+            android:translationZ="4dp" />
+
+        <android.widget.Button
+            android:id="@+id/refundBtn"
+            android:layout_width="150sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/chargeBtn"
+            android:layout_marginLeft="30sp"
+            android:layout_marginTop="10sp"
+            android:text="REFUND"
+            android:background="@drawable/common_btn_small"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="34sp" />
+        <android.widget.Button
+            android:id="@+id/cancelBtn"
+            android:layout_width="150sp"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/chargeBtn"
+            android:layout_toEndOf="@+id/refundBtn"
+            android:layout_centerHorizontal="true"
+            android:layout_marginTop="10sp"
+            android:text="CANCEL"
+            android:background="@drawable/common_btn_small"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="34sp" />
+
+    </RelativeLayout>
+</layout>

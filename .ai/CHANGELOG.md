@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-12-03
+
+- `16-command-reference.md` (extended tier, to keep `AGENTS.md` within its budget) gains a
+  section on `vendor/`. It holds third-party sources kept as
+  received, starting with the customer's `newpos-android`. They are never built, and the
+  formatters (dprint and the commit hook's `fmt --staged`) and the entry-point check skip them;
+  nothing is copied from them as is.
+  Why: the owner asked to keep the customer's terminal app in the repository for a later
+  integration. The house rules govern our code, and reshaping someone else's sources would
+  destroy the reference. Decided by: owner (keep the sources in the project); scope of the
+  gate exemption by executor, reported to the owner.
+
 ## 2026-12-02
 
 - `14-logging.md`: one named exception to "never log liveness or biometric scores": the

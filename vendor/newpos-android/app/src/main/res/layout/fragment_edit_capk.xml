@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:id="@+id/frameLayout3"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.settings.EditConfigFragment" >
+        <android.widget.Button
+            android:id="@+id/btnBack"
+            android:layout_marginLeft="15sp"
+            android:layout_marginTop="5sp"
+            android:layout_width="75sp"
+            android:layout_height="wrap_content"
+            android:text="Back"
+            android:drawableLeft="@drawable/arrowleft"
+            android:background="@drawable/back_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="16sp"/>
+        <RelativeLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_alignParentLeft="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginTop="0dp"
+            android:clipToOutline="true"
+            >
+            <TextView
+                android:id="@+id/terminal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:layout_centerVertical="true"
+                android:text="EMV Apps"
+                android:textAppearance="@style/headText"
+                android:lineSpacingExtra="-45sp"
+                android:gravity="center_horizontal|top"
+                />
+        </RelativeLayout>
+
+        <ScrollView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/top_bar"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+
+
+                    <RelativeLayout
+                        android:id="@+id/CfgCapk"
+                        android:layout_marginTop="10sp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@id/CfgApps" >
+
+                        <android.widget.Button
+                            android:id="@+id/addCapkBtn"
+                            android:layout_marginStart="10sp"
+                            android:textColor="#4f9d3b"
+                            android:background="@drawable/spec_btn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ADD CAPK"
+                            android:elevation="6dp"
+                            android:stateListAnimator="@null"
+                            android:translationZ="4dp"
+                            android:textSize="10sp"/>
+                    </RelativeLayout>
+
+                <android.widget.Button
+                    android:id="@+id/btnSaveConfig"
+
+                    android:layout_gravity="center"
+                    android:layout_width="300sp"
+                    android:layout_height="wrap_content"
+                    android:text="SAVE"
+                    android:background="@drawable/common_btn"
+                    android:textColor="#C5C5C5"
+                    android:elevation="6dp"
+                    android:stateListAnimator="@null"
+                    android:translationZ="4dp"
+                    android:textSize="34sp"/>
+
+            </LinearLayout>
+
+        </ScrollView>
+
+
+
+
+    </RelativeLayout>
+</layout>

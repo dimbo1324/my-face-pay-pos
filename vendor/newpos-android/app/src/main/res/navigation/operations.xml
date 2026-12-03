@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/operations"
+    app:startDestination="@id/operationsFragment">
+
+    <fragment
+        android:id="@+id/operationsFragment"
+        android:name="com.pos.ui.operations.OperationsFragment"
+        android:label="fragment_operations"
+        tools:layout="@layout/fragment_operations" >
+        <action
+            android:id="@+id/action_operationsFragment_to_detailsFragment"
+            app:destination="@id/detailsFragment"
+            app:enterAnim="@animator/details_enter_anim" />
+    </fragment>
+    <fragment
+        android:id="@+id/detailsFragment"
+        android:name="com.pos.ui.operations.DetailsFragment"
+        android:label="DetailsFragment" >
+        <action
+            android:id="@+id/action_detailsFragment_to_TransFragment2"
+            app:destination="@id/TransFragment2" />
+        <action
+            android:id="@+id/action_detailsFragment_to_operationsFragment2"
+            app:destination="@id/operationsFragment" />
+    </fragment>
+    <fragment
+        android:id="@+id/TransFragment2"
+        android:name="com.pos.ui.terminal.TransFragment"
+        android:label="TransFragment" />
+</navigation>

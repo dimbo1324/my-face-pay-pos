@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:id="@+id/frameLayout2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.settings.SettingsFragment">
+        <RelativeLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_alignParentLeft="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginTop="0dp"
+            android:clipToOutline="true"
+            >
+            <TextView
+                android:id="@+id/terminal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:layout_centerVertical="true"
+                android:text="Settings"
+                android:textAppearance="@style/headText"
+                android:lineSpacingExtra="-45sp"
+                android:gravity="center_horizontal|top"
+                />
+        </RelativeLayout>
+
+
+        <android.widget.Button
+            android:id="@+id/editConfigBtn"
+            android:layout_below="@id/top_bar"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  Edit Config"
+            android:background="@drawable/btn_settings"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="12sp"
+            android:drawableLeft="@drawable/config"
+            android:drawableRight="@drawable/arrow_right"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+
+        <android.widget.Button
+            android:id="@+id/btnLoadMasterKey"
+            android:layout_below="@id/editConfigBtn"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  Master Key"
+            android:background="@drawable/btn_settings"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:textSize="12sp"
+            android:drawableLeft="@drawable/master_key"
+            android:drawableRight="@drawable/arrow_right"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+
+        <android.widget.Button
+            android:id="@+id/btnLoadKeys"
+            android:layout_below="@id/btnLoadMasterKey"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  Load Keys"
+            android:background="@drawable/btn_settings"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:textSize="12sp"
+            android:drawableLeft="@drawable/load_keys"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+
+        <android.widget.Button
+            android:id="@+id/btnClearCache"
+            android:layout_below="@id/btnLoadKeys"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  Clear Cache"
+            android:background="@drawable/btn_settings"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:drawableLeft="@drawable/clear_cash"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+
+        <android.widget.Button
+            android:id="@+id/btnClearHistory"
+            android:layout_below="@id/btnClearCache"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  Clear History"
+            android:background="@drawable/btn_settings"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:drawableLeft="@drawable/clear_history"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+
+        <android.widget.Button
+            android:id="@+id/btnCheckServer"
+            android:layout_below="@id/btnClearHistory"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  Check Connection"
+            android:background="@drawable/btn_settings"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:drawableLeft="@drawable/config"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+
+        <android.widget.Button
+            android:id="@+id/btnAudit"
+            android:layout_below="@id/btnCheckServer"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="50sp"
+            android:text="  System log"
+            android:background="@drawable/btn_settings"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textAlignment="textStart"
+            android:drawableLeft="@drawable/config"
+            android:drawableRight="@drawable/arrow_right"
+            android:padding="10sp"
+            android:textAllCaps="false"/>
+    </RelativeLayout>
+</layout>

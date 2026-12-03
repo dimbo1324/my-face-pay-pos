@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.terminal.TransStatusFragment">
+
+
+        <RelativeLayout
+            android:id="@+id/emvAppsLayout"
+            android:layout_marginTop="100sp"
+            android:layout_width="wrap_content"
+            android:layout_height="400sp"
+            android:layout_centerHorizontal="true"
+             >
+
+            <RelativeLayout
+                android:layout_width="400sp"
+                android:layout_height="wrap_content"
+                android:background="@drawable/cfg_item">
+                <TextView
+                    android:id = "@+id/text"
+                    android:layout_marginTop="15sp"
+                    android:layout_marginStart="10sp"
+                    android:layout_width="250sp"
+                    android:layout_height="wrap_content"
+                    android:textAlignment="textStart"
+                    android:textColor="#C5C5C5"
+                    android:textSize="20sp"
+                    android:text="Select App:" />
+                <RelativeLayout
+                    android:id = "@+id/emvApps"
+                    android:layout_centerHorizontal="true"
+                    android:layout_below="@id/text"
+                    android:layout_marginTop="10sp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content">
+
+
+                </RelativeLayout>
+
+            </RelativeLayout>
+            </RelativeLayout>
+
+
+        <android.widget.Button
+            android:id="@+id/btnOK"
+            android:layout_below="@id/emvAppsLayout"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="wrap_content"
+            android:text="CANCEL"
+            android:background="@drawable/common_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="34sp"/>
+
+    </RelativeLayout>
+</layout>

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetBottom="4dp"
+    android:insetLeft="4dp"
+    android:insetRight="4dp"
+    android:insetTop="4dp">
+    <vector
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:aapt="http://schemas.android.com/aapt"
+        android:width="656dp"
+        android:height="174dp"
+        android:viewportWidth="656"
+        android:viewportHeight="174"
+        >
+        <group>
+            <clip-path
+                android:pathData="M32 0H624C641.673 0 656 14.3269 656 32V142C656 159.673 641.673 174 624 174H32C14.3269 174 0 159.673 0 142V32C0 14.3269 14.3269 0 32 0Z"
+                />
+            <path
+                android:pathData="M0 0V174H656V0"
+                android:fillColor="#151929"
+                />
+            <group
+                android:translateX="0.101"
+                android:translateY="-0.379"
+                android:pivotX="328"
+                android:pivotY="87"
+                android:scaleX="2.057"
+                android:scaleY="1.569"
+                android:rotation="76.458"
+                >
+                <path
+                    android:pathData="M0 0V300H656V0"
+                    >
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="linear"
+                            android:fillAlpha="0.08"
+                            android:startX="64"
+                            android:startY="156"
+                            android:endX="292"
+                            android:endY="177"
+                            >
+                            <item
+                                android:color="#0AD969"
+                                android:offset="0"
+                                />
+                            <item
+                                android:color="#000AD969"
+                                android:offset="1"
+                                />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+            <path
+                android:pathData="M32 0H624C641.673 0 656 14.3269 656 32V142C656 159.673 641.673 174 624 174H32C14.3269 174 0 159.673 0 142V32C0 14.3269 14.3269 0 32 0Z"
+                android:strokeWidth="2"
+                android:strokeColor="#1F2332"
+                />
+        </group>
+    </vector>
+
+</inset>

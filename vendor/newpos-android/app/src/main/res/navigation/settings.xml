@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/settings"
+    app:startDestination="@id/settingsFragment">
+
+    <fragment
+        android:id="@+id/settingsFragment"
+        android:name="com.pos.ui.settings.SettingsFragment"
+        android:label="fragment_settings"
+        tools:layout="@layout/fragment_settings" >
+        <action
+            android:id="@+id/action_settingsFragment_to_editConfigFragment"
+            app:destination="@id/editConfigFragment"/>
+<!--            app:enterAnim="@anim/rigth_in"-->
+<!--            app:exitAnim="@anim/left_out"-->
+<!--            app:popEnterAnim="@anim/left_in"-->
+<!--            app:popExitAnim="@anim/right_out" -->
+<!--            />-->
+        <action
+            android:id="@+id/action_settingsFragment_to_masterKeyFragment"
+            app:destination="@id/masterKeyFragment"/>
+        <action
+            android:id="@+id/action_settingsFragment_to_auditFragment"
+            app:destination="@id/auditFragment" />
+        <!--            app:enterAnim="@anim/rigth_in"-->
+<!--            app:exitAnim="@anim/left_out"-->
+<!--            app:popEnterAnim="@anim/left_in"-->
+<!--            app:popExitAnim="@anim/right_out" -->
+<!--            />-->
+    </fragment>
+    <fragment
+        android:id="@+id/editConfigFragment"
+        android:name="com.pos.ui.settings.EditConfigFragment"
+        android:label="fragment_edit_config"
+        tools:layout="@layout/fragment_edit_config" >
+        <action
+            android:id="@+id/action_editConfigFragment_to_editCurrencyFragment"
+            app:destination="@id/editCurrencyFragment"/>
+<!--            app:enterAnim="@anim/rigth_in"-->
+<!--            app:exitAnim="@anim/left_out"-->
+<!--            app:popEnterAnim="@anim/left_in"-->
+<!--            app:popExitAnim="@anim/right_out" -->
+<!--            />-->
+        <action
+            android:id="@+id/action_editConfigFragment_to_editEmvAppsFragment"
+            app:destination="@id/editEmvAppsFragment"/>
+<!--            app:enterAnim="@anim/rigth_in"-->
+<!--            app:exitAnim="@anim/left_out"-->
+<!--            app:popEnterAnim="@anim/left_in"-->
+<!--            app:popExitAnim="@anim/right_out" -->
+<!--            />-->
+        <action
+            android:id="@+id/action_editConfigFragment_to_editCapkFragment"
+            app:destination="@id/editCapkFragment"/>
+<!--            app:enterAnim="@anim/rigth_in"-->
+<!--            app:exitAnim="@anim/left_out"-->
+<!--            app:popEnterAnim="@anim/left_in"-->
+<!--            app:popExitAnim="@anim/right_out" -->
+<!--            />-->
+    </fragment>
+    <fragment
+        android:id="@+id/masterKeyFragment"
+        android:name="com.pos.ui.settings.MasterKeyFragment"
+        android:label="MasterKeyFragment" />
+    <fragment
+        android:id="@+id/editCurrencyFragment"
+        android:name="com.pos.ui.settings.EditCurrencyFragment"
+        android:label="EditCurrencyFragment" />
+    <fragment
+        android:id="@+id/editEmvAppsFragment"
+        android:name="com.pos.ui.settings.EditEmvAppsFragment"
+        android:label="EditEmvAppsFragment" />
+    <fragment
+        android:id="@+id/editCapkFragment"
+        android:name="com.pos.ui.settings.EditCapkFragment"
+        android:label="EditCapkFragment" />
+    <fragment
+        android:id="@+id/auditFragment"
+        android:name="com.pos.ui.settings.AuditFragment"
+        android:label="AuditFragment" />
+</navigation>

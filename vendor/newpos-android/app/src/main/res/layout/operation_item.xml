@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="100sp"
+        android:elevation="6dp"
+        android:stateListAnimator="@null"
+        android:translationZ="4dp"
+        android:paddingStart="10dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="5dp"
+        android:background="@drawable/op_item">
+
+        <ImageView
+            android:id="@+id/imageView"
+            android:layout_width="32sp"
+            android:layout_height="32sp"
+            android:src="@drawable/check"
+            android:layout_marginLeft="12sp"
+            android:layout_marginTop="24sp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <TextView
+            android:id="@+id/OperType"
+            style="@style/TextAppearance.AppCompat.Body2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24sp"
+            android:layout_marginStart="10sp"
+            app:layout_constraintStart_toEndOf="@id/imageView"
+            app:layout_constraintTop_toTopOf="parent"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:text="Purchase" />
+
+        <TextView
+            android:id="@+id/Sum"
+            style="@style/TextAppearance.AppCompat.Body2"
+            android:layout_width="200sp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="55sp"
+            android:layout_marginLeft="-215sp"
+            app:layout_constraintStart_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp"
+            android:textAlignment="textEnd"
+            android:text="1234.00 EUR" />
+
+        <TextView
+            android:id="@+id/TransDate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="55sp"
+            android:layout_marginStart="10dp"
+            app:layout_constraintStart_toEndOf="@id/imageView"
+            app:layout_constraintTop_toTopOf="parent"
+            android:textColor="#C5C5C5"
+            android:textSize="15sp"
+            android:text="01.01.1989" />
+
+        <TextView
+            android:id="@+id/CardNum"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24sp"
+            android:layout_marginEnd="15dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:text="*0411" />
+
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</layout>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+    </data>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#3b4a63"
+        tools:context=".ui.ErrorFragment">
+
+
+        <ImageView
+            android:id="@+id/status_image"
+            android:layout_marginTop="10sp"
+            android:layout_centerHorizontal="true"
+            android:layout_width="200sp"
+            android:layout_height="200sp"
+            android:src="@drawable/circle_xmark_regular"
+            />
+
+        <TextView
+            android:id="@+id/status_text"
+            android:layout_width="match_parent"
+            android:layout_height="150sp"
+            android:layout_below="@id/status_image"
+            android:textAlignment="center"
+            android:textColor="#C5C5C5"
+            android:text="INTERNAL ERROR:"
+            android:textSize="50sp" />
+        <TextView
+            android:id="@+id/status_text2"
+            android:layout_width="match_parent"
+            android:layout_height="150sp"
+            android:layout_below="@id/status_text"
+            android:textAlignment="center"
+            android:textColor="#C5C5C5"
+            android:text="unknown error"
+            android:textSize="20sp" />
+
+        <android.widget.Button
+            android:id="@+id/btnOK"
+            android:layout_below="@id/status_text2"
+            android:layout_centerHorizontal="true"
+            android:layout_width="300sp"
+            android:layout_height="wrap_content"
+            android:text="CONTINUE"
+            android:background="@drawable/common_btn"
+            android:textColor="#C5C5C5"
+            android:elevation="6dp"
+            android:stateListAnimator="@null"
+            android:translationZ="4dp"
+            android:textSize="34sp"/>
+
+    </RelativeLayout>
+</layout>

@@ -30,6 +30,7 @@ What is built: [overview](docs/architecture/overview.md) · what must never brea
 | `deploy/`                     | Dockerfiles, NATS, PostgreSQL, observability, backup, stand and security-perimeter configuration                                    |
 | `models-storage/`             | Model fetch and conversion scripts, the model licence register                                                                      |
 | `docs/`                       | `architecture/` (English) and `__arch__/` (internal, Russian)                                                                       |
+| `vendor/`                     | Third-party sources kept as received for study (`VENDORED.md` in each); never built                                                 |
 | `out/`, `dist/`               | Run output (logs, tests, reports) and build results; both git-ignored                                                               |
 
 ## Requirements

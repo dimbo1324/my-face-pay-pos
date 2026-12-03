@@ -113,6 +113,14 @@ worker is stopped.
 | `FACEPAY_HEALTH__BIND_ADDRESS`                  | health endpoint address                                |
 | `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` | JDK 25 and Android SDK/NDK                             |
 
+## Third-party sources (`vendor/`)
+
+`vendor/<name>/` holds someone else's sources kept as received, for study (the customer's
+`newpos-android` first). Each has a `VENDORED.md`: origin, what was redacted, which binaries
+were left out with their SHA-256. Nothing builds it; dprint, the commit hook and the entry-point
+check skip it.
+Copy nothing from it as is: rewrite what is needed by the house rules.
+
 ## Windows notes
 
 - Run hooks and xtask from Git Bash or PowerShell; both work.
