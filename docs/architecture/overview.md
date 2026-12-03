@@ -29,12 +29,12 @@ bank systems ──/bank/v1──▶ gateway        operators ──/admin/v1 (m
 
 - `crates/facepay-platform` — the runtime every service boots through (`ServiceRuntime`):
   `PlatformConfig` (defaults → TOML file `FACEPAY_CONFIG_FILE` → `FACEPAY_*` variables, `__` for
-  nesting; note that the file currently wins over the environment), `Telemetry` (JSON-lines daily
-  files in `out/logs/services/<service>/`, `out/logs/admin/` for the CLI, a live-reloadable
-  `off`/`important`/`all` filter, panics logged), `HealthServer` (`/health/live`, `/health/ready`,
-  `/metrics` on an internal listener), `ShutdownSignal`, `MachineBudget` (CPUs and memory after
-  cgroup limits, `FACEPAY_RESOURCES__*` overrides), `testing::TestLogging`, and the library parts of
-  the banking perimeter: `openbao`, `svid_reloader`, `attestation` ([security](security.md) 3.11).
+  nesting; a service's own section of the file wins over its `FACEPAY_<SERVICE>__*` variables),
+  `Telemetry` (JSON-lines daily files in `out/logs/services/<service>/`, `out/logs/admin/` for the
+  CLI, a live-reloadable `off`/`important`/`all` filter, panics logged), `HealthServer`
+  (`/health/live`, `/health/ready`, `/metrics` on an internal listener), `ShutdownSignal`,
+  `MachineBudget` (CPUs and memory after cgroup limits, `FACEPAY_RESOURCES__*` overrides),
+  `testing::TestLogging`, and the library parts of the banking perimeter: `openbao`, `svid_reloader`, `attestation` ([security](security.md) 3.11).
 - `crates/facepay-proto` — prost types generated from `proto/` at build time (needs `protoc`),
   subject, stream and bucket names.
 - `crates/facepay-messaging` — `Transport` (NATS or in-memory), typed `Bus`, acknowledged
@@ -45,7 +45,8 @@ bank systems ──/bank/v1──▶ gateway        operators ──/admin/v1 (m
   the currency registry (`currency.rs`); `PiiCipher` (not enabled by any service).
 - `crates/facepay-e2e` — the whole stack in one process; scenarios run on in-memory parts and,
   unchanged, on containers (`tests/infrastructure.rs`, `secure_nats.rs`, `secure_postgres.rs`,
-  `outbox_nats.rs`, `audit_chain.rs`, `payment_resume.rs`; Docker needed).
+  `outbox_nats.rs`, `audit_chain.rs`, `request_timeout_nats.rs`, `served_by_many_nats.rs`,
+  `rls_hardening.rs`, `schema_migrator.rs`; Docker needed).
 - `crates/facepay-admin` — the operational CLI (`facepay-admin`): TLS 1.3 mTLS to `/admin/v1` with
   an operator certificate, never writes to the stores directly, `--reason`, confirmation or
   `--yes`, `--dry-run`, table or `--json`, logs to `out/logs/admin/`. Its reference is generated
@@ -54,16 +55,16 @@ bank systems ──/bank/v1──▶ gateway        operators ──/admin/v1 (m
 
 ## Services
 
-- `services/gateway` — terminal API `/api/v1` (`contracts/openapi/terminal-v1.yaml`): mTLS
-  identity, replay guard (nonce + 60 s window), per-terminal rate limit, validation, problem+json,
-  identifications, enrollments, erasure, payments with decision binding, exchange rates. Bank
-  channel `/bank/v1` on its own listener (off unless configured): enroll from a photo with consent
-  and an idempotency key, status, erase; partner API key; optional TLS 1.3; `X-Operator-Id`
-  attribution. Admin API `/admin/v1` on a third listener with the admin CA: terminals
-  (register, list, read, block, unblock, revoke, optional hardware attestation), users (look up,
-  erase), payments (status, void); every call audited before it acts. Enrollment digest key
-  required in every build (`digest_key.rs`). Demo bank page `/demo/bank` only under the debug-only
-  `demo` feature.
+- `services/gateway` — terminal API `/api/v1` (`contracts/openapi/terminal-v1.yaml`): mTLS identity,
+  replay guard (nonce + timestamp window, 60 s in the secure overlay), per-terminal rate limit,
+  validation, problem+json, identifications, enrollments, erasure, payments with decision binding,
+  exchange rates. Bank channel `/bank/v1` on its own listener (off unless configured): enroll from a
+  photo with consent and an idempotency key, status, erase; partner API key; optional TLS 1.3;
+  `X-Operator-Id` attribution. Admin API `/admin/v1` on a third listener with the admin CA:
+  terminals (register, list, read, block, unblock, revoke, optional hardware attestation), users
+  (look up, erase), payments (status, void); every call audited before it acts. Enrollment digest
+  key required in every build (`digest_key.rs`). Demo bank page `/demo/bank` only under the
+  debug-only `demo` feature.
 - `services/biometric-worker` — crop validation, reference embedding (SFace, 128 values, `tract`,
   SHA-256 verified, refuses to start on a wrong file or dimension), server liveness
   `MiniFasLiveness` on the wide context view (YuNet finds the largest face; boxes 2.7 and 4.0 times
@@ -138,7 +139,7 @@ customer has proposed that terminals reach the processing themselves (open quest
 
 - Toolchain: Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM 2026.09.00,
   CameraX 1.6.2, ONNX Runtime 1.31.1, compileSdk/targetSdk 37, minSdk 29, Java 21; ABIs arm64-v8a
-  and armeabi-v7a (x86_64 in debug).
+  and armeabi-v7a (x86_64 and x86 added in debug).
 - Flow: amount entry (cashier keypad, currencies of `domain/Currency.kt`) → face checkout →
   smile → result (approved receipt with a one-time void, or failure with retry, cancel and "pay
   another way" through the `ClassicPaymentHook` placeholder). Layout targets 360×640 dp (NEW9220);
