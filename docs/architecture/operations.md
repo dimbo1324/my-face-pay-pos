@@ -402,7 +402,7 @@ Assumptions for the stand and the first installations, to be confirmed with the 
 
 - **NATS JetStream state** is not backed up; a restored stack starts with an empty NATS.
   - `FACEPAY_NONCES` (anti-replay): a nonce only matters inside the request timestamp window
-    (60 s by default); older requests are refused by their timestamp. **Acceptable.**
+    (60 s in the secure overlay); older requests are refused by their timestamp. **Acceptable.**
   - `FACEPAY_DECISIONS` (120 s) and `FACEPAY_DECISION_RECEIPTS` (24 h): pending decisions are
     lost, so no payment can be authorised by a decision made before the outage — fails closed.
     A lost receipt cannot be exploited because its decision is lost too. **Acceptable.**
@@ -416,7 +416,7 @@ Assumptions for the stand and the first installations, to be confirmed with the 
   - The **`AUDIT` stream**: the audit-service persists it into `audit_events`, which *is* backed
     up; events still in the stream and not yet persisted at the moment of a disaster are lost.
     The same JetStream replication covers it; a separate stream backup (`nats stream backup`)
-    can be added when the immutable audit export (S11 item 3) lands.
+    is not set up, and `cargo xtask audit-export` exports only rows already in `audit_events`.
 - **Point-in-time recovery** (see RPO), **certificates and keys** (`out/pki/`, the terminal CA
   key, the enrollment digest key: keep them in the secret store, not in these backups),
   **configuration** (`.env`, kept by the operator) and **model files** (re-fetched with
