@@ -1,40 +1,42 @@
-# Task: bring the documents up to date after the customer meeting of 2026-12-03 (owner, 2026-12-03)
+# Task: separate the project from its service files (owner, 2026-12-03)
 
-The owner collected the material of the 2026-12-03 office meeting (the customer's target scheme
-as PNG and drawio, a recording with its transcript, the customer's terminal sources, notes on the
-front camera) and asked to understand the whole picture and move everything needed into the
-project: a Markdown scheme instead of the picture, the important points of the transcript spread
-over the documents, the terminal screen problems written down as an urgent task, stale
-information removed or marked, then merge into `main` and push.
+The owner asked to restructure the repository so that what the project needs to build and run is
+separated from what it can do without (assistant rules, internal documents, task checklist,
+third-party sources kept for study, git and IDE folders); to check every document for accuracy
+first; to write a Python script that lists everything removable, asks for confirmation and then
+removes it (including `.git`), driven by a JSON manifest written in advance; and to oblige every
+assistant to keep that manifest current. Layout chosen by the owner: one `internal/` folder.
 
-Branch `docs/meeting-2026-12-03-actualize` from `main` after the newpos-android commit. `+` done,
-`-` not done / partially done.
+Multi-agent mode (owner asked for two subagents on Opus 5.5 / High; this overrides the Sonnet /
+Medium default of `18-agent-modes.md`). Integration branch `main-dev` from `main` `6c025ed`.
+`+` done, `-` not done / partially done.
 
 ## Preparation
 
-[+] Material studied: scheme, transcript (the audio itself not listened to, as the owner
-    allowed), sources, camera notes, the 2026-12-03 terminal log notes
-[+] Checklist committed before the main work
+[ ] Orientation: root layout, hard-coded paths in xtask, tool-anchored files that must stay in
+    the root (`.git`, `.github`, `.claude`, `.codex`, `.vscode`, `CLAUDE.md`, `AGENTS.md`,
+    `GEMINI.md`)
+[ ] Checklist committed on `main-dev` before the work
 
 ## Implementation
 
-[+] Customer's target scheme as a Mermaid diagram with processes 1 and 2 and the mapping to our
-    components: `docs/__arch__/bio-system-sm3000.md`; the "core and adapters" mechanism and how
-    to build it here
-[+] Meeting record without names, private talk or oral commercial terms:
-    `docs/__arch__/reference/2026-12-03-office-meeting.md`; ideas in `ideas.md`, section 13
-[+] Urgent step M8 (terminal payment screen): `docs/__arch__/m8-terminal-payment-screen.md`,
-    ROADMAP row and status, decision D-51
-[+] ROADMAP statuses (M7, S2, S5, S6, S10, after-MVP list) brought up to date
-[+] Open questions: answered ones closed or marked, new 45–47, decisions D-51 and D-52, meeting
-    section; superseded processing questions marked in `payments.md`
-[+] First benchmark notes (`briefing/09-…`) kept in the repository with the camera finding
-[+] Gate step `survives git clean` treats the root `.idea/` (an IDE folder, already in
-    `.gitignore`) as a personal file, like `mobile-app/.idea/`; it failed the gate on the owner's
-    machine
+[ ] Moves with history: `.ai/` → `internal/ai/`, `docs/__arch__/` → `internal/docs/`,
+    `vendor/` → `internal/vendor/`, `task-checklist.md` → `internal/task-checklist.md`
+[ ] Every reference updated: `CLAUDE.md` imports, xtask (sync-agents, clean check, entry points,
+    formatter), dprint, `.gitignore`, agents and skills, rule modules, README, public docs
+[ ] User-facing documents (README, SECURITY, `docs/architecture/`) checked against the code;
+    false or stale statements fixed
+[ ] Internal documents checked; stale statements fixed or marked
+[ ] `internal/strip-manifest.json`: every root entry classified as kept or removable
+[ ] Python strip script: lists what it will remove, asks for confirmation, then removes it;
+    works on a clone and on a GitHub archive
+[ ] Gate step that fails when a root entry is missing from the manifest; gate steps that need
+    removed files skip when they are absent
+[ ] Rule for every assistant to keep the manifest current, changelog entry, `sync-agents`
 
 ## Verification and completion
 
-[+] `cargo xtask fmt` and full `cargo xtask gate` green (2026-12-03T20:30:36Z, all 12 steps)
-[+] Merged into `main` fast-forward and pushed to `origin` (the owner asked)
-[+] Report to the owner
+[ ] A stripped copy builds (`cargo build`, Android, compose config) and its gate passes
+[ ] Full `cargo xtask gate` green on `main-dev`
+[ ] Merged into `main` (owner asked; push only on the owner's word)
+[ ] Report to the owner
