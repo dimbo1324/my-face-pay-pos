@@ -30,6 +30,7 @@ mod resources;
 mod shell;
 mod spacing;
 mod stand;
+mod strip_manifest;
 mod toolchain;
 mod web_console;
 mod workspace;

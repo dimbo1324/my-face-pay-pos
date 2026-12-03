@@ -1,6 +1,7 @@
 use crate::shell::Invocation;
 use crate::shell::Shell;
 use crate::workspace::Workspace;
+use anyhow::bail;
 
 pub(crate) const HOOKS_DIRECTORY: &str = ".githooks";
 
@@ -22,6 +23,15 @@ impl<'a> Hooks<'a> {
     }
 
     pub(crate) fn install(&self) -> anyhow::Result<()> {
+        if !self.workspace.path(".git").exists() {
+            bail!(
+                "there is no git repository in {} (a copy stripped by internal/strip.py or a \
+                 downloaded archive), so there are no hooks to install; clone the repository to \
+                 develop",
+                self.workspace.root().display()
+            );
+        }
+
         self.shell.run(&Invocation::new("git").args([
             "config",
             "core.hooksPath",

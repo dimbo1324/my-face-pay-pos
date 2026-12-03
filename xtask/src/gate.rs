@@ -6,6 +6,8 @@ use crate::formatter::Formatter;
 use crate::resources::BuildBudget;
 use crate::shell::Invocation;
 use crate::shell::Shell;
+use crate::strip_manifest::MANIFEST_PATH;
+use crate::strip_manifest::StripManifestCheck;
 use crate::web_console::WebConsole;
 use crate::workspace::Workspace;
 use anyhow::bail;
@@ -17,7 +19,10 @@ use std::time::Instant;
 /// The quality gate: every check the repository promises, in a fixed order, with a
 /// summary table at the end and a JSON report in `out/reports/`.
 ///
-/// All steps run even after a failure, so one run names every problem.
+/// All steps run even after a failure, so one run names every problem. A step that needs a
+/// path a stripped copy lacks (`.git`, `internal/`, the assistant folders) is skipped, named
+/// and explained instead of failing, so the gate also checks the project left by
+/// `python internal/strip.py`.
 #[derive(Debug)]
 pub(crate) struct Gate<'a> {
     workspace: &'a Workspace,
@@ -32,6 +37,7 @@ struct StepOutcome {
     passed: bool,
     seconds: f64,
     error: Option<String>,
+    skipped: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,7 +54,20 @@ const ANDROID_UNIT_TESTS: [&str; 3] = [
     "koverVerifyDebug",
 ];
 
-type Step<'g> = (&'static str, Box<dyn Fn() -> anyhow::Result<()> + 'g>);
+/// Paths a step reads that a stripped copy of the project does not have.
+const GIT: &[&str] = &[".git"];
+
+const AGENT_SOURCES: &[&str] = &["internal/ai", ".claude"];
+
+const STRIP_SOURCES: &[&str] = &[".git", MANIFEST_PATH];
+
+const ALWAYS: &[&str] = &[];
+
+type Step<'g> = (
+    &'static str,
+    &'static [&'static str],
+    Box<dyn Fn() -> anyhow::Result<()> + 'g>,
+);
 
 impl<'a> Gate<'a> {
     pub(crate) fn new(
@@ -67,40 +86,56 @@ impl<'a> Gate<'a> {
         let mut steps: Vec<Step<'_>> = vec![
             (
                 "agents in sync",
+                AGENT_SOURCES,
                 Box::new(|| AgentSync::new(self.workspace).run(true)),
             ),
             (
+                "strip manifest",
+                STRIP_SOURCES,
+                Box::new(|| StripManifestCheck::new(self.workspace).check()),
+            ),
+            (
                 "admin cli docs",
+                ALWAYS,
                 Box::new(|| AdminDocsSync::new(self.workspace).run(true)),
             ),
             (
                 "formatting",
+                ALWAYS,
                 Box::new(|| Formatter::new(self.workspace).run(true)),
             ),
             (
                 "entry points",
+                GIT,
                 Box::new(|| EntryPoints::new(self.workspace).check()),
             ),
             (
                 "survives git clean",
+                GIT,
                 Box::new(|| CleanSafe::new(self.workspace).check()),
             ),
-            ("clippy", Box::new(|| self.clippy())),
-            ("buf lint", Box::new(|| self.buf_lint())),
+            ("clippy", ALWAYS, Box::new(|| self.clippy())),
+            ("buf lint", ALWAYS, Box::new(|| self.buf_lint())),
         ];
 
         if !self.quick {
-            steps.push(("rust tests", Box::new(|| self.rust_tests())));
-            steps.push(("cargo deny", Box::new(|| self.deny())));
+            steps.push(("rust tests", ALWAYS, Box::new(|| self.rust_tests())));
+            steps.push(("cargo deny", ALWAYS, Box::new(|| self.deny())));
             steps.push((
                 "web console",
+                ALWAYS,
                 Box::new(|| WebConsole::new(self.workspace).check()),
             ));
             steps.push((
                 "android unit tests",
+                ALWAYS,
                 Box::new(|| self.android(&ANDROID_UNIT_TESTS)),
             ));
-            steps.push(("android lint", Box::new(|| self.android(&["lintDebug"]))));
+            steps.push((
+                "android lint",
+                ALWAYS,
+                Box::new(|| self.android(&["lintDebug"])),
+            ));
         }
 
         self.execute(steps)
@@ -108,18 +143,27 @@ impl<'a> Gate<'a> {
 
     pub(crate) fn lint(&self) -> anyhow::Result<()> {
         self.execute(vec![
-            ("clippy", Box::new(|| self.clippy())),
-            ("buf lint", Box::new(|| self.buf_lint())),
-            ("ktlint", Box::new(|| self.android(&["ktlintCheck"]))),
-            ("android lint", Box::new(|| self.android(&["lintDebug"]))),
+            ("clippy", ALWAYS, Box::new(|| self.clippy())),
+            ("buf lint", ALWAYS, Box::new(|| self.buf_lint())),
+            (
+                "ktlint",
+                ALWAYS,
+                Box::new(|| self.android(&["ktlintCheck"])),
+            ),
+            (
+                "android lint",
+                ALWAYS,
+                Box::new(|| self.android(&["lintDebug"])),
+            ),
         ])
     }
 
     pub(crate) fn test(&self) -> anyhow::Result<()> {
         self.execute(vec![
-            ("rust tests", Box::new(|| self.rust_tests())),
+            ("rust tests", ALWAYS, Box::new(|| self.rust_tests())),
             (
                 "android unit tests",
+                ALWAYS,
                 Box::new(|| self.android(&ANDROID_UNIT_TESTS)),
             ),
         ])
@@ -213,8 +257,21 @@ impl<'a> Gate<'a> {
 
         self.workspace.log(&BuildBudget::current()?.summary());
 
-        for (name, step) in steps {
+        for (name, needs, step) in steps {
             self.workspace.log(&format!("\n=== {name} ==="));
+
+            if let Some(reason) = self.missing(needs) {
+                self.workspace.log(&format!("SKIP: {reason}"));
+                outcomes.push(StepOutcome {
+                    name,
+                    passed: true,
+                    seconds: 0.0,
+                    error: None,
+                    skipped: Some(reason),
+                });
+
+                continue;
+            }
 
             let started = Instant::now();
             let result = step();
@@ -229,6 +286,7 @@ impl<'a> Gate<'a> {
                 passed: result.is_ok(),
                 seconds: Self::seconds(elapsed),
                 error: result.err().map(|error| format!("{error:#}")),
+                skipped: None,
             });
         }
 
@@ -254,7 +312,11 @@ impl<'a> Gate<'a> {
         self.workspace.log("\n=== summary ===");
 
         for outcome in outcomes {
-            let mark = if outcome.passed { "PASS" } else { "FAIL" };
+            let mark = match (outcome.passed, &outcome.skipped) {
+                (_, Some(_)) => "SKIP",
+                (true, None) => "PASS",
+                (false, None) => "FAIL",
+            };
 
             self.workspace.log(&format!(
                 "{mark}  {:>7.1}s  {}",
@@ -281,6 +343,22 @@ impl<'a> Gate<'a> {
         }
 
         Ok(())
+    }
+
+    /// Why a step cannot run here: the first path it needs that is absent.
+    fn missing(
+        &self,
+        needs: &[&str],
+    ) -> Option<String> {
+        needs
+            .iter()
+            .find(|path| !self.workspace.path(path).exists())
+            .map(|path| {
+                format!(
+                    "`{path}` is absent (a copy stripped by internal/strip.py or a downloaded \
+                     archive); this step needs it"
+                )
+            })
     }
 
     fn seconds(elapsed: Duration) -> f64 {
