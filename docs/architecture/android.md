@@ -25,8 +25,9 @@ server is needed to see the screens; payments and enrollment need a stand
 
 1. File → Open → the `mobile-app` folder (not the repository root). Wait for the Gradle sync.
 2. Run configuration `app`, build variant `debug`.
-3. Device: the emulator `POS-terminal` (API 29, 720x1280, the same shape as the POS terminal; its
-   camera is the laptop webcam) or a real terminal over `adb`. Press Run.
+3. Device: an emulator created in the Device Manager (the commands below assume an AVD named
+   `POS-terminal`: API 29, 720x1280, the same shape as the POS terminal, its camera the laptop
+   webcam) or a real terminal over `adb`. Press Run.
 
 The same from a terminal (PowerShell, from the repository root), without opening the IDE:
 
@@ -194,8 +195,8 @@ the customer's office (D-25); no passport has been collected yet.
 1. **Camera.** The customer films with the back camera (the cashier points the terminal, or it
    stands on a holder), so the customer may not see the screen: the app speaks the smile prompt
    and keeps a camera switch in settings.
-2. **Input resolution.** Start with 640×480 at about 6.7 analysed frames per second (the
-   current setting). Raise it only if detection of small faces at the till distance
+2. **Input resolution.** Start with 640×480 at most 10 analysed frames per second (the
+   current setting, `FrameAnalyzer`; a slower device analyses fewer). Raise it only if detection of small faces at the till distance
    fails in the benchmark; lower it first if CPU stays above 70 % or the device throttles.
 3. **Runtime.** ONNX Runtime stays the default. NCNN and TFLite are benchmarked on the same
    device with the same model only if ONNX misses the latency budget in S5.
