@@ -1,0 +1,86 @@
+{
+  "about": "What `python internal/strip.py` removes to leave only the project. Every root entry is in exactly one group: `remove` (service files, removed by default), `results` (generated output, removed with --results) or `keep`. Paths are relative to the repository root with `/` separators; nested paths are allowed. Keep this file current whenever a file or folder appears (internal/ai/project/11-commands.md); `cargo xtask gate` checks it.",
+  "remove": [
+    { "path": ".git", "reason": "git history and metadata of a clone" },
+    {
+      "path": ".github",
+      "reason": "GitHub Actions workflows, CodeQL, Copilot instructions, PR template"
+    },
+    { "path": ".githooks", "reason": "git hooks of the development workflow" },
+    { "path": ".claude", "reason": "Claude Code settings, subagents and skills" },
+    { "path": ".codex", "reason": "Codex configuration and generated mirrors" },
+    { "path": ".gemini", "reason": "Gemini CLI local settings" },
+    { "path": ".vscode", "reason": "VS Code workspace settings and recommended extensions" },
+    { "path": ".idea", "reason": "JetBrains IDE workspace (local, untracked)" },
+    { "path": "AGENTS.md", "reason": "generated rules for Codex, Gemini and other assistants" },
+    { "path": "CLAUDE.md", "reason": "Claude Code entry point to the assistant rules" },
+    { "path": "GEMINI.md", "reason": "Gemini CLI entry point to the assistant rules" },
+    {
+      "path": "internal",
+      "reason": "assistant rules, internal documents, task checklist, third-party sources kept for study, this manifest and the strip script"
+    }
+  ],
+  "results": [
+    {
+      "path": "out",
+      "reason": "run output: logs, test results, reports, local PKI and stand secrets"
+    },
+    { "path": "dist", "reason": "release build results of `cargo xtask dist`" },
+    { "path": "target", "reason": "Cargo build directory" }
+  ],
+  "keep": [
+    { "path": ".cargo", "reason": "Cargo configuration: the xtask alias and FACEPAY_OUT_DIR" },
+    { "path": ".config", "reason": "cargo-nextest configuration" },
+    { "path": ".dockerignore", "reason": "Docker build context filter" },
+    { "path": ".editorconfig", "reason": "editor-neutral formatting defaults" },
+    { "path": ".env", "reason": "the user's local configuration; never removed", "optional": true },
+    { "path": ".env.example", "reason": "template of the local configuration" },
+    {
+      "path": ".gitattributes",
+      "reason": "line endings, needed again when the project is put under git"
+    },
+    {
+      "path": ".gitignore",
+      "reason": "ignore rules, needed again when the project is put under git"
+    },
+    { "path": "Cargo.lock", "reason": "locked Rust dependencies" },
+    { "path": "Cargo.toml", "reason": "Rust workspace manifest" },
+    { "path": "README.md", "reason": "how to build and run the project" },
+    { "path": "SECURITY.md", "reason": "security policy" },
+    { "path": "clippy.toml", "reason": "clippy configuration" },
+    { "path": "contracts", "reason": "OpenAPI contracts" },
+    { "path": "crates", "reason": "shared Rust crates and the admin CLI" },
+    { "path": "db", "reason": "PostgreSQL migrations" },
+    { "path": "demo", "reason": "demo assets; the gateway build uses demo/bank-app" },
+    { "path": "deny.toml", "reason": "cargo-deny licence and advisory policy" },
+    { "path": "deploy", "reason": "Dockerfiles, service configuration, stand and observability" },
+    { "path": "docker-compose.yml", "reason": "base compose file" },
+    {
+      "path": "docker-compose.secure.yml",
+      "reason": "compose overlay: encrypted and authenticated service links"
+    },
+    {
+      "path": "docker-compose.secure.bank.yml",
+      "reason": "compose overlay: the gateway's bank enrollment channel over TLS"
+    },
+    {
+      "path": "docker-compose.security.yml",
+      "reason": "compose overlay: banking-perimeter security (OpenBao, SPIRE, Falco)"
+    },
+    { "path": "docker-compose.stand.yml", "reason": "compose overlay: demo stand" },
+    {
+      "path": "docker-compose.stand-admin.yml",
+      "reason": "compose overlay: the console administrator on the demo stand"
+    },
+    { "path": "docs", "reason": "user-facing architecture and operations documents" },
+    { "path": "dprint.json", "reason": "formatter configuration for Markdown, TOML, JSON, YAML" },
+    { "path": "mobile-app", "reason": "Android POS application" },
+    { "path": "models-storage", "reason": "model fetch and conversion scripts, licence register" },
+    { "path": "proto", "reason": "Protobuf contracts" },
+    { "path": "rust-toolchain.toml", "reason": "pinned Rust toolchain" },
+    { "path": "rustfmt.toml", "reason": "rustfmt configuration" },
+    { "path": "services", "reason": "Rust services" },
+    { "path": "web", "reason": "web console sources" },
+    { "path": "xtask", "reason": "task runner and quality gate" }
+  ]
+}
