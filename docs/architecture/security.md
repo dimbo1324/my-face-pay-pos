@@ -210,9 +210,10 @@ Requirements, and what `services/gateway/src/decision.rs` and `payments.rs` do:
 
 ### 3.8 PostgreSQL and Qdrant
 
-- Five service roles plus `facepay_migrator` (owner) and `facepay_backup` (read-only, no
-  `BYPASSRLS`); no role has DELETE on core tables; `pg_hba.secure.conf` admits only these roles
-  over TLS and SCRAM — done. `clientcert=verify-ca` is opt-in.
+- Four service roles (`facepay_identity`, `facepay_audit`, `facepay_gateway`, `facepay_payments`)
+  plus `facepay_migrator` (owner), `facepay_backup` (read-only, no `BYPASSRLS`) and
+  `facepay_monitor` (`pg_monitor`); no role has DELETE on core tables; `pg_hba.secure.conf` admits
+  only these roles over TLS and SCRAM — done. `clientcert=verify-ca` is opt-in.
 - Row-level security with `FORCE ROW LEVEL SECURITY` on `users`, `templates`, `bank_customers`,
   `consents`, `terminals`, `payments`, `audit_events`; `facepay-store` sets transaction-local
   `app.tenant_id` / `app.system_scope` (`crates/facepay-store/src/rls.rs`, migration
@@ -308,8 +309,9 @@ certificate outside its validity window, and zeroizes the key bytes.
 - `/metrics` listens on the health port (default bind `0.0.0.0`): internal only by network policy
   — accepted. Prometheus and Grafana of the base compose are published on all interfaces (the
   stand binds them to loopback).
-- Configuration precedence: the file named by `FACEPAY_CONFIG_FILE` overrides environment
-  variables, contrary to the doc comment in `crates/facepay-platform/src/config.rs` (N7) — open.
+- Configuration precedence: a service's own section of the file named by `FACEPAY_CONFIG_FILE`
+  overrides its `FACEPAY_<SERVICE>__*` variables, while for the shared platform settings the
+  environment wins over the file (`crates/facepay-platform/src/config.rs`, N7) — open.
 
 ## 4. Abuse cases that shape the product
 
@@ -373,7 +375,7 @@ ids continue the former threat model's register so older references stay traceab
 | R29 | P2  | adversarial robustness and demographic bias unmeasured                                                                                                                                                                                                                                                       | part of the S8 evaluation                                                                    |
 | R30 | P2  | orphan templates after a failed rollback                                                                                                                                                                                                                                                                     | reconciliation sweeper                                                                       |
 | R32 | P2  | pin rotation and partner key lifecycle undocumented                                                                                                                                                                                                                                                          | backup pins, rotation runbook                                                                |
-| N7  | P2  | `FACEPAY_CONFIG_FILE` beats the environment, contrary to a code comment                                                                                                                                                                                                                                      | fix the comment or the order                                                                 |
+| N7  | P2  | `FACEPAY_CONFIG_FILE` beats the environment for service settings, not for platform settings                                                                                                                                                                                                                  | document or align the order                                                                  |
 | R33 | P1  | attestation challenge chosen by the client, so an attestation can be replayed (a reused leaf still has to match the registered fingerprint, and a duplicate fingerprint is refused)                                                                                                                          | server-issued one-time nonce endpoint                                                        |
 | R34 | P1  | the attestation leaf is a Keystore-issued certificate, not the terminal CA's mTLS certificate, and the app never calls `KeyAttestationProvider`; no revocation list check                                                                                                                                    | redesign: attest the mTLS key itself, check Google's revocation list                         |
 | R35 | P2  | `OpenBaoClient` is blocking (`ureq`): wiring `PiiCipher` into the async `PostgresDirectory` would block Tokio workers; PII stays plaintext                                                                                                                                                                   | async client or `spawn_blocking`, then wire the cipher                                       |
