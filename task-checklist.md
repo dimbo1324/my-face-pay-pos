@@ -35,6 +35,6 @@ Branch `docs/meeting-2026-12-03-actualize` from `main` after the newpos-android 
 
 ## Verification and completion
 
-[ ] `cargo xtask fmt` and full `cargo xtask gate` green
-[ ] Merged into `main` fast-forward and pushed to `origin` (the owner asked)
-[ ] Report to the owner
+[+] `cargo xtask fmt` and full `cargo xtask gate` green (2026-12-03T20:30:36Z, all 12 steps)
+[+] Merged into `main` fast-forward and pushed to `origin` (the owner asked)
+[+] Report to the owner
