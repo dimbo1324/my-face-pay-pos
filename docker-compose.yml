@@ -372,7 +372,7 @@ services:
   # stack it uses the one account of .env; the secure overlay gives it the read-only role
   # facepay_monitor (pg_monitor) over TLS.
   postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.20.1
+    image: prometheuscommunity/postgres-exporter:v0.21.1
     profiles: ["observability"]
     restart: unless-stopped
     environment:
