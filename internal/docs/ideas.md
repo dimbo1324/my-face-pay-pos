@@ -7,7 +7,7 @@
 Сделанные идеи удалены, их описание — в документах кода: курсы валют на терминале (идея 1,
 D-48, `docs/architecture/payments.md`; открыт только выбор источника курсов — вопрос к Владу),
 CLI `facepay-admin` (идея 2, `docs/architecture/facepay-admin-cli.md`), веб-консоль на
-React/TypeScript с пятью рабочими пространствами (идеи 4 и 5, `web-console-guide.md`),
+React/TypeScript с пятью рабочими пространствами (идеи 4 и 5, `docs/architecture/web-console.md`),
 банковский контур безопасности (идея 7, `docs/architecture/security.md`, раздел 3.11),
 усиление PostgreSQL (идея 8: `pgaudit`, RLS, якоря цепочки аудита; партиционирование по времени
 осознанно отложено — PostgreSQL требует ключ партиции в каждом уникальном ограничении). Номера

@@ -99,14 +99,14 @@ bank systems ──/bank/v1──▶ gateway        operators ──/admin/v1 (m
   Logs & traces, Live pipeline, Fleet, Domain CLI (`/ws/v1/cli` to `facepay-admin`). Guarded by a
   loopback `Host` check (421), loopback `Origin`, a per-process `HttpOnly` `SameSite=Strict`
   session cookie and a strict CSP. The gate's `web console` step runs typecheck, Biome and Vitest
-  and checks the embedded bundle against a fresh build. Guide (Russian):
-  `internal/docs/web-console-guide.md`.
+  and checks the embedded bundle against a fresh build. Guide:
+  `docs/architecture/web-console.md`.
 
 Known limits: thresholds and the liveness threshold are uncalibrated (S8) and liveness was checked
 only on the authors' sample photos; the crop's quality scores are the terminal's; the rate limiter
 is per gateway instance; `ACCESS_DENIED` audit events are best effort; the payment reconciler is
-off; the bank channel refuses every enrollment with `liveness` (a photo has no live context view,
-open question 31).
+off; the bank channel refuses every enrollment with `liveness` (a photo has no live wide context
+frame).
 
 ## Data and contracts
 
