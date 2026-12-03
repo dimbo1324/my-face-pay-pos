@@ -173,7 +173,7 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
   found whatever the state of its user. Identification and enrollment ignore any vector whose
   template is no longer active in PostgreSQL, even while its removal is pending.
 - Fail closed: a photo carries no live wide view, so server liveness cannot pass and every
-  enrollment is refused with `422 liveness` (open question 31).
+  enrollment is refused with `422 liveness`.
 - Operator attribution: enrollments and erasures may carry `X-Operator-Id`, the bank's own
   identifier of the employee who acted (`[A-Za-z0-9._@-]{1,64}`). It is checked after the API
   key and recorded at the end of the audit reason as ` op=<id>` (for example

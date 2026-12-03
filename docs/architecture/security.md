@@ -149,7 +149,7 @@ Requirements, and what `services/gateway/src/decision.rs` and `payments.rs` do:
 - One static partner key, no rotation overlap, no request signing (D1, R32) — partial.
 - Enrolment of a stolen, morphed or wrong-person photo (D3) — open: needs bank-side KYC and live
   capture by contract. Every bank enrolment is refused with `liveness` today, because a photo has
-  no live wide view (open question 31).
+  no live wide context frame.
 - `409 face_already_enrolled` is a membership oracle for the key holder, rate limited — accepted.
 - Orphan template after a failed rollback is audited (`BANK_ENROLLMENT_ROLLBACK_FAILED`); no
   sweeper (D10) — open.
