@@ -5,12 +5,12 @@ Every boundary of the system has exactly one source of truth. Change a contract 
 
 | Boundary                           | Source of truth                        | Checked by                          |
 | ---------------------------------- | -------------------------------------- | ----------------------------------- |
-| Terminal ⇄ gateway (HTTPS + mTLS)  | `contracts/openapi/terminal-v1.yaml`   | `openapi-spec-validator`            |
-| Bank ⇄ gateway (HTTPS + API key)   | `contracts/openapi/bank-v1.yaml`       | `openapi-spec-validator`            |
+| Terminal ⇄ gateway (HTTPS + mTLS)  | `contracts/openapi/terminal-v1.yaml`   | review (no validator runs)          |
+| Bank ⇄ gateway (HTTPS + API key)   | `contracts/openapi/bank-v1.yaml`       | review (no validator runs)          |
 | Service ⇄ service (NATS, Protobuf) | `proto/**/*.proto`                     | `buf lint`, `buf breaking`, `cargo` |
 | NATS subject and stream names      | `crates/facepay-proto/src/subjects.rs` | unit tests                          |
 | Relational data (PostgreSQL)       | `db/migrations/*.sql`                  | applied/reverted on a clean DB      |
-| Face vectors (Qdrant)              | `db/qdrant/face_templates.json`        | created against a real Qdrant       |
+| Face vectors (Qdrant)              | `crates/facepay-store/src/qdrant.rs`   | e2e test on a real Qdrant (Docker)  |
 
 ## One identification, end to end
 
@@ -48,8 +48,8 @@ Rules that follow from the invariants:
   verified TLS session and never from a header; it is looked up in
   `terminals.certificate_fingerprint`. Revoking a terminal is a status change.
 - Anti-replay: `X-Request-Id`, single-use `X-Nonce` (stored in the JetStream key-value
-  bucket `FACEPAY_NONCES` with a TTL a little over the timestamp window) and `X-Timestamp`
-  within 60 s of the gateway clock.
+  bucket `FACEPAY_NONCES` with a TTL of twice the timestamp window) and `X-Timestamp` within
+  `timestamp_window_seconds` of the gateway clock (60 s in the secure overlay).
 - Enrollment and erasure require `terminals.can_enroll`; enrollment also needs an
   `Idempotency-Key` (bucket `FACEPAY_IDEMPOTENCY`, shared by all gateway instances, 24 hours,
   scoped by tenant and terminal). The first answer is stored with a digest of the request
@@ -105,7 +105,7 @@ Rules that follow from the invariants:
   `error` level as lost. Refusals (`ACCESS_DENIED`) are best effort: logged at `error` level
   when not stored, never kept in the outbox. The bank channel uses the same publisher: its
   results (`BANK_ENROLLMENT*`, `BANK_ERASURE*`) are durable, its refusals (`ACCESS_DENIED`)
-  best effort; none is fail-closed (see the threat model, 7.7).
+  best effort; none is fail-closed (see [security](security.md), 3.9).
 - `AuditEvent.event_id` (field 14, additive) is the producer's stable id, `<uuid>:<kind>[:<stage>]`,
   the same string as the `Nats-Msg-Id`, reused on every retry and outbox redelivery. The audit
   service stores an id once (`audit_events.event_id` UNIQUE, `INSERT ... ON CONFLICT DO
@@ -172,8 +172,8 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
   returns every revoked template whose vector is not yet confirmed removed, and the link is
   found whatever the state of its user. Identification and enrollment ignore any vector whose
   template is no longer active in PostgreSQL, even while its removal is pending.
-- Fail closed: the server liveness model is not cleared yet, so every enrollment is refused
-  with `422 liveness` until one exists.
+- Fail closed: a photo carries no live wide view, so server liveness cannot pass and every
+  enrollment is refused with `422 liveness` (open question 31).
 - Operator attribution: enrollments and erasures may carry `X-Operator-Id`, the bank's own
   identifier of the employee who acted (`[A-Za-z0-9._@-]{1,64}`). It is checked after the API
   key and recorded at the end of the audit reason as ` op=<id>` (for example
@@ -193,7 +193,9 @@ gateway ──▶ bank: 201 { userId, status: "enrolled" }
 
 Terminals are registered and controlled through `contracts/openapi/admin-v1.yaml`: routes
 `/admin/v1/tenants/{tenantId}/terminals` (register, list), `.../{terminalId}` (read) and
-`.../{terminalId}/block|unblock|revoke`. It is a fourth route group on a **separate
+`.../{terminalId}/block|unblock|revoke`; the same file has `.../users/{userId}` (look up),
+`.../users/{userId}/erase`, `.../payments/{paymentId}` (status) and
+`.../payments/{paymentId}/void`. It is a fourth route group on a **separate
 listener** (`FACEPAY_GATEWAY__ADMIN__*`, off unless configured) with its own server
 certificate and mutual TLS against a dedicated admin CA; the terminal and bank routers do not
 contain it and it contains theirs nowhere ([deployment](deployment.md), [pki](pki.md)).
@@ -219,11 +221,11 @@ contain it and it contains theirs nowhere ([deployment](deployment.md), [pki](pk
   op=<operator> [terminal=<uuid>] [fp=<first 12 hex of the fingerprint>]`. Refusals are
   `ACCESS_DENIED` events: `ADMIN_OPERATOR_UNKNOWN fp=..`, `ADMIN_INVALID_REQUEST op=..`,
   `ADMIN_RATE_LIMITED op=..`, `ADMIN_TERMINAL_NOT_FOUND op=.. terminal=..`.
-- Limits: 4 KiB request body, per-operator rate limit, `request_timeout_seconds`, and the TLS
+- Limits: 32 KiB request body, per-operator rate limit, `request_timeout_seconds`, and the TLS
   maximum connection age and idle timeout of the listener.
 - Errors are RFC 9457 problems with codes `invalid_request` (400), `unauthenticated` (401),
-  `operator_unknown` (403), `not_found` (404), `duplicate_fingerprint`, `invalid_transition`
-  (409), `rate_limited` (429), `temporarily_unavailable` (503).
+  `operator_unknown`, `attestation_failed` (403), `not_found` (404), `duplicate_fingerprint`,
+  `invalid_transition` (409), `rate_limited` (429), `temporarily_unavailable` (503).
 
 ## NATS
 
@@ -281,9 +283,10 @@ are not agreed (see [payments](payments.md)).
   expires after 300 s, which needs nats-server 2.11 or newer); one history entry, expiry by
   `max_age`.
 - Qdrant has one collection per model version, named
-  `face_templates__<model_id>__<model_version>`, cosine distance, tenant-aware payload
-  index. The point id equals `templates.id`. Payload holds only `tenant_id`, `user_id`,
-  `status` and `template_id`: no name, no image.
+  `face_templates__<model_id>__<model_version>`, created by `facepay-store` on first use with
+  cosine distance and no payload index (`db/qdrant/face_templates.json` describes intended
+  settings and is not read by the code). The point id equals `templates.id`. Payload holds only
+  `tenant_id`, `user_id` and `template_id`: no name, no image, no status.
 - `bank_customers` links the bank's `customerRef` to the pseudonymous `users.id` (unique per
   tenant and reference); `consents` records the policy version and the moment the customer
   agreed. Neither can hold an image or an embedding, and Qdrant payloads stay free of the
@@ -299,8 +302,8 @@ are not agreed (see [payments](payments.md)).
   still exists; after an erase the retry is processed afresh.
 - Services answer a request that is not valid protobuf with a refusal, never silence.
 - The terminal's gateway publishes audit events with a JetStream acknowledgement (see the
-  Terminal API section for what happens when one is lost); the bank channel still publishes
-  fire-and-forget. The audit service acknowledges a message only after its row is stored.
+  Terminal API section for what happens when one is lost); the bank channel uses the same
+  publisher. The audit service acknowledges a message only after its row is stored.
   `EventKind` has a `PAYMENT` value; the event carries the payer and a machine-readable
   step (`SALE_REQUESTED`, `SALE_APPROVED`, `VOID_VOIDED`, ...) and never the amount.
 
