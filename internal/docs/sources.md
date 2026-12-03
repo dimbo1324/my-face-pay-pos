@@ -13,7 +13,7 @@ API — название, используемая версия, сайт (от�
 `models-storage/models.json`. Лицензии моделей —
 `models-storage/README.md`, лицензии крейтов проверяет `cargo xtask deny`.
 
-Сверено с файлами проекта 2026-11-26.
+Сверено с файлами проекта 2026-12-03.
 
 ## Языки и платформы
 
@@ -47,7 +47,7 @@ API — название, используемая версия, сайт (от�
 | ktlint                | 1.8.0   | https://pinterest.github.io/ktlint         | https://github.com/pinterest/ktlint                  |
 | Kover                 | 0.9.11  | https://kotlin.github.io/kotlinx-kover     | https://github.com/Kotlin/kotlinx-kover              |
 | Android Studio        | текущая | https://developer.android.com/studio       | —                                                    |
-| Docker                | 29.9.3  | https://www.docker.com/get-started         | https://github.com/moby/moby                         |
+| Docker                | текущая | https://www.docker.com/get-started         | https://github.com/moby/moby                         |
 | Git                   | текущая | https://git-scm.com/downloads              | https://github.com/git/git                           |
 | GitHub Actions        | —       | https://docs.github.com/actions            | —                                                    |
 | GitHub CLI (`gh`)     | текущая | https://cli.github.com                     | https://github.com/cli/cli                           |
