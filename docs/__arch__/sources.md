@@ -23,7 +23,7 @@ API — название, используемая версия, сайт (от�
 | Kotlin                     | 2.4.21                                             | https://kotlinlang.org                  | https://github.com/JetBrains/kotlin         |
 | Java (JDK, Temurin)        | 25 (байт-код приложения — 21)                      | https://adoptium.net                    | https://github.com/adoptium/temurin-build   |
 | Android SDK                | compileSdk/targetSdk 37, minSdk 29                 | https://developer.android.com/studio    | https://android.googlesource.com            |
-| Python                     | 3.14.7 (скрипты моделей)                           | https://www.python.org/downloads        | https://github.com/python/cpython           |
+| Python                     | 3.14.7 (скрипты моделей, сборка презентаций)       | https://www.python.org/downloads        | https://github.com/python/cpython           |
 | Bash (Git Bash на Windows) | системный                                          | https://git-scm.com/downloads           | https://git.savannah.gnu.org/cgit/bash.git  |
 | Protocol Buffers (protoc)  | из пакета ОС (`protobuf-compiler`)                 | https://protobuf.dev                    | https://github.com/protocolbuffers/protobuf |
 | TypeScript / Node.js       | TypeScript 7.0.2, Node.js >=20.11 (`web/console/`) | https://www.typescriptlang.org          | https://github.com/microsoft/TypeScript     |
@@ -51,6 +51,19 @@ API — название, используемая версия, сайт (от�
 | Git                   | текущая | https://git-scm.com/downloads              | https://github.com/git/git                           |
 | GitHub Actions        | —       | https://docs.github.com/actions            | —                                                    |
 | GitHub CLI (`gh`)     | текущая | https://cli.github.com                     | https://github.com/cli/cli                           |
+
+## Сборка презентаций брифинга (`docs/__arch__/briefing/tooling/`)
+
+| Название                   | Версия  | Сайт                                    | Исходники                                 |
+| -------------------------- | ------- | --------------------------------------- | ----------------------------------------- |
+| Pillow                     | 13.0.0  | https://python-pillow.org               | https://github.com/python-pillow/Pillow   |
+| NumPy                      | 2.5.5   | https://numpy.org                       | https://github.com/numpy/numpy            |
+| python-pptx                | 1.0.2   | https://python-pptx.readthedocs.io      | https://github.com/scanny/python-pptx     |
+| lxml                       | 6.2.1   | https://lxml.de                         | https://github.com/lxml/lxml              |
+| imageio-ffmpeg (и ffmpeg)  | 0.8.2   | https://pypi.org/project/imageio-ffmpeg | https://github.com/imageio/imageio-ffmpeg |
+| Lucide (`lucide-static`)   | 1.86.0  | https://lucide.dev                      | https://github.com/lucide-icons/lucide    |
+| sharp                      | 0.35.6  | https://sharp.pixelplumbing.com         | https://github.com/lovell/sharp           |
+| Microsoft PowerPoint (COM) | текущая | https://www.microsoft.com/microsoft-365 | закрытый                                  |
 
 ## Модели и их запуск
 

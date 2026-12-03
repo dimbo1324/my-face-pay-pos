@@ -86,6 +86,7 @@ venv/
 
 # --- Web projects Node dependencies and local build/test artifacts ------------------------
 /web/*/node_modules/
+/docs/__arch__/briefing/tooling/icons/node_modules/
 /web/*/dist/
 /web/*/playwright-report/
 /web/*/test-results/

@@ -1,0 +1,11 @@
+{
+  "name": "facepay-briefing-icons",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Renders Lucide icons to white PNG for the briefing decks and animations",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "lucide-static": "1.86.0",
+    "sharp": "0.35.6"
+  }
+}
