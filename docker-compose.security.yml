@@ -9,7 +9,7 @@
 
 services:
   openbao:
-    image: quay.io/openbao/openbao:2.1.0
+    image: quay.io/openbao/openbao:2.7.3
     profiles: ["security"]
     restart: unless-stopped
     command: ["server", "-config=/etc/openbao/config.hcl"]
