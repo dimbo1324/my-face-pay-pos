@@ -95,7 +95,9 @@ class StripCommand:
         try:
             answer = self._ask(f"Type `{CONFIRMATION}` to remove everything listed above: ")
         except EOFError:
-            return False
+            answer = ""
+
+        self._say("")
 
         return answer.strip().lower() == CONFIRMATION
 
