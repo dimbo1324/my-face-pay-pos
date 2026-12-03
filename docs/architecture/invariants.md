@@ -42,11 +42,13 @@ Changing an entry here requires the owner's explicit approval (see
     the record, never a request field, and must still be active.
 16. **A terminal's identity comes only from the TLS handshake.** It is the SHA-256 of the
     verified client certificate; any fingerprint already on a request is discarded, and no
-    header names a terminal. `dev_fingerprint` and plain HTTP on the terminal listener do
-    not compile into a release build.
+    header names a terminal. The development listener (plain HTTP with a configured
+    `dev_fingerprint`) is compiled only into debug builds; a release build still reads the
+    setting but refuses to start with it (`DevelopmentInRelease`).
 17. **The payment simulator never reaches a release.** The `simulator` feature of
-    `payment-adapter` fails to compile without `debug_assertions` and is not enabled in any
-    image build.
+    `payment-adapter` fails to compile without `debug_assertions`. Only the owner's demo stand
+    builds an image with it, as a debug build (`docker-compose.stand.yml`); release images
+    never enable it.
 18. **A sale leaves an audit trail before money moves.** The gateway stores the intent
     event, acknowledged by JetStream, before it asks the payment adapter, and refuses the
     sale with `503` when it cannot; audit events never carry an amount.
