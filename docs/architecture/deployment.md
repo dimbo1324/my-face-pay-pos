@@ -67,18 +67,18 @@ Never commit `.env`. A bcrypt hash goes in double quotes inside single quotes,
 `NATS_PASSWORD_HASH_GATEWAY='"$2a$11$..."'` (single quotes keep `$` for compose, double quotes make
 NATS read a string). `nats server passwd -g` prints a passphrase and its hash.
 
-| Variable                                                                                               | Meaning                                                                                 |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD_MIGRATOR`, `..._IDENTITY`, `..._AUDIT`, `..._GATEWAY`, `..._PAYMENTS`, `..._BACKUP` | the six PostgreSQL roles (`openssl rand -hex 32`; hex only, they go into URLs and TOML) |
-| `NATS_PASSWORD_{GATEWAY,IDENTITY,WORKER,AUDIT,PAYMENT_ADAPTER}` and `NATS_PASSWORD_HASH_*`             | the services' NATS passwords and their bcrypt hashes for the server                     |
-| `QDRANT_API_KEY`                                                                                       | Qdrant and identity-service, at least 32 random characters                              |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                    | bootstrap account, reachable only through the local socket                              |
-| `FACEPAY_ENROLLMENT_DIGEST_KEY`                                                                        | required: base64 of at least 32 random bytes (`openssl rand -base64 32`)                |
-| `FACEPAY_TERMINAL_CA_FILE`                                                                             | optional terminal CA; default `./out/pki/terminal-ca.crt`, never `ca.crt`               |
-| `FACEPAY_LIVENESS_THRESHOLD` and the other thresholds                                                  | required, uncalibrated placeholders until S8 (table under "Demo stand")                 |
-| `FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE`, `..._TIMESTAMP_WINDOW_SECONDS`, `..._PAYMENT_TIMEOUT_MS`      | optional gateway tuning (60, 60, 30000)                                                 |
-| `FACEPAY_BANK_TENANT_ID`, `FACEPAY_BANK_API_KEY` (+ `FACEPAY_BANK_*` tuning)                           | bank overlay: an existing tenant, 256 random bits as 64 hex characters                  |
-| `FACEPAY_BACKUP_*`                                                                                     | profile `backup` ([operations](operations.md))                                          |
+| Variable                                                                                                              | Meaning                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD_MIGRATOR`, `..._IDENTITY`, `..._AUDIT`, `..._GATEWAY`, `..._PAYMENTS`, `..._BACKUP`, `..._MONITOR` | the seven PostgreSQL roles (`openssl rand -hex 32`; hex only, they go into URLs and TOML) |
+| `NATS_PASSWORD_{GATEWAY,IDENTITY,WORKER,AUDIT,PAYMENT_ADAPTER}` and `NATS_PASSWORD_HASH_*`                            | the services' NATS passwords and their bcrypt hashes for the server                       |
+| `QDRANT_API_KEY`                                                                                                      | Qdrant and identity-service, at least 32 random characters                                |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                                                   | bootstrap account, reachable only through the local socket                                |
+| `FACEPAY_ENROLLMENT_DIGEST_KEY`                                                                                       | required: base64 of at least 32 random bytes (`openssl rand -base64 32`)                  |
+| `FACEPAY_TERMINAL_CA_FILE`                                                                                            | optional terminal CA; default `./out/pki/terminal-ca.crt`, never `ca.crt`                 |
+| `FACEPAY_LIVENESS_THRESHOLD` and the other thresholds                                                                 | required, uncalibrated placeholders until S8 (table under "Demo stand")                   |
+| `FACEPAY_GATEWAY_RATE_LIMIT_PER_MINUTE`, `..._TIMESTAMP_WINDOW_SECONDS`, `..._PAYMENT_TIMEOUT_MS`                     | optional gateway tuning (60, 60, 30000)                                                   |
+| `FACEPAY_BANK_TENANT_ID`, `FACEPAY_BANK_API_KEY` (+ `FACEPAY_BANK_*` tuning)                                          | bank overlay: an existing tenant, 256 random bits as 64 hex characters                    |
+| `FACEPAY_BACKUP_*`                                                                                                    | profile `backup` ([operations](operations.md))                                            |
 
 Per-service settings the overlay sets (`<S>` is `IDENTITY_SERVICE`, `BIOMETRIC_WORKER`,
 `AUDIT_SERVICE`, `PAYMENT_ADAPTER`; absent means plain text for local development):
@@ -141,6 +141,7 @@ migration that adds a table or column a service uses must replace the function a
 | `facepay_gateway`  | gateway (and the admin API)       | `terminals` SELECT of eight columns, INSERT of four, UPDATE of `status`; `users` SELECT of four columns; `bank_customers`; `consents` |
 | `facepay_payments` | payment-adapter                   | `payments` SELECT, INSERT, UPDATE of status, reason, reference and reconcile columns; `payment_stan_seq`                              |
 | `facepay_backup`   | scheduled backup                  | `pg_read_all_data`, no `BYPASSRLS`                                                                                                    |
+| `facepay_monitor`  | postgres-exporter                 | `pg_monitor`: statistics and settings, no table data                                                                                  |
 
 No role has DELETE on `users`, `templates`, `terminals`, `tenants`, `audit_events` or `payments`,
 nor TRUNCATE, TRIGGER or DDL. `pg_hba.secure.conf` has `hostssl` SCRAM lines for these roles and a
@@ -234,8 +235,8 @@ simulator, brought up by one script on the secure profile. It is a demonstration
 the payment adapter as a debug build, uncalibrated thresholds, one host, no HSM.
 
 Host: Linux x86-64 or ARM64 with Docker Engine and Compose 2.24+; 4 cores and 8 GB are
-comfortable, about 15 GB of disk; network for the first run; NTP (`timedatectl set-ntp true`),
-because the gateway refuses timestamps more than 60 s off. No Rust, Python or Java on the host.
+comfortable, about 15 GB of disk (estimates, not measured); network for the first run; NTP
+(`timedatectl set-ntp true`), because the gateway refuses timestamps more than 60 s off. No Rust, Python or Java on the host.
 
 ```text
 git clone <repository> facepay && cd facepay
