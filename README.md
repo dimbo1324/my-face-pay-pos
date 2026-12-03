@@ -19,19 +19,19 @@ What is built: [overview](docs/architecture/overview.md) · what must never brea
 
 ## Repository layout
 
-| Path                          | Contents                                                                                                                                                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mobile-app/`                 | Android app: CameraX, on-device detection, smile confirmation, Compose UI                                                                                                                                                   |
-| `services/`                   | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `db-migrator`, `log-terminal`                                                                                         |
-| `crates/`                     | Shared crates (`facepay-platform`, `-proto`, `-messaging`, `-store`, `-e2e`, `-loadtest`) and the CLI `facepay-admin`                                                                                                       |
-| `web/console/`                | Operator web console (React/TypeScript/Vite), embedded and served by `log-terminal`                                                                                                                                         |
-| `proto/`, `contracts/`, `db/` | Protobuf, OpenAPI and PostgreSQL migrations                                                                                                                                                                                 |
-| `xtask/`                      | Task runner and quality gate (`cargo xtask …`)                                                                                                                                                                              |
-| `deploy/`                     | Dockerfiles, NATS, PostgreSQL, observability, backup, stand and security-perimeter configuration                                                                                                                            |
-| `models-storage/`             | Model fetch and conversion scripts, the model licence register                                                                                                                                                              |
-| `docs/`                       | `architecture/` (English)                                                                                                                                                                                                   |
-| `internal/`                   | Service files the build does not need: assistant rules (`ai/`), internal documents in Russian (`docs/`), the task checklist, third-party sources kept as received for study (`vendor/`, `VENDORED.md` in each; never built) |
-| `out/`, `dist/`               | Run output (logs, tests, reports) and build results; both git-ignored                                                                                                                                                       |
+| Path                          | Contents                                                                                                                                                                                                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mobile-app/`                 | Android app: CameraX, on-device detection, smile confirmation, Compose UI                                                                                                                                                                                                  |
+| `services/`                   | Rust services: `gateway`, `identity-service`, `biometric-worker`, `audit-service`, `payment-adapter`, `db-migrator`, `log-terminal`                                                                                                                                        |
+| `crates/`                     | Shared crates (`facepay-platform`, `-proto`, `-messaging`, `-store`, `-e2e`, `-loadtest`) and the CLI `facepay-admin`                                                                                                                                                      |
+| `web/console/`                | Operator web console (React/TypeScript/Vite), embedded and served by `log-terminal`                                                                                                                                                                                        |
+| `proto/`, `contracts/`, `db/` | Protobuf, OpenAPI and PostgreSQL migrations                                                                                                                                                                                                                                |
+| `xtask/`                      | Task runner and quality gate (`cargo xtask …`)                                                                                                                                                                                                                             |
+| `deploy/`                     | Dockerfiles, NATS, PostgreSQL, observability, backup, stand and security-perimeter configuration                                                                                                                                                                           |
+| `models-storage/`             | Model fetch and conversion scripts, the model licence register                                                                                                                                                                                                             |
+| `docs/`                       | `architecture/` (English)                                                                                                                                                                                                                                                  |
+| `internal/`                   | Service files the build does not need: assistant rules (`ai/`), internal documents in Russian (`docs/`), the task checklist, third-party sources kept as received for study (`vendor/`, `VENDORED.md` in each; never built), the strip script; absent from a stripped copy |
+| `out/`, `dist/`               | Run output (logs, tests, reports) and build results; both git-ignored                                                                                                                                                                                                      |
 
 ## Requirements
 
@@ -43,7 +43,7 @@ cargo-nextest, cargo-deny, JDK 25, Android SDK (platform 37), protoc, buf, dprin
 ## Getting started
 
 ```bash
-cargo xtask install-hooks
+cargo xtask install-hooks   # in a git clone; a stripped copy has no git
 cargo xtask gate
 docker compose --env-file .env.example --profile app up -d --build
 ```
@@ -64,7 +64,8 @@ deploy/stand/facepay-stand terminal pos-1
 deploy/stand/facepay-stand apk --host <address the terminals dial>   # on a developer machine; APK in dist/stand/
 ```
 
-The investor show is scripted in `internal/docs/demo-scenario.md` (Russian). Development
+The investor show is scripted in `internal/docs/demo-scenario.md` (Russian; not in a stripped
+copy). Development
 certificates: [pki](docs/architecture/pki.md) (`out/pki/`, never for production).
 
 Android app (from `mobile-app/`): `./gradlew assembleDebug` (the build fetches and checks the
@@ -87,14 +88,35 @@ certificate: [android](docs/architecture/android.md).
 | `cargo xtask backup`/`restore` | encrypted backup; verified restore that re-applies erasures        |
 | `cargo xtask dist`             | release server programs and the debug APK into `dist/<stamp>/`     |
 
-The full catalog is `internal/ai/project/11-commands.md`; backups and monitoring are in
+The full catalog is `internal/ai/project/11-commands.md` (in a stripped copy: `cargo xtask help`);
+backups and monitoring are in
 [operations](docs/architecture/operations.md), the admin CLI in
 [facepay-admin-cli](docs/architecture/facepay-admin-cli.md).
+
+## Getting only the project
+
+A clone or a downloaded archive also carries service files the project builds and runs without:
+git metadata, CI workflows and hooks, IDE settings, the assistant rules and workspaces
+(`.claude/`, `.codex/`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and `internal/` (rules, internal
+documents, third-party sources kept for study). To leave only the project, on a copy rather than a
+working checkout (Python 3.10+):
+
+```bash
+python internal/strip.py --dry-run   # list what would be removed, with sizes; removes nothing
+python internal/strip.py             # list again, type `yes`, then remove
+```
+
+What goes is listed in advance in `internal/strip-manifest.json`; `--results` also removes `out/`,
+`dist/` and `target/`, and `.env` is never touched. Nothing is removed without the typed `yes`.
+The stripped copy builds and runs as before; `cargo xtask gate` prints SKIP for the steps that
+need git or `internal/`, and the links to `internal/` documents in this README and in
+`docs/architecture/` no longer resolve.
 
 ## Working with AI assistants
 
 Rules for Claude Code, Codex, Gemini and other assistants live in `internal/ai/`. `CLAUDE.md` imports
-them; `AGENTS.md` is generated from them (`cargo xtask sync-agents`).
+them; `AGENTS.md` is generated from them (`cargo xtask sync-agents`). A stripped copy has none of
+them.
 
 ## Licence
 

@@ -3,7 +3,8 @@
 What exists in the code, checked against the repository on 2026-11-27 (branch `audit/docs`, based
 on `05597ae`, 2026-11-27T00:33:34-03:00). The intended product is
 `internal/docs/BLUEPRINT.md`; the plan and the stage states are `internal/docs/ROADMAP.md`. The
-project is in its MVP phase (`internal/ai/project/17-mvp-scope.md`).
+project is in its MVP phase (`internal/ai/project/17-mvp-scope.md`). The `internal/` documents
+are absent from a copy stripped by `internal/strip.py`.
 
 | Topic                                   | Document                                  |
 | --------------------------------------- | ----------------------------------------- |
@@ -193,6 +194,18 @@ customer has proposed that terminals reach the processing themselves (open quest
   db-migrate, pki, stand, demo-timing, calibration, dist, log-level, log-terminal, load-test,
   ci-logs, backup, restore, audit-verify, audit-export, audit-anchor, audit-verify-anchors,
   web-console. The gate sizes cargo jobs, test threads and the Gradle heap from the machine.
+- Gate steps: agents in sync, strip manifest, admin cli docs, formatting, entry points, survives
+  git clean, clippy, buf lint; the full gate adds rust tests, cargo deny, web console, android
+  unit tests and android lint. On a copy without `.git` or `internal/` the first, second, fifth
+  and sixth print SKIP with the reason; `install-hooks` refuses with a clear message.
+- What the build needs and what it does not: every root entry is classified in
+  `internal/strip-manifest.json` as `remove` (`.git`, `.github`, `.githooks`, `.claude`,
+  `.codex`, `.gemini`, `.vscode`, `.idea`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `internal/`),
+  `results` (`out/`, `dist/`, `target/`) or `keep` (everything else, `.env` included).
+  `python internal/strip.py` lists the targets with sizes, asks for `yes` and removes them
+  (`--dry-run`, `--results`); standard library only, unit tests in `internal/strip_tool/`. The
+  gate's `strip manifest` step fails on an unclassified tracked root entry, a vanished `keep`
+  entry, a duplicate or invalid JSON, and runs those tests.
 - `internal/vendor/newpos-android/`: the customer's card-payment app for NEWPOS terminals (SM3000), kept
   as received for a later integration; not built, skipped by the formatters and the entry-point
   check, closed binaries left out (`internal/vendor/newpos-android/VENDORED.md`).
