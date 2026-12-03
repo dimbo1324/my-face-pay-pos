@@ -29,6 +29,9 @@ Branch `docs/meeting-2026-12-03-actualize` from `main` after the newpos-android 
 [+] Open questions: answered ones closed or marked, new 45–47, decisions D-51 and D-52, meeting
     section; superseded processing questions marked in `payments.md`
 [+] First benchmark notes (`briefing/09-…`) kept in the repository with the camera finding
+[+] Gate step `survives git clean` treats the root `.idea/` (an IDE folder, already in
+    `.gitignore`) as a personal file, like `mobile-app/.idea/`; it failed the gate on the owner's
+    machine
 
 ## Verification and completion
 
