@@ -4,6 +4,17 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-12-03
 
+- `11-commands.md` (extended tier): new gate-policy rules. Every root entry is classified in
+  `internal/strip-manifest.json` (`remove`, `results` or `keep`, with a reason), and whoever
+  adds, renames or deletes a root file or folder updates it in the same task; the gate's
+  `strip manifest` step enforces it and runs the strip script's unit tests. On a copy without
+  `.git` or `internal/` the gate skips the steps that need them. The Essence line gains the duty;
+  to stay within the `AGENTS.md` budget it lists fewer example commands (the full catalog is
+  unchanged). `16-command-reference.md` (extended) gains the `internal/strip.py` commands. The
+  repo-maintainer and quality-reviewer agents and the code-review and stage-episode skills carry
+  the duty. Why: the owner wants one command that leaves only the project, driven by a list
+  written in advance, and obliged every assistant to keep that list current. Decided by: owner
+  (script, manifest, duty); gate enforcement and wording by executor.
 - The service files moved into one `internal/` folder: rule modules `.ai/` → `internal/ai/`,
   internal documents `docs/__arch__/` → `internal/docs/`, third-party sources `vendor/` →
   `internal/vendor/`, the checklist `task-checklist.md` → `internal/task-checklist.md`. Every

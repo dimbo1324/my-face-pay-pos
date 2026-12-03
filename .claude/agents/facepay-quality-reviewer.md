@@ -14,7 +14,8 @@ creep and unrelated edits, including work outside the current MVP step while
 `internal/ai/project/17-mvp-scope.md` exists; stale documentation (`docs/architecture/overview.md`,
 `internal/docs/ROADMAP.md`, `internal/docs/sources.md`, `docs/architecture/facepay-admin-cli.md`,
 `README.md`); missing `facepay-admin` CLI command updates or library entries when new
-operational endpoints/features are added; unformatted code (`cargo xtask fmt --check`).
+operational endpoints/features are added; a root file or folder missing from
+`internal/strip-manifest.json`; unformatted code (`cargo xtask fmt --check`).
 
 Report each finding with file:line, why it matters and the concrete fix, most severe
 first. Say plainly when the diff is clean. Do not edit files.

@@ -121,6 +121,19 @@ were left out with their SHA-256. Nothing builds it; dprint, the commit hook and
 check skip it.
 Copy nothing from it as is: rewrite what is needed by the house rules.
 
+## Leaving only the project (`internal/strip.py`)
+
+```text
+python internal/strip.py --dry-run     # list what would go, with sizes; removes nothing
+python internal/strip.py               # list, ask for `yes`, then remove the `remove` group
+python internal/strip.py --results     # also out/, dist/, target/
+python -I -B -m unittest discover -s internal/strip_tool -t internal   # its unit tests
+```
+
+Python 3.10+, standard library only. It finds the root as the parent of `internal/`, reads
+`internal/strip-manifest.json` and removes `.git` too, so run it on a copy (a fresh clone or a
+downloaded archive), never on a working checkout. No option skips the confirmation.
+
 ## Windows notes
 
 - Run hooks and xtask from Git Bash or PowerShell; both work.

@@ -17,7 +17,8 @@ description: Use before finalizing any non-trivial change — a structured self-
    - **Tests**: new behaviour and fixed bugs covered; tests call `TestLogging::install`.
    - **Logging**: meaningful steps logged with request id; levels sensible; no noise.
    - **Scope**: nothing unrelated; no stray files; no debug leftovers.
-   - **Docs**: `overview.md`, `ROADMAP.md`, `README.md`, contracts updated if affected.
+   - **Docs**: `overview.md`, `ROADMAP.md`, `README.md`, contracts updated if affected; a new
+     or renamed root entry classified in `internal/strip-manifest.json`.
 4. For changes touching biometric data or authentication, also run the
    `facepay-security` agent.
 5. Fix what you found, re-run the gate, and list remaining risks in the final report.

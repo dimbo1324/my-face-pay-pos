@@ -49,6 +49,7 @@ through the `facepay-security` agent.
 - Mark checklist items `+`/`-` honestly.
 - Add the `**Статус.**` line to the stage in `internal/docs/ROADMAP.md` (Russian).
 - Update `docs/architecture/overview.md` if the system's shape changed.
+- Classify every new or renamed root file or folder in `internal/strip-manifest.json`.
 - Apply the `rules-evolution` skill if the stage exposed stale or missing rules.
 - Fast-forward merge into `main` only with a green full gate and the owner's go-ahead.
 - Final report to the owner in Russian: done, verified, not done.

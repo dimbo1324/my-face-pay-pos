@@ -634,7 +634,7 @@ Read and report every date at full precision — hours, minutes, seconds, zone. 
 
 File: `internal/ai/project/11-commands.md`
 
-Every routine job goes through `cargo xtask …` (gate, fmt, lint, test, deny, sync-agents, pki, db-migrate, backup); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `internal/ai/` and `.claude/` sources, then `cargo xtask sync-agents`.
+Routine jobs go through `cargo xtask …` (gate, fmt, lint, test, …); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `internal/ai/` and `.claude/` sources, then `cargo xtask sync-agents`; classify new root entries in `internal/strip-manifest.json`.
 
 ## Logging and Observability
 

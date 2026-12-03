@@ -2,7 +2,7 @@
 
 <!-- tier: extended -->
 
-> **Essence.** Every routine job goes through `cargo xtask …` (gate, fmt, lint, test, deny, sync-agents, pki, db-migrate, backup); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `internal/ai/` and `.claude/` sources, then `cargo xtask sync-agents`.
+> **Essence.** Routine jobs go through `cargo xtask …` (gate, fmt, lint, test, …); never bare `cargo fmt`; the full `cargo xtask gate` must be green before merging to `main`, the quick gate before any push; edit `internal/ai/` and `.claude/` sources, then `cargo xtask sync-agents`; classify new root entries in `internal/strip-manifest.json`.
 
 All commands run from the repository root (Windows: PowerShell or Git Bash).
 
@@ -70,6 +70,17 @@ in `out/logs/xtask/` and the gate leaves `out/reports/gate-latest.json`.
   it, run `cargo xtask web-console build` and commit the result with the sources.
 - A missing optional formatter (`buf`, `dprint`) or `node`/`pnpm` is a warning locally and an
   error in CI.
+- `internal/strip-manifest.json` (owner, 2026-12-03) lists every root entry, each with a reason,
+  as `remove` (service files), `results` (generated output, removed only with `--results`) or
+  `keep`; `python internal/strip.py` deletes exactly what it lists. Every assistant, subagent and
+  developer who adds, renames or deletes a root file or folder, or a nested service folder the
+  project can do without, updates the manifest in the same task, so nothing needed is deleted and
+  nothing unneeded is left. The gate's `strip manifest` step fails on an unclassified tracked
+  root entry, a `keep` entry that no longer exists, a path listed twice or invalid JSON, and runs
+  the script's unit tests (Python 3: a warning locally when missing, an error in CI).
+- On a copy without `.git` or `internal/` (stripped, or downloaded as an archive) the gate
+  prints SKIP with the reason for the steps that need them: agents in sync, strip manifest,
+  entry points, survives git clean.
 - CI (`.github/workflows/ci.yml`) runs the same xtask commands. A red CI run is read
   through the uploaded `out/` artifact before guessing.
 
