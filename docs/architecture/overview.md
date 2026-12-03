@@ -204,6 +204,6 @@ customer has proposed that terminals reach the processing themselves (open quest
   dashboards, and node_exporter, cAdvisor, postgres_exporter (read-only role `facepay_monitor`
   over TLS) and the NATS exporter behind the hardware dashboard; see
   [operations](operations.md#hardware-and-infrastructure).
-- GitHub Actions: CI (full gate, image builds with a health smoke test, compose validation), CodeQL
-  (Rust, Kotlin, Actions), release (GHCR images with provenance, draft release with a **debug**
-  APK), Dependabot. All Actions are pinned by commit SHA.
+- GitHub Actions: CI (full gate, image builds with a start-up smoke test, compose validation),
+  CodeQL (Rust, Kotlin, Actions), release (GHCR images with provenance, draft release with a
+  **debug** APK), Dependabot. All Actions are pinned by commit SHA.
