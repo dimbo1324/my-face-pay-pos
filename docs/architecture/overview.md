@@ -16,6 +16,7 @@ project is in its MVP phase (`internal/ai/project/17-mvp-scope.md`).
 | Payments and the exchange-rate hint     | [payments](payments.md)                   |
 | Android development and device passport | [android](android.md)                     |
 | `facepay-admin` reference (generated)   | [facepay-admin-cli](facepay-admin-cli.md) |
+| Operator web console                    | [web-console](web-console.md)             |
 
 ```text
 Android POS ──HTTPS + mTLS──▶ gateway ──NATS / Protobuf──▶ biometric-worker
