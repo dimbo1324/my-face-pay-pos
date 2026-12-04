@@ -52,7 +52,9 @@ subagents on their own branches and worktrees. `+` done, `-` not done / partiall
     by `wm size`, the real NEW9220 size is still unconfirmed: invitation oval, debug settings and
     the failure result with its countdown; the expanded scanner with a live face only in the
     Robolectric screenshots at 360×640 dp and the geometry tests, no face put before the camera)
-[ ] Full `cargo xtask gate` green on `main-dev`
+[+] Full `cargo xtask gate` green on `main-dev` (the first run failed the Android coverage floor,
+    94.5 % of 95 %: the capability reader got tests, the binding logger joined the camera-binding
+    exclusion; second run 13 of 13 steps green)
 [+] ROADMAP (M8 status), overview, open questions updated
-[ ] `main` fast-forwarded to `main-dev` and pushed (the owner asked); work branches deleted
-[ ] Report to the owner (Russian)
+[+] `main` fast-forwarded to `main-dev` and pushed (the owner asked); work branches deleted
+[+] Report to the owner (Russian)
