@@ -33,7 +33,7 @@ Standard mode (one assistant, module 18). `+` done, `-` not done / partially don
 [-] Emulator: the setting visible and off by default (done, 720×1440); an approval with printing
     on logs "no printer" — not run on the emulator, which has no stand to approve a sale; covered
     by unit tests against a fake of the NEWPOS SDK. Printing on a real NEW9220 not done
-[ ] Full `cargo xtask gate` green
+[+] Full `cargo xtask gate` green (13/13, finished 2026-12-04T18:17:24Z; quick gate on push green)
 [+] Overview, open questions (decision on printing), ROADMAP note updated
-[ ] `main` fast-forwarded and pushed only if the owner asks
-[ ] Report to the owner (Russian)
+[+] `main` fast-forwarded and pushed on the owner's word (`740879d`, `origin/main`)
+[+] Report to the owner (Russian)
