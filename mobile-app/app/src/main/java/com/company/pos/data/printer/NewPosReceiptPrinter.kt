@@ -12,7 +12,9 @@ import timber.log.Timber
 
 /**
  * Prints on the NEWPOS thermal printer through the terminal's own system SDK
- * (`com.pos.device.printer`), which the terminal firmware provides at run time. The customer's
+ * (`com.pos.device.printer`), which the terminal firmware provides at run time as the shared
+ * library `com.pos.device`; the manifest asks for it with `uses-library` (not required, so other
+ * devices still install the app) and only then the app class loader can see it. The customer's
  * app compiles against the vendor's `sdk.jar` without shipping it; that jar is closed, has no
  * licence and is not in this repository (D-55), so the classes are looked up by name and called
  * exactly as the customer's app calls them: `Printer.getInstance()`, `getStatus()` against

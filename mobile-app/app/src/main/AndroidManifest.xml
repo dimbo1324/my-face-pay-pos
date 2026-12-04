@@ -36,6 +36,10 @@
             </intent-filter>
         </activity>
 
+        <uses-library
+            android:name="com.pos.device"
+            android:required="false" />
+
     </application>
 
 </manifest>
