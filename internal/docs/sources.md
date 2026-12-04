@@ -67,17 +67,18 @@ API — название, используемая версия, сайт (от�
 
 ## Модели и их запуск
 
-| Название                                       | Версия                                | Сайт                                                                         | Исходники                                                  |
-| ---------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| YuNet (детектор лица)                          | `face_detection_yunet_2023mar.onnx`   | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet   | https://github.com/opencv/opencv_zoo                       |
-| SFace (эмбеддинг)                              | `face_recognition_sface_2021dec.onnx` | https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface | https://github.com/zhongyy/SFace                           |
-| MiniFASNet V2 и V1SE (живость, MiniVision)     | веса 2020-07-14, коммит `b6d5f04`     | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing                   | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing |
-| AuraFace (запасной эмбеддинг, не используется) | v1                                    | https://huggingface.co/fal/AuraFace-v1                                       | https://huggingface.co/fal/AuraFace-v1                     |
-| ONNX (формат моделей)                          | пакет `onnx` 1.23.2                   | https://onnx.ai                                                              | https://github.com/onnx/onnx                               |
-| ONNX Runtime Android                           | 1.32.0                                | https://onnxruntime.ai                                                       | https://github.com/microsoft/onnxruntime                   |
-| tract-onnx (запуск ONNX на сервере)            | 0.23.11                               | https://crates.io/crates/tract-onnx                                          | https://github.com/sonos/tract                             |
-| PyTorch CPU (только конвертация)               | 2.15.0                                | https://pytorch.org/get-started/locally                                      | https://github.com/pytorch/pytorch                         |
-| NumPy (только конвертация)                     | 2.5.5                                 | https://numpy.org                                                            | https://github.com/numpy/numpy                             |
+| Название                                              | Версия                                  | Сайт                                                                         | Исходники                                                  |
+| ----------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| YuNet (детектор лица)                                 | `face_detection_yunet_2023mar.onnx`     | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet   | https://github.com/opencv/opencv_zoo                       |
+| YuNet 320 (выведена из 640 скриптом `onnx_resize.py`) | `face_detection_yunet_2023mar_320.onnx` | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet   | https://github.com/opencv/opencv_zoo                       |
+| SFace (эмбеддинг)                                     | `face_recognition_sface_2021dec.onnx`   | https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface | https://github.com/zhongyy/SFace                           |
+| MiniFASNet V2 и V1SE (живость, MiniVision)            | веса 2020-07-14, коммит `b6d5f04`       | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing                   | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing |
+| AuraFace (запасной эмбеддинг, не используется)        | v1                                      | https://huggingface.co/fal/AuraFace-v1                                       | https://huggingface.co/fal/AuraFace-v1                     |
+| ONNX (формат моделей)                                 | пакет `onnx` 1.23.2                     | https://onnx.ai                                                              | https://github.com/onnx/onnx                               |
+| ONNX Runtime Android                                  | 1.32.0                                  | https://onnxruntime.ai                                                       | https://github.com/microsoft/onnxruntime                   |
+| tract-onnx (запуск ONNX на сервере)                   | 0.23.11                                 | https://crates.io/crates/tract-onnx                                          | https://github.com/sonos/tract                             |
+| PyTorch CPU (только конвертация)                      | 2.15.0                                  | https://pytorch.org/get-started/locally                                      | https://github.com/pytorch/pytorch                         |
+| NumPy (только конвертация)                            | 2.5.5                                   | https://numpy.org                                                            | https://github.com/numpy/numpy                             |
 
 ## Сервисы и образы Docker
 

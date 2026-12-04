@@ -13,31 +13,36 @@ done.
 
 ## Preparation
 
-[ ] Orientation: git, ROADMAP M8, overview, previous checklist (closed in its own commit), open
+[+] Orientation: git, ROADMAP M8, overview, previous checklist (closed in its own commit), open
 questions; device scan of the NEW9220
-[ ] Integration branch `main-dev` from `main`; this checklist committed first
-[ ] Stand on this laptop (`facepay-stand up`), terminal identity, debug APK from the stand
+[+] Integration branch `main-dev` from `main`; this checklist committed first
+[+] Stand on this laptop (`facepay-stand up`), terminal identity, debug APK from the stand
 
 ## Implementation
 
-[ ] Printer: the app asks for the firmware library `com.pos.device` (not required), so the
+[+] Printer: the app asks for the firmware library `com.pos.device` (not required), so the
 NEWPOS printer classes load on the terminal and the app still installs elsewhere
-[ ] Front camera: the auto-exposure frame-rate range chosen from what the camera offers and
-logged; decided by the on-device measurement
-[ ] Face search: YuNet runs on a smaller input (320) if the model allows it; decoder and
-letterbox follow the size; unit tests
-[ ] D-55 confirmation recorded in the open questions
+[+] Front camera: the auto-exposure frame-rate range chosen from what the camera offers and
+logged; decided by the on-device measurement. The range was not the cause: the HAL stalls with
+two streams; the app now falls back to one stream, remembers it per camera and returns each frame
+right after conversion
+[+] Face search: YuNet runs on a smaller input (320) if the model allows it; decoder and
+letterbox follow the size; unit tests. The 320 file is derived from the 640 one; a debug setting
+switches 320/640; models.json is now a configuration-cache input (the first APK lacked the file)
+[+] D-55 confirmation recorded in the open questions
 
 ## Verification and completion
 
-[ ] Debug APK installed on the NEW9220 (`adb install -r`), terminal identity imported
-[ ] Measured on the NEW9220: front and back camera delivery rate, per-frame step times, YuNet
-time per frame, before and after
-[ ] Demo receipt printed on the NEW9220 after an approved payment (needs a person at the
-terminal)
-[ ] Android: ktlint, unit tests, coverage, lint, debug APK
+[+] Debug APK installed on the NEW9220 (`adb install -r`), terminal identity imported
+[+] Measured on the NEW9220: front and back camera delivery rate, per-frame step times, YuNet
+time per frame, before and after (front camera: 1 frame per 7.6 s before, 14.7 per s after;
+YuNet 470 ms at 640, about 140 ms at 320; table in the M8 document)
+[-] Demo receipt printed on the NEW9220 after an approved payment (needs a person at the
+terminal). Not done: no payment was approved on 2026-12-04 (smile not confirmed twice, liveness
+refused twice, one attempt abandoned)
+[+] Android: ktlint, unit tests, coverage, lint, debug APK
 [ ] Full `cargo xtask gate` green
-[ ] M8 status, overview, M8 task document updated with the device facts and measurements
+[+] M8 status, overview, M8 task document updated with the device facts and measurements
 [ ] Work branches merged into `main-dev` and deleted; `main` fast-forwarded and pushed (owner's
 word)
 [ ] Report to the owner (Russian)

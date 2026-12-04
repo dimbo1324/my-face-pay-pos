@@ -158,8 +158,17 @@ host to host.
   pipeline behind `FaceFrameProcessor`), `fx/` (exchange-rate hint).
 - Detection: YuNet through ONNX Runtime, alignment to the ArcFace template, BestShot on the
   aligned crop; a good centred frame is sent at once (`BestShotPolicy`, confidence 0.8,
-  uncalibrated), otherwise after a 1.2 s window. The model is packaged by the Gradle task
-  `packageModels` from `models-storage/models.json` (SHA-256 checked).
+  uncalibrated), otherwise after a 1.2 s window. YuNet runs on a 320×320 input by default (about
+  140 ms a frame on a NEW9220 against 470 ms at 640); a debug build can switch to 640 live. The
+  320 file is derived from the verified 640 one by `models-storage/onnx_resize.py` (input size
+  only, weights unchanged). The models are packaged by the Gradle task `packageModels` from
+  `models-storage/models.json` (SHA-256 checked; the registry is a configuration-cache input).
+- Camera: CameraX binds a preview plus an analysis stream with the auto-exposure range chosen from
+  the lens's offered ranges (fastest top, floor at least 15 fps). A lens whose HAL stalls on two
+  streams (a camera error, or no frame 3 s after opening; the NEW9220 front camera) is rebound
+  with analysis only and remembered per camera id; the picture is then drawn from the analysis
+  frames, at most 10 a second. The pipeline returns each camera frame right after converting it,
+  so the camera keeps delivering while the face is searched.
 - Network: the terminal sends the 112x112 crop, quality scores, a light liveness hint (always
   `uncertain`, no cleared on-device model) and the wide context view (face box ×4, at most 320
   pixels, JPEG 95), never an embedding. Only an explicit `matched` for the same request id
