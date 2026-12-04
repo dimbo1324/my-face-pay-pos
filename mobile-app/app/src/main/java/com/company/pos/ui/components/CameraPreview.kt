@@ -1,6 +1,7 @@
 package com.company.pos.ui.components
 
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -19,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.company.pos.ai.FrameAnalyzer
+import com.company.pos.data.device.CameraBindingLogger
 import com.company.pos.domain.CameraLens
 import java.util.concurrent.Executors
 import timber.log.Timber
@@ -36,6 +38,7 @@ fun CameraPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val analysisExecutor = remember { Executors.newSingleThreadExecutor { Thread(it, "camera-analysis") } }
+    val bindingLogger = remember { CameraBindingLogger(context) }
     val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
 
     DisposableEffect(lifecycleOwner, lens) {
@@ -80,11 +83,21 @@ fun CameraPreview(
 
             provider.unbindAll()
 
+            val logBound = { camera: Camera, bound: CameraLens, fellBack: Boolean ->
+                runCatching {
+                    bindingLogger.logBound(camera, bound, fellBack, preview, analysis)?.let { id ->
+                        analysisExecutor.execute { bindingLogger.logCapabilities(id) }
+                    }
+                }.onFailure { Timber.w(it, "camera binding facts could not be logged") }
+            }
+
             runCatching { provider.bindToLifecycle(lifecycleOwner, preferred, preview, analysis) }
-                .onSuccess { Timber.i("camera bound: lens=%s", lens) }
+                .onSuccess { logBound(it, lens, false) }
                 .recoverCatching { error ->
                     Timber.w(error, "camera %s unavailable, trying the other lens", lens)
-                    provider.bindToLifecycle(lifecycleOwner, fallback, preview, analysis)
+                    provider.bindToLifecycle(lifecycleOwner, fallback, preview, analysis).also {
+                        logBound(it, lens.other(), true)
+                    }
                 }.onFailure { error -> Timber.e(error, "no camera could be bound") }
         }, ContextCompat.getMainExecutor(context))
 
