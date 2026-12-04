@@ -26,13 +26,14 @@ The check needs no lawyer: it is a reading of the primary source, recorded below
 
 ## Licence register
 
-| Model           | Purpose                               | Source                                                                                                                  | Version               | SHA-256                                                                                                                                            | Weights licence                                    | Status                    |
-| --------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------- |
-| YuNet           | face detection (terminal and server)  | OpenCV Zoo `face_detection_yunet`                                                                                       | 2023mar               | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`                                                                                 | MIT                                                | cleared                   |
-| SFace           | reference embedding, 128-dim (server) | OpenCV Zoo `face_recognition_sface`                                                                                     | 2021dec               | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`                                                                                 | Apache-2.0                                         | cleared with a caveat     |
-| AuraFace        | reference embedding (alternative)     | Hugging Face `fal/AuraFace-v1`, `glintr100.onnx`                                                                        | v1                    | not recorded: download failed                                                                                                                      | Apache-2.0 (model card)                            | candidate, not downloaded |
-| MiniFASNet V2   | liveness (server), box x2.7           | GitHub `minivision-ai/Silent-Face-Anti-Spoofing` at `b6d5f04`, `resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth` | weights of 2020-07-14 | `.pth` `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0`, ONNX `1cb86b65b7e204950a10a868049e1012c0892f6f908dc93587f29cf3b3794419` | Apache-2.0 (repository licence, weights inside it) | cleared (D-33)            |
-| MiniFASNet V1SE | liveness (server), box x4.0           | same repository, `resources/anti_spoof_models/4_0_0_80x80_MiniFASNetV1SE.pth`                                           | weights of 2020-07-14 | `.pth` `84ee1d37d96894d5e82de5a57df044ef80a58be2b218b5ed7cdfd875ec2f5990`, ONNX `0a4539e34fd8428967614df33657edbc8ffc0404049104a22dc7eb1589f378a9` | Apache-2.0 (repository licence, weights inside it) | cleared (D-33)            |
+| Model           | Purpose                                      | Source                                                                                                                  | Version               | SHA-256                                                                                                                                            | Weights licence                                    | Status                    |
+| --------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------- |
+| YuNet           | face detection (terminal and server)         | OpenCV Zoo `face_detection_yunet`                                                                                       | 2023mar               | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`                                                                                 | MIT                                                | cleared                   |
+| YuNet 320       | face detection, terminal only, 320x320 input | derived from the YuNet 2023mar file above by `onnx_resize.py` (input dims patched, weights unchanged)                   | 2023mar, input 320    | `b2d01a250cca379672329c222d29f60d790d3f3ae9f62ae1002f7c3ad090e48b`                                                                                 | MIT (same weights as YuNet)                        | cleared (derived)         |
+| SFace           | reference embedding, 128-dim (server)        | OpenCV Zoo `face_recognition_sface`                                                                                     | 2021dec               | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`                                                                                 | Apache-2.0                                         | cleared with a caveat     |
+| AuraFace        | reference embedding (alternative)            | Hugging Face `fal/AuraFace-v1`, `glintr100.onnx`                                                                        | v1                    | not recorded: download failed                                                                                                                      | Apache-2.0 (model card)                            | candidate, not downloaded |
+| MiniFASNet V2   | liveness (server), box x2.7                  | GitHub `minivision-ai/Silent-Face-Anti-Spoofing` at `b6d5f04`, `resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth` | weights of 2020-07-14 | `.pth` `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0`, ONNX `1cb86b65b7e204950a10a868049e1012c0892f6f908dc93587f29cf3b3794419` | Apache-2.0 (repository licence, weights inside it) | cleared (D-33)            |
+| MiniFASNet V1SE | liveness (server), box x4.0                  | same repository, `resources/anti_spoof_models/4_0_0_80x80_MiniFASNetV1SE.pth`                                           | weights of 2020-07-14 | `.pth` `84ee1d37d96894d5e82de5a57df044ef80a58be2b218b5ed7cdfd875ec2f5990`, ONNX `0a4539e34fd8428967614df33657edbc8ffc0404049104a22dc7eb1589f378a9` | Apache-2.0 (repository licence, weights inside it) | cleared (D-33)            |
 
 Verified 2026-11-05 from the licence files and model cards named above; YuNet, SFace and
 MiniFASNet checked again on 2026-11-20 against the rule above.
@@ -67,6 +68,20 @@ MiniFASNet checked again on 2026-11-20 against the rule above.
   as usable before both are confirmed.
 - **MiniFASNet checksums**: the `.pth` checksums we computed on 2026-11-20 equal the ones a
   third party published in issue #147 of the authors' repository.
+
+## Deriving YuNet 320 (terminal detector input)
+
+The published YuNet file has a fixed 640x640 input; on the NEW9220 (4x Cortex-A53) it needs
+510-600 ms per frame. `face_detection_yunet_2023mar_320.onnx` is the same file with the input
+dims set to 320x320, the cell dimension of the twelve outputs cleared and the intermediate
+`value_info` dropped; the weights and the graph are unchanged (derived: input dims patched,
+weights unchanged; MIT as the source). It is registered in `models.json` with `derivedFrom`,
+`inputSize` and the SHA-256 of the result, and `fetch_models.py` builds it from the verified
+source with `onnx_resize.py` (standard library only, deterministic: two runs give the same bytes),
+so the Android build needs nothing more than before. The terminal packages both files; a debug
+setting chooses the size, a release build uses 320. Both outputs have the grids the decoder expects
+(40, 20 and 10 cells per side at strides 8, 16 and 32). Tests:
+`python -I -B -m unittest discover -s models-storage -p "test_*.py"`.
 
 ## Converting MiniFASNet to ONNX
 
