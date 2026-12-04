@@ -207,6 +207,7 @@ kover {
                     "com.company.pos.ai.*",
                     "com.company.pos.utils.ImageUtils*",
                     "com.company.pos.ui.components.CameraPreview*",
+                    "com.company.pos.data.device.CameraBindingLogger*",
                     "com.company.pos.MainActivity*",
                     "com.company.pos.PosApplication*",
                     "com.company.pos.dev.*",
