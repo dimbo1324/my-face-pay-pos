@@ -45,7 +45,7 @@ internal class PaymentViewModelTestFixture {
     val pendingStore = InMemoryPendingPaymentStore()
     val clock = FixedWallClock()
     val withoutSmile = SmileCheck(required = false)
-    val withSmile = SmileCheck(required = true, sensitivity = SmileSensitivity.MEDIUM)
+    val withSmile = SmileCheck(required = true, sensitivity = SmileSensitivity.MEDIUM, holdMs = FIVE_FRAMES_MS)
     val approvedPhase = Phase.Success("Martina", "9a8b7c6d")
     val paymentId = requireNotNull(PaymentId.parseOrNull(RecordingPayments.PAYMENT_ID))
 
@@ -177,3 +177,6 @@ internal class PaymentViewModelTestFixture {
         const val FRAME_STEP_MS = 200L
     }
 }
+
+/** Five smiling frames 200 ms apart span 800 ms: the smile hold the checkout tests use. */
+internal const val FIVE_FRAMES_MS = 800L

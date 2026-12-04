@@ -19,10 +19,10 @@ class SmileSummaryTest {
         )
     }
 
-    private fun detector() = SmileDetector(0.15f, baselineFrames = 5, confirmFrames = 5, baselineDurationMs = 1_000L)
+    private fun detector() = SmileDetector(0.15f, holdMs = 400L, baselineFrames = 5, baselineDurationMs = 1_000L)
 
     @Test
-    fun `a confirmed smile reports the widening, the neutral window and the frame counts`() {
+    fun `a confirmed smile reports the widening, the neutral window, the hold and the frame counts`() {
         val smile = detector()
 
         repeat(11) { smile.offerMouth(50f) }
@@ -36,6 +36,8 @@ class SmileSummaryTest {
                 confirmWideningPercent = 25,
                 neutralFrames = 11,
                 neutralDurationMs = 1_000L,
+                requiredHoldMs = 400L,
+                heldMs = 400L,
                 confirmFrames = 5,
             ),
             smile.summary(SmileOutcome.CONFIRMED),
@@ -83,7 +85,7 @@ class SmileSummaryTest {
 
         assertEquals(
             "outcome=CONFIRMED required_widening_pct=15 peak_widening_pct=25 confirm_widening_pct=25 " +
-                "neutral_frames=11 neutral_duration_ms=1000 confirm_frames=5",
+                "neutral_frames=11 neutral_duration_ms=1000 required_hold_ms=400 held_ms=400 confirm_frames=5",
             text,
         )
         assertFalse(text.contains("0.8"))

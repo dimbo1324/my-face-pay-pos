@@ -21,10 +21,15 @@ data class SmileSummary(
     val confirmWideningPercent: Int?,
     val neutralFrames: Int,
     val neutralDurationMs: Long,
+    /** The hold the smile needed and how long the current or confirming streak lasted. */
+    val requiredHoldMs: Long,
+    val heldMs: Long,
+    /** Frames in the current or confirming streak above the threshold. */
     val confirmFrames: Int,
 ) {
     fun toLogText(): String =
         "outcome=$outcome required_widening_pct=$requiredWideningPercent peak_widening_pct=$peakWideningPercent " +
             "confirm_widening_pct=${confirmWideningPercent ?: "none"} neutral_frames=$neutralFrames " +
-            "neutral_duration_ms=$neutralDurationMs confirm_frames=$confirmFrames"
+            "neutral_duration_ms=$neutralDurationMs required_hold_ms=$requiredHoldMs held_ms=$heldMs " +
+            "confirm_frames=$confirmFrames"
 }

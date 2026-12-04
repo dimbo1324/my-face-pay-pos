@@ -413,7 +413,8 @@ class PaymentViewModel(
         identificationId: String,
         mine: Int,
     ) {
-        smileWait = SmileWait(customer, amount, identificationId, SmileDetector(smile.sensitivity.widening))
+        smileWait =
+            SmileWait(customer, amount, identificationId, SmileDetector(smile.sensitivity.widening, smile.holdMs))
         mutableState.update { it.copy(phase = Phase.ConfirmSmile, face = null) }
         Timber.i("identified, waiting for the smile: request=%s sensitivity=%s", identificationId, smile.sensitivity)
         promptSmile(identificationId)

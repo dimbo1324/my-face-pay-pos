@@ -58,7 +58,7 @@ class PaymentTimingLogTest {
 
     private val amount = Money(125_050, Currency.UYU)
     private val timing = PaymentTiming(successHoldMs = 1_000, failureTimeoutMs = 5_000)
-    private val withSmile = SmileCheck(required = true, sensitivity = SmileSensitivity.MEDIUM)
+    private val withSmile = SmileCheck(required = true, sensitivity = SmileSensitivity.MEDIUM, holdMs = FIVE_FRAMES_MS)
     private val withoutSmile = SmileCheck(required = false)
     private val processor = ScriptedFrameProcessor()
     private val repository = RecordingRepository()

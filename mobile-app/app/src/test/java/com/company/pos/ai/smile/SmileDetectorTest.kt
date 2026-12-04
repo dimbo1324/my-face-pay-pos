@@ -31,9 +31,9 @@ class SmileDetectorTest {
 
     private fun detector(
         widening: Float = 0.15f,
+        holdMs: Long = 1_000L,
         baselineFrames: Int = 5,
-        confirmFrames: Int = 5,
-    ) = SmileDetector(widening, baselineFrames, confirmFrames, baselineDurationMs = 1_000L)
+    ) = SmileDetector(widening, holdMs, baselineFrames, baselineDurationMs = 1_000L)
 
     private fun SmileDetector.offerFace(
         mouth: Float,
@@ -50,31 +50,74 @@ class SmileDetectorTest {
         return this
     }
 
+    /** At 100 ms a frame, a 1 s hold is reached on the eleventh frame above the threshold. */
+    private fun SmileDetector.assertConfirmsAfterOneSecond(mouth: Float) {
+        repeat(10) { assertEquals("frame ${it + 1}", SmileProgress.WAITING, offerFace(mouth)) }
+        assertEquals(SmileProgress.CONFIRMED, offerFace(mouth))
+    }
+
     @Test
-    fun `a neutral face then a smile on five frames confirms`() {
+    fun `a neutral face then a smile held for one second confirms`() {
         val smile = detector()
 
         repeat(10) { assertEquals(SmileProgress.CALIBRATING, smile.offerFace(50f)) }
         assertEquals(SmileProgress.WAITING, smile.offerFace(50f))
-        repeat(4) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
-        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
+        smile.assertConfirmsAfterOneSecond(62.5f)
         assertEquals(SmileProgress.CONFIRMED, smile.offerFace(50f))
     }
 
     @Test
-    fun `the smile defaults are five confirming frames and a neutral second`() {
-        assertEquals(5, SmileDetector.DEFAULT_CONFIRM_FRAMES)
-        assertEquals(5, SmileDetector.DEFAULT_BASELINE_FRAMES)
+    fun `the smile defaults are a one second hold three frames and a neutral second`() {
+        assertEquals(1_000L, SmileDetector.DEFAULT_HOLD_MS)
+        assertEquals(3, SmileDetector.MIN_CONFIRM_FRAMES)
+        assertEquals(3, SmileDetector.DEFAULT_BASELINE_FRAMES)
         assertEquals(1_000L, SmileDetector.DEFAULT_BASELINE_DURATION_MS)
     }
 
     @Test
-    fun `four smiling frames do not confirm`() {
+    fun `a longer hold needs the smile for that long`() {
+        val smile = detector(holdMs = 3_000L).neutral()
+
+        repeat(30) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
+        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
+    }
+
+    @Test
+    fun `on a slow camera three frames spanning the hold confirm`() {
+        val smile = SmileDetector(0.15f)
+
+        repeat(2) { assertEquals(SmileProgress.CALIBRATING, smile.offerFace(50f, stepMs = SLOW_FRAME_MS)) }
+        assertEquals(SmileProgress.WAITING, smile.offerFace(50f, stepMs = SLOW_FRAME_MS))
+        assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f, stepMs = SLOW_FRAME_MS))
+        assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f, stepMs = SLOW_FRAME_MS))
+        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f, stepMs = SLOW_FRAME_MS))
+    }
+
+    @Test
+    fun `two frames far apart do not confirm however long the gap`() {
         val smile = detector().neutral()
 
-        repeat(4) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
+        assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f))
+        assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f, stepMs = 5_000L))
+        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
+    }
+
+    @Test
+    fun `a smile shorter than the hold does not confirm`() {
+        val smile = detector().neutral()
+
+        repeat(10) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
         assertEquals(SmileProgress.WAITING, smile.offerFace(50f))
-        repeat(4) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
+        repeat(9) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
+    }
+
+    @Test
+    fun `interrupting a smile with a neutral frame starts the hold over`() {
+        val smile = detector().neutral()
+
+        repeat(8) { smile.offerFace(62.5f) }
+        assertEquals(SmileProgress.WAITING, smile.offerFace(50f))
+        smile.assertConfirmsAfterOneSecond(62.5f)
     }
 
     @Test
@@ -102,8 +145,7 @@ class SmileDetectorTest {
 
         repeat(SmileDetector.RELAX_WINDOW) { smile.offerFace(50f) }
 
-        repeat(4) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
-        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
+        smile.assertConfirmsAfterOneSecond(62.5f)
     }
 
     @Test
@@ -114,8 +156,7 @@ class SmileDetectorTest {
         repeat(8) { smile.offerFace(50f) }
 
         repeat(20) { assertEquals(SmileProgress.WAITING, smile.offerFace(57f)) }
-        repeat(4) { assertEquals(SmileProgress.WAITING, smile.offerFace(61f)) }
-        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(61f))
+        smile.assertConfirmsAfterOneSecond(61f)
     }
 
     @Test
@@ -124,8 +165,7 @@ class SmileDetectorTest {
 
         repeat(SmileDetector.RELAX_WINDOW) { smile.offerFace(40f) }
 
-        repeat(4) { smile.offerFace(49f) }
-        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(49f))
+        smile.assertConfirmsAfterOneSecond(49f)
     }
 
     @Test
@@ -133,7 +173,7 @@ class SmileDetectorTest {
         val smile = detector()
 
         repeat(11) { smile.offer(face(50f, shift = it * 40f), now.also { now += FRAME_MS }) }
-        repeat(4) { smile.offer(face(62.5f, shift = 200f), now.also { now += FRAME_MS }) }
+        repeat(10) { smile.offer(face(62.5f, shift = 200f - it * 20f), now.also { now += FRAME_MS }) }
 
         assertEquals(SmileProgress.CONFIRMED, smile.offer(face(62.5f, shift = -50f), now))
     }
@@ -163,7 +203,7 @@ class SmileDetectorTest {
     }
 
     @Test
-    fun `exact widening threshold confirms while epsilon below resets the streak`() {
+    fun `exact widening threshold holds while epsilon below breaks the streak`() {
         // Eyes 64 px apart, neutral mouth 32 px: baseline 0.5f, threshold 0.625f (mouth 40f).
         fun exactFace(mouth: Float) =
             floatArrayOf(100f, 100f, 164f, 100f, 132f, 130f, 132f - mouth / 2f, 160f, 132f + mouth / 2f, 160f)
@@ -177,26 +217,16 @@ class SmileDetectorTest {
         val boundary = detector(widening = 0.25f)
 
         repeat(11) { boundary.offerExact(32f) }
-        repeat(4) { assertEquals(SmileProgress.WAITING, boundary.offerExact(40f)) }
+        repeat(10) { assertEquals(SmileProgress.WAITING, boundary.offerExact(40f)) }
         assertEquals(SmileProgress.CONFIRMED, boundary.offerExact(40f))
 
         val below = detector(widening = 0.25f)
 
         repeat(11) { below.offerExact(32f) }
-        repeat(4) { below.offerExact(40f) }
+        repeat(10) { below.offerExact(40f) }
         assertEquals(SmileProgress.WAITING, below.offerExact(39.99f))
-        repeat(4) { assertEquals(SmileProgress.WAITING, below.offerExact(40f)) }
+        repeat(10) { assertEquals(SmileProgress.WAITING, below.offerExact(40f)) }
         assertEquals(SmileProgress.CONFIRMED, below.offerExact(40f))
-    }
-
-    @Test
-    fun `interrupting a smile streak with a neutral frame requires fresh consecutive frames`() {
-        val smile = detector().neutral()
-
-        repeat(3) { smile.offerFace(62.5f) }
-        assertEquals(SmileProgress.WAITING, smile.offerFace(50f))
-        repeat(4) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
-        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
     }
 
     @Test
@@ -221,20 +251,28 @@ class SmileDetectorTest {
         repeat(5) { smile.offerFace(50f) }
         assertEquals(SmileProgress.WAITING, smile.offerFace(50f))
 
-        repeat(2) { smile.offerFace(62.5f) }
+        repeat(5) { smile.offerFace(62.5f) }
         badInputs.forEach { assertEquals(SmileProgress.WAITING, smile.offer(it, now)) }
-        repeat(2) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
+        repeat(5) { assertEquals(SmileProgress.WAITING, smile.offerFace(62.5f)) }
         assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
     }
 
     @Test
     fun `eyes at the exact four pixel floor are accepted`() {
-        val smile = SmileDetector(widening = 0.25f, baselineFrames = 1, confirmFrames = 1, baselineDurationMs = 0L)
+        val smile =
+            SmileDetector(
+                widening = 0.25f,
+                holdMs = 100L,
+                baselineFrames = 1,
+                baselineDurationMs = 0L,
+                minConfirmFrames = 1,
+            )
         val neutral = floatArrayOf(100f, 100f, 104f, 100f, 102f, 104f, 101f, 108f, 103f, 108f)
         val wide = floatArrayOf(100f, 100f, 104f, 100f, 102f, 104f, 100f, 108f, 103f, 108f)
 
         assertEquals(SmileProgress.WAITING, smile.offer(neutral, 0L))
-        assertEquals(SmileProgress.CONFIRMED, smile.offer(wide, 100L))
+        assertEquals(SmileProgress.WAITING, smile.offer(wide, 100L))
+        assertEquals(SmileProgress.CONFIRMED, smile.offer(wide, 200L))
     }
 
     @Test
@@ -245,8 +283,7 @@ class SmileDetectorTest {
         smile.reset()
         repeat(10) { assertEquals(SmileProgress.CALIBRATING, smile.offerFace(50f)) }
         assertEquals(SmileProgress.WAITING, smile.offerFace(50f))
-        repeat(4) { smile.offerFace(62.5f) }
-        assertEquals(SmileProgress.CONFIRMED, smile.offerFace(62.5f))
+        smile.assertConfirmsAfterOneSecond(62.5f)
 
         smile.reset()
 
@@ -255,7 +292,47 @@ class SmileDetectorTest {
     }
 
     @Test
-    fun `a widening outside zero to one or a count that is not positive is refused`() {
+    fun `the meter is empty while calibrating and full once confirmed`() {
+        val smile = detector()
+
+        repeat(5) { smile.offerFace(62.5f) }
+        assertEquals(SmileMeter.NONE, smile.meter())
+
+        smile.reset()
+        smile.neutral()
+        smile.assertConfirmsAfterOneSecond(62.5f)
+
+        assertEquals(SmileMeter.CONFIRMED, smile.meter())
+    }
+
+    @Test
+    fun `the meter shows how far the mouth widened and how much of the hold has passed`() {
+        val smile = detector(widening = 0.20f).neutral(50f)
+
+        smile.offerFace(55f)
+        assertEquals(0.5f, smile.meter().level, TOLERANCE)
+        assertEquals(0f, smile.meter().hold, TOLERANCE)
+
+        repeat(6) { smile.offerFace(62.5f) }
+        assertEquals(1f, smile.meter().level, TOLERANCE)
+        assertEquals(0.5f, smile.meter().hold, TOLERANCE)
+
+        smile.offerFace(50f)
+        assertEquals(0f, smile.meter().level, TOLERANCE)
+        assertEquals(0f, smile.meter().hold, TOLERANCE)
+    }
+
+    @Test
+    fun `a narrower mouth than neutral reads as an empty meter`() {
+        val smile = detector().neutral(50f)
+
+        smile.offerFace(45f)
+
+        assertEquals(0f, smile.meter().level, TOLERANCE)
+    }
+
+    @Test
+    fun `a widening outside zero to one, a hold or a count that is not positive is refused`() {
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(0f) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(-0.1f) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(1f) }
@@ -263,14 +340,19 @@ class SmileDetectorTest {
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(Float.NaN) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(Float.POSITIVE_INFINITY) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(Float.NEGATIVE_INFINITY) }
+        assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, holdMs = 0L) }
+        assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, holdMs = -1L) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, baselineFrames = 0) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, baselineFrames = -2) }
-        assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, confirmFrames = 0) }
-        assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, confirmFrames = -1) }
+        assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, minConfirmFrames = 0) }
+        assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, minConfirmFrames = -1) }
         assertThrows(IllegalArgumentException::class.java) { SmileDetector(0.1f, baselineDurationMs = -1L) }
     }
 
-    /** A still face seen with width jitter and a slow drift, never smiling, for 600 frames. */
+    /**
+     * A still face seen with width jitter and a slow drift, never smiling, for 600 frames at the
+     * NEW9220's measured pace (about 1.7 frames a second), where three frames span the hold.
+     */
     private fun confirmsOnJitter(
         widening: Float,
         seed: Int,
@@ -285,7 +367,7 @@ class SmileDetectorTest {
             val slow = drift * sin(index / 40f)
             val noise = (random.nextFloat() * 2f - 1f) * jitter
 
-            time += FRAME_MS
+            time += SLOW_FRAME_MS
 
             if (smile.offer(face(50f * (1f + slow + noise)), time) == SmileProgress.CONFIRMED) return true
         }
@@ -322,7 +404,9 @@ class SmileDetectorTest {
 
     private companion object {
         const val FRAME_MS = 100L
+        const val SLOW_FRAME_MS = 600L
         const val JITTER_FRAMES = 600
         const val JITTER_SEEDS = 40
+        const val TOLERANCE = 0.001f
     }
 }
