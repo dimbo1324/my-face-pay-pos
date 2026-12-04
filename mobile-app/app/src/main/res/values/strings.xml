@@ -72,6 +72,12 @@
     <string name="cd_failure">Cliente no confirmado</string>
     <string name="action_new_payment">Nuevo pago</string>
     <string name="receipt_demo_marker">DEMO</string>
+    <string name="settings_print_receipt">Imprimir comprobante demo</string>
+    <string name="receipt_payment_by_face">Pago con rostro</string>
+    <string name="receipt_amount">Importe</string>
+    <string name="receipt_date_time">Fecha y hora</string>
+    <string name="receipt_operation">N.º de operación</string>
+    <string name="receipt_not_payment_document">no es un comprobante de pago</string>
     <string name="label_total_short">Total</string>
     <string name="success_subtitle_reference">Ref. %1$s</string>
     <string name="fail_not_found_title">No te encontramos</string>

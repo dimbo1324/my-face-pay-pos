@@ -23,6 +23,9 @@ import com.company.pos.data.network.SystemWallClock
 import com.company.pos.data.network.WallClock
 import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.pending.SharedPreferencesPendingPaymentStore
+import com.company.pos.data.printer.AndroidReceiptLabels
+import com.company.pos.data.printer.DemoReceiptDesk
+import com.company.pos.data.printer.NewPosReceiptPrinter
 import com.company.pos.data.repository.EnrollmentRepository
 import com.company.pos.data.repository.GatewayEnrollmentRepository
 import com.company.pos.data.repository.GatewayIdentificationRepository
@@ -31,6 +34,7 @@ import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.data.settings.SettingsStore
 import com.company.pos.data.settings.SharedPreferencesSettingsStore
+import com.company.pos.domain.ApprovedSaleListener
 import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.fx.ExchangeRateFeed
@@ -43,6 +47,9 @@ import com.company.pos.ui.feedback.TextToSpeechVoicePrompter
 import com.company.pos.ui.feedback.VoicePrompter
 import com.company.pos.ui.readiness.ReadinessProbes
 import com.company.pos.ui.readiness.ShiftReadinessViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Build-time configuration of one terminal build. */
@@ -54,8 +61,11 @@ data class AppConfig(
     val isDebug: Boolean,
     val versionName: String,
     val gatewayCaPem: String = "",
+    /** The store named on the demo receipt (D-55); the Gradle property `storeName`. */
+    val storeName: String = "FacePay Demo",
 ) {
     init {
+        require(storeName.isNotBlank()) { "The store name for the receipt must not be blank" }
         require(isDebug || backendUrl.startsWith("https://")) { "A release build talks to the gateway over HTTPS only" }
         CertificatePins.requireValid(certificatePins)
         GatewayCa.requireValid(gatewayCaPem)
@@ -76,6 +86,7 @@ data class AppConfig(
                 isDebug = BuildConfig.DEBUG,
                 versionName = BuildConfig.VERSION_NAME,
                 gatewayCaPem = BuildConfig.GATEWAY_CA_PEM,
+                storeName = BuildConfig.STORE_NAME,
             )
     }
 }
@@ -148,6 +159,22 @@ class AppContainer(
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 
     val faceProcessor: FaceFrameProcessor by lazy { BiometricPipeline(context) }
+
+    /** Work that outlives a screen, such as printing a receipt after the checkout closed. */
+    private val backgroundScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    /** Prints the demo receipt of an approved sale when a debug build's settings ask for it (D-55). */
+    val demoReceipts: ApprovedSaleListener by lazy {
+        DemoReceiptDesk(
+            settings = { settingsStore.settings.value },
+            debugBuild = config.isDebug,
+            store = config.storeName,
+            labels = AndroidReceiptLabels(context)::labels,
+            printer = NewPosReceiptPrinter(),
+            clock = wallClock,
+            scope = backgroundScope,
+        )
+    }
 
     /** A new speech prompter on the application context; its owner releases it. */
     fun newVoicePrompter(): VoicePrompter = TextToSpeechVoicePrompter(context)

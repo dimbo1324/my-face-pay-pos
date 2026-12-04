@@ -48,13 +48,14 @@ class SharedPreferencesSettingsStore(
             .putString(KEY_SMILE_SENSITIVITY, current.smileSensitivity.name)
             .putInt(KEY_SMILE_HOLD, current.smileHoldSeconds)
             .putString(KEY_PAYMENT_FLOW, current.paymentFlow.name)
+            .putBoolean(KEY_PRINT_RECEIPT, current.printDemoReceipt)
             .putString(KEY_THEME_MODE, current.themeMode.name)
             .putString(KEY_ACCENT, current.accent.name)
             .putBoolean(KEY_EXCHANGE_HINT, current.showExchangeHint)
             .apply()
 
         Timber.i(
-            "settings saved: language=%s currency=%s sound=%s voice=%s camera=%s faceFrame=%s smile=%s/%s hold=%ss flow=%s theme=%s/%s exchangeHint=%s",
+            "settings saved: language=%s currency=%s sound=%s voice=%s camera=%s faceFrame=%s smile=%s/%s hold=%ss flow=%s receipt=%s theme=%s/%s exchangeHint=%s",
             current.language.tag,
             current.currency.code,
             current.soundEnabled,
@@ -65,6 +66,7 @@ class SharedPreferencesSettingsStore(
             current.smileSensitivity,
             current.smileHoldSeconds,
             current.paymentFlow,
+            current.printDemoReceipt,
             current.themeMode,
             current.accent,
             current.showExchangeHint,
@@ -86,6 +88,7 @@ class SharedPreferencesSettingsStore(
             smileHoldSeconds =
                 SmileCheck.holdSecondsOrDefault(preferences.getInt(KEY_SMILE_HOLD, defaults.smileHoldSeconds)),
             paymentFlow = PaymentFlow.fromName(preferences.getString(KEY_PAYMENT_FLOW, null)),
+            printDemoReceipt = preferences.getBoolean(KEY_PRINT_RECEIPT, defaults.printDemoReceipt),
             themeMode = ThemeMode.fromName(preferences.getString(KEY_THEME_MODE, null)),
             accent = AccentPalette.fromName(preferences.getString(KEY_ACCENT, null)),
             showExchangeHint = preferences.getBoolean(KEY_EXCHANGE_HINT, defaults.showExchangeHint),
@@ -104,6 +107,7 @@ class SharedPreferencesSettingsStore(
         private const val KEY_SMILE_SENSITIVITY = "smile_sensitivity"
         private const val KEY_SMILE_HOLD = "smile_hold_seconds"
         private const val KEY_PAYMENT_FLOW = "payment_flow"
+        private const val KEY_PRINT_RECEIPT = "print_demo_receipt"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ACCENT = "accent"
         private const val KEY_EXCHANGE_HINT = "show_exchange_hint"

@@ -93,6 +93,7 @@ class TerminalHost(
                 container.wallClock,
                 clockMonitor = container.clockMonitor,
                 voice = container.newVoicePrompter(),
+                receipts = container.demoReceipts,
             )
         }
 

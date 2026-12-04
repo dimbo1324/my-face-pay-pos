@@ -65,6 +65,7 @@ data class SettingsActions(
     val onSmileSensitivity: (SmileSensitivity) -> Unit = {},
     val onSmileHold: (Int) -> Unit = {},
     val onPaymentFlow: (PaymentFlow) -> Unit = {},
+    val onPrintReceipt: (Boolean) -> Unit = {},
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
     val onVoice: (Boolean) -> Unit = {},
@@ -200,6 +201,13 @@ private fun SettingsContent(
                     settings.smileRequired,
                     actions.onSmile,
                     "toggle-smile",
+                )
+                CardDivider()
+                ToggleRow(
+                    stringResource(R.string.settings_print_receipt),
+                    settings.printDemoReceipt,
+                    actions.onPrintReceipt,
+                    "toggle-print-receipt",
                 )
             }
         }

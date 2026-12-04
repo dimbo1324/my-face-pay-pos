@@ -62,6 +62,7 @@ android {
         buildConfigField("String", "GATEWAY_CA_PEM", gatewayCaPem(null))
         buildConfigField("long", "CONNECT_TIMEOUT_MS", "${findProperty("connectTimeoutMs") ?: "3000"}L")
         buildConfigField("long", "CALL_TIMEOUT_MS", "${findProperty("callTimeoutMs") ?: "8000"}L")
+        buildConfigField("String", "STORE_NAME", buildValue("storeName", "FacePay Demo"))
         vectorDrawables {
             useSupportLibrary = true
         }

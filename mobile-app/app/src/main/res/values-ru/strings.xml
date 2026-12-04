@@ -69,6 +69,12 @@
     <string name="cd_failure">Клиент не подтверждён</string>
     <string name="action_new_payment">Новая оплата</string>
     <string name="receipt_demo_marker">ДЕМО</string>
+    <string name="settings_print_receipt">Печатать демо-чек</string>
+    <string name="receipt_payment_by_face">Оплата лицом</string>
+    <string name="receipt_amount">Сумма</string>
+    <string name="receipt_date_time">Дата и время</string>
+    <string name="receipt_operation">Номер операции</string>
+    <string name="receipt_not_payment_document">не платёжный документ</string>
     <string name="label_total_short">Итого</string>
     <string name="success_subtitle_reference">Реф. %1$s</string>
     <string name="fail_not_found_title">Мы вас не нашли</string>

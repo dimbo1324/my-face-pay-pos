@@ -69,6 +69,12 @@
     <string name="cd_failure">Customer not confirmed</string>
     <string name="action_new_payment">New payment</string>
     <string name="receipt_demo_marker">DEMO</string>
+    <string name="settings_print_receipt">Print demo receipt</string>
+    <string name="receipt_payment_by_face">Payment by face</string>
+    <string name="receipt_amount">Amount</string>
+    <string name="receipt_date_time">Date and time</string>
+    <string name="receipt_operation">Operation no.</string>
+    <string name="receipt_not_payment_document">not a payment document</string>
     <string name="label_total_short">Total</string>
     <string name="success_subtitle_reference">Ref. %1$s</string>
     <string name="fail_not_found_title">We couldn\'t find you</string>

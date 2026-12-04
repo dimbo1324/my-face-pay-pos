@@ -133,6 +133,10 @@ class TerminalViewModel(
         settingsStore.update { it.copy(paymentFlow = flow) }
     }
 
+    fun setPrintDemoReceipt(enabled: Boolean) {
+        settingsStore.update { it.copy(printDemoReceipt = enabled) }
+    }
+
     /**
      * Opens the face checkout for the entered amount; ignored while the amount is zero. An
      * unresolved sale takes precedence: its checkout opens instead, with its own amount.

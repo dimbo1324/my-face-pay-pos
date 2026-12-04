@@ -43,6 +43,7 @@ class SharedPreferencesSettingsStoreTest {
                 smileSensitivity = com.company.pos.domain.SmileSensitivity.LOW,
                 smileHoldSeconds = 4,
                 paymentFlow = PaymentFlow.TWO_STEP,
+                printDemoReceipt = true,
                 themeMode = ThemeMode.LIGHT,
                 accent = AccentPalette.BLUE_YELLOW,
                 showExchangeHint = false,
@@ -80,5 +81,6 @@ class SharedPreferencesSettingsStoreTest {
 
         assertEquals(SmileCheck.DEFAULT_HOLD_SECONDS, settings.smileHoldSeconds)
         assertEquals(PaymentFlow.ONE_STEP, settings.paymentFlow)
+        assertEquals(false, settings.printDemoReceipt)
     }
 }

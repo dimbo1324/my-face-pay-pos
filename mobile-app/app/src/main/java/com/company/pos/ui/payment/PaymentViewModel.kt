@@ -19,6 +19,7 @@ import com.company.pos.data.pending.PendingPaymentStore
 import com.company.pos.data.repository.IdentificationRepository
 import com.company.pos.data.repository.PaymentRepository
 import com.company.pos.domain.AppLanguage
+import com.company.pos.domain.ApprovedSaleListener
 import com.company.pos.domain.CustomerReference
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
@@ -85,6 +86,8 @@ class PaymentViewModel(
     private val clockMonitor: ClockMonitor = StaticClockMonitor(),
     private val voice: VoicePrompter = SilentVoicePrompter,
     private val monotonic: MonotonicClock = SystemMonotonicClock(),
+    /** Told of every approval shown, for the demo receipt; called after the result is on screen. */
+    private val receipts: ApprovedSaleListener = ApprovedSaleListener.NONE,
     private val newTransactionId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PaymentUiState())
@@ -815,6 +818,10 @@ class PaymentViewModel(
         }
 
         val shown = showResult(PaymentOutcome.toPhase(outcome, displayName))
+
+        if (shown && outcome is SaleOutcome.Approved) {
+            receipts.approved(request.amount, outcome.paymentId)
+        }
 
         if (shown && outcome !is SaleOutcome.NotConfirmed) {
             forgetPending(request.requestId)

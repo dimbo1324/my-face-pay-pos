@@ -49,6 +49,7 @@ internal class PaymentViewModelTestFixture {
     val withSmile = SmileCheck(required = true, sensitivity = SmileSensitivity.MEDIUM, holdMs = FIVE_FRAMES_MS)
     val approvedPhase = Phase.Success("Martina", "9a8b7c6d")
     val paymentId = requireNotNull(PaymentId.parseOrNull(RecordingPayments.PAYMENT_ID))
+    val receipts = mutableListOf<Pair<Money, PaymentId>>()
 
     val viewModel: PaymentViewModel by lazy { createViewModel() }
 
@@ -70,6 +71,7 @@ internal class PaymentViewModelTestFixture {
             clockMonitor = monitor,
             monotonic = { frameClockMs },
             newTransactionId = idGenerator,
+            receipts = { charged, id -> receipts += charged to id },
         )
 
     fun frame(): ImageProxy = mockk(relaxed = true)

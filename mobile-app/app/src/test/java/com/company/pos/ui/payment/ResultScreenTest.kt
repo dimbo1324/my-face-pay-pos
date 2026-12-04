@@ -8,12 +8,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.Currency
 import com.company.pos.domain.Money
+import com.company.pos.domain.ReceiptTime
 import com.company.pos.testing.RecordingFeedbackPlayer
 import com.company.pos.testing.TERMINAL_QUALIFIERS
 import com.company.pos.testing.TerminalTestHost
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.payment.components.FailureHold
-import com.company.pos.ui.payment.components.ReceiptTime
 import com.company.pos.ui.payment.components.ResultActions
 import com.company.pos.ui.payment.components.ResultScreen
 import java.time.LocalDateTime

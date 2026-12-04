@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.company.pos.R
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.Money
+import com.company.pos.domain.ReceiptTime
 import com.company.pos.ui.designsystem.AmountDisplay
 import com.company.pos.ui.designsystem.AuroraBackground
 import com.company.pos.ui.designsystem.PrimaryButton
@@ -61,7 +62,6 @@ import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
 import java.time.ZonedDateTime
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -111,36 +111,6 @@ object FailureTexts {
             FailureReason.SMILE_MISSING -> R.string.fail_smile_subtitle
             FailureReason.CAMERA_UNAVAILABLE -> R.string.fail_camera_subtitle
         }
-}
-
-/** The on-screen receipt's date and time: seconds and the zone are always shown. */
-object ReceiptTime {
-    fun format(moment: ZonedDateTime): String {
-        val offset = moment.offset.totalSeconds
-        val zone =
-            if (offset == 0) {
-                "UTC"
-            } else {
-                val sign = if (offset < 0) '-' else '+'
-                val minutes = kotlin.math.abs(offset) / SECONDS_PER_MINUTE
-
-                "UTC%c%02d:%02d".format(Locale.ROOT, sign, minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
-            }
-
-        return "%04d-%02d-%02d %02d:%02d:%02d %s".format(
-            Locale.ROOT,
-            moment.year,
-            moment.monthValue,
-            moment.dayOfMonth,
-            moment.hour,
-            moment.minute,
-            moment.second,
-            zone,
-        )
-    }
-
-    private const val SECONDS_PER_MINUTE = 60
-    private const val MINUTES_PER_HOUR = 60
 }
 
 /** Whether a failure screen closes by itself; a reason that needs verification never does. */

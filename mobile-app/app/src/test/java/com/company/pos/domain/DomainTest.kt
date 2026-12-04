@@ -90,6 +90,16 @@ class SmileCheckTest {
     }
 
     @Test
+    fun `the demo receipt is off by default and printed by a debug build only`() {
+        val on = TerminalSettings(printDemoReceipt = true)
+
+        assertFalse(TerminalSettings().printDemoReceipt)
+        assertFalse(TerminalSettings().printsDemoReceipt(debugBuild = true))
+        assertTrue(on.printsDemoReceipt(debugBuild = true))
+        assertFalse(on.printsDemoReceipt(debugBuild = false))
+    }
+
+    @Test
     fun `an unknown flow name falls back to one step`() {
         assertEquals(PaymentFlow.ONE_STEP, PaymentFlow.DEFAULT)
         assertEquals(PaymentFlow.ONE_STEP, PaymentFlow.fromName(null))

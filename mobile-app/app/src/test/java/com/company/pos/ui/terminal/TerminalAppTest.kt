@@ -368,6 +368,21 @@ class TerminalAppTest {
     }
 
     @Test
+    fun `a debug build can switch on the demo receipt, which starts off`() {
+        show()
+
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("settings-sheet"))
+
+        assertEquals(false, store.settings.value.printDemoReceipt)
+
+        compose.onNodeWithTag("toggle-print-receipt").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        assertEquals(true, store.settings.value.printDemoReceipt)
+    }
+
+    @Test
     fun `an identified customer is asked to smile before the charge`() {
         store.update { it.copy(paymentFlow = com.company.pos.domain.PaymentFlow.TWO_STEP) }
         show()

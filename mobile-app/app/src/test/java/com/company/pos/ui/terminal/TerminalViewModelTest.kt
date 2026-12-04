@@ -108,6 +108,17 @@ class TerminalViewModelTest {
     }
 
     @Test
+    fun `printing the demo receipt is switched in the store`() {
+        viewModel.setPrintDemoReceipt(true)
+
+        assertTrue(store.settings.value.printDemoReceipt)
+
+        viewModel.setPrintDemoReceipt(false)
+
+        assertFalse(store.settings.value.printDemoReceipt)
+    }
+
+    @Test
     fun `an out of range smile hold falls back to the default`() {
         viewModel.selectSmileHoldSeconds(9)
 

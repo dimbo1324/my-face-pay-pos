@@ -106,6 +106,8 @@ data class TerminalSettings(
     val smileHoldSeconds: Int = SmileCheck.DEFAULT_HOLD_SECONDS,
     /** Debug builds only: one or two steps; a release build always takes one. */
     val paymentFlow: PaymentFlow = PaymentFlow.DEFAULT,
+    /** Debug builds only: print a demo receipt after an approval (D-55); off by default. */
+    val printDemoReceipt: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DEFAULT,
     /** The approximate amount in other currencies under the amount (D-48); on by default. */
     val showExchangeHint: Boolean = true,
@@ -125,4 +127,7 @@ data class TerminalSettings(
 
     /** The payment flow this build applies: a release build always takes one step. */
     fun paymentFlow(debugBuild: Boolean): PaymentFlow = if (debugBuild) paymentFlow else PaymentFlow.DEFAULT
+
+    /** Whether this build prints the demo receipt: a release build never does. */
+    fun printsDemoReceipt(debugBuild: Boolean): Boolean = debugBuild && printDemoReceipt
 }
