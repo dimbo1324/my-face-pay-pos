@@ -19,10 +19,10 @@ class ModelDescriptor(
 )
 
 class ModelRegistry(
-    private val registryFile: File,
+    private val registryJson: String,
 ) {
     fun androidModels(): List<ModelDescriptor> {
-        val root = JsonSlurper().parse(registryFile) as Map<*, *>
+        val root = JsonSlurper().parseText(registryJson) as Map<*, *>
         val models = root["models"] as Map<*, *>
         return models.entries.mapNotNull { (name, entry) ->
             val fields = entry as Map<*, *>
@@ -138,7 +138,12 @@ abstract class PackageModelsTask : DefaultTask() {
 }
 
 val modelsRepositoryRoot: Directory = rootProject.layout.projectDirectory.dir("..")
-val androidModels = ModelRegistry(modelsRepositoryRoot.file("models-storage/models.json").asFile).androidModels()
+
+// Read through a provider so that Gradle tracks models.json as a configuration input: a plain
+// File read would let a reused configuration cache keep the old model list.
+val modelsRegistryText: String =
+    providers.fileContents(modelsRepositoryRoot.file("models-storage/models.json")).asText.get()
+val androidModels = ModelRegistry(modelsRegistryText).androidModels()
 
 tasks.register<PackageModelsTask>("packageModels") {
     group = "build"
