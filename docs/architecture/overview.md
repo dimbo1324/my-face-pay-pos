@@ -140,8 +140,8 @@ host to host.
 
 ## Android app (`mobile-app/`)
 
-- Toolchain: Gradle 9.8.2, AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM 2026.09.00,
-  CameraX 1.6.2, ONNX Runtime 1.31.1, compileSdk/targetSdk 37, minSdk 29, Java 21; ABIs arm64-v8a
+- Toolchain: Gradle 9.9.3, AGP 9.5.3 (built-in Kotlin), Kotlin 2.4.21, Compose BOM 2026.09.00,
+  CameraX 1.7.0, ONNX Runtime 1.32.0, compileSdk/targetSdk 37, minSdk 29, Java 21; ABIs arm64-v8a
   and armeabi-v7a (x86_64 and x86 added in debug).
 - Flow: amount entry (cashier keypad, currencies of `domain/Currency.kt`) → face checkout →
   smile → result (approved receipt with a one-time void, or failure with retry, cancel and "pay

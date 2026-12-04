@@ -38,12 +38,12 @@ API — название, используемая версия, сайт (от�
 | buf                   | 1.75.0  | https://buf.build                          | https://github.com/bufbuild/buf                      |
 | dprint                | 0.64.3  | https://dprint.dev                         | https://github.com/dprint/dprint                     |
 | pnpm                  | 12.23.0 | https://pnpm.io                            | https://github.com/pnpm/pnpm                         |
-| Vite                  | 8.3.8   | https://vite.dev                           | https://github.com/vitejs/vite                       |
+| Vite                  | 8.4.0   | https://vite.dev                           | https://github.com/vitejs/vite                       |
 | Biome                 | 2.6.9   | https://biomejs.dev                        | https://github.com/biomejs/biome                     |
 | Vitest                | 5.1.2   | https://vitest.dev                         | https://github.com/vitest-dev/vitest                 |
 | Playwright            | 1.65.1  | https://playwright.dev                     | https://github.com/microsoft/playwright              |
-| Gradle                | 9.8.2   | https://gradle.org/install                 | https://github.com/gradle/gradle                     |
-| Android Gradle Plugin | 9.5.1   | https://developer.android.com/build        | https://android.googlesource.com/platform/tools/base |
+| Gradle                | 9.9.3   | https://gradle.org/install                 | https://github.com/gradle/gradle                     |
+| Android Gradle Plugin | 9.5.3   | https://developer.android.com/build        | https://android.googlesource.com/platform/tools/base |
 | ktlint                | 1.8.0   | https://pinterest.github.io/ktlint         | https://github.com/pinterest/ktlint                  |
 | Kover                 | 0.9.11  | https://kotlin.github.io/kotlinx-kover     | https://github.com/Kotlin/kotlinx-kover              |
 | Android Studio        | текущая | https://developer.android.com/studio       | —                                                    |
@@ -74,8 +74,8 @@ API — название, используемая версия, сайт (от�
 | MiniFASNet V2 и V1SE (живость, MiniVision)     | веса 2020-07-14, коммит `b6d5f04`     | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing                   | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing |
 | AuraFace (запасной эмбеддинг, не используется) | v1                                    | https://huggingface.co/fal/AuraFace-v1                                       | https://huggingface.co/fal/AuraFace-v1                     |
 | ONNX (формат моделей)                          | пакет `onnx` 1.23.2                   | https://onnx.ai                                                              | https://github.com/onnx/onnx                               |
-| ONNX Runtime Android                           | 1.31.1                                | https://onnxruntime.ai                                                       | https://github.com/microsoft/onnxruntime                   |
-| tract-onnx (запуск ONNX на сервере)            | 0.23.10                               | https://crates.io/crates/tract-onnx                                          | https://github.com/sonos/tract                             |
+| ONNX Runtime Android                           | 1.32.0                                | https://onnxruntime.ai                                                       | https://github.com/microsoft/onnxruntime                   |
+| tract-onnx (запуск ONNX на сервере)            | 0.23.11                               | https://crates.io/crates/tract-onnx                                          | https://github.com/sonos/tract                             |
 | PyTorch CPU (только конвертация)               | 2.15.0                                | https://pytorch.org/get-started/locally                                      | https://github.com/pytorch/pytorch                         |
 | NumPy (только конвертация)                     | 2.5.5                                 | https://numpy.org                                                            | https://github.com/numpy/numpy                             |
 
@@ -90,8 +90,8 @@ API — название, используемая версия, сайт (от�
 | Prometheus          | `prom/prometheus:v3.16.0`                                        | https://prometheus.io/download                            | https://github.com/prometheus/prometheus                  |
 | Grafana             | `grafana/grafana:13.2.5`                                         | https://grafana.com/grafana/download                      | https://github.com/grafana/grafana                        |
 | node_exporter       | `prom/node-exporter:v1.12.1` (Apache-2.0)                        | https://prometheus.io/docs/guides/node-exporter           | https://github.com/prometheus/node_exporter               |
-| cAdvisor            | `ghcr.io/google/cadvisor:v0.60.6` (Apache-2.0)                   | https://github.com/google/cadvisor                        | https://github.com/google/cadvisor                        |
-| postgres_exporter   | `prometheuscommunity/postgres-exporter:v0.20.1` (Apache-2.0)     | https://github.com/prometheus-community/postgres_exporter | https://github.com/prometheus-community/postgres_exporter |
+| cAdvisor            | `ghcr.io/google/cadvisor:v0.61.1` (Apache-2.0)                   | https://github.com/google/cadvisor                        | https://github.com/google/cadvisor                        |
+| postgres_exporter   | `prometheuscommunity/postgres-exporter:v0.21.1` (Apache-2.0)     | https://github.com/prometheus-community/postgres_exporter | https://github.com/prometheus-community/postgres_exporter |
 | NATS exporter       | `natsio/prometheus-nats-exporter:0.20.3` (Apache-2.0)            | https://github.com/nats-io/prometheus-nats-exporter       | https://github.com/nats-io/prometheus-nats-exporter       |
 | Distroless          | `gcr.io/distroless/cc-debian13:nonroot`                          | https://github.com/GoogleContainerTools/distroless        | https://github.com/GoogleContainerTools/distroless        |
 | Rust (образ сборки) | `rust:1.99.1-slim-trixie`                                        | https://hub.docker.com/_/rust                             | https://github.com/rust-lang/docker-rust                  |
@@ -107,29 +107,29 @@ API — название, используемая версия, сайт (от�
 | tower / tower-http                              | 0.5.3 / 0.7.1           | https://docs.rs/tower             | https://github.com/tower-rs/tower-http              |
 | rustls / tokio-rustls                           | 0.23.46 / 0.26.6        | https://docs.rs/rustls            | https://github.com/rustls/rustls                    |
 | rcgen                                           | 0.14.10                 | https://docs.rs/rcgen             | https://github.com/rustls/rcgen                     |
-| regex (поиск `/шаблон/` в log-terminal)         | 1.13.1                  | https://docs.rs/regex             | https://github.com/rust-lang/regex                  |
+| regex (поиск `/шаблон/` в log-terminal)         | 1.13.2                  | https://docs.rs/regex             | https://github.com/rust-lang/regex                  |
 | x509-parser                                     | 0.18.1                  | https://docs.rs/x509-parser       | https://github.com/rusticata/x509-parser            |
 | p12-keystore                                    | 0.4.1                   | https://docs.rs/p12-keystore      | https://github.com/ancwrd1/p12-keystore             |
-| async-nats                                      | 0.51.0                  | https://docs.rs/async-nats        | https://github.com/nats-io/nats.rs                  |
-| prost / prost-build / prost-types               | 0.14.4                  | https://docs.rs/prost             | https://github.com/tokio-rs/prost                   |
-| sqlx                                            | 0.9.0                   | https://docs.rs/sqlx              | https://github.com/launchbadge/sqlx                 |
+| async-nats                                      | 0.53.0                  | https://docs.rs/async-nats        | https://github.com/nats-io/nats.rs                  |
+| prost / prost-build / prost-types               | 0.14.6                  | https://docs.rs/prost             | https://github.com/tokio-rs/prost                   |
+| sqlx                                            | 0.9.1                   | https://docs.rs/sqlx              | https://github.com/launchbadge/sqlx                 |
 | qdrant-client                                   | 1.20.0                  | https://docs.rs/qdrant-client     | https://github.com/qdrant/rust-client               |
 | serde / serde_json                              | 1.0.229 / 1.0.154       | https://serde.rs                  | https://github.com/serde-rs/serde                   |
 | figment                                         | 0.10.19                 | https://docs.rs/figment           | https://github.com/SergioBenitez/Figment            |
 | tracing / tracing-subscriber / tracing-appender | 0.1.44 / 0.3.23 / 0.2.5 | https://docs.rs/tracing           | https://github.com/tokio-rs/tracing                 |
-| prometheus-client                               | 0.25.2                  | https://docs.rs/prometheus-client | https://github.com/prometheus/client_rust           |
+| prometheus-client                               | 0.26.0                  | https://docs.rs/prometheus-client | https://github.com/prometheus/client_rust           |
 | image                                           | 0.25.10                 | https://docs.rs/image             | https://github.com/image-rs/image                   |
 | ureq                                            | 3.5.2                   | https://docs.rs/ureq              | https://github.com/algesten/ureq                    |
-| clap                                            | 4.6.7                   | https://docs.rs/clap              | https://github.com/clap-rs/clap                     |
-| sha2 / hmac                                     | 0.11.1 / 0.13.0         | https://docs.rs/sha2              | https://github.com/RustCrypto/hashes                |
+| clap                                            | 4.6.10                  | https://docs.rs/clap              | https://github.com/clap-rs/clap                     |
+| sha2 / hmac                                     | 0.11.3 / 0.13.0         | https://docs.rs/sha2              | https://github.com/RustCrypto/hashes                |
 | bcrypt                                          | 0.19.3                  | https://docs.rs/bcrypt            | https://github.com/Keats/rust-bcrypt                |
 | zeroize                                         | 1                       | https://docs.rs/zeroize           | https://github.com/RustCrypto/utils                 |
 | getrandom                                       | 0.4.3                   | https://docs.rs/getrandom         | https://github.com/rust-random/getrandom            |
 | base64                                          | 0.23.1                  | https://docs.rs/base64            | https://github.com/marshallpierce/rust-base64       |
-| thiserror / anyhow                              | 2.0.21 / 1.0.104        | https://docs.rs/thiserror         | https://github.com/dtolnay/thiserror                |
-| time / uuid                                     | 0.3.55 / 1.29.0         | https://docs.rs/time              | https://github.com/time-rs/time                     |
-| bytes / futures / async-trait                   | 1.12.1 / 0.3.34 / 0.1   | https://docs.rs/bytes             | https://github.com/tokio-rs/bytes                   |
-| syn / proc-macro2                               | 2 / 1.0.107             | https://docs.rs/syn               | https://github.com/dtolnay/syn                      |
+| thiserror / anyhow                              | 2.0.21 / 1.0.105        | https://docs.rs/thiserror         | https://github.com/dtolnay/thiserror                |
+| time / uuid                                     | 0.3.55 / 1.29.3         | https://docs.rs/time              | https://github.com/time-rs/time                     |
+| bytes / futures / async-trait                   | 1.12.2 / 0.3.34 / 0.1   | https://docs.rs/bytes             | https://github.com/tokio-rs/bytes                   |
+| syn / proc-macro2                               | 3 / 1.0.107             | https://docs.rs/syn               | https://github.com/dtolnay/syn                      |
 | testcontainers                                  | 0.28.0                  | https://docs.rs/testcontainers    | https://github.com/testcontainers/testcontainers-rs |
 | tempfile                                        | 3.27.0                  | https://docs.rs/tempfile          | https://github.com/Stebalien/tempfile               |
 
@@ -141,14 +141,14 @@ API — название, используемая версия, сайт (от�
 | AndroidX Core KTX                     | 1.19.1         | https://developer.android.com/jetpack/androidx/releases/core      | https://android.googlesource.com/platform/frameworks/support |
 | AndroidX Lifecycle                    | 2.11.0         | https://developer.android.com/jetpack/androidx/releases/lifecycle | https://android.googlesource.com/platform/frameworks/support |
 | AndroidX Activity Compose             | 1.13.0         | https://developer.android.com/jetpack/androidx/releases/activity  | https://android.googlesource.com/platform/frameworks/support |
-| CameraX                               | 1.6.2          | https://developer.android.com/media/camera/camerax                | https://android.googlesource.com/platform/frameworks/support |
+| CameraX                               | 1.7.0          | https://developer.android.com/media/camera/camerax                | https://android.googlesource.com/platform/frameworks/support |
 | Kotlin Coroutines                     | 1.11.0         | https://kotlinlang.org/docs/coroutines-overview.html              | https://github.com/Kotlin/kotlinx.coroutines                 |
 | Retrofit (+ converter-gson)           | 3.0.0          | https://square.github.io/retrofit                                 | https://github.com/square/retrofit                           |
 | OkHttp (+ mockwebserver3, okhttp-tls) | 5.5.1          | https://square.github.io/okhttp                                   | https://github.com/square/okhttp                             |
 | Timber                                | 5.0.1          | https://github.com/JakeWharton/timber                             | https://github.com/JakeWharton/timber                        |
 | JUnit 4                               | 4.13.2         | https://junit.org/junit4                                          | https://github.com/junit-team/junit4                         |
-| Robolectric                           | 4.17           | https://robolectric.org                                           | https://github.com/robolectric/robolectric                   |
-| MockK                                 | 1.14.11        | https://mockk.io                                                  | https://github.com/mockk/mockk                               |
+| Robolectric                           | 4.18.1         | https://robolectric.org                                           | https://github.com/robolectric/robolectric                   |
+| MockK                                 | 1.14.12        | https://mockk.io                                                  | https://github.com/mockk/mockk                               |
 | Turbine                               | 1.2.1          | https://github.com/cashapp/turbine                                | https://github.com/cashapp/turbine                           |
 | AndroidX Test Core / JUnit            | 1.7.0 / 1.3.0  | https://developer.android.com/training/testing                    | https://github.com/android/android-test                      |
 | Шрифт Manrope                         | variable       | https://fonts.google.com/specimen/Manrope                         | https://github.com/google/fonts/tree/main/ofl/manrope        |
@@ -161,7 +161,7 @@ API — название, используемая версия, сайт (от�
 | @vitejs/plugin-react-swc                       | 4.3.3                   | https://vite.dev             | https://github.com/vitejs/vite-plugin-react-swc          |
 | Tailwind CSS / @tailwindcss/vite               | 4.3.5                   | https://tailwindcss.com      | https://github.com/tailwindlabs/tailwindcss              |
 | clsx / tailwind-merge                          | 2.1.1 / 3.7.1           | https://ui.shadcn.com        | https://github.com/dcastil/tailwind-merge                |
-| Lucide React                                   | 1.80.0                  | https://lucide.dev           | https://github.com/lucide-icons/lucide                   |
+| Lucide React                                   | 1.84.0                  | https://lucide.dev           | https://github.com/lucide-icons/lucide                   |
 | Fontsource Inter / JetBrains Mono (variable)   | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
 | Fontsource Manrope (variable, OFL-1.1)         | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
 | Fontsource IBM Plex Sans (variable, OFL-1.1)   | 5.3.0                   | https://fontsource.org       | https://github.com/fontsource/font-files                 |
@@ -171,7 +171,7 @@ API — название, используемая версия, сайт (от�
 | Sonner                                         | 2.0.8                   | https://sonner.emilkowal.ski | https://github.com/emilkowalski/sonner                   |
 | cmdk                                           | 1.1.1                   | https://cmdk.paco.me         | https://github.com/pacocoursey/cmdk                      |
 | Zustand                                        | 5.1.0                   | https://zustand.docs.pmnd.rs | https://github.com/pmndrs/zustand                        |
-| TanStack Virtual / Table                       | 3.14.28 / 9.3.1         | https://tanstack.com         | https://github.com/TanStack                              |
+| TanStack Virtual / Table                       | 3.14.31 / 9.3.1         | https://tanstack.com         | https://github.com/TanStack                              |
 | React Flow (`@xyflow/react`)                   | 13.0.3                  | https://reactflow.dev        | https://github.com/xyflow/xyflow                         |
 | Shiki                                          | 4.6.0                   | https://shiki.style          | https://github.com/shikijs/shiki                         |
 | Testing Library (`react` / `jest-dom`) / jsdom | 16.3.3 / 8.0.0 / 31.0.1 | https://testing-library.com  | https://github.com/testing-library/react-testing-library |
@@ -202,5 +202,5 @@ API — название, используемая версия, сайт (от�
 | Название                  | Версия | Лицензия   | Сайт                | Исходники                              |
 | ------------------------- | ------ | ---------- | ------------------- | -------------------------------------- |
 | OpenBao                   | 2.1.0  | MPL-2.0    | https://openbao.org | https://github.com/openbao/openbao     |
-| SPIFFE / SPIRE            | 1.11.2 | Apache-2.0 | https://spiffe.io   | https://github.com/spiffe/spire        |
+| SPIFFE / SPIRE            | 1.16.0 | Apache-2.0 | https://spiffe.io   | https://github.com/spiffe/spire        |
 | Falco (`falco-no-driver`) | 0.39.2 | Apache-2.0 | https://falco.org   | https://github.com/falcosecurity/falco |

@@ -85,8 +85,8 @@ whether the machine has enough CPU, memory, disk and network for the stand.
 | Job        | Exporter (image)                                | What it shows                                                           |
 | ---------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
 | `node`     | `prom/node-exporter:v1.12.1`                    | host CPU by mode, load, frequency, temperatures, memory, disks, network |
-| `cadvisor` | `ghcr.io/google/cadvisor:v0.60.6`               | CPU, memory and network of every container, by compose service          |
-| `postgres` | `prometheuscommunity/postgres-exporter:v0.20.1` | up, connections by state, transactions, rows, cache hits, size, locks   |
+| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.1`               | CPU, memory and network of every container, by compose service          |
+| `postgres` | `prometheuscommunity/postgres-exporter:v0.21.1` | up, connections by state, transactions, rows, cache hits, size, locks   |
 | `nats`     | `natsio/prometheus-nats-exporter:0.20.3`        | connections, messages and bytes, slow consumers, JetStream streams      |
 
 - **node-exporter** reads the host's `/proc` and `/sys` through a read-only mount of `/` and the
