@@ -1,39 +1,43 @@
-# Task: demo receipt printed after an approved face payment (owner, 2026-12-04)
+# Task: M8 on the real NEW9220 — printer library, front camera rate, faster face search (owner, 2026-12-04)
 
-The owner asked, on 2026-12-04 (−03:00), for a receipt on the demo account printed by the terminal
-after an approval: the store, the amount and currency, the date and time with seconds and zone, the
-operation number, "payment by face", a large "DEMO — not a payment document", and no personal data.
-Printing is off by default; a debug build can turn it on in the settings; a release build never
-prints. The NEWPOS printer is the device's own system SDK (`com.pos.device.printer`), which the
-customer's app compiles against `sdk.jar` without shipping it; that jar is not in this repository.
+The owner asked, on 2026-12-04 (−03:00), for the first steps of the M8 plan drawn up after a scan
+of the real NEW9220 (Android 10, 32-bit `armeabi-v7a`, 4× Cortex-A53 1.4 GHz, 0.9 GB RAM, screen
+720×1280 with 720×1184 for the app; front camera a 640×480 sensor up to 30 fps, fixed focus;
+printer SDK in the firmware as the shared library `com.pos.device`). The owner confirmed the D-55
+exception (the firmware printer SDK called by name), chose the stand on this laptop over USB, and
+asked for a merge into `main` and a push once the full gate is green.
 
-Standard mode (one assistant, module 18). `+` done, `-` not done / partially done.
+Multi-agent mode (module 18): lead Opus 5.5 / High on the integration branch `main-dev`, subagents
+Sonnet 5.5 / Medium on their own work branches and worktrees. `+` done, `-` not done / partially
+done.
 
 ## Preparation
 
-[+] Orientation: git, previous checklist (closed), open questions (printing was open)
-[+] Branch `feat/demo-receipt-printing` from `main`; this checklist committed first
+[ ] Orientation: git, ROADMAP M8, overview, previous checklist (closed in its own commit), open
+questions; device scan of the NEW9220
+[ ] Integration branch `main-dev` from `main`; this checklist committed first
+[ ] Stand on this laptop (`facepay-stand up`), terminal identity, debug APK from the stand
 
 ## Implementation
 
-[+] Receipt content: a type with no field for personal data, its lines in the terminal's
-    language, the time with seconds and zone shared with the result screen; unit tests
-[+] Printer seam: an interface the checkout calls, the NEWPOS driver reached at run time without
-    the closed jar in the build, "no printer" on any other device; tests of the outcomes
-[+] Setting: "print demo receipt", off by default, shown and honoured in a debug build only;
-    stored; tests
-[+] Trigger: one print per approval that was shown (a resumed sale included), never blocking or
-    changing the payment outcome; view-model tests
-[+] Store name from configuration (Gradle property `storeName`, default "FacePay Demo")
+[ ] Printer: the app asks for the firmware library `com.pos.device` (not required), so the
+NEWPOS printer classes load on the terminal and the app still installs elsewhere
+[ ] Front camera: the auto-exposure frame-rate range chosen from what the camera offers and
+logged; decided by the on-device measurement
+[ ] Face search: YuNet runs on a smaller input (320) if the model allows it; decoder and
+letterbox follow the size; unit tests
+[ ] D-55 confirmation recorded in the open questions
 
 ## Verification and completion
 
-[+] Android: ktlint, unit tests, coverage, lint, debug APK build (666 tests, line coverage
-    95.39 %)
-[-] Emulator: the setting visible and off by default (done, 720×1440); an approval with printing
-    on logs "no printer" — not run on the emulator, which has no stand to approve a sale; covered
-    by unit tests against a fake of the NEWPOS SDK. Printing on a real NEW9220 not done
-[+] Full `cargo xtask gate` green (13/13, finished 2026-12-04T18:17:24Z; quick gate on push green)
-[+] Overview, open questions (decision on printing), ROADMAP note updated
-[+] `main` fast-forwarded and pushed on the owner's word (`740879d`, `origin/main`)
-[+] Report to the owner (Russian)
+[ ] Debug APK installed on the NEW9220 (`adb install -r`), terminal identity imported
+[ ] Measured on the NEW9220: front and back camera delivery rate, per-frame step times, YuNet
+time per frame, before and after
+[ ] Demo receipt printed on the NEW9220 after an approved payment (needs a person at the
+terminal)
+[ ] Android: ktlint, unit tests, coverage, lint, debug APK
+[ ] Full `cargo xtask gate` green
+[ ] M8 status, overview, M8 task document updated with the device facts and measurements
+[ ] Work branches merged into `main-dev` and deleted; `main` fast-forwarded and pushed (owner's
+word)
+[ ] Report to the owner (Russian)
