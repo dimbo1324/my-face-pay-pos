@@ -24,7 +24,7 @@ class CameraBindingLogger(
         camera: Camera,
         lens: CameraLens,
         fellBack: Boolean,
-        preview: Preview,
+        preview: Preview?,
         analysis: ImageAnalysis,
     ): String? {
         val cameraId = runCatching { Camera2CameraInfo.from(camera.cameraInfo).cameraId }.getOrNull()
@@ -33,7 +33,7 @@ class CameraBindingLogger(
                 lens = lens.name,
                 fellBack = fellBack,
                 cameraId = cameraId,
-                preview = streamOf(preview.resolutionInfo),
+                preview = streamOf(preview?.resolutionInfo),
                 analysis = streamOf(analysis.resolutionInfo),
                 analysisFormat = formatName(analysis.outputImageFormat),
             )

@@ -123,6 +123,22 @@ object YuvConverter {
         return rotatedSize(width, height, rotation)
     }
 
+    /** One pixel from raw luma, blue and red difference bytes, as [toArgb] computes it. */
+    internal fun argbOf(
+        luma: Byte,
+        blue: Byte,
+        red: Byte,
+    ): Int {
+        val u = (blue.toInt() and BYTE_MASK) - CHROMA_OFFSET
+        val v = (red.toInt() and BYTE_MASK) - CHROMA_OFFSET
+        val scaled = BT601_Y_SCALE * ((luma.toInt() and BYTE_MASK) - LUMA_OFFSET).coerceAtLeast(0)
+
+        return ALPHA_OPAQUE or
+            (clamp((scaled + BT601_V_RED * v) shr FIXED_POINT_SHIFT) shl RED_SHIFT) or
+            (clamp((scaled + BT601_U_GREEN * u + BT601_V_GREEN * v) shr FIXED_POINT_SHIFT) shl GREEN_SHIFT) or
+            clamp((scaled + BT601_U_BLUE * u) shr FIXED_POINT_SHIFT)
+    }
+
     /** Per-thread copies of the three planes, grown to the camera's frame size once. */
     private class Scratch {
         private val planes = arrayOf(ByteArray(0), ByteArray(0), ByteArray(0))
