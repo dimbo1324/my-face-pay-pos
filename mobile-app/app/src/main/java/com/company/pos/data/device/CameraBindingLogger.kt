@@ -19,7 +19,7 @@ class CameraBindingLogger(
     private val report: CameraBindingReport = CameraBindingReport(),
     private val reader: CameraCapabilityReader = CameraCapabilityReader(context),
 ) {
-    @OptIn(ExperimentalCamera2Interop::class)
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     fun logBound(
         camera: Camera,
         lens: CameraLens,
