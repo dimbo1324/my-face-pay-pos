@@ -11,27 +11,29 @@ Standard mode (one assistant, module 18). `+` done, `-` not done / partially don
 
 ## Preparation
 
-[ ] Orientation: git, previous checklist (closed), open questions (printing was open)
-[ ] Branch `feat/demo-receipt-printing` from `main`; this checklist committed first
+[+] Orientation: git, previous checklist (closed), open questions (printing was open)
+[+] Branch `feat/demo-receipt-printing` from `main`; this checklist committed first
 
 ## Implementation
 
-[ ] Receipt content: a type with no field for personal data, its lines in the terminal's
+[+] Receipt content: a type with no field for personal data, its lines in the terminal's
     language, the time with seconds and zone shared with the result screen; unit tests
-[ ] Printer seam: an interface the checkout calls, the NEWPOS driver reached at run time without
+[+] Printer seam: an interface the checkout calls, the NEWPOS driver reached at run time without
     the closed jar in the build, "no printer" on any other device; tests of the outcomes
-[ ] Setting: "print demo receipt", off by default, shown and honoured in a debug build only;
+[+] Setting: "print demo receipt", off by default, shown and honoured in a debug build only;
     stored; tests
-[ ] Trigger: one print per approval that was shown (a resumed sale included), never blocking or
+[+] Trigger: one print per approval that was shown (a resumed sale included), never blocking or
     changing the payment outcome; view-model tests
-[ ] Store name from configuration (Gradle property), not from code
+[+] Store name from configuration (Gradle property `storeName`, default "FacePay Demo")
 
 ## Verification and completion
 
-[ ] Android: ktlint, unit tests, coverage, lint, debug APK build
-[ ] Emulator: the setting visible and off by default; an approval with printing on logs "no
-    printer" and nothing else changes
+[+] Android: ktlint, unit tests, coverage, lint, debug APK build (666 tests, line coverage
+    95.39 %)
+[-] Emulator: the setting visible and off by default (done, 720×1440); an approval with printing
+    on logs "no printer" — not run on the emulator, which has no stand to approve a sale; covered
+    by unit tests against a fake of the NEWPOS SDK. Printing on a real NEW9220 not done
 [ ] Full `cargo xtask gate` green
-[ ] Overview, open questions (decision on printing), ROADMAP note updated
+[+] Overview, open questions (decision on printing), ROADMAP note updated
 [ ] `main` fast-forwarded and pushed only if the owner asks
 [ ] Report to the owner (Russian)

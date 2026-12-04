@@ -182,6 +182,13 @@ host to host.
   receipt. The attempt is persisted in `PendingPaymentStore` before sending and cleared only after
   an approved or declined result; while unresolved no new sale starts and the same request is
   resent on start (see [payments](payments.md)).
+- Demo receipt (D-55, debug builds only, off by default): after an approval is shown,
+  `DemoReceiptDesk` prints the store (Gradle property `storeName`), the amount and currency, the
+  time with seconds and zone, the payment id, "payment by face" and a large "DEMO — not a payment
+  document", with nothing about the customer. `NewPosReceiptPrinter` calls the NEWPOS firmware's
+  printer SDK (`com.pos.device.printer`) by name at run time, as the customer's app does; no
+  closed jar is in the build, and any other device logs "no printer". Printing never changes the
+  payment. Not yet run on a NEW9220.
 - Operator enrollment (debug builds only): consent (`demo-unapproved-1` until a lawyer approves
   the text), capture through the checkout pipeline, `POST /api/v1/enrollments` with one
   idempotency key per attempt; needs a terminal registered with `canEnroll`.
