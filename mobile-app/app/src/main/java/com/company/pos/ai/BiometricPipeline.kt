@@ -130,7 +130,7 @@ class BiometricPipeline(
 
     @Volatile
     private var lastLayout: String? = null
-    private var framesSinceReport = 0
+    private val frameReporter = FrameReporter()
 
     /** How long each step of a frame takes on this device; read by the diagnostics screen. */
     val timings = StageTimings()
@@ -158,57 +158,76 @@ class BiometricPipeline(
 
                 if (newSessionRequested.getAndSet(false)) {
                     bestShotSelector.startNewSession()
+                    frameReporter.startNewSession()
                 }
 
-                val bitmap =
-                    timings.measure(Stage.CONVERT) { ImageUtils.imageProxyToBitmap(imageProxy, buffers) }
-                        ?: return@withContext PipelineResult.NoFaceDetected
+                val trace = FrameTrace(timings)
+                var outcome = OUTCOME_ERROR
 
-                logLayout(imageProxy)
-
-                val frameWidth = bitmap.width
-                val frameHeight = bitmap.height
-                // The frame bitmap belongs to `buffers` and is reused by the next frame; the selector
-                // copies what it keeps, so nothing below holds on to it or recycles it.
-                val bestShot =
-                    run {
-                        val faces = timings.measure(Stage.DETECT) { detector.detectFaces(bitmap) }
-                        val primaryFace =
-                            when (val choice = primaryFaces.choose(faces.map { it.region() })) {
-                                FaceSelection.NoFace -> {
-                                    return@withContext noFaceResult(bitmap)
-                                }
-
-                                FaceSelection.SeveralPeople -> {
-                                    // Whatever was collected while one person stood there must not be sent now.
-                                    bestShotSelector.reset()
-                                    Timber.i("several people in the frame (%d faces): nothing is sent", faces.size)
-
-                                    return@withContext PipelineResult.SeveralPeople
-                                }
-
-                                is FaceSelection.Single -> {
-                                    faces[choice.index]
-                                }
-                            }
-
-                        if (!collect) {
-                            return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
-                        }
-
-                        timings.measure(Stage.BEST_SHOT) {
-                            bestShotSelector.offerFrame(
-                                frameBitmap = bitmap,
-                                face = primaryFace,
-                                frameWidth = frameWidth,
-                                frameHeight = frameHeight,
-                            )
-                        } ?: return@withContext PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
-                    }
-
-                complete(bestShot, frameWidth, livenessDetector)
+                try {
+                    analyseFrame(imageProxy, collect, trace, detector, livenessDetector)
+                        .also { outcome = outcomeOf(it) }
+                } finally {
+                    frameReporter.onFrame(trace.finish(imageProxy.width, imageProxy.height, outcome))
+                }
             }
         }
+
+    private fun analyseFrame(
+        imageProxy: ImageProxy,
+        collect: Boolean,
+        trace: FrameTrace,
+        detector: FaceDetector,
+        livenessDetector: LivenessDetector,
+    ): PipelineResult {
+        val bitmap =
+            trace.measure(Stage.CONVERT) { ImageUtils.imageProxyToBitmap(imageProxy, buffers) }
+                ?: return PipelineResult.NoFaceDetected
+
+        logLayout(imageProxy)
+
+        val frameWidth = bitmap.width
+        val frameHeight = bitmap.height
+        // The frame bitmap belongs to `buffers` and is reused by the next frame; the selector
+        // copies what it keeps, so nothing below holds on to it or recycles it.
+        val bestShot =
+            run {
+                val faces = trace.measure(Stage.DETECT) { detector.detectFaces(bitmap) }
+                val primaryFace =
+                    when (val choice = primaryFaces.choose(faces.map { it.region() })) {
+                        FaceSelection.NoFace -> {
+                            return noFaceResult(bitmap)
+                        }
+
+                        FaceSelection.SeveralPeople -> {
+                            // Whatever was collected while one person stood there must not be sent now.
+                            bestShotSelector.reset()
+                            Timber.i("several people in the frame (%d faces): nothing is sent", faces.size)
+
+                            return PipelineResult.SeveralPeople
+                        }
+
+                        is FaceSelection.Single -> {
+                            faces[choice.index]
+                        }
+                    }
+
+                if (!collect) {
+                    return PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+                }
+
+                trace.measure(Stage.BEST_SHOT) {
+                    bestShotSelector.offerFrame(
+                        frameBitmap = bitmap,
+                        face = primaryFace,
+                        frameWidth = frameWidth,
+                        frameHeight = frameHeight,
+                    )
+                } ?: return PipelineResult.FaceDetected(primaryFace, frameWidth, frameHeight)
+            }
+
+        return complete(bestShot, frameWidth, livenessDetector, trace)
+    }
 
     private fun noFaceResult(frame: Bitmap): PipelineResult =
         if (FrameStatistics.sample(frame).isBlank) PipelineResult.BlankFrame else PipelineResult.NoFaceDetected
@@ -218,9 +237,10 @@ class BiometricPipeline(
         bestShot: BestShotCandidate,
         frameWidth: Int,
         livenessDetector: LivenessDetector,
+        trace: FrameTrace,
     ): PipelineResult =
         try {
-            val liveness = timings.measure(Stage.LIVENESS) { livenessDetector.readHint(bestShot.faceBitmap) }
+            val liveness = trace.measure(Stage.LIVENESS) { livenessDetector.readHint(bestShot.faceBitmap) }
             val quality =
                 QualityScores(
                     faceConfidence = bestShot.boundingBox.score.coerceIn(0f, 1f),
@@ -244,8 +264,7 @@ class BiometricPipeline(
 
     /**
      * Writes the camera's frame layout to the log when it changes (the first frame, a different
-     * resolution), and the durations of the steps every [StageTimings.DEFAULT_WINDOW] frames.
-     * Without these two lines a skewed picture or a slow device can only be guessed at.
+     * resolution). The durations of the steps are written by [FrameReporter].
      */
     private fun logLayout(imageProxy: ImageProxy) {
         val layout = ImageUtils.layoutOf(imageProxy)
@@ -253,13 +272,6 @@ class BiometricPipeline(
         if (layout != null && layout != lastLayout) {
             lastLayout = layout
             Timber.i("camera frame: %s", layout)
-        }
-
-        framesSinceReport += 1
-
-        if (framesSinceReport >= StageTimings.DEFAULT_WINDOW) {
-            framesSinceReport = 0
-            Timber.i("pipeline timings (ms): %s", timings.summary())
         }
     }
 
@@ -294,6 +306,16 @@ class BiometricPipeline(
 }
 
 private const val NANOS_PER_MILLI = 1_000_000L
+private const val OUTCOME_ERROR = "Error"
+
+private fun outcomeOf(result: PipelineResult): String =
+    when (result) {
+        PipelineResult.NoFaceDetected -> "NoFace"
+        PipelineResult.BlankFrame -> "Blank"
+        PipelineResult.SeveralPeople -> "SeveralPeople"
+        is PipelineResult.FaceDetected -> "Face"
+        is PipelineResult.Completed -> "BestShot"
+    }
 
 /** The two on-device models, loaded together. */
 private data class Models(
