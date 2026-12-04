@@ -143,10 +143,16 @@ host to host.
 - Toolchain: Gradle 9.9.3, AGP 9.5.3 (built-in Kotlin), Kotlin 2.4.21, Compose BOM 2026.09.00,
   CameraX 1.7.0, ONNX Runtime 1.32.0, compileSdk/targetSdk 37, minSdk 29, Java 21; ABIs arm64-v8a
   and armeabi-v7a (x86_64 and x86 added in debug).
-- Flow: amount entry (cashier keypad, currencies of `domain/Currency.kt`) → face checkout →
-  smile → result (approved receipt with a one-time void, or failure with retry, cancel and "pay
-  another way" through the `ClassicPaymentHook` placeholder). Layout targets 360×640 dp (NEW9220);
-  the checkout morphs from an invitation into the scanner when a face appears.
+- Flow: amount entry (cashier keypad, currencies of `domain/Currency.kt`) → face checkout, where
+  the face and the smile are one live session (D-54): identification runs on the server while the
+  smile is measured, and the charge goes only with an explicit match and a confirmed smile; a face
+  lost for more than 1 s or a second person after the best shot starts the attempt over → result
+  (amount, "paid" with the receipt time and a demo marker on a demo build, a one-time void; or the
+  reason with retry, "pay another way" through the `ClassicPaymentHook` placeholder and "new
+  payment", which counts down 6 s unless the cashier must verify). A debug build can switch back to
+  the two-step flow (identify, then smile). Layout targets 360×640 dp (NEW9220); the face oval is
+  sized from the measured free area between the header and the status panel, and its ring fills
+  with the smile hold.
 - Layers: `domain/`, `data/` (Retrofit, repositories, settings store), `ui/` (view models,
   screens, design system), `di/AppContainer` (manual DI from BuildConfig), `ai/` (on-device
   pipeline behind `FaceFrameProcessor`), `fx/` (exchange-rate hint).
@@ -161,11 +167,12 @@ host to host.
   Gradle properties; release refuses plain HTTP and empty pins. Terminal identity is the mTLS
   certificate in the Android Keystore; only a debug build can import one ([android](android.md)).
 - Smile (D-31): `SmileDetector` measures mouth width over eye distance from the five YuNet points
-  against a neutral baseline (median over at least 1 s and 5 frames, lowered only to the median of
-  the last 5 non-smile frames); five frames in a row above (1 + sensitivity) count; "Low" (20 %) is
-  the default; the prompt asks to look calmly first, then smile; a lost face or a second person
-  restarts; no smile in 15 s is `SMILE_MISSING` and no charge. The decision is logged with relative
-  numbers only (widening in percent, frame counts). Required by default;
+  against a neutral baseline (median over at least 1 s and 3 frames, lowered only to the median of
+  the last 5 non-smile frames); the mouth held above (1 + sensitivity) for the hold time (1 s; a
+  debug build may set 1 to 5 s) and on at least 3 frames counts; "Low" (20 %) is the default; the
+  prompt asks to look calmly first, then smile; a lost face or a second person restarts; no smile in
+  10 s is `SMILE_MISSING` and no charge. The decision is logged with relative numbers only (widening
+  in percent, required and held time, frame counts). Required by default;
   only a debug build can turn it off. Checked on the terminal only. The prompt is spoken through
   `TextToSpeech` in the terminal's language, with a beep as fallback.
 - Camera watchdog: a face-less frame whose sampled brightness is flat or black counts as blank; 8 s
