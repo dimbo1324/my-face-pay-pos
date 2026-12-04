@@ -38,6 +38,7 @@ import com.company.pos.ui.feedback.SilentVoicePrompter
 import com.company.pos.ui.feedback.VoicePrompt
 import com.company.pos.ui.feedback.VoicePrompter
 import com.company.pos.ui.payment.PaymentUiState.Phase
+import com.company.pos.utils.CloseOnceImageProxy
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -278,6 +279,8 @@ class PaymentViewModel(
         // Started atomically: a coroutine cancelled before it runs would skip its finally and keep
         // the frame, and CameraX delivers no further frame until it is closed.
         viewModelScope.launch(start = CoroutineStart.ATOMIC) {
+            val frame = CloseOnceImageProxy(image)
+
             try {
                 // The camera buffer goes back as soon as the frame is read, not after the network
                 // calls a completed capture leads to: those take hundreds of milliseconds.
@@ -289,9 +292,9 @@ class PaymentViewModel(
                     }
                 val result =
                     try {
-                        if (tracking) processor.trackFace(image) else processor.processFrame(image)
+                        if (tracking) processor.trackFace(frame) else processor.processFrame(frame)
                     } finally {
-                        image.close()
+                        frame.close()
                     }
 
                 handle(result, mine)

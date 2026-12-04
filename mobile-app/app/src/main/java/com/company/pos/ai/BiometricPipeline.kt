@@ -81,7 +81,11 @@ data class ModelSelfTest(
     }
 }
 
-/** Turns camera frames into biometric results; the seam that lets the UI be tested. */
+/**
+ * Turns camera frames into biometric results; the seam that lets the UI be tested. The caller
+ * owns the frame and closes it on every path, but passes a [com.company.pos.utils.CloseOnceImageProxy]:
+ * the pipeline closes it early, once converted, so the camera can deliver the next frame.
+ */
 interface FaceFrameProcessor {
     fun startNewTransaction()
 
@@ -169,6 +173,8 @@ class BiometricPipeline(
                     frameReporter.startNewSession()
                 }
 
+                val sourceWidth = imageProxy.width
+                val sourceHeight = imageProxy.height
                 val trace = FrameTrace(timings)
                 var outcome = OUTCOME_ERROR
 
@@ -176,7 +182,7 @@ class BiometricPipeline(
                     analyseFrame(imageProxy, collect, trace, detector, livenessDetector)
                         .also { outcome = outcomeOf(it) }
                 } finally {
-                    frameReporter.onFrame(trace.finish(imageProxy.width, imageProxy.height, outcome))
+                    frameReporter.onFrame(trace.finish(sourceWidth, sourceHeight, outcome))
                 }
             }
         }
@@ -207,6 +213,9 @@ class BiometricPipeline(
                 ?: return PipelineResult.NoFaceDetected
 
         logLayout(imageProxy)
+
+        // The camera may deliver the next frame while this one is searched; nothing reads the planes below.
+        imageProxy.close()
 
         val frameWidth = bitmap.width
         val frameHeight = bitmap.height

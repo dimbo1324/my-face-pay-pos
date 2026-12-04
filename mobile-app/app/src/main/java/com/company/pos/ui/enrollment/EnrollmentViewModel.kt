@@ -18,6 +18,7 @@ import com.company.pos.domain.SystemMonotonicClock
 import com.company.pos.ui.payment.FaceGuidance
 import com.company.pos.ui.payment.FaceGuide
 import com.company.pos.ui.payment.FaceHint
+import com.company.pos.utils.CloseOnceImageProxy
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -121,8 +122,10 @@ class EnrollmentViewModel(
         // Started atomically: a coroutine cancelled before it runs would skip its finally and keep
         // the frame, and CameraX delivers no further frame until it is closed.
         viewModelScope.launch(start = CoroutineStart.ATOMIC) {
+            val frame = CloseOnceImageProxy(image)
+
             try {
-                handle(processor.processFrame(image), mine)
+                handle(processor.processFrame(frame), mine)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: RuntimeException) {
@@ -133,7 +136,7 @@ class EnrollmentViewModel(
                 }
             } finally {
                 inFlight.set(false)
-                image.close()
+                frame.close()
             }
         }
     }
