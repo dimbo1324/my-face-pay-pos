@@ -5,10 +5,12 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from strip_tool.cli import StripCommand
 from strip_tool.manifest import Manifest, ManifestError
-from strip_tool.plan import Plan
+from strip_tool.plan import Plan, extended
+from strip_tool.remover import Remover
 
 
 SERVICE_FILES = [".git", ".claude", "AGENTS.md", "internal"]
@@ -179,6 +181,42 @@ class PlanTest(unittest.TestCase):
 
         self.assertNotIn("out", [target.entry.path for target in without.present])
         self.assertIn("out", [target.entry.path for target in with_results.present])
+
+    def test_a_file_that_cannot_be_measured_is_counted_not_fatal(self):
+        self.repository.file(".git/objects/aa", "1234")
+        self.repository.file(".git/objects/unreadable", "123456")
+        real_lstat = os.lstat
+
+        def lstat(path, *arguments, **options):
+            if str(path).endswith("unreadable"):
+                raise FileNotFoundError(3, "The system cannot find the path specified")
+
+            return real_lstat(path, *arguments, **options)
+
+        loaded = Manifest.load(self.repository.manifest)
+
+        with mock.patch("strip_tool.plan.os.lstat", side_effect=lstat):
+            plan = Plan.removable(self.repository.root, loaded, include_results=False)
+
+        self.assertEqual(plan.present[0].size, 4)
+        self.assertEqual(plan.unmeasured, 1)
+
+    @unittest.skipUnless(os.name == "nt", "the 260-character path limit is Windows only")
+    def test_a_folder_deeper_than_the_windows_path_limit_is_measured_and_removed(self):
+        deep = self.repository.root / ".git" / ("d" * 60) / ("e" * 60) / ("f" * 60) / ("g" * 60)
+        os.makedirs(extended(deep))
+        Path(extended(deep / "object.bin")).write_text("12345", encoding="utf-8")
+        self.assertGreater(len(str(deep / "object.bin")), 260)
+
+        loaded = Manifest.load(self.repository.manifest)
+        plan = Plan.removable(self.repository.root, loaded, include_results=False)
+        removed, failures = Remover().remove(plan.present)
+
+        self.assertEqual(plan.present[0].size, 5)
+        self.assertEqual(plan.unmeasured, 0)
+        self.assertEqual(failures, [])
+        self.assertEqual(len(removed), 2)
+        self.assertFalse(os.path.lexists(self.repository.root / ".git"))
 
 
 class StripCommandTest(unittest.TestCase):

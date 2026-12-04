@@ -9,7 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from strip_tool.plan import Target, is_link
+from strip_tool.plan import Target, extended, is_link
 
 
 @dataclass(frozen=True)
@@ -42,9 +42,9 @@ class Remover:
             self._unlink(path)
         elif path.is_dir():
             if sys.version_info >= (3, 12):
-                shutil.rmtree(path, onexc=self._retry_writable)
+                shutil.rmtree(extended(path), onexc=self._retry_writable)
             else:
-                shutil.rmtree(path, onerror=self._retry_writable)
+                shutil.rmtree(extended(path), onerror=self._retry_writable)
         else:
             self._remove_file(path)
 

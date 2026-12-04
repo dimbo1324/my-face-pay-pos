@@ -13,6 +13,20 @@ def is_link(path: Path) -> bool:
     return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
 
 
+def extended(path: Path) -> Path:
+    """On Windows, the `\\\\?\\` form of an absolute path lifts the 260-character limit that deep
+    build folders exceed; elsewhere the path is returned unchanged."""
+    text = str(path)
+
+    if os.name != "nt" or not path.is_absolute() or text.startswith("\\\\?\\"):
+        return path
+
+    if text.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + text[2:])
+
+    return Path("\\\\?\\" + text)
+
+
 @dataclass(frozen=True)
 class Target:
     entry: Entry
@@ -36,6 +50,7 @@ class Plan:
         self.present: list[Target] = []
         self.absent: list[Entry] = []
         self.unlisted: list[str] = []
+        self.unmeasured = 0
 
         resolved_root = root.resolve()
         chosen = manifest.entries(groups)
@@ -81,26 +96,28 @@ class Plan:
 
         return parent / path.name
 
-    @classmethod
-    def _target(cls, entry: Entry, path: Path) -> Target:
+    def _target(self, entry: Entry, path: Path) -> Target:
         link = is_link(path)
 
         return Target(
             entry=entry,
             path=path,
-            size=cls._size(path),
+            size=self._size(path),
             link=link,
             directory=not link and path.is_dir(),
         )
 
-    @staticmethod
-    def _size(path: Path) -> int:
+    def _size(self, path: Path) -> int:
         if is_link(path) or not path.is_dir():
             return path.lstat().st_size
 
         total = 0
 
-        for directory, _, files in os.walk(path, followlinks=False):
-            total += sum(os.lstat(os.path.join(directory, name)).st_size for name in files)
+        for directory, _, files in os.walk(extended(path), followlinks=False):
+            for name in files:
+                try:
+                    total += os.lstat(os.path.join(directory, name)).st_size
+                except OSError:
+                    self.unmeasured += 1
 
         return total

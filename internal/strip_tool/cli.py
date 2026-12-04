@@ -83,6 +83,12 @@ class StripCommand:
 
             self._say(f"  {'total':<{width}}  {self._size(plan.total_size):>10}")
 
+            if plan.unmeasured:
+                self._say(
+                    f"  {plan.unmeasured} files could not be measured; "
+                    "the sizes above are a lower bound"
+                )
+
         if plan.absent:
             self._say("Already absent: " + ", ".join(entry.path for entry in plan.absent))
 
