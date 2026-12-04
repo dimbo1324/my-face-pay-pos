@@ -1,54 +1,51 @@
-# Task: separate the project from its service files (owner, 2026-12-03)
+# Task: documents after the 2026-12-03 evening call, Dependabot, merge and clean-up (owner)
 
-The owner asked to restructure the repository so that what the project needs to build and run is
-separated from what it can do without (assistant rules, internal documents, task checklist,
-third-party sources kept for study, git and IDE folders); to check every document for accuracy
-first; to write a Python script that lists everything removable, asks for confirmation and then
-removes it (including `.git`), driven by a JSON manifest written in advance; and to oblige every
-assistant to keep that manifest current. Layout chosen by the owner: one `internal/` folder.
+The owner asked, on 2026-12-03 evening (−03:00):
 
-Multi-agent mode (owner asked for two subagents on Opus 5.5 / High; this overrides the Sonnet /
-Medium default of `18-agent-modes.md`). Integration branch `main-dev` from `main` `6c025ed`.
-`+` done, `-` not done / partially done.
+- update the documents to Vlad's architecture as agreed on the evening call and in his scheme v2
+  sent at 22:41: the terminal sends ISO 8583 to the processing itself, registration goes through
+  the customer's CBS client cabinet; record Vlad's question whether registration can work in a
+  browser as it does in the Android app;
+- sort out the open Dependabot branches so that nothing is lost;
+- mark the `main` commit that was current before the visit to the customer with a short tag;
+- merge everything into `main`, push it, and delete every work and side branch.
+
+Standard mode, on the integration branch `main-dev` left by the previous task (it carries that
+task's commits, still unmerged). `+` done, `-` not done / partially done.
 
 ## Preparation
 
-+ Orientation: root layout, hard-coded paths in xtask, tool-anchored files that must stay in
-  the root (`.git`, `.github`, `.claude`, `.codex`, `.vscode`, `CLAUDE.md`, `AGENTS.md`,
-  `GEMINI.md`)
-+ Checklist committed on `main-dev` before the work (`4e2eebe`)
+[ ] Orientation: branches, worktrees, open Dependabot pull requests (#20–#31), the call record,
+    Vlad's scheme v2 and messages
+[ ] Previous checklist closed honestly and committed (`17f1696`)
+[ ] This checklist committed before the work
 
-## Implementation
+## Documents (Vlad's scheme)
 
-+ Moves with history: `.ai/` → `internal/ai/`, `docs/__arch__/` → `internal/docs/`,
-  `vendor/` → `internal/vendor/`, `task-checklist.md` → `internal/task-checklist.md` (`b6eca3f`)
-+ Every reference updated: `CLAUDE.md` imports, xtask (sync-agents, clean check, entry points,
-  formatter), dprint, `.gitignore`, agents and skills, rule modules, README, public docs
-  (`b6eca3f`, `08b57b5`)
-+ User-facing documents (README, SECURITY, `docs/architecture/`) checked against the code;
-  false or stale statements fixed (`02e101f` … `c18f3bb`, the console guide `2ddebb9`, `31d4d96`)
-+ Internal documents checked; stale statements fixed or marked (`ac69c62` … `e540215`,
-  invariants 16 and 17 restated by the owner's word, `ef71a90`)
-+ `internal/strip-manifest.json`: every root entry classified as kept or removable (`efe354f`)
-+ Python strip script: lists what it will remove, asks for confirmation, then removes it;
-  works on a clone and on a GitHub archive (`efe354f`, `0b9459b`). Checked by the lead on
-  2026-12-04: a local clone of `main-dev` (10 removed, 0 failed) and a `git archive` of it
-  (9 removed, `.git` already absent). A dry run on the working checkout crashed on a path past
-  the Windows length limit in an old worktree; fixed with a regression test (`4e02349`)
-+ Gate step that fails when a root entry is missing from the manifest; gate steps that need
-  removed files skip when they are absent (`53ff80b`)
-+ Rule for every assistant to keep the manifest current, changelog entry, `sync-agents`
-  (`c655b89`, `d0b423f`)
+[ ] `internal/docs/bio-system-sm3000.md` rewritten to scheme v2: terminal → processing (D-53),
+    registration from the CBS client cabinet, the answer to "registration in a browser"
+[ ] `internal/docs/open-questions.md`: decision D-53, D-22 marked replaced, section on the
+    evening call, questions 38–41, 43 and 45 updated
+[ ] `newpos-android.md`, `ROADMAP.md`, `docs/architecture/payments.md` and `overview.md`, the
+    payment-adapter notes and the compose comment follow D-53
+[ ] Rule modules `10-project-map.md` (also tract, not ONNX Runtime, in the worker) and
+    `17-mvp-scope.md` corrected, changelog entry, `sync-agents`
+[ ] `BLUEPRINT.md` left as it is (changes only by the owner's agreement); the stale line named in
+    the report
+
+## Dependabot
+
+[ ] Each pull request checked: what it changes, what could break, how it is verified
+[ ] Safe ones merged into `main-dev` with their own commits, so GitHub marks them merged; version
+    rows in `sources.md`, `overview.md`, `operations.md` follow; the console bundle rebuilt
+[ ] Risky ones left open with the reason named in the report (nothing lost)
 
 ## Verification and completion
 
-- A stripped copy builds (`cargo build`, Android, compose config) and its gate passes. Partly:
-  on the stripped clone `docker compose config` passes with `.env` copied from `.env.example`
-  (without it compose refuses by design), and the quick gate prints SKIP for the four steps
-  that need `.git` or `internal/`. The quick gate itself (formatting with ktlint through
-  Gradle, clippy over the workspace) was still running when this checklist was closed; its
-  result is recorded in the next checklist. `assembleDebug` was not run on the stripped copy.
-- Full `cargo xtask gate` green on `main-dev`: moved to the next task (the documents update
-  after the 2026-12-03 evening call), whose single full gate covers both
-- Merged into `main`: moved to the next task; the owner asked for the merge and the push
-- Report to the owner: given together with the next task's report
+[ ] Quick gate on the stripped copy of the previous task finished (result recorded here)
+[ ] Full `cargo xtask gate` green on `main-dev`
+[ ] Tag on the `main` commit current before the visit, pushed
+[ ] `main` fast-forwarded to `main-dev` and pushed
+[ ] Work and side branches and their worktrees deleted, local and remote; Dependabot branches of
+    merged pull requests deleted
+[ ] Report to the owner (Russian)
