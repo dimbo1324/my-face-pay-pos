@@ -44,13 +44,21 @@ class PaymentScreenTest {
         language: AppLanguage = AppLanguage.SPANISH_UY,
         showFaceFrame: Boolean = false,
         demo: Boolean = false,
+        failureHoldMs: Long? = null,
     ) {
         compose.setContent {
             TerminalTestHost(language, feedback) {
                 PaymentScreen(
                     state = state,
                     amount = amount,
-                    options = CheckoutOptions(language, showFaceFrame, demo, successHoldMs = 2_000),
+                    options =
+                        CheckoutOptions(
+                            language,
+                            showFaceFrame,
+                            demo,
+                            successHoldMs = 2_000,
+                            failureHoldMs = failureHoldMs,
+                        ),
                     actions =
                         ResultActions(
                             { retried++ },
@@ -251,6 +259,31 @@ class PaymentScreenTest {
         assertEquals(1, otherWays)
         assertEquals(1, cancelled)
         assertTrue(Cue.SUCCESS !in feedback.played && Cue.FAILURE !in feedback.played)
+    }
+
+    @Test
+    fun `a demo terminal marks the receipt, a real one does not`() {
+        show(state(Phase.Success("Martina", "1f9c2b7a")), demo = true)
+
+        compose.onNodeWithTag("result-demo-marker").assertExists()
+        compose.onNodeWithTag("result-receipt-time").assertExists()
+    }
+
+    @Test
+    fun `a real terminal prints no demo marker on the receipt`() {
+        show(state(Phase.Success("Martina", "1f9c2b7a")))
+
+        compose.onNodeWithTag("result-demo-marker").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failure with a hold counts down to a new payment`() {
+        show(state(Phase.Failure(FailureReason.NOT_FOUND)), failureHoldMs = 6_000)
+
+        compose.onNodeWithText("Nuevo pago").assertExists()
+        compose.onNodeWithTag("result-cancel").performClick()
+
+        assertEquals(1, cancelled)
     }
 
     @Test

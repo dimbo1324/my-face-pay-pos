@@ -60,6 +60,8 @@ data class CheckoutOptions(
     val showFaceFrame: Boolean,
     val demo: Boolean,
     val successHoldMs: Long,
+    /** How long a failure that needs no verification stays before it closes; null: until a tap. */
+    val failureHoldMs: Long? = null,
 )
 
 /** How long the scanner stays open after the face is lost, so a blink does not collapse it. */
@@ -172,6 +174,8 @@ fun PaymentScreen(
                 language = options.language,
                 successHoldMs = options.successHoldMs,
                 actions = actions,
+                failureHoldMs = options.failureHoldMs,
+                demo = options.demo,
             )
         }
     }

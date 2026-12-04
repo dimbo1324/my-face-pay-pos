@@ -156,6 +156,7 @@ fun TerminalApp(
                                                 settings.showFaceFrame,
                                                 build.demo,
                                                 build.timing.successHoldMs,
+                                                build.timing.failureTimeoutMs,
                                             ),
                                         actions =
                                             ResultActions(
