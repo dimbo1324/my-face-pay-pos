@@ -10,20 +10,21 @@ wire format:
 
 - **MVP (now, decision D-30):** the simulator (see "Simulator") is the processor of the demo on
   the owner's server. Everything before it is real; only the money is imitated.
-- **Later (decision D-22):** the customer's processing, reached over **ISO 8583 host to host**
-  by a new implementation of the trait (codec, TCP transport, reversal; see "Trace and
-  reversal seam"). It is not built. Internal transport up to `payment-adapter` stays NATS
-  (D-27).
-- **Under review (2026-11-21, open question 39):** the customer's side proposed that each
-  terminal connect to the processing itself, under its own TID and with its keys in the
-  terminal's secure module, after our server has identified the person ("terminal to host");
-  our identifier would reach the processing through the client record of its API
-  (`clientIdExt`). If the owner accepts it, the ISO 8583 leg moves to the terminal and this
-  adapter keeps the simulator and the payment audit; our recommendation is a single-use signed
-  payment token instead of the bare `user_id` (question 40). Until then D-22 stands.
+- **Later, for the SM3000 customer (decision D-53, 2026-12-03, replaces D-22):** after our
+  server has identified the person, the terminal sends the payment to the customer's processing
+  itself, over the same ISO 8583 channel as a card, under its own TID and with its working keys
+  in the terminal's secure module ("terminal to host"). Our server stays out of the transaction
+  route, so it does not enter the customer's PCI DSS scope. The ISO 8583 leg is a terminal
+  module and is not built; this adapter keeps the simulator and the payment audit. What reaches
+  the processing instead of a card is open (question 40): the customer's scheme sends the
+  permanent client identifier of its core banking system; our recommendation is a single-use
+  payment token signed by our server, which the processing verifies with our public key.
+- **Other customers:** a processor reached **host to host** (ISO 8583 or ISO 20022) is a new
+  implementation of the trait (codec, TCP transport, reversal; see "Trace and reversal seam").
+  Internal transport up to `payment-adapter` stays NATS (D-27).
 - **Placeholder:** `services/payment-adapter/src/bank.rs` speaks an invented JSON over NATS.
   It is not the customer's interface (see "Questions for the customer"); it exists so the
-  adapter can run against a stand, and the ISO 8583 implementation replaces it.
+  adapter can run against a stand, and a real processor implementation replaces it.
 
 ## Flow
 
@@ -248,9 +249,10 @@ turned into a decline either:
 
 ## Trace and reversal seam (preparation for ISO 8583)
 
-The customer's processor will speak ISO 8583 (decision D-22, `open-questions.md`). A sale whose
-answer is lost cannot be asked about by status there; it is closed by a reversal built from the
-trace of the original message. So the trace exists before the message is sent.
+A processor reached over ISO 8583 host to host (decision D-22, `open-questions.md`) cannot be
+asked by status about a sale whose answer is lost; it is closed by a reversal built from the
+trace of the original message. So the trace exists before the message is sent. For the SM3000
+customer the terminal sends ISO 8583 itself (D-53); this seam serves host-to-host processors.
 
 - `PaymentProcessor` has three operations beyond sale, void and status, each with a default that
   fails closed: `reverse` (default `Unknown`), `resolution` (default `StatusQuery`) and `ready`

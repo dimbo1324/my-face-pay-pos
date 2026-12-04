@@ -10,8 +10,9 @@
 //! "not answered", so only a status query reveals it. The ledger lives in memory and is lost on
 //! restart; the `payments` table keeps the adapter's own record of every payment.
 //!
-//! It is the processor of the MVP demo (decision D-30) until the customer's processing is
-//! reached over ISO 8583 host to host (D-22) by its own implementation of the trait.
+//! It is the processor of the MVP demo (decision D-30). After the MVP the SM3000 customer's
+//! terminals send ISO 8583 to the processing themselves (D-53); a processing reached host to
+//! host gets its own implementation of the trait.
 
 use crate::PaymentProcessor;
 use crate::SaleOrder;

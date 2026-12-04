@@ -133,9 +133,10 @@ gateway  ──[facepay.payments.v1.sale]──▶ payment-adapter ──▶ sim
 terminal ◀── approved | declined(reason) | unknown
 ```
 
-Identification decides who pays; amount and currency come from the terminal. The customer's
-processing will be an ISO 8583 implementation of `PaymentProcessor` (D-22, not built); the
-customer has proposed that terminals reach the processing themselves (open question 39).
+Identification decides who pays; amount and currency come from the terminal. For the SM3000
+customer the terminal will send ISO 8583 to the processing itself (D-53, 2026-12-03, replaces
+D-22; not built); `PaymentProcessor` stays the seam for the simulator and for processors reached
+host to host.
 
 ## Android app (`mobile-app/`)
 

@@ -82,8 +82,8 @@ impl SimulatorConfig {
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProcessorMode {
-    /// A processing stand over NATS with a placeholder JSON format. The customer's
-    /// ISO 8583 host-to-host processing (D-22) will be a mode of its own.
+    /// A processing stand over NATS with a placeholder JSON format. An ISO 8583
+    /// host-to-host processing (D-22) would be a mode of its own.
     Bank,
     /// Demo accounts with a balance per payer and currency; exists only in debug builds with
     /// the `simulator` feature. The processor of the MVP demo.

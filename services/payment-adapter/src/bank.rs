@@ -6,9 +6,9 @@
 //! [`WireLookup`] and [`WireReply`] once the real interface exists; nothing
 //! outside this module knows the format.
 //!
-//! The customer decided on ISO 8583 host to host (D-22): that is a separate implementation
-//! of the trait with its own codec and TCP transport, not a change of this JSON, and once it
-//! exists this placeholder can go.
+//! A processing reached over ISO 8583 host to host (D-22) is a separate implementation of the
+//! trait with its own codec and TCP transport, not a change of this JSON. The SM3000 customer
+//! chose instead that the terminal sends ISO 8583 itself (D-53).
 //!
 //! The reading rule is one-sided on purpose: only a reply that parses, carries the expected
 //! version and payment id, and says exactly `approved` with a usable reference is an
