@@ -14,6 +14,7 @@ import androidx.camera.core.ImageProxy
  */
 class FrameAnalyzer(
     private val frameIntervalMs: Long = MIN_FRAME_INTERVAL_MS,
+    private val cadence: DeliveryCadence = DeliveryCadence(),
     private val onFrameAvailable: (imageProxy: ImageProxy) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private var lastAnalyzedTimestamp = 0L
@@ -24,10 +25,12 @@ class FrameAnalyzer(
 
         if (currentTimestamp - lastAnalyzedTimestamp < frameIntervalMs) {
             image.close()
+            cadence.onDelivered(handOn = false)
             return
         }
 
         lastAnalyzedTimestamp = currentTimestamp
+        cadence.onDelivered(handOn = true)
 
         // The receiver closes the frame when it is done with it.
         onFrameAvailable(image)
