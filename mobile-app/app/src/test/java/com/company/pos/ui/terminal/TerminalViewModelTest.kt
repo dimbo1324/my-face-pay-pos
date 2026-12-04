@@ -108,6 +108,17 @@ class TerminalViewModelTest {
     }
 
     @Test
+    fun `the detector input is written to the store and an unknown size falls back to 320`() {
+        viewModel.selectDetectorInputSize(640)
+
+        assertEquals(640, store.settings.value.detectorInputSize)
+
+        viewModel.selectDetectorInputSize(480)
+
+        assertEquals(320, store.settings.value.detectorInputSize)
+    }
+
+    @Test
     fun `printing the demo receipt is switched in the store`() {
         viewModel.setPrintDemoReceipt(true)
 

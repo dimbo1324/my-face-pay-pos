@@ -60,6 +60,7 @@
     <string name="settings_payment_flow">Payment</string>
     <string name="flow_one_step">One step</string>
     <string name="flow_two_steps">Two steps</string>
+    <string name="settings_detector_input">Detector input</string>
     <string name="smile_low">Low</string>
     <string name="smile_medium">Medium</string>
     <string name="smile_high">High</string>

@@ -280,6 +280,7 @@ fun TerminalApp(
                                         onSmileSensitivity = terminal::selectSmileSensitivity,
                                         onSmileHold = terminal::selectSmileHoldSeconds,
                                         onPaymentFlow = terminal::selectPaymentFlow,
+                                        onDetectorInput = terminal::selectDetectorInputSize,
                                         onPrintReceipt = terminal::setPrintDemoReceipt,
                                         onDiagnostics = {
                                             settingsOpen = false

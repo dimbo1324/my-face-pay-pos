@@ -60,6 +60,7 @@
     <string name="settings_payment_flow">Оплата</string>
     <string name="flow_one_step">Один шаг</string>
     <string name="flow_two_steps">Два шага</string>
+    <string name="settings_detector_input">Вход детектора</string>
     <string name="smile_low">Низкая</string>
     <string name="smile_medium">Средняя</string>
     <string name="smile_high">Высокая</string>

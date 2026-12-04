@@ -8,6 +8,7 @@ import com.company.pos.ai.bestshot.BestShotSelector
 import com.company.pos.ai.detector.FaceDetector
 import com.company.pos.ai.liveness.LivenessDetector
 import com.company.pos.ai.model.FaceBoundingBox
+import com.company.pos.domain.DetectorInput
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.QualityScores
 import com.company.pos.utils.FrameBuffers
@@ -108,6 +109,7 @@ interface FaceFrameProcessor {
  */
 class BiometricPipeline(
     context: Context,
+    private val detectorInputSize: () -> Int = { DetectorInput.DEFAULT_SIZE },
 ) : FaceFrameProcessor {
     private val appContext = context.applicationContext
     private val loading = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -118,7 +120,11 @@ class BiometricPipeline(
      * The first frame waits for them only if the customer is faster than the loading.
      */
     private val models: Deferred<Models> =
-        loading.async { Models(FaceDetector(appContext), LivenessDetector(appContext)).also { loaded = it } }
+        loading.async {
+            val detector = FaceDetector(appContext, detectorInputSize())
+
+            Models(detector, LivenessDetector(appContext)).also { loaded = it }
+        }
 
     @Volatile
     private var loaded: Models? = null
@@ -154,7 +160,9 @@ class BiometricPipeline(
     ): PipelineResult =
         oneFrameAtATime.withLock {
             withContext(Dispatchers.Default) {
-                val (detector, livenessDetector) = models.await()
+                val ready = models.await()
+                val detector = detectorFor(ready)
+                val livenessDetector = ready.liveness
 
                 if (newSessionRequested.getAndSet(false)) {
                     bestShotSelector.startNewSession()
@@ -172,6 +180,20 @@ class BiometricPipeline(
                 }
             }
         }
+
+    /** The detector of the size the settings ask for now; swapped between frames, under the frame lock. */
+    private fun detectorFor(ready: Models): FaceDetector {
+        val wanted = detectorInputSize()
+
+        if (ready.detector.inputSize != wanted) {
+            val previous = ready.detector
+
+            ready.detector = FaceDetector(appContext, wanted)
+            previous.close()
+        }
+
+        return ready.detector
+    }
 
     private fun analyseFrame(
         imageProxy: ImageProxy,
@@ -318,8 +340,8 @@ private fun outcomeOf(result: PipelineResult): String =
     }
 
 /** The two on-device models, loaded together. */
-private data class Models(
-    val detector: FaceDetector,
+private class Models(
+    var detector: FaceDetector,
     val liveness: LivenessDetector,
 )
 

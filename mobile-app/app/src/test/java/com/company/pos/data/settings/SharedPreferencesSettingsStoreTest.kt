@@ -7,6 +7,7 @@ import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
+import com.company.pos.domain.DetectorInput
 import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.SmileCheck
 import com.company.pos.domain.TerminalSettings
@@ -43,6 +44,7 @@ class SharedPreferencesSettingsStoreTest {
                 smileSensitivity = com.company.pos.domain.SmileSensitivity.LOW,
                 smileHoldSeconds = 4,
                 paymentFlow = PaymentFlow.TWO_STEP,
+                detectorInputSize = 640,
                 printDemoReceipt = true,
                 themeMode = ThemeMode.LIGHT,
                 accent = AccentPalette.BLUE_YELLOW,
@@ -82,5 +84,13 @@ class SharedPreferencesSettingsStoreTest {
         assertEquals(SmileCheck.DEFAULT_HOLD_SECONDS, settings.smileHoldSeconds)
         assertEquals(PaymentFlow.ONE_STEP, settings.paymentFlow)
         assertEquals(false, settings.printDemoReceipt)
+        assertEquals(DetectorInput.DEFAULT_SIZE, settings.detectorInputSize)
+    }
+
+    @Test
+    fun `a stored detector input outside the offered sizes falls back to 320`() {
+        preferences.edit().putInt("detector_input_size", 480).commit()
+
+        assertEquals(320, SharedPreferencesSettingsStore(preferences).settings.value.detectorInputSize)
     }
 }

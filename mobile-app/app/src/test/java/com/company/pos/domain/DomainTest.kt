@@ -90,6 +90,18 @@ class SmileCheckTest {
     }
 
     @Test
+    fun `the detector input is 320 by default and only a debug build may choose another`() {
+        val full = TerminalSettings(detectorInputSize = 640)
+
+        assertEquals(320, TerminalSettings().detectorInputSize(debugBuild = true))
+        assertEquals(640, full.detectorInputSize(debugBuild = true))
+        assertEquals(320, full.detectorInputSize(debugBuild = false))
+        assertEquals(listOf(320, 640), DetectorInput.SIZES)
+        assertEquals(320, TerminalSettings(detectorInputSize = 480).detectorInputSize(debugBuild = true))
+        assertEquals(320, DetectorInput.sizeOrDefault(-1))
+    }
+
+    @Test
     fun `the demo receipt is off by default and printed by a debug build only`() {
         val on = TerminalSettings(printDemoReceipt = true)
 

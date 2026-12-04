@@ -90,6 +90,21 @@ enum class PaymentFlow {
     }
 }
 
+/**
+ * The square input of the on-device face detector. A smaller one is faster on the terminal and gives
+ * coarser landmarks. Only a debug build may leave [DEFAULT_SIZE].
+ */
+object DetectorInput {
+    const val DEFAULT_SIZE = 320
+    const val FULL_SIZE = 640
+
+    /** The sizes the debug settings offer; each has its own model file. */
+    val SIZES: List<Int> = listOf(DEFAULT_SIZE, FULL_SIZE)
+
+    /** A stored value outside [SIZES] falls back to the default. */
+    fun sizeOrDefault(size: Int): Int = if (size in SIZES) size else DEFAULT_SIZE
+}
+
 /** Cashier-controlled terminal preferences, persisted across restarts. */
 @Immutable
 data class TerminalSettings(
@@ -106,6 +121,8 @@ data class TerminalSettings(
     val smileHoldSeconds: Int = SmileCheck.DEFAULT_HOLD_SECONDS,
     /** Debug builds only: one or two steps; a release build always takes one. */
     val paymentFlow: PaymentFlow = PaymentFlow.DEFAULT,
+    /** Debug builds only: the detector input in pixels, one of [DetectorInput.SIZES]. */
+    val detectorInputSize: Int = DetectorInput.DEFAULT_SIZE,
     /** Debug builds only: print a demo receipt after an approval (D-55); off by default. */
     val printDemoReceipt: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DEFAULT,
@@ -127,6 +144,10 @@ data class TerminalSettings(
 
     /** The payment flow this build applies: a release build always takes one step. */
     fun paymentFlow(debugBuild: Boolean): PaymentFlow = if (debugBuild) paymentFlow else PaymentFlow.DEFAULT
+
+    /** The detector input this build applies: a release build always takes the default. */
+    fun detectorInputSize(debugBuild: Boolean): Int =
+        if (debugBuild) DetectorInput.sizeOrDefault(detectorInputSize) else DetectorInput.DEFAULT_SIZE
 
     /** Whether this build prints the demo receipt: a release build never does. */
     fun printsDemoReceipt(debugBuild: Boolean): Boolean = debugBuild && printDemoReceipt

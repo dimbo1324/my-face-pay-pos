@@ -63,6 +63,7 @@
     <string name="settings_payment_flow">Pago</string>
     <string name="flow_one_step">Un paso</string>
     <string name="flow_two_steps">Dos pasos</string>
+    <string name="settings_detector_input">Entrada del detector</string>
     <string name="smile_low">Baja</string>
     <string name="smile_medium">Media</string>
     <string name="smile_high">Alta</string>

@@ -11,6 +11,7 @@ import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.Currency
+import com.company.pos.domain.DetectorInput
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
 import com.company.pos.domain.PaymentFlow
@@ -131,6 +132,10 @@ class TerminalViewModel(
 
     fun selectPaymentFlow(flow: PaymentFlow) {
         settingsStore.update { it.copy(paymentFlow = flow) }
+    }
+
+    fun selectDetectorInputSize(size: Int) {
+        settingsStore.update { it.copy(detectorInputSize = DetectorInput.sizeOrDefault(size)) }
     }
 
     fun setPrintDemoReceipt(enabled: Boolean) {

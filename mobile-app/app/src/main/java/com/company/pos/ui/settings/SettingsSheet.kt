@@ -39,6 +39,7 @@ import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
+import com.company.pos.domain.DetectorInput
 import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.SmileCheck
 import com.company.pos.domain.SmileSensitivity
@@ -65,6 +66,7 @@ data class SettingsActions(
     val onSmileSensitivity: (SmileSensitivity) -> Unit = {},
     val onSmileHold: (Int) -> Unit = {},
     val onPaymentFlow: (PaymentFlow) -> Unit = {},
+    val onDetectorInput: (Int) -> Unit = {},
     val onPrintReceipt: (Boolean) -> Unit = {},
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
@@ -253,6 +255,15 @@ private fun SettingsContent(
                         label = { labels.getValue(it) },
                         onSelect = actions.onPaymentFlow,
                         modifier = Modifier.fillMaxWidth().testTag("payment-flow"),
+                    )
+                }
+                SettingRow(stringResource(R.string.settings_detector_input)) {
+                    SegmentedControl(
+                        options = DetectorInput.SIZES,
+                        selected = settings.detectorInputSize,
+                        label = { it.toString() },
+                        onSelect = actions.onDetectorInput,
+                        modifier = Modifier.fillMaxWidth().testTag("detector-input"),
                     )
                 }
             }

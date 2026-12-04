@@ -158,7 +158,9 @@ class AppContainer(
 
     val classicPayment: ClassicPaymentHook by lazy { StandardFlowPayment() }
 
-    val faceProcessor: FaceFrameProcessor by lazy { BiometricPipeline(context) }
+    val faceProcessor: FaceFrameProcessor by lazy {
+        BiometricPipeline(context) { settingsStore.settings.value.detectorInputSize(config.isDebug) }
+    }
 
     /** Work that outlives a screen, such as printing a receipt after the checkout closed. */
     private val backgroundScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }

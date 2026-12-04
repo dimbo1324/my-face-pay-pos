@@ -16,12 +16,12 @@ data class FaceDetection(
 )
 
 /**
- * Decodes the raw heads of YuNet 2023mar (fixed 640x640 input, strides 8, 16 and 32) the way
+ * Decodes the raw heads of YuNet 2023mar (square input of a multiple of 32, strides 8, 16 and 32) the way
  * OpenCV FaceDetectorYN does: score = sqrt(cls * obj), box centre = (cell + offset) * stride,
  * size = exp(value) * stride, landmarks = (cell + offset) * stride. Pure arithmetic, no Android.
  */
 class YuNetDecoder(
-    private val inputSize: Int = INPUT_SIZE,
+    private val inputSize: Int,
     private val scoreThreshold: Float,
     private val nmsThreshold: Float,
 ) {
@@ -110,7 +110,6 @@ class YuNetDecoder(
     private fun area(face: FaceDetection): Float = (face.right - face.left) * (face.bottom - face.top)
 
     companion object {
-        const val INPUT_SIZE = 640
         private const val BBOX_STRIDE = 4
         private const val BBOX_CX_OFFSET = 0
         private const val BBOX_CY_OFFSET = 1
@@ -129,7 +128,7 @@ class YuNetDecoder(
 class Letterbox(
     val sourceWidth: Int,
     val sourceHeight: Int,
-    inputSize: Int = YuNetDecoder.INPUT_SIZE,
+    inputSize: Int,
 ) {
     val scale: Float = min(inputSize.toFloat() / sourceWidth, inputSize.toFloat() / sourceHeight)
 
