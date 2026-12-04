@@ -10,7 +10,7 @@ distribution.
 
 **Current phase: MVP** (owner, 2026-11-20; `17-mvp-scope.md`): payment by face confirmed
 with a smile, on the owner's own server, with a bank simulator behind `payment-adapter`;
-the customer's processing joins later over ISO 8583 (D-22, open question 39). Always online.
+after it the terminal sends ISO 8583 to the processing itself (D-53). Always online.
 
 ## Architecture (owner decision 2026-11-05)
 
@@ -18,7 +18,7 @@ the customer's processing joins later over ISO 8583 (D-22, open question 39). Al
   aligned 112×112 crop plus quality and liveness scores.
 - `services/gateway` (Rust): terminal-facing HTTPS REST + mTLS, anti-replay (nonce), rate
   limiting, OpenAPI.
-- `services/biometric-worker` (Rust + ONNX Runtime): reference embedding and heavy
+- `services/biometric-worker` (Rust + tract ONNX): reference embedding and heavy
   liveness; scales independently.
 - `services/identity-service` (Rust): enrollment, 1:N identification, thresholds,
   `matched` / `not_found` / `ambiguous`.

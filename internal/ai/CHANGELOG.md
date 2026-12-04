@@ -4,6 +4,12 @@ Newest first. Each entry: date (UTC), what changed, why, who decided.
 
 ## 2026-12-03
 
+- `10-project-map.md` and `17-mvp-scope.md`: after the MVP the terminal sends ISO 8583 to the
+  customer's processing itself (D-53), no longer "host to host, D-22, open question 39";
+  `10-project-map.md` names tract, not ONNX Runtime, as the worker's inference engine. Why: the
+  customer decided on the evening call of 2026-12-03 (otherwise our server enters its PCI DSS
+  scope), and the worker runs `tract-onnx`. Decided by: customer, recorded on the owner's
+  instruction; factual correction by executor.
 - `11-commands.md` (extended tier): new gate-policy rules. Every root entry is classified in
   `internal/strip-manifest.json` (`remove`, `results` or `keep`, with a reason), and whoever
   adds, renames or deletes a root file or folder updates it in the same task; the gate's
