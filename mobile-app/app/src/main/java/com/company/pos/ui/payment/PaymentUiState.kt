@@ -1,6 +1,7 @@
 package com.company.pos.ui.payment
 
 import androidx.compose.runtime.Immutable
+import com.company.pos.ai.smile.SmileMeter
 import com.company.pos.domain.Money
 
 @Immutable
@@ -73,6 +74,8 @@ data class PaymentUiState(
     val amount: Money? = null,
     val phase: Phase = Phase.WaitingForFace,
     val face: FaceTracking? = null,
+    /** How close the smile is to confirming; [SmileMeter.NONE] whenever no smile is measured. */
+    val smile: SmileMeter = SmileMeter.NONE,
 ) {
     sealed interface Phase {
         val isFinal: Boolean

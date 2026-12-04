@@ -48,9 +48,45 @@ enum class SmileSensitivity(
 data class SmileCheck(
     val required: Boolean = true,
     val sensitivity: SmileSensitivity = SmileSensitivity.DEFAULT,
+    /** How long the mouth must stay above the threshold before the smile counts (decision D-54). */
+    val holdMs: Long = DEFAULT_HOLD_SECONDS * MILLIS_PER_SECOND,
 ) {
+    init {
+        require(holdMs > 0) { "the smile hold must be positive" }
+    }
+
     companion object {
+        /** The hold of every release build; a debug build may choose within [HOLD_SECONDS]. */
+        const val DEFAULT_HOLD_SECONDS = 1
+
+        /** The holds the debug settings offer, in whole seconds. */
+        val HOLD_SECONDS: IntRange = 1..5
+
         val RELEASE = SmileCheck()
+
+        private const val MILLIS_PER_SECOND = 1_000L
+
+        /** A stored value outside [HOLD_SECONDS] falls back to the default. */
+        fun holdSecondsOrDefault(seconds: Int): Int = if (seconds in HOLD_SECONDS) seconds else DEFAULT_HOLD_SECONDS
+
+        fun holdMillis(seconds: Int): Long = holdSecondsOrDefault(seconds) * MILLIS_PER_SECOND
+    }
+}
+
+/**
+ * How a face payment is collected (decision D-54). [ONE_STEP] looks for the face and the smile in
+ * one live session while the server identifies; [TWO_STEP] is the earlier flow: identify first,
+ * then ask for the smile. Only a debug build may choose [TWO_STEP].
+ */
+enum class PaymentFlow {
+    ONE_STEP,
+    TWO_STEP,
+    ;
+
+    companion object {
+        val DEFAULT: PaymentFlow = ONE_STEP
+
+        fun fromName(name: String?): PaymentFlow = entries.firstOrNull { it.name == name } ?: DEFAULT
     }
 }
 
@@ -66,6 +102,10 @@ data class TerminalSettings(
     val showFaceFrame: Boolean = false,
     val smileRequired: Boolean = true,
     val smileSensitivity: SmileSensitivity = SmileSensitivity.DEFAULT,
+    /** Debug builds only: the smile hold in seconds, within [SmileCheck.HOLD_SECONDS]. */
+    val smileHoldSeconds: Int = SmileCheck.DEFAULT_HOLD_SECONDS,
+    /** Debug builds only: one or two steps; a release build always takes one. */
+    val paymentFlow: PaymentFlow = PaymentFlow.DEFAULT,
     val themeMode: ThemeMode = ThemeMode.DEFAULT,
     /** The approximate amount in other currencies under the amount (D-48); on by default. */
     val showExchangeHint: Boolean = true,
@@ -75,7 +115,14 @@ data class TerminalSettings(
     val uruguayanTouch: Boolean
         get() = language == AppLanguage.SPANISH_UY && currency == Currency.UYU
 
-    /** The smile rule this build applies: a release build ignores the debug-only switch. */
+    /** The smile rule this build applies: a release build ignores the debug-only switch and hold. */
     fun smileCheck(debugBuild: Boolean): SmileCheck =
-        if (debugBuild) SmileCheck(smileRequired, smileSensitivity) else SmileCheck(sensitivity = smileSensitivity)
+        if (debugBuild) {
+            SmileCheck(smileRequired, smileSensitivity, SmileCheck.holdMillis(smileHoldSeconds))
+        } else {
+            SmileCheck(sensitivity = smileSensitivity)
+        }
+
+    /** The payment flow this build applies: a release build always takes one step. */
+    fun paymentFlow(debugBuild: Boolean): PaymentFlow = if (debugBuild) paymentFlow else PaymentFlow.DEFAULT
 }

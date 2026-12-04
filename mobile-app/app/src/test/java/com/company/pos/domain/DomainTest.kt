@@ -56,6 +56,46 @@ class SmileCheckTest {
         assertEquals(SmileSensitivity.LOW, SmileSensitivity.fromName("LOW"))
         assertTrue(SmileSensitivity.LOW.widening > SmileSensitivity.HIGH.widening)
     }
+
+    @Test
+    fun `a debug build holds the smile for the chosen seconds, a release build for one`() {
+        val slow = TerminalSettings(smileHoldSeconds = 3)
+
+        assertEquals(3_000L, slow.smileCheck(debugBuild = true).holdMs)
+        assertEquals(1_000L, slow.smileCheck(debugBuild = false).holdMs)
+        assertEquals(1_000L, SmileCheck.RELEASE.holdMs)
+        assertEquals(1..5, SmileCheck.HOLD_SECONDS)
+    }
+
+    @Test
+    fun `a hold outside one to five seconds falls back to one`() {
+        assertEquals(1_000L, TerminalSettings(smileHoldSeconds = 0).smileCheck(debugBuild = true).holdMs)
+        assertEquals(1_000L, TerminalSettings(smileHoldSeconds = 6).smileCheck(debugBuild = true).holdMs)
+        assertEquals(5_000L, TerminalSettings(smileHoldSeconds = 5).smileCheck(debugBuild = true).holdMs)
+        assertEquals(1, SmileCheck.holdSecondsOrDefault(-3))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `a hold that is not positive is refused`() {
+        SmileCheck(holdMs = 0L)
+    }
+
+    @Test
+    fun `only a debug build may take two steps`() {
+        val twoSteps = TerminalSettings(paymentFlow = PaymentFlow.TWO_STEP)
+
+        assertEquals(PaymentFlow.TWO_STEP, twoSteps.paymentFlow(debugBuild = true))
+        assertEquals(PaymentFlow.ONE_STEP, twoSteps.paymentFlow(debugBuild = false))
+        assertEquals(PaymentFlow.ONE_STEP, TerminalSettings().paymentFlow(debugBuild = true))
+    }
+
+    @Test
+    fun `an unknown flow name falls back to one step`() {
+        assertEquals(PaymentFlow.ONE_STEP, PaymentFlow.DEFAULT)
+        assertEquals(PaymentFlow.ONE_STEP, PaymentFlow.fromName(null))
+        assertEquals(PaymentFlow.ONE_STEP, PaymentFlow.fromName("THREE_STEP"))
+        assertEquals(PaymentFlow.TWO_STEP, PaymentFlow.fromName("TWO_STEP"))
+    }
 }
 
 class CurrencyTest {
