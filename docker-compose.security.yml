@@ -44,7 +44,7 @@ services:
       - ./deploy/spire/lib:/opt/spire/bin/lib:ro
 
   spire-agent:
-    image: ghcr.io/spiffe/spire-agent:1.11.2
+    image: ghcr.io/spiffe/spire-agent:1.16.0
     profiles: ["security"]
     restart: unless-stopped
     depends_on:
