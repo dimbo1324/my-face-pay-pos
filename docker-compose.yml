@@ -350,7 +350,7 @@ services:
   # Docker daemon (it is never published and runs only with this profile). A read-only mount of
   # a socket does not limit the API; docs/architecture/operations.md records the risk.
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.60.6
+    image: ghcr.io/google/cadvisor:v0.61.1
     profiles: ["observability"]
     restart: unless-stopped
     command:
