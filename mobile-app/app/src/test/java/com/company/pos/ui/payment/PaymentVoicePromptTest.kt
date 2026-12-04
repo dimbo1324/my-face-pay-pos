@@ -12,6 +12,7 @@ import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.Currency
 import com.company.pos.domain.Money
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.SmileCheck
 import com.company.pos.domain.SmileSensitivity
@@ -107,7 +108,7 @@ class PaymentVoicePromptTest {
             val viewModel = model()
 
             viewModel.setVoicePrompt(enabled = true, language = AppLanguage.RUSSIAN)
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()))
 
             assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
@@ -127,7 +128,7 @@ class PaymentVoicePromptTest {
             val viewModel = model()
 
             viewModel.setVoicePrompt(enabled = true, language = AppLanguage.SPANISH_UY)
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()))
             wait(PaymentTiming().smileTimeoutMs + 1)
 
@@ -159,7 +160,7 @@ class PaymentVoicePromptTest {
             val viewModel = model()
 
             viewModel.setVoicePrompt(enabled = false, language = AppLanguage.ENGLISH)
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()), *neutralThenSmile)
 
             assertTrue(viewModel.state.value.phase is Phase.Success)
@@ -175,7 +176,7 @@ class PaymentVoicePromptTest {
             val viewModel = model()
 
             viewModel.setVoicePrompt(enabled = true, language = AppLanguage.ENGLISH)
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()))
 
             assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
@@ -195,7 +196,7 @@ class PaymentVoicePromptTest {
             val viewModel =
                 ViewModelProvider.create(store, viewModelFactory { initializer { model() } })[PaymentViewModel::class]
 
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             store.clear()
 
             assertTrue(voice.released)

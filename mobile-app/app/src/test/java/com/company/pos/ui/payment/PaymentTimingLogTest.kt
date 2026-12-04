@@ -15,6 +15,7 @@ import com.company.pos.domain.Currency
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.PaymentId
 import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.SaleOutcome
@@ -157,7 +158,7 @@ class PaymentTimingLogTest {
             val viewModel =
                 ViewModelProvider.create(store, viewModelFactory { initializer { model() } })[PaymentViewModel::class]
 
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             store.clear()
 
             assertEquals(
@@ -177,7 +178,7 @@ class PaymentTimingLogTest {
 
             val viewModel = model()
 
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()))
             wait(identifyMs)
 
@@ -231,7 +232,7 @@ class PaymentTimingLogTest {
 
             val viewModel = model()
 
-            viewModel.begin(amount, mirrored = false, smile = withoutSmile)
+            viewModel.begin(amount, mirrored = false, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()))
             wait(identifyMs + payMs)
             viewModel.voidPayment()
@@ -257,7 +258,7 @@ class PaymentTimingLogTest {
 
             val viewModel = model()
 
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             feed(viewModel, PipelineResult.Completed(testCapture()))
             wait(identifyMs)
             wait(PaymentTiming().smileTimeoutMs)
@@ -269,7 +270,7 @@ class PaymentTimingLogTest {
 
             assertEquals(
                 listOf(
-                    "payment timing: sale=tx-2 outcome=SMILE_MISSING smile_to_answer_ms=-1 frame_to_answer_ms=15250 " +
+                    "payment timing: sale=tx-2 outcome=SMILE_MISSING smile_to_answer_ms=-1 frame_to_answer_ms=10250 " +
                         "identify_ms=250 pay_ms=-1",
                     "payment timing: sale=tx-3 outcome=NOT_FOUND smile_to_answer_ms=-1 frame_to_answer_ms=250 " +
                         "identify_ms=250 pay_ms=-1",
@@ -283,9 +284,9 @@ class PaymentTimingLogTest {
         runTest(main.dispatcher) {
             val viewModel = model()
 
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             viewModel.cancel()
-            viewModel.begin(amount, mirrored = false, smile = withSmile)
+            viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
             viewModel.payAnotherWay()
 
             assertEquals(

@@ -369,6 +369,7 @@ class TerminalAppTest {
 
     @Test
     fun `an identified customer is asked to smile before the charge`() {
+        store.update { it.copy(paymentFlow = com.company.pos.domain.PaymentFlow.TWO_STEP) }
         show()
         startCheckout()
         processor.enqueue(PipelineResult.Completed(testCapture()))

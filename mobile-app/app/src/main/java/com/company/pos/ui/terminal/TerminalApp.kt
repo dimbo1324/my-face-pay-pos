@@ -136,7 +136,12 @@ fun TerminalApp(
                                         val mirrored = settings.cameraLens.mirrorsPreview
 
                                         if (unresolved == null) {
-                                            payment.begin(screen.amount, mirrored, settings.smileCheck(build.demo))
+                                            payment.begin(
+                                                screen.amount,
+                                                mirrored,
+                                                settings.smileCheck(build.demo),
+                                                settings.paymentFlow(build.demo),
+                                            )
                                         } else {
                                             payment.resume(unresolved, mirrored)
                                         }

@@ -7,6 +7,7 @@ import com.company.pos.ai.PipelineResult
 import com.company.pos.domain.Currency
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.SaleRequest
 import com.company.pos.testing.MainDispatcherRule
 import com.company.pos.testing.RecordingTree
@@ -37,7 +38,12 @@ class PaymentViewModelTest {
     @Test
     fun `a frame that arrives after the screen is gone is still closed`() =
         runTest(main.dispatcher) {
-            fixture.viewModel.begin(fixture.amount, mirrored = false, smile = fixture.withoutSmile)
+            fixture.viewModel.begin(
+                fixture.amount,
+                mirrored = false,
+                smile = fixture.withoutSmile,
+                flow = PaymentFlow.TWO_STEP,
+            )
             fixture.viewModel.viewModelScope.cancel()
 
             val image = fixture.frame()
@@ -52,7 +58,7 @@ class PaymentViewModelTest {
     fun `an identified customer is charged only after a neutral face turns into a smile`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed())
 
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
@@ -79,7 +85,7 @@ class PaymentViewModelTest {
 
             try {
                 with(fixture) {
-                    viewModel.begin(amount, mirrored = false, smile = withSmile)
+                    viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                     feed(completed(), *neutralFrames(), *smileFrames(5))
                 }
             } finally {
@@ -92,7 +98,7 @@ class PaymentViewModelTest {
                 listOf(
                     "smile decision: request=tx-2 sensitivity=MEDIUM outcome=CONFIRMED required_widening_pct=14 " +
                         "peak_widening_pct=24 confirm_widening_pct=24 neutral_frames=6 neutral_duration_ms=1000 " +
-                        "confirm_frames=5",
+                        "required_hold_ms=800 held_ms=800 confirm_frames=5",
                 ),
                 lines,
             )
@@ -107,7 +113,7 @@ class PaymentViewModelTest {
 
             try {
                 with(fixture) {
-                    viewModel.begin(amount, mirrored = false, smile = withSmile)
+                    viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                     feed(completed(), *neutralFrames())
                     advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
                 }
@@ -126,7 +132,7 @@ class PaymentViewModelTest {
     fun `a best shot arriving while the smile is awaited neither identifies nor charges`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed(), *neutralFrames())
                 feed(completed(), completed())
 
@@ -145,7 +151,7 @@ class PaymentViewModelTest {
     fun `no smile in time ends the attempt without a charge`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed(), *neutralFrames())
                 advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
 
@@ -158,7 +164,7 @@ class PaymentViewModelTest {
     fun `a lost face or a second person starts the smile over`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed(), *neutralFrames(), *smileFrames(4), PipelineResult.NoFaceDetected, *smileFrames(1))
                 feed(PipelineResult.SeveralPeople, *smileFrames(5))
 
@@ -171,7 +177,7 @@ class PaymentViewModelTest {
     fun `a smile after the checkout was cancelled charges nothing`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed(), *neutralFrames())
                 viewModel.cancel()
                 feed(*smileFrames())
@@ -186,7 +192,7 @@ class PaymentViewModelTest {
     fun `an already smiling customer or interrupted smile streak never charges`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed())
 
                 repeat(10) { feed(mouth(65f)) }
@@ -214,7 +220,7 @@ class PaymentViewModelTest {
     fun `rapid duplicate frames and smile frames never issue two sales`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(completed(), completed())
 
                 val first = frame()
@@ -230,7 +236,12 @@ class PaymentViewModelTest {
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
 
                 // Begin while active in ConfirmSmile is ignored.
-                viewModel.begin(Money(5_000, Currency.UYU), mirrored = false, smile = withoutSmile)
+                viewModel.begin(
+                    Money(5_000, Currency.UYU),
+                    mirrored = false,
+                    smile = withoutSmile,
+                    flow = PaymentFlow.TWO_STEP,
+                )
                 assertEquals(Phase.ConfirmSmile, viewModel.state.value.phase)
                 assertEquals(amount, viewModel.state.value.amount)
 
@@ -245,7 +256,7 @@ class PaymentViewModelTest {
     fun `a retry after a missing smile identifies again and asks for a new smile`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(completed())
                 advanceTimeBy(PaymentTiming().smileTimeoutMs + 1)
                 viewModel.retry()
@@ -271,7 +282,12 @@ class PaymentViewModelTest {
 
     @Test
     fun `begin resets the state and starts a pipeline transaction`() {
-        fixture.viewModel.begin(fixture.amount, mirrored = false, smile = fixture.withoutSmile)
+        fixture.viewModel.begin(
+            fixture.amount,
+            mirrored = false,
+            smile = fixture.withoutSmile,
+            flow = PaymentFlow.TWO_STEP,
+        )
 
         assertEquals(fixture.amount, fixture.viewModel.state.value.amount)
         assertEquals(Phase.WaitingForFace, fixture.viewModel.state.value.phase)
@@ -282,7 +298,7 @@ class PaymentViewModelTest {
     fun `a centred face is tracked without a hint once stable`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(face(), face(), face())
 
                 repeat(3) {
@@ -301,7 +317,7 @@ class PaymentViewModelTest {
     fun `a small face asks the customer to come closer after three frames`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(face(300f, 360f), face(300f, 360f), face(300f, 360f))
 
                 repeat(3) {
@@ -317,7 +333,7 @@ class PaymentViewModelTest {
     fun `losing the face returns to waiting`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(face(), PipelineResult.NoFaceDetected)
 
                 repeat(2) {
@@ -334,7 +350,7 @@ class PaymentViewModelTest {
     fun `a crashing pipeline fails closed and still closes the frame`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.failure = IllegalStateException("model missing")
                 val image = frame()
 
@@ -351,7 +367,7 @@ class PaymentViewModelTest {
         runTest(main.dispatcher) {
             with(fixture) {
                 repository.outcome = IdentificationOutcome.Ambiguous
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(completed())
                 viewModel.onFrame(frame())
                 runCurrent()
@@ -378,7 +394,12 @@ class PaymentViewModelTest {
     @Test
     fun `cancel closes the checkout as unpaid`() =
         runTest(main.dispatcher) {
-            fixture.viewModel.begin(fixture.amount, mirrored = true, smile = fixture.withoutSmile)
+            fixture.viewModel.begin(
+                fixture.amount,
+                mirrored = true,
+                smile = fixture.withoutSmile,
+                flow = PaymentFlow.TWO_STEP,
+            )
 
             fixture.viewModel.events.test {
                 fixture.viewModel.cancel()
@@ -416,7 +437,7 @@ class PaymentViewModelTest {
     fun `after closing, frames are dropped and late results are ignored`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(completed())
                 viewModel.cancel()
 

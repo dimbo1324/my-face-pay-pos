@@ -12,6 +12,7 @@ import com.company.pos.domain.Currency
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.Money
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.PaymentId
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
@@ -112,7 +113,7 @@ internal class PaymentViewModelTestFixture {
     }
 
     fun startCheckout(model: PaymentViewModel = viewModel) {
-        model.begin(amount, mirrored = true, smile = withoutSmile)
+        model.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
         processor.enqueue(completed())
         model.onFrame(frame())
     }

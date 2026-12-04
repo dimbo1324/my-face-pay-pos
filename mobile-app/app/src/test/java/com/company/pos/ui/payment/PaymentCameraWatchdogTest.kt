@@ -2,6 +2,7 @@ package com.company.pos.ui.payment
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.company.pos.ai.PipelineResult
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.SaleRequest
 import com.company.pos.testing.MainDispatcherRule
 import com.company.pos.testing.RecordingTree
@@ -35,7 +36,7 @@ class PaymentCameraWatchdogTest {
 
             try {
                 with(fixture) {
-                    viewModel.begin(amount, mirrored = false, smile = withSmile)
+                    viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                     feed(*blank(39))
 
                     assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
@@ -59,7 +60,7 @@ class PaymentCameraWatchdogTest {
     fun `a scene without a face never trips the watchdog however long it lasts`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(*Array<PipelineResult>(300) { PipelineResult.NoFaceDetected })
 
                 assertEquals(Phase.WaitingForFace, viewModel.state.value.phase)
@@ -71,7 +72,7 @@ class PaymentCameraWatchdogTest {
     fun `a face between two blank runs restarts the count`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(*blank(30), face(), *blank(30))
 
                 assertTrue(viewModel.state.value.phase !is Phase.Failure)
@@ -82,7 +83,7 @@ class PaymentCameraWatchdogTest {
     fun `a retry after the camera failure starts a fresh count`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = false, smile = withSmile)
+                viewModel.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 feed(*blank(45))
 
                 assertEquals(Phase.Failure(FailureReason.CAMERA_UNAVAILABLE), viewModel.state.value.phase)

@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
 import com.company.pos.domain.DeclineReason
 import com.company.pos.domain.IdentificationOutcome
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.SaleOutcome
 import com.company.pos.domain.SaleRequest
 import com.company.pos.domain.VoidOutcome
@@ -34,7 +35,7 @@ class PaymentViewModelSaleVoidTest {
     fun `approval shows success then closes as paid`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(completed())
 
                 viewModel.events.test {
@@ -55,7 +56,7 @@ class PaymentViewModelSaleVoidTest {
     fun `the cashier can skip the success countdown`() =
         runTest(main.dispatcher) {
             with(fixture) {
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(completed())
 
                 viewModel.events.test {
@@ -215,7 +216,7 @@ class PaymentViewModelSaleVoidTest {
                     val late = frame()
 
                     checkout.onFrame(late)
-                    checkout.begin(amount, mirrored = false, smile = withoutSmile)
+                    checkout.begin(amount, mirrored = false, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                     checkout.retry()
                     checkout.cancel()
                     checkout.payAnotherWay()
@@ -250,7 +251,7 @@ class PaymentViewModelSaleVoidTest {
                     viewModel.cancel()
                     viewModel.payAnotherWay()
                     viewModel.retry()
-                    viewModel.begin(amount, mirrored = false, smile = withoutSmile)
+                    viewModel.begin(amount, mirrored = false, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
 
                     assertEquals(approvedPhase, viewModel.state.value.phase)
                     assertEquals(1, processor.transactions)
@@ -326,7 +327,7 @@ class PaymentViewModelSaleVoidTest {
                     checkout.payAnotherWay()
                     checkout.retry()
                     checkout.completeSale()
-                    checkout.begin(amount, mirrored = false, smile = withoutSmile)
+                    checkout.begin(amount, mirrored = false, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                     advanceTimeBy(timing.successHoldMs * 10)
                     runCurrent()
 
@@ -426,7 +427,7 @@ class PaymentViewModelSaleVoidTest {
                 val gated = PaymentViewModelTestFixture.GatedIdentification(uninterruptible = false)
                 val checkout = createViewModel(identifications = gated)
 
-                checkout.begin(amount, mirrored = false, smile = withSmile)
+                checkout.begin(amount, mirrored = false, smile = withSmile, flow = PaymentFlow.TWO_STEP)
                 processor.enqueue(completed())
                 checkout.onFrame(frame())
                 runCurrent()
@@ -452,7 +453,7 @@ class PaymentViewModelSaleVoidTest {
                 startCheckout()
                 runCurrent()
                 viewModel.completeSale()
-                viewModel.begin(amount, mirrored = true, smile = withoutSmile)
+                viewModel.begin(amount, mirrored = true, smile = withoutSmile, flow = PaymentFlow.TWO_STEP)
                 viewModel.voidPayment()
                 runCurrent()
 

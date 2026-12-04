@@ -74,6 +74,7 @@ class PaymentRecoveryTest {
             smile =
                 com.company.pos.domain
                     .SmileCheck(required = false),
+            flow = com.company.pos.domain.PaymentFlow.TWO_STEP,
         )
         processor.enqueue(PipelineResult.Completed(testCapture()))
         onFrame(frame())
@@ -307,7 +308,7 @@ class PaymentRecoveryTest {
 
             model.resume(earlier, mirrored = true)
             model.resume(earlier, mirrored = true)
-            model.begin(amount, mirrored = true)
+            model.begin(amount, mirrored = true, flow = com.company.pos.domain.PaymentFlow.TWO_STEP)
             model.retry()
             runCurrent()
 
@@ -321,7 +322,7 @@ class PaymentRecoveryTest {
             val busy = InMemoryPendingPaymentStore(earlier)
             val model = checkout(pending = busy)
 
-            model.begin(amount, mirrored = true)
+            model.begin(amount, mirrored = true, flow = com.company.pos.domain.PaymentFlow.TWO_STEP)
             model.resume(earlier, mirrored = true)
             runCurrent()
 
