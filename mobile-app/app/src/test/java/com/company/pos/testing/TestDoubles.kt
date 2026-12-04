@@ -1,6 +1,5 @@
 package com.company.pos.testing
 
-import androidx.camera.core.ImageProxy
 import com.company.pos.ai.FaceFrameProcessor
 import com.company.pos.ai.PipelineResult
 import com.company.pos.data.network.WallClock
@@ -22,6 +21,7 @@ import com.company.pos.domain.TerminalSettings
 import com.company.pos.domain.VoidOutcome
 import com.company.pos.ui.feedback.VoicePrompt
 import com.company.pos.ui.feedback.VoicePrompter
+import com.company.pos.utils.CloseOnceImageProxy
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -80,7 +80,7 @@ class ScriptedFrameProcessor(
         transactions++
     }
 
-    override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult {
+    override suspend fun processFrame(imageProxy: CloseOnceImageProxy): PipelineResult {
         failure?.let { throw it }
         last = queue.removeFirstOrNull() ?: last
 
@@ -91,7 +91,7 @@ class ScriptedFrameProcessor(
     var tracked = 0
         private set
 
-    override suspend fun trackFace(imageProxy: ImageProxy): PipelineResult {
+    override suspend fun trackFace(imageProxy: CloseOnceImageProxy): PipelineResult {
         tracked++
 
         return processFrame(imageProxy)

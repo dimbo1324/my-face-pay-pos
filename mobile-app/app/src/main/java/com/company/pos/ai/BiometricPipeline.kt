@@ -2,7 +2,6 @@ package com.company.pos.ai
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.camera.core.ImageProxy
 import com.company.pos.ai.bestshot.BestShotCandidate
 import com.company.pos.ai.bestshot.BestShotSelector
 import com.company.pos.ai.detector.FaceDetector
@@ -11,6 +10,7 @@ import com.company.pos.ai.model.FaceBoundingBox
 import com.company.pos.domain.DetectorInput
 import com.company.pos.domain.FaceCapture
 import com.company.pos.domain.QualityScores
+import com.company.pos.utils.CloseOnceImageProxy
 import com.company.pos.utils.FrameBuffers
 import com.company.pos.utils.ImageUtils
 import java.util.concurrent.atomic.AtomicBoolean
@@ -82,20 +82,20 @@ data class ModelSelfTest(
 }
 
 /**
- * Turns camera frames into biometric results; the seam that lets the UI be tested. The caller
- * owns the frame and closes it on every path, but passes a [com.company.pos.utils.CloseOnceImageProxy]:
- * the pipeline closes it early, once converted, so the camera can deliver the next frame.
+ * Turns camera frames into biometric results; the seam that lets the UI be tested. The pipeline
+ * closes the frame early, once converted, so the camera can deliver the next one; the caller
+ * still closes it on every path.
  */
 interface FaceFrameProcessor {
     fun startNewTransaction()
 
-    suspend fun processFrame(imageProxy: ImageProxy): PipelineResult
+    suspend fun processFrame(imageProxy: CloseOnceImageProxy): PipelineResult
 
     /**
      * Finds the customer's face and its landmarks without collecting a best shot: what the
      * smile confirmation needs. A stand-in may answer like [processFrame].
      */
-    suspend fun trackFace(imageProxy: ImageProxy): PipelineResult = processFrame(imageProxy)
+    suspend fun trackFace(imageProxy: CloseOnceImageProxy): PipelineResult = processFrame(imageProxy)
 
     /** What the processor knows about its own state; nothing for a stand-in. */
     fun diagnostics(): ProcessorDiagnostics = ProcessorDiagnostics.NONE
@@ -153,13 +153,15 @@ class BiometricPipeline(
         newSessionRequested.set(true)
     }
 
-    override suspend fun processFrame(imageProxy: ImageProxy): PipelineResult = analyse(imageProxy, collect = true)
+    override suspend fun processFrame(imageProxy: CloseOnceImageProxy): PipelineResult =
+        analyse(imageProxy, collect = true)
 
-    override suspend fun trackFace(imageProxy: ImageProxy): PipelineResult = analyse(imageProxy, collect = false)
+    override suspend fun trackFace(imageProxy: CloseOnceImageProxy): PipelineResult =
+        analyse(imageProxy, collect = false)
 
     /** Detects and chooses the customer's face; with [collect] it also feeds the best shot. */
     private suspend fun analyse(
-        imageProxy: ImageProxy,
+        imageProxy: CloseOnceImageProxy,
         collect: Boolean,
     ): PipelineResult =
         oneFrameAtATime.withLock {
@@ -202,7 +204,7 @@ class BiometricPipeline(
     }
 
     private fun analyseFrame(
-        imageProxy: ImageProxy,
+        imageProxy: CloseOnceImageProxy,
         collect: Boolean,
         trace: FrameTrace,
         detector: FaceDetector,
@@ -297,7 +299,7 @@ class BiometricPipeline(
      * Writes the camera's frame layout to the log when it changes (the first frame, a different
      * resolution). The durations of the steps are written by [FrameReporter].
      */
-    private fun logLayout(imageProxy: ImageProxy) {
+    private fun logLayout(imageProxy: CloseOnceImageProxy) {
         val layout = ImageUtils.layoutOf(imageProxy)
 
         if (layout != null && layout != lastLayout) {
