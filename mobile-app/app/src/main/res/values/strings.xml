@@ -58,6 +58,11 @@
     <string name="settings_face_frame">Marco de diagnóstico del rostro</string>
     <string name="settings_smile">Confirmar el pago con una sonrisa</string>
     <string name="settings_smile_sensitivity">Sensibilidad a la sonrisa</string>
+    <string name="settings_smile_hold">Mantener la sonrisa</string>
+    <string name="settings_seconds_short">s</string>
+    <string name="settings_payment_flow">Pago</string>
+    <string name="flow_one_step">Un paso</string>
+    <string name="flow_two_steps">Dos pasos</string>
     <string name="smile_low">Baja</string>
     <string name="smile_medium">Media</string>
     <string name="smile_high">Alta</string>

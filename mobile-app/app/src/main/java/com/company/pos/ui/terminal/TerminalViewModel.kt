@@ -13,7 +13,9 @@ import com.company.pos.domain.ClassicPaymentHook
 import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.PendingPayment
+import com.company.pos.domain.SmileCheck
 import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.StandardFlowPayment
 import com.company.pos.domain.TerminalSettings
@@ -121,6 +123,14 @@ class TerminalViewModel(
 
     fun selectSmileSensitivity(sensitivity: SmileSensitivity) {
         settingsStore.update { it.copy(smileSensitivity = sensitivity) }
+    }
+
+    fun selectSmileHoldSeconds(seconds: Int) {
+        settingsStore.update { it.copy(smileHoldSeconds = SmileCheck.holdSecondsOrDefault(seconds)) }
+    }
+
+    fun selectPaymentFlow(flow: PaymentFlow) {
+        settingsStore.update { it.copy(paymentFlow = flow) }
     }
 
     /**

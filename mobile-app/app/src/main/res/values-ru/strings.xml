@@ -55,6 +55,11 @@
     <string name="settings_face_frame">Диагностическая рамка лица</string>
     <string name="settings_smile">Подтверждать оплату улыбкой</string>
     <string name="settings_smile_sensitivity">Чувствительность к улыбке</string>
+    <string name="settings_smile_hold">Удержание улыбки</string>
+    <string name="settings_seconds_short">с</string>
+    <string name="settings_payment_flow">Оплата</string>
+    <string name="flow_one_step">Один шаг</string>
+    <string name="flow_two_steps">Два шага</string>
     <string name="smile_low">Низкая</string>
     <string name="smile_medium">Средняя</string>
     <string name="smile_high">Высокая</string>

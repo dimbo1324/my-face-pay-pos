@@ -5,8 +5,10 @@ import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
 import com.company.pos.domain.KeypadKey
 import com.company.pos.domain.Money
+import com.company.pos.domain.PaymentFlow
 import com.company.pos.domain.PendingPayment
 import com.company.pos.domain.SaleRequest
+import com.company.pos.domain.SmileCheck
 import com.company.pos.testing.InMemoryPendingPaymentStore
 import com.company.pos.testing.InMemorySettingsStore
 import com.company.pos.testing.MainDispatcherRule
@@ -94,6 +96,22 @@ class TerminalViewModelTest {
         assertFalse(settings.voicePrompt)
         assertEquals(CameraLens.BACK, settings.cameraLens)
         assertTrue(settings.showFaceFrame)
+    }
+
+    @Test
+    fun `the smile hold and the payment flow are written to the store`() {
+        viewModel.selectSmileHoldSeconds(3)
+        viewModel.selectPaymentFlow(PaymentFlow.TWO_STEP)
+
+        assertEquals(3, store.settings.value.smileHoldSeconds)
+        assertEquals(PaymentFlow.TWO_STEP, store.settings.value.paymentFlow)
+    }
+
+    @Test
+    fun `an out of range smile hold falls back to the default`() {
+        viewModel.selectSmileHoldSeconds(9)
+
+        assertEquals(SmileCheck.DEFAULT_HOLD_SECONDS, store.settings.value.smileHoldSeconds)
     }
 
     @Test

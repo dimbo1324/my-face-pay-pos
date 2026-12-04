@@ -277,6 +277,8 @@ fun TerminalApp(
                                         onDismiss = { settingsOpen = false },
                                         onSmile = terminal::setSmileRequired,
                                         onSmileSensitivity = terminal::selectSmileSensitivity,
+                                        onSmileHold = terminal::selectSmileHoldSeconds,
+                                        onPaymentFlow = terminal::selectPaymentFlow,
                                         onDiagnostics = {
                                             settingsOpen = false
                                             diagnosticsOpen = true

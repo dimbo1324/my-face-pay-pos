@@ -39,6 +39,8 @@ import com.company.pos.domain.AccentPalette
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.CameraLens
 import com.company.pos.domain.Currency
+import com.company.pos.domain.PaymentFlow
+import com.company.pos.domain.SmileCheck
 import com.company.pos.domain.SmileSensitivity
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.domain.ThemeMode
@@ -61,6 +63,8 @@ data class SettingsActions(
     val onDismiss: () -> Unit,
     val onSmile: (Boolean) -> Unit = {},
     val onSmileSensitivity: (SmileSensitivity) -> Unit = {},
+    val onSmileHold: (Int) -> Unit = {},
+    val onPaymentFlow: (PaymentFlow) -> Unit = {},
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
     val onVoice: (Boolean) -> Unit = {},
@@ -215,6 +219,32 @@ private fun SettingsContent(
                         label = { labels.getValue(it) },
                         onSelect = actions.onSmileSensitivity,
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SettingRow(stringResource(R.string.settings_smile_hold)) {
+                    val unit = stringResource(R.string.settings_seconds_short)
+
+                    SegmentedControl(
+                        options = SmileCheck.HOLD_SECONDS.toList(),
+                        selected = settings.smileHoldSeconds,
+                        label = { "$it $unit" },
+                        onSelect = actions.onSmileHold,
+                        modifier = Modifier.fillMaxWidth().testTag("smile-hold"),
+                    )
+                }
+                SettingRow(stringResource(R.string.settings_payment_flow)) {
+                    val labels =
+                        mapOf(
+                            PaymentFlow.ONE_STEP to stringResource(R.string.flow_one_step),
+                            PaymentFlow.TWO_STEP to stringResource(R.string.flow_two_steps),
+                        )
+
+                    SegmentedControl(
+                        options = PaymentFlow.entries,
+                        selected = settings.paymentFlow,
+                        label = { labels.getValue(it) },
+                        onSelect = actions.onPaymentFlow,
+                        modifier = Modifier.fillMaxWidth().testTag("payment-flow"),
                     )
                 }
             }
