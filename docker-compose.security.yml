@@ -30,7 +30,7 @@ services:
       retries: 10
 
   spire-server:
-    image: ghcr.io/spiffe/spire-server:1.11.2
+    image: ghcr.io/spiffe/spire-server:1.16.0
     profiles: ["security"]
     restart: unless-stopped
     command: ["-config", "/opt/spire/conf/server/server.conf"]
