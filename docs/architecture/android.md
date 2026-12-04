@@ -190,6 +190,18 @@ The target device is the NEW9220 with 1 GB of RAM (customer, 2026-11-06); Mercad
 are not supported separately, and the app must not be tied to one model. The terminal stays in
 the customer's office (D-25); no passport has been collected yet.
 
+### NEW9220 hardware (adb scan, 2026-12-04T19:05:12Z)
+
+- Android 10 (API 29), Unisoc SL8541E, 4x Cortex-A53 up to 1.4 GHz, Mali-T820. ABI is
+  `armeabi-v7a` / `armeabi` only (no 64-bit); about 0.9 GB of RAM, roughly 470 MB available.
+- Screen 720x1280 at 320 dpi (360x640 dp), 50 Hz; the app area is 720x1184 (status bar 48 px,
+  navigation bar 96 px). Earlier notes of 720x1440 were wrong.
+- Two cameras, both `LIMITED`: front (id 1) is a fixed-focus 640x480 sensor, 30 fps, AE FPS
+  ranges from [5,15] to [30,30]; back (id 0) is a 5 MP autofocus sensor with flash.
+- Printer: the firmware shared library `com.pos.device` (service `pos.printer.service`). The
+  manifest declares it with `<uses-library android:required="false"/>` and the app calls it by
+  name (D-55), with no vendor jar in the build.
+
 ### Decisions the passport feeds
 
 1. **Camera.** The customer films with the back camera (the cashier points the terminal, or it
