@@ -21,11 +21,17 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -86,9 +92,26 @@ fun PaymentScreen(
 
     PhaseCueEffect(phase)
 
-    Box(modifier.fillMaxSize().background(PosTheme.colors.background).testTag("screen-checkout")) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var topEdge by remember { mutableFloatStateOf(Float.NaN) }
+    var bottomEdge by remember { mutableFloatStateOf(Float.NaN) }
+    val freeArea = {
+        if (topEdge.isNaN() || bottomEdge.isNaN()) {
+            null
+        } else {
+            Rect(0f, topEdge - origin.y, Float.MAX_VALUE, bottomEdge - origin.y)
+        }
+    }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(PosTheme.colors.background)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .testTag("screen-checkout"),
+    ) {
         camera()
-        ScanOverlay(phase = phase, engaged = engaged)
+        ScanOverlay(phase = phase, engaged = engaged, smile = state.smile, freeArea = freeArea)
 
         if (options.showFaceFrame && engaged) {
             state.face?.let { DebugFaceBox(it) }
@@ -100,35 +123,39 @@ fun PaymentScreen(
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (!phase.holdsCharge) {
-                    IconCircleButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_cancel_checkout),
-                        onClick = actions.onCancel,
-                        modifier = Modifier.testTag("checkout-cancel"),
+            Column(Modifier.onGloballyPositioned { topEdge = it.boundsInRoot().bottom }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (!phase.holdsCharge) {
+                        IconCircleButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_cancel_checkout),
+                            onClick = actions.onCancel,
+                            modifier = Modifier.testTag("checkout-cancel"),
+                        )
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (options.demo) {
+                            DemoBadge()
+                        }
+                    }
+                    LanguageSwitcher(selected = options.language, onSelect = onLanguageSelected)
+                }
+                Spacer(Modifier.height(14.dp))
+                AmountHeader(amount = amount, language = options.language, phase = phase, compact = engaged)
+            }
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.onGloballyPositioned { bottomEdge = it.boundsInRoot().top }) {
+                StatusPanel(phase)
+
+                if (!phase.isFinal && !phase.holdsCharge) {
+                    Spacer(Modifier.height(10.dp))
+                    SecondaryButton(
+                        text = stringResource(R.string.action_pay_another_way),
+                        onClick = actions.onPayAnotherWay,
+                        icon = Icons.Rounded.CreditCard,
+                        modifier = Modifier.fillMaxWidth().testTag("checkout-pay-another-way"),
                     )
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (options.demo) {
-                        DemoBadge()
-                    }
-                }
-                LanguageSwitcher(selected = options.language, onSelect = onLanguageSelected)
-            }
-            Spacer(Modifier.height(14.dp))
-            AmountHeader(amount = amount, language = options.language, phase = phase, compact = engaged)
-            Spacer(Modifier.weight(1f))
-            StatusPanel(phase)
-
-            if (!phase.isFinal && !phase.holdsCharge) {
-                Spacer(Modifier.height(10.dp))
-                SecondaryButton(
-                    text = stringResource(R.string.action_pay_another_way),
-                    onClick = actions.onPayAnotherWay,
-                    icon = Icons.Rounded.CreditCard,
-                    modifier = Modifier.fillMaxWidth().testTag("checkout-pay-another-way"),
-                )
             }
         }
 

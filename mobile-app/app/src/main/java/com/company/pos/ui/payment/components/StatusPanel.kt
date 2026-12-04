@@ -1,11 +1,13 @@
 package com.company.pos.ui.payment.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -112,10 +114,13 @@ fun StatusPanel(
             targetState = status to icon,
             transitionSpec = {
                 (
-                    fadeIn(tween(PosMotion.MEDIUM)) +
+                    fadeIn(tween(PosMotion.MEDIUM, delayMillis = PosMotion.SHORT / 2)) +
                         slideInVertically(tween(PosMotion.MEDIUM, easing = PosMotion.EmphasizedDecelerate)) { it / 3 } +
                         scaleIn(initialScale = 0.96f)
-                ).togetherWith(fadeOut(tween(PosMotion.SHORT)))
+                ).togetherWith(
+                    fadeOut(tween(PosMotion.SHORT)) +
+                        slideOutVertically(tween(PosMotion.SHORT, easing = PosMotion.Emphasized)) { -it / 4 },
+                ).using(SizeTransform(clip = false))
             },
             label = "status",
         ) { (current, currentIcon) ->

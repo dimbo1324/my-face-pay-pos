@@ -11,8 +11,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -30,96 +32,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.company.pos.ai.smile.SmileMeter
 import com.company.pos.ui.payment.PaymentUiState.Phase
-import com.company.pos.ui.theme.PosColors
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
-
-/** Where the face oval sits on the screen; shared by the overlay and its tests. */
-object ScanGeometry {
-    const val ASPECT = 0.78f
-    private const val FULL_WIDTH_RATIO = 0.72f
-    private const val FULL_MAX_HEIGHT_RATIO = 0.54f
-    private const val FULL_CENTER_Y_RATIO = 0.48f
-    private const val INVITE_WIDTH_RATIO = 0.40f
-    private const val INVITE_MAX_HEIGHT_RATIO = 0.26f
-    private const val INVITE_CENTER_Y_RATIO = 0.58f
-
-    /** The full scanning oval, used while a face is being captured. */
-    fun oval(canvas: Size): Rect = oval(canvas, expansion = 1f)
-
-    /**
-     * The oval between its small "invitation" form ([expansion] = 0, below the amount card)
-     * and the full scanner ([expansion] = 1, centred).
-     */
-    fun oval(
-        canvas: Size,
-        expansion: Float,
-    ): Rect {
-        val invite = sized(canvas, INVITE_WIDTH_RATIO, INVITE_MAX_HEIGHT_RATIO, INVITE_CENTER_Y_RATIO)
-        val full = sized(canvas, FULL_WIDTH_RATIO, FULL_MAX_HEIGHT_RATIO, FULL_CENTER_Y_RATIO)
-        val t = expansion.coerceIn(0f, 1f)
-
-        return Rect(
-            lerp(invite.left, full.left, t),
-            lerp(invite.top, full.top, t),
-            lerp(invite.right, full.right, t),
-            lerp(invite.bottom, full.bottom, t),
-        )
-    }
-
-    /** How full the progress ring is for a phase. */
-    fun progress(phase: Phase): Float =
-        when (phase) {
-            Phase.WaitingForFace -> 0f
-
-            is Phase.Aligning -> if (phase.hint == null) 0.72f else 0.28f
-
-            Phase.ConfirmSmile -> 0.86f
-
-            Phase.Processing,
-            Phase.Paying,
-            Phase.Resuming,
-            Phase.Voiding,
-            is Phase.Success,
-            is Phase.Voided,
-            is Phase.Failure,
-            -> 1f
-        }
-
-    fun ringColor(
-        phase: Phase,
-        colors: PosColors,
-    ): Color =
-        when (phase) {
-            Phase.WaitingForFace -> colors.accent
-            is Phase.Aligning -> if (phase.hint != null) colors.caution else colors.accent
-            Phase.Processing, Phase.Paying, Phase.Resuming, Phase.Voiding -> colors.accent
-            Phase.ConfirmSmile -> colors.caution
-            is Phase.Success, is Phase.Voided -> colors.success
-            is Phase.Failure -> colors.danger
-        }
-
-    private fun sized(
-        canvas: Size,
-        widthRatio: Float,
-        maxHeightRatio: Float,
-        centerYRatio: Float,
-    ): Rect {
-        val height = minOf(canvas.width * widthRatio / ASPECT, canvas.height * maxHeightRatio)
-        val width = height * ASPECT
-        val center = Offset(canvas.width / 2f, canvas.height * centerYRatio)
-
-        return Rect(center.x - width / 2f, center.y - height / 2f, center.x + width / 2f, center.y + height / 2f)
-    }
-
-    private fun lerp(
-        from: Float,
-        to: Float,
-        fraction: Float,
-    ): Float = from + (to - from) * fraction
-}
 
 /**
  * Darkens everything but the face oval and animates it. While nobody is in front of the
@@ -136,6 +56,8 @@ fun ScanOverlay(
     phase: Phase,
     engaged: Boolean,
     modifier: Modifier = Modifier,
+    smile: SmileMeter = SmileMeter.NONE,
+    freeArea: () -> Rect? = { null },
 ) {
     val colors = PosTheme.colors
     val infinite = rememberInfiniteTransition(label = "scan")
@@ -166,67 +88,97 @@ fun ScanOverlay(
             spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
             label = "expansion",
         )
+    val measuring = ScanGeometry.isMeasuringSmile(phase, smile)
     val ringColor =
-        animateColorAsState(ScanGeometry.ringColor(phase, colors), tween(PosMotion.MEDIUM), label = "ringColor")
+        animateColorAsState(
+            ScanGeometry.ringColor(phase, colors, smile),
+            tween(if (measuring) PosMotion.SHORT else PosMotion.MEDIUM),
+            label = "ringColor",
+        )
     val progress =
         animateFloatAsState(
-            ScanGeometry.progress(phase),
-            tween(PosMotion.LONG * 2, easing = PosMotion.Emphasized),
+            ScanGeometry.progress(phase, smile),
+            if (measuring) {
+                tween(PosMotion.SHORT, easing = LinearEasing)
+            } else {
+                tween(PosMotion.LONG * 2, easing = PosMotion.Emphasized)
+            },
             label = "ringProgress",
         )
+    val smileLevel =
+        animateFloatAsState(if (measuring) smile.level else 0f, tween(PosMotion.SHORT), label = "smileLevel")
     val working =
         animateFloatAsState(if (ScanRing.isWorking(phase)) 1f else 0f, tween(PosMotion.MEDIUM), label = "working")
     val verifying =
         animateFloatAsState(if (phase == Phase.Processing) 1f else 0f, tween(PosMotion.MEDIUM), label = "verifying")
 
-    Spacer(
-        modifier
-            .fillMaxSize()
-            .testTag("scan-overlay")
-            .drawBehind {
-                val e = expansion.value
-                val pulse = 1f + 0.05f * breathe.value * (1f - e)
-                val base = ScanGeometry.oval(size, e)
-                val oval =
-                    Rect(
-                        base.center.x - base.width * pulse / 2f,
-                        base.center.y - base.height * pulse / 2f,
-                        base.center.x + base.width * pulse / 2f,
-                        base.center.y + base.height * pulse / 2f,
-                    )
-                val ovalPath = Path().apply { addOval(oval) }
-                val mask =
-                    Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(Rect(Offset.Zero, size))
-                        addOval(oval)
-                    }
+    Box(modifier.fillMaxSize()) {
+        if (measuring) {
+            Spacer(
+                Modifier
+                    .size(0.dp)
+                    .testTag("smile-ring")
+                    .semantics { progressBarRangeInfo = ProgressBarRangeInfo(smile.hold, 0f..1f) },
+            )
+        }
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .testTag("scan-overlay")
+                .drawBehind {
+                    val e = expansion.value
+                    val pulse = 1f + 0.05f * breathe.value * (1f - e)
+                    val base =
+                        ScanGeometry.oval(
+                            freeArea() ?: ScanGeometry.fallbackFreeArea(size),
+                            size,
+                            e,
+                            RING_MARGIN.toPx(),
+                        )
+                    val oval =
+                        Rect(
+                            base.center.x - base.width * pulse / 2f,
+                            base.center.y - base.height * pulse / 2f,
+                            base.center.x + base.width * pulse / 2f,
+                            base.center.y + base.height * pulse / 2f,
+                        )
+                    val ovalPath = Path().apply { addOval(oval) }
+                    val mask =
+                        Path().apply {
+                            fillType = PathFillType.EvenOdd
+                            addRect(Rect(Offset.Zero, size))
+                            addOval(oval)
+                        }
 
-                drawPath(mask, colors.scrim)
-                drawOval(
-                    ringColor.value.copy(alpha = 0.10f + 0.12f * breathe.value),
-                    oval.topLeft,
-                    oval.size,
-                    style = Stroke(width = 18.dp.toPx()),
-                )
-                drawOval(
-                    lerp(colors.outlineStrong, ringColor.value, progress.value),
-                    oval.topLeft,
-                    oval.size,
-                    style = Stroke(width = (2f + 0.5f * e).dp.toPx()),
-                )
-                drawTicks(
-                    oval = oval,
-                    marks = TickStyle(track = colors.outline, lit = ringColor.value, crest = colors.highlight),
-                    progress = progress.value,
-                    crest = crest.value,
-                    working = working.value,
-                    visibility = e,
-                )
-                drawScanLine(ovalPath, oval, scanLine, colors.accent, verifying.value)
-            },
-    )
+                    drawPath(mask, colors.scrim)
+                    drawOval(
+                        ringColor.value.copy(alpha = 0.10f + 0.12f * breathe.value + 0.20f * smileLevel.value),
+                        oval.topLeft,
+                        oval.size,
+                        style = Stroke(width = 18.dp.toPx()),
+                    )
+                    drawOval(
+                        lerp(colors.outlineStrong, ringColor.value, progress.value),
+                        oval.topLeft,
+                        oval.size,
+                        style = Stroke(width = (2f + 0.5f * e).dp.toPx()),
+                    )
+                    drawTicks(
+                        oval = oval,
+                        marks = TickStyle(track = colors.outline, lit = ringColor.value, crest = colors.highlight),
+                        progress = progress.value,
+                        crest = crest.value,
+                        working = working.value,
+                        visibility = e,
+                    )
+                    drawScanLine(ovalPath, oval, scanLine, colors.accent, verifying.value)
+                },
+        )
+    }
 }
+
+/** Room round the oval for its glow and the ring marks, which stand outside its outline. */
+private val RING_MARGIN = 34.dp
 
 /** The colours of the marks: unlit, lit and at the crest of the verification wave. */
 private class TickStyle(

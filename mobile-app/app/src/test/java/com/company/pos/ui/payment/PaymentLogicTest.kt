@@ -3,7 +3,9 @@ package com.company.pos.ui.payment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.lerp
 import com.company.pos.R
+import com.company.pos.ai.smile.SmileMeter
 import com.company.pos.domain.IdentificationOutcome
 import com.company.pos.domain.RefusalReason
 import com.company.pos.testing.RecordingRepository
@@ -14,6 +16,7 @@ import com.company.pos.ui.payment.components.ScanRing
 import com.company.pos.ui.payment.components.ScanStatus
 import com.company.pos.ui.theme.NightPosColors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,25 +114,103 @@ class FaceGeometryTest {
 
 class ScanPresentationTest {
     @Test
-    fun `the oval is centred, keeps its aspect and fits the screen`() {
-        val oval = ScanGeometry.oval(Size(720f, 1440f))
+    fun `the oval is centred in the free area, keeps its aspect and fits the screen`() {
+        val canvas = Size(720f, 1440f)
+        val oval = ScanGeometry.oval(Rect(0f, 300f, 720f, 1100f), canvas, expansion = 1f)
 
         assertEquals(360f, oval.center.x, 0.01f)
+        assertEquals(700f, oval.center.y, 0.01f)
         assertEquals(ScanGeometry.ASPECT, oval.width / oval.height, 0.001f)
-        assertTrue(oval.height <= 1440f * 0.5f)
+        assertTrue(oval.width <= 720f * ScanGeometry.MAX_WIDTH_RATIO + 0.01f)
     }
 
     @Test
-    fun `the invitation oval is smaller and lower than the scanner`() {
+    fun `the invitation oval is smaller than the scanner and shares its centre`() {
         val canvas = Size(720f, 1440f)
-        val invite = ScanGeometry.oval(canvas, expansion = 0f)
-        val full = ScanGeometry.oval(canvas, expansion = 1f)
-        val half = ScanGeometry.oval(canvas, expansion = 0.5f)
+        val free = Rect(0f, 400f, 720f, 1000f)
+        val invite = ScanGeometry.oval(free, canvas, expansion = 0f)
+        val full = ScanGeometry.oval(free, canvas, expansion = 1f)
+        val half = ScanGeometry.oval(free, canvas, expansion = 0.5f)
 
-        assertTrue(invite.width < full.width && invite.center.y > full.center.y)
+        assertTrue(invite.width < full.width)
+        assertEquals(full.center.y, invite.center.y, 0.01f)
         assertEquals(ScanGeometry.ASPECT, invite.width / invite.height, 0.001f)
         assertEquals((invite.width + full.width) / 2f, half.width, 0.01f)
-        assertEquals(full, ScanGeometry.oval(canvas, expansion = 7f))
+        assertEquals(full, ScanGeometry.oval(free, canvas, expansion = 7f))
+    }
+
+    @Test
+    fun `the oval is as large as the free area and the margin allow`() {
+        val canvas = Size(720f, 1440f)
+        val tall = ScanGeometry.oval(Rect(0f, 300f, 720f, 1100f), canvas, expansion = 1f, margin = 50f)
+        val wide = ScanGeometry.oval(Rect(0f, 300f, 720f, 800f), canvas, expansion = 1f, margin = 50f)
+
+        assertEquals(700f, tall.height, 0.01f)
+        assertEquals(700f * ScanGeometry.ASPECT, tall.width, 0.01f)
+        assertEquals(400f, wide.height, 0.01f)
+    }
+
+    @Test
+    fun `the oval never meets the content above and below on any screen`() {
+        val screens =
+            listOf(
+                Size(720f, 1440f),
+                Size(1440f, 2560f),
+                Size(1440f, 720f),
+                Size(2560f, 1600f),
+                Size(1600f, 2560f),
+            )
+
+        for (canvas in screens) {
+            val top = Rect(0f, 0f, canvas.width, canvas.height * 0.16f)
+            val bottom = Rect(0f, canvas.height * 0.80f, canvas.width, canvas.height)
+            val free = Rect(0f, top.bottom, canvas.width, bottom.top)
+
+            for (expansion in listOf(0f, 0.3f, 1f)) {
+                val oval = ScanGeometry.oval(free, canvas, expansion, margin = canvas.width * 0.05f)
+
+                assertFalse("$canvas $expansion top", oval.overlaps(top))
+                assertFalse("$canvas $expansion bottom", oval.overlaps(bottom))
+                assertTrue("$canvas $expansion inside", oval.left >= 0f && oval.right <= canvas.width)
+            }
+        }
+    }
+
+    @Test
+    fun `a tiny or empty free area gives an empty oval without failing`() {
+        val canvas = Size(720f, 1440f)
+
+        assertTrue(ScanGeometry.oval(Rect(0f, 600f, 720f, 610f), canvas, 1f).isEmpty)
+        assertTrue(ScanGeometry.oval(Rect(0f, 600f, 720f, 600f), canvas, 1f).isEmpty)
+        assertTrue(ScanGeometry.oval(Rect(0f, 900f, 720f, 500f), canvas, 1f).isEmpty)
+        assertTrue(ScanGeometry.oval(Rect(0f, 2000f, 720f, 2400f), canvas, 1f).isEmpty)
+    }
+
+    @Test
+    fun `the ring follows the smile hold and turns from caution to success with the level`() {
+        val c = NightPosColors
+        val smiling = Phase.ConfirmSmile
+
+        assertEquals(0f, ScanGeometry.progress(smiling))
+        assertEquals(0.4f, ScanGeometry.progress(smiling, SmileMeter(level = 0.9f, hold = 0.4f)))
+        assertEquals(c.caution, ScanGeometry.ringColor(smiling, c))
+        assertEquals(
+            lerp(c.caution, c.success, 0.5f),
+            ScanGeometry.ringColor(smiling, c, SmileMeter(level = 0.5f, hold = 0f)),
+        )
+        assertEquals(1f, ScanGeometry.progress(smiling, SmileMeter.CONFIRMED))
+        assertEquals(c.success, ScanGeometry.ringColor(smiling, c, SmileMeter.CONFIRMED))
+        assertEquals(c.success, ScanGeometry.ringColor(Phase.Processing, c, SmileMeter.CONFIRMED))
+    }
+
+    @Test
+    fun `the smile shows on the ring while aligning only once the mouth widens`() {
+        val aligned = Phase.Aligning(null)
+
+        assertFalse(ScanGeometry.isMeasuringSmile(aligned, SmileMeter.NONE))
+        assertTrue(ScanGeometry.isMeasuringSmile(aligned, SmileMeter(level = 0.2f, hold = 0f)))
+        assertEquals(0.72f, ScanGeometry.progress(aligned, SmileMeter.NONE))
+        assertFalse(ScanGeometry.isMeasuringSmile(Phase.Paying, SmileMeter(level = 0.5f, hold = 0.5f)))
     }
 
     @Test
