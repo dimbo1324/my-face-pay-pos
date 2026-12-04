@@ -60,6 +60,8 @@ import com.company.pos.ui.payment.FailureReason
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
+import java.time.ZonedDateTime
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -111,6 +113,44 @@ object FailureTexts {
         }
 }
 
+/** The on-screen receipt's date and time: seconds and the zone are always shown. */
+object ReceiptTime {
+    fun format(moment: ZonedDateTime): String {
+        val offset = moment.offset.totalSeconds
+        val zone =
+            if (offset == 0) {
+                "UTC"
+            } else {
+                val sign = if (offset < 0) '-' else '+'
+                val minutes = kotlin.math.abs(offset) / SECONDS_PER_MINUTE
+
+                "UTC%c%02d:%02d".format(Locale.ROOT, sign, minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
+            }
+
+        return "%04d-%02d-%02d %02d:%02d:%02d %s".format(
+            Locale.ROOT,
+            moment.year,
+            moment.monthValue,
+            moment.dayOfMonth,
+            moment.hour,
+            moment.minute,
+            moment.second,
+            zone,
+        )
+    }
+
+    private const val SECONDS_PER_MINUTE = 60
+    private const val MINUTES_PER_HOUR = 60
+}
+
+/** Whether a failure screen closes by itself; a reason that needs verification never does. */
+object FailureHold {
+    fun countdownMs(
+        reason: FailureReason,
+        failureHoldMs: Long?,
+    ): Long? = failureHoldMs?.takeIf { !reason.needsVerification && it > 0 }
+}
+
 /** What the cashier and customer can do on the result screen. */
 data class ResultActions(
     val onRetry: () -> Unit,
@@ -129,6 +169,9 @@ fun ResultScreen(
     successHoldMs: Long,
     actions: ResultActions,
     modifier: Modifier = Modifier,
+    failureHoldMs: Long? = null,
+    demo: Boolean = false,
+    nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() },
 ) {
     AuroraBackground(modifier) {
         Column(
@@ -139,9 +182,9 @@ fun ResultScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (phase) {
-                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs, actions)
+                is Phase.Success -> SuccessContent(phase, amount, language, successHoldMs, actions, demo, nowProvider)
                 is Phase.Voided -> VoidedContent(phase, amount, language, actions)
-                is Phase.Failure -> FailureContent(phase, amount, language, actions)
+                is Phase.Failure -> FailureContent(phase, amount, language, actions, failureHoldMs)
                 else -> Unit
             }
         }
@@ -173,9 +216,12 @@ private fun ColumnScope.SuccessContent(
     language: AppLanguage,
     holdMs: Long,
     actions: ResultActions,
+    demo: Boolean,
+    nowProvider: () -> ZonedDateTime,
 ) {
     val colors = PosTheme.colors
     val title = stringResource(R.string.success_title)
+    val receiptTime = remember { ReceiptTime.format(nowProvider()) }
 
     ResultLayout(
         message = {
@@ -198,6 +244,24 @@ private fun ColumnScope.SuccessContent(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            Text(
+                text = receiptTime,
+                style = PosTheme.type.caption,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier.testTag("result-receipt-time"),
+            )
+
+            if (demo) {
+                Text(
+                    text = stringResource(R.string.receipt_demo_marker),
+                    style = PosTheme.type.caption,
+                    color = colors.caution,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("result-demo-marker"),
+                )
+            }
         },
         actions = {
             SecondaryButton(
@@ -207,7 +271,7 @@ private fun ColumnScope.SuccessContent(
                 modifier = Modifier.fillMaxWidth().testTag("result-void"),
             )
             CountdownButton(
-                text = stringResource(R.string.action_new_sale),
+                text = stringResource(R.string.action_new_payment),
                 durationMs = holdMs,
                 onClick = actions.onNewSale,
                 modifier = Modifier.fillMaxWidth().testTag("result-new-sale"),
@@ -265,9 +329,11 @@ private fun ColumnScope.FailureContent(
     amount: Money,
     language: AppLanguage,
     actions: ResultActions,
+    failureHoldMs: Long?,
 ) {
     val colors = PosTheme.colors
     val description = stringResource(R.string.cd_failure)
+    val countdownMs = FailureHold.countdownMs(failure.reason, failureHoldMs)
     val shake = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
@@ -329,11 +395,21 @@ private fun ColumnScope.FailureContent(
                     modifier = Modifier.fillMaxWidth().testTag("result-retry"),
                 )
             }
-            SecondaryButton(
-                text = stringResource(R.string.action_cancel),
-                onClick = actions.onCancel,
-                modifier = Modifier.fillMaxWidth().testTag("result-cancel"),
-            )
+            if (countdownMs != null) {
+                CountdownButton(
+                    text = stringResource(R.string.action_new_payment),
+                    durationMs = countdownMs,
+                    onClick = actions.onCancel,
+                    modifier = Modifier.fillMaxWidth().testTag("result-cancel"),
+                )
+            } else {
+                SecondaryButton(
+                    text = stringResource(R.string.action_new_payment),
+                    onClick = actions.onCancel,
+                    icon = Icons.Rounded.AddShoppingCart,
+                    modifier = Modifier.fillMaxWidth().testTag("result-cancel"),
+                )
+            }
         },
     )
 }

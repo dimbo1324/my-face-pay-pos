@@ -109,7 +109,7 @@ class PaymentScreenTest {
         show(state(Phase.Success("Martina", "1f9c2b7a")))
 
         compose.onNodeWithTag("result-success").assertExists()
-        compose.onNodeWithText("Pago aprobado").assertExists()
+        compose.onNodeWithText("Pagado").assertExists()
         compose.onNodeWithText("Hola, Martina · ref. 1f9c2b7a").assertExists()
         compose.waitForIdle()
 

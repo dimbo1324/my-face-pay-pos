@@ -22,7 +22,7 @@
     <string name="hint_subtitle">Mantené el rostro dentro del óvalo</string>
     <string name="phase_processing_title">Verificando…</string>
     <string name="phase_processing_subtitle">Esto toma solo un segundo</string>
-    <string name="success_title">Pago aprobado</string>
+    <string name="success_title">Pagado</string>
     <string name="success_subtitle_full">Hola, %1$s · ref. %2$s</string>
     <string name="fail_unknown_title">Algo salió mal</string>
     <string name="fail_unknown_subtitle">Probá de nuevo o pagá de otra forma</string>
@@ -65,7 +65,8 @@
     <string name="settings_done">Listo</string>
     <string name="demo_badge">Demo</string>
     <string name="cd_failure">Cliente no confirmado</string>
-    <string name="action_new_sale">Nueva venta</string>
+    <string name="action_new_payment">Nuevo pago</string>
+    <string name="receipt_demo_marker">DEMO</string>
     <string name="label_total_short">Total</string>
     <string name="success_subtitle_reference">Ref. %1$s</string>
     <string name="fail_not_found_title">No te encontramos</string>

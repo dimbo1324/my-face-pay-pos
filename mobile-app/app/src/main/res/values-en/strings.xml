@@ -20,7 +20,7 @@
     <string name="hint_subtitle">Keep your face inside the oval</string>
     <string name="phase_processing_title">Verifying…</string>
     <string name="phase_processing_subtitle">This takes just a second</string>
-    <string name="success_title">Payment approved</string>
+    <string name="success_title">Paid</string>
     <string name="success_subtitle_full">Hello, %1$s · ref. %2$s</string>
     <string name="fail_unknown_title">Something went wrong</string>
     <string name="fail_unknown_subtitle">Try again or pay another way</string>
@@ -62,7 +62,8 @@
     <string name="settings_done">Done</string>
     <string name="demo_badge">Demo</string>
     <string name="cd_failure">Customer not confirmed</string>
-    <string name="action_new_sale">New sale</string>
+    <string name="action_new_payment">New payment</string>
+    <string name="receipt_demo_marker">DEMO</string>
     <string name="label_total_short">Total</string>
     <string name="success_subtitle_reference">Ref. %1$s</string>
     <string name="fail_not_found_title">We couldn\'t find you</string>

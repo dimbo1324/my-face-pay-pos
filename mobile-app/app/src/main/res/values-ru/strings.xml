@@ -20,7 +20,7 @@
     <string name="hint_subtitle">Держите лицо в овале</string>
     <string name="phase_processing_title">Проверяем…</string>
     <string name="phase_processing_subtitle">Это займёт секунду</string>
-    <string name="success_title">Оплата одобрена</string>
+    <string name="success_title">Оплачено</string>
     <string name="success_subtitle_full">Здравствуйте, %1$s · реф. %2$s</string>
     <string name="fail_unknown_title">Что-то пошло не так</string>
     <string name="fail_unknown_subtitle">Попробуйте ещё раз или оплатите другим способом</string>
@@ -62,7 +62,8 @@
     <string name="settings_done">Готово</string>
     <string name="demo_badge">Демо</string>
     <string name="cd_failure">Клиент не подтверждён</string>
-    <string name="action_new_sale">Новая продажа</string>
+    <string name="action_new_payment">Новая оплата</string>
+    <string name="receipt_demo_marker">ДЕМО</string>
     <string name="label_total_short">Итого</string>
     <string name="success_subtitle_reference">Реф. %1$s</string>
     <string name="fail_not_found_title">Мы вас не нашли</string>
