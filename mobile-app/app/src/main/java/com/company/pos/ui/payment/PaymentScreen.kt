@@ -122,7 +122,7 @@ fun PaymentScreen(
             .testTag("screen-checkout"),
     ) {
         camera()
-        ScanOverlay(phase = phase, engaged = engaged, smile = state.smile, freeArea = freeArea)
+        ScanOverlay(phase = phase, engaged = engaged, smile = state.smile, freeArea = freeArea, face = state.face)
 
         if (options.showFaceFrame && engaged) {
             state.face?.let { DebugFaceBox(it) }

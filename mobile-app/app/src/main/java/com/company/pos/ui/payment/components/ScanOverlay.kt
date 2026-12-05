@@ -1,10 +1,12 @@
 package com.company.pos.ui.payment.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -16,12 +18,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -31,20 +39,27 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import com.company.pos.ai.smile.SmileMeter
+import com.company.pos.ui.payment.FaceTracking
 import com.company.pos.ui.payment.PaymentUiState.Phase
+import com.company.pos.ui.payment.toView
 import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosTheme
 
 /**
  * Darkens everything but the face oval and animates it. While nobody is in front of the
  * terminal the oval is a small breathing invitation under the amount; once a face is found it
- * grows into the full scanner and a ring of marks appears round it. The marks light up from the
+ * grows into the full scanner and a ring of marks appears round it. While the face is captured
+ * the oval follows the head ([HeadOval]): it glides to the head's size and place, ignores small
+ * jitter, stays inside the free area and keeps its place while the server works. The marks light up from the
  * top down both sides as the face aligns and close at the chin; their colour tells the state
  * (accent, caution, success, refusal). While the server works, a soft wave runs round the marks,
  * and during verification a light line scans the face.
@@ -58,8 +73,35 @@ fun ScanOverlay(
     modifier: Modifier = Modifier,
     smile: SmileMeter = SmileMeter.NONE,
     freeArea: () -> Rect? = { null },
+    face: FaceTracking? = null,
 ) {
     val colors = PosTheme.colors
+    var canvas by remember { mutableStateOf(Size.Zero) }
+    val margin = with(LocalDensity.current) { RING_MARGIN.toPx() }
+    val tracker = remember { HeadOvalTracker() }
+    val area = freeArea() ?: ScanGeometry.fallbackFreeArea(canvas)
+    val full = ScanGeometry.oval(area, canvas, 1f, margin)
+    val bounds = ScanGeometry.bounds(area, canvas, margin)
+    val followed =
+        remember(engaged, face, full, bounds) {
+            if (engaged) {
+                tracker.update(face?.let { it.box.toView(it.frame, canvas) }, full, bounds)
+            } else {
+                tracker.reset()
+                null
+            }
+        }
+    val scanner = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
+    val target = followed ?: full
+
+    LaunchedEffect(target) {
+        // The first real size is taken as it is: the oval must not grow out of a point.
+        if (scanner.value.isEmpty || target.isEmpty) {
+            scanner.snapTo(target)
+        } else {
+            scanner.animateTo(target, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
     val infinite = rememberInfiniteTransition(label = "scan")
     val crest =
         infinite.animateFloat(
@@ -112,7 +154,7 @@ fun ScanOverlay(
     val verifying =
         animateFloatAsState(if (phase == Phase.Processing) 1f else 0f, tween(PosMotion.MEDIUM), label = "verifying")
 
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().onSizeChanged { canvas = it.toSize() }) {
         if (measuring) {
             Spacer(
                 Modifier
@@ -128,13 +170,14 @@ fun ScanOverlay(
                 .drawBehind {
                     val e = expansion.value
                     val pulse = 1f + 0.05f * breathe.value * (1f - e)
-                    val base =
+                    val invitation =
                         ScanGeometry.oval(
                             freeArea() ?: ScanGeometry.fallbackFreeArea(size),
                             size,
-                            e,
+                            0f,
                             RING_MARGIN.toPx(),
                         )
+                    val base = lerp(invitation, scanner.value, e)
                     val oval =
                         Rect(
                             base.center.x - base.width * pulse / 2f,

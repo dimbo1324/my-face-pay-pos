@@ -40,21 +40,33 @@ object ScanGeometry {
         expansion: Float,
         margin: Float = canvas.width * MARGIN_RATIO,
     ): Rect {
-        val usable = Rect(Offset.Zero, canvas).intersect(freeArea)
-        val roomWidth = usable.width - 2f * margin
-        val roomHeight = usable.height - 2f * margin
+        val room = bounds(freeArea, canvas, margin)
 
-        if (!(roomWidth > 0f && roomHeight > 0f)) {
+        if (!(room.width > 0f && room.height > 0f)) {
             return Rect(freeArea.center, 0f)
         }
 
-        val fullHeight = minOf(roomHeight, minOf(roomWidth, canvas.width * MAX_WIDTH_RATIO) / ASPECT)
+        val fullHeight = minOf(room.height, minOf(room.width, canvas.width * MAX_WIDTH_RATIO) / ASPECT)
         val t = expansion.coerceIn(0f, 1f)
         val height = fullHeight * (INVITE_SCALE + (1f - INVITE_SCALE) * t)
         val width = height * ASPECT
-        val center = usable.center
+        val center = room.center
 
         return Rect(center.x - width / 2f, center.y - height / 2f, center.x + width / 2f, center.y + height / 2f)
+    }
+
+    /**
+     * The room any oval may use: the part of [freeArea] on the canvas, deflated by [margin] on
+     * every side for the ring marks. May be empty (zero or negative size) on a tiny screen.
+     */
+    fun bounds(
+        freeArea: Rect,
+        canvas: Size,
+        margin: Float = canvas.width * MARGIN_RATIO,
+    ): Rect {
+        val usable = Rect(Offset.Zero, canvas).intersect(freeArea)
+
+        return Rect(usable.left + margin, usable.top + margin, usable.right - margin, usable.bottom - margin)
     }
 
     /** Whether the ring currently shows the customer's smile and not the phase. */
