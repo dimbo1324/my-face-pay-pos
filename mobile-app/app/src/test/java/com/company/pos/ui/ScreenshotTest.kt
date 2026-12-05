@@ -15,10 +15,12 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.company.pos.ai.smile.SmileMeter
 import com.company.pos.domain.AmountInput
 import com.company.pos.domain.AppLanguage
 import com.company.pos.domain.Currency
 import com.company.pos.domain.Money
+import com.company.pos.domain.RefusalReason
 import com.company.pos.domain.TerminalSettings
 import com.company.pos.testing.TERMINAL_QUALIFIERS
 import com.company.pos.testing.TerminalTestHost
@@ -34,6 +36,11 @@ import com.company.pos.ui.payment.PaymentUiState
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.payment.components.ResultActions
 import com.company.pos.ui.payment.toView
+import com.company.pos.ui.practice.PracticeCheck
+import com.company.pos.ui.practice.PracticeFace
+import com.company.pos.ui.practice.PracticeScreen
+import com.company.pos.ui.practice.PracticeSmile
+import com.company.pos.ui.practice.PracticeUiState
 import com.company.pos.ui.terminal.PermissionScreen
 import com.company.pos.ui.terminal.TerminalUiState
 import java.io.File
@@ -173,6 +180,28 @@ class ScreenshotTest {
         checkout("success", Phase.Success("Martina", "1f9c2b7a"))
         checkout("failure-not-found", Phase.Failure(FailureReason.NOT_FOUND))
         checkout("failure-unavailable", Phase.Failure(FailureReason.UNAVAILABLE), AppLanguage.ENGLISH)
+    }
+
+    @Test
+    fun `practice mode`() {
+        val face = FaceTracking(FaceBox(120f, 150f, 360f, 470f), FrameSpec(480, 640, mirrored = true))
+
+        snapshot("practice-smile-confirmed", AppLanguage.RUSSIAN) {
+            PracticeScreen(
+                state =
+                    PracticeUiState(
+                        face = face,
+                        who = PracticeFace.ONE,
+                        smile = SmileMeter.CONFIRMED,
+                        smileStatus = PracticeSmile.CONFIRMED,
+                        check = PracticeCheck.Refused(RefusalReason.LIVENESS),
+                        framesPerSecond = 3.7f,
+                    ),
+                onServerCheck = {},
+                onClose = {},
+                camera = { FakeCameraFeed(face) },
+            )
+        }
     }
 
     @Test
