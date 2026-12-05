@@ -1,6 +1,5 @@
 package com.company.pos.utils
 
-import androidx.camera.core.ForwardingImageProxy
 import androidx.camera.core.ImageProxy
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -13,11 +12,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the first close the planes must not be read, nor the size asked.
  */
 class CloseOnceImageProxy(
-    image: ImageProxy,
-) : ForwardingImageProxy(image) {
+    private val image: ImageProxy,
+) : ImageProxy by image {
     private val closed = AtomicBoolean(false)
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) super.close()
+        if (closed.compareAndSet(false, true)) image.close()
     }
 }
