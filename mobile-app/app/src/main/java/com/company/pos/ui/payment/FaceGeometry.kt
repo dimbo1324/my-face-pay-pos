@@ -2,15 +2,18 @@ package com.company.pos.ui.payment
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import kotlin.math.max
+import kotlin.math.min
 
-/** Maps a box from the rotated analysis frame to view coordinates (FILL_CENTER scaling, optional mirroring). */
+/**
+ * Maps a box from the rotated analysis frame to view coordinates: the frame is fitted into the
+ * view without cropping (FIT_CENTER, as the camera preview draws it), optionally mirrored.
+ */
 fun FaceBox.toView(
     frame: FrameSpec,
     view: Size,
 ): Rect {
     if (frame.width <= 0 || frame.height <= 0) return Rect.Zero
-    val scale = max(view.width / frame.width, view.height / frame.height)
+    val scale = min(view.width / frame.width, view.height / frame.height)
     val dx = (view.width - frame.width * scale) / 2f
     val dy = (view.height - frame.height * scale) / 2f
     var l = left * scale + dx

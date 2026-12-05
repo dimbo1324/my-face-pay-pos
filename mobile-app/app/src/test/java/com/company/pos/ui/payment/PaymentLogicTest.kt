@@ -89,11 +89,18 @@ class FaceHintTest {
 
 class FaceGeometryTest {
     @Test
-    fun `maps a frame box onto a filled view`() {
+    fun `maps a frame box onto the view`() {
         val rect = FaceBox(100f, 100f, 300f, 300f).toView(FrameSpec(400, 400, mirrored = false), Size(800f, 800f))
 
         assertEquals(200f, rect.left)
         assertEquals(600f, rect.right)
+    }
+
+    @Test
+    fun `fits a portrait frame whole into a taller view, as the preview shows it`() {
+        val whole = FaceBox(0f, 0f, 480f, 640f).toView(FrameSpec(480, 640, mirrored = false), Size(720f, 1184f))
+
+        assertEquals(Rect(0f, 112f, 720f, 1072f), whole)
     }
 
     @Test

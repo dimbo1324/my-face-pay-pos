@@ -24,7 +24,10 @@ import java.util.concurrent.Executors
 import timber.log.Timber
 
 /**
- * CameraX preview plus throttled analysis at 640×480, bound to the lifecycle. The selected
+ * CameraX preview plus throttled analysis at 640×480, bound to the lifecycle. The picture shows
+ * the whole camera frame, fitted into the screen without cropping, so a head at arm's length
+ * stays whole inside the face oval; [com.company.pos.ui.payment.toView] maps faces the same way.
+ * The selected
  * [lens] is used first; if the terminal lacks it, the other one is tried. A camera that cannot
  * run both streams is switched to analysis alone, see [CameraPreviewBinder].
  */
@@ -39,8 +42,8 @@ fun CameraPreview(
     val analysisExecutor = remember { Executors.newSingleThreadExecutor { Thread(it, "camera-analysis") } }
     val bindingLogger = remember { CameraBindingLogger(context) }
     val quirks = remember { PreferencesCameraStreamQuirks(context) }
-    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
-    val displayView = remember { ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP } }
+    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FIT_CENTER } }
+    val displayView = remember { ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }
     val container =
         remember {
             FrameLayout(context).apply {
