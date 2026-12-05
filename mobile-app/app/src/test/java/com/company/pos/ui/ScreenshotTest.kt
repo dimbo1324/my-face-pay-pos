@@ -1,8 +1,8 @@
 package com.company.pos.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -33,6 +33,7 @@ import com.company.pos.ui.payment.PaymentScreen
 import com.company.pos.ui.payment.PaymentUiState
 import com.company.pos.ui.payment.PaymentUiState.Phase
 import com.company.pos.ui.payment.components.ResultActions
+import com.company.pos.ui.payment.toView
 import com.company.pos.ui.terminal.PermissionScreen
 import com.company.pos.ui.terminal.TerminalUiState
 import java.io.File
@@ -126,7 +127,7 @@ class ScreenshotTest {
             options = CheckoutOptions(language, showFaceFrame = face != null, demo = true, successHoldMs = 4_500),
             actions = ResultActions({}, {}, {}, {}, {}),
             onLanguageSelected = {},
-            camera = { FakeCameraFeed() },
+            camera = { FakeCameraFeed(face) },
         )
     }
 
@@ -151,6 +152,23 @@ class ScreenshotTest {
     }
 
     @Test
+    fun `the oval follows a near, a far and an off-centre head`() {
+        val frame = FrameSpec(480, 640, mirrored = true)
+
+        checkout("follow-near", Phase.Aligning(null), face = FaceTracking(FaceBox(80f, 150f, 400f, 540f), frame))
+        checkout(
+            "follow-far",
+            Phase.Aligning(FaceHint.MOVE_CLOSER),
+            face = FaceTracking(FaceBox(195f, 260f, 285f, 370f), frame),
+        )
+        checkout(
+            "follow-side",
+            Phase.Aligning(FaceHint.CENTER_FACE),
+            face = FaceTracking(FaceBox(20f, 220f, 200f, 440f), frame),
+        )
+    }
+
+    @Test
     fun `checkout results`() {
         checkout("success", Phase.Success("Martina", "1f9c2b7a"))
         checkout("failure-not-found", Phase.Failure(FailureReason.NOT_FOUND))
@@ -163,12 +181,21 @@ class ScreenshotTest {
     }
 }
 
-/** Stands in for the camera preview: a soft warm gradient like an indoor scene. */
+/**
+ * Stands in for the camera preview: a soft warm gradient like an indoor scene, and a light head
+ * where [face] is, placed as the real preview would show it.
+ */
 @Composable
-private fun FakeCameraFeed() {
-    Box(
+private fun FakeCameraFeed(face: FaceTracking? = null) {
+    Canvas(
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF6B5B53), Color(0xFF3A3431), Color(0xFF1E1B1A)))),
-    )
+    ) {
+        face?.let {
+            val box = it.box.toView(it.frame, size)
+
+            drawOval(Color(0xFFC9A48E), box.topLeft, box.size)
+        }
+    }
 }
