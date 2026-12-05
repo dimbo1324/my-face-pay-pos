@@ -41,8 +41,9 @@ YuNet 470 ms at 640, about 140 ms at 320; table in the M8 document)
 terminal). Not done: no payment was approved on 2026-12-04 (smile not confirmed twice, liveness
 refused twice, one attempt abandoned)
 [+] Android: ktlint, unit tests, coverage, lint, debug APK
-[ ] Full `cargo xtask gate` green
+[+] Full `cargo xtask gate` green (2026-12-05T01:12:43Z, second run; the first failed on
+Android lint `RestrictedApi` and the entry-point check, both fixed)
 [+] M8 status, overview, M8 task document updated with the device facts and measurements
-[ ] Work branches merged into `main-dev` and deleted; `main` fast-forwarded and pushed (owner's
+[+] Work branches merged into `main-dev` and deleted; `main` fast-forwarded and pushed (owner's
 word)
-[ ] Report to the owner (Russian)
+[+] Report to the owner (Russian)
