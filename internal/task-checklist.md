@@ -10,7 +10,8 @@ face on the screen is about twice the oval and only nose and lips fit.
 
 Standard mode (one assistant), branch `feat/m8-oval-follows-head` from `main` (`a4f9424`). No
 terminal is connected tonight: checks are unit tests, Compose tests and the 720×1280 emulator;
-the owner checks on the NEW9220. Merge into `main` and push only on the owner's word. `+` done,
+the owner checks on the NEW9220. The owner then asked (same night) to merge into `main`, push,
+and shut the computer down 20 s after the work is done. `+` done,
 `-` not done / partially done.
 
 ## Preparation
@@ -26,6 +27,11 @@ hidden while a face is in frame
 [+] Full oval larger in the freed screen area
 [+] Oval follows the head: head box from the face box, aspect kept, clamped to the free area,
 smoothed with a dead band, keeps its place while the server works, returns when the face leaves
+
+[+] Added at the owner's request the same night: a debug-only practice mode (settings →
+"Recognition practice"): camera, oval and face frame run without end, no payment, no result
+screen; lines for the face, the smile and the server's last answer, frames per second; an optional
+server check identifies only (never a sale), at most once every 4 s
 
 ## Verification and completion
 

@@ -156,7 +156,11 @@ host to host.
   between them: it follows the head (`HeadOval`: the face box grown for ears, forehead and chin,
   between 55 % of the full oval and the full oval, a 6 % dead band, a spring glide, kept while the
   server works) and its ring fills with the smile hold. The preview fits the whole camera frame
-  without cropping, and face boxes map the same way.
+  without cropping, and face boxes map the same way. A debug build also has a practice mode
+  (`ui/practice/`, from the settings): the camera, the oval and the face frame run without end,
+  with lines for the face, the smile and the server's last answer and the analysed frames per
+  second; nothing is charged and no result screen opens; an optional server check sends a best
+  shot for identification only, at most once every 4 s.
 - Layers: `domain/`, `data/` (Retrofit, repositories, settings store), `ui/` (view models,
   screens, design system), `di/AppContainer` (manual DI from BuildConfig), `ai/` (on-device
   pipeline behind `FaceFrameProcessor`), `fx/` (exchange-rate hint).
