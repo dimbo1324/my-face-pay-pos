@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date (UTC), what changed, why, who decided.
 
+## 2026-12-05
+
+- `17-mvp-scope.md`: new "Priorities" bullet (D-56). New work puts reliable business logic and a
+  clean, well-connected microservice architecture first; no new security hardening (S11, security
+  audit items) until the owner reopens it; existing protections and the guardrails of
+  `15-biometric-security.md` stay in force; M9-M11 are MVP steps from the 2026-12-04 call. No
+  rule was removed or loosened. Why: the owner set the priority on 2026-12-05 after the call of
+  2026-12-04, and a chat-only decision would be invisible to the next session. Decided by: owner.
+
 ## 2026-12-03
 
 - `10-project-map.md` and `17-mvp-scope.md`: after the MVP the terminal sends ISO 8583 to the
