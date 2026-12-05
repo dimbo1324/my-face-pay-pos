@@ -45,6 +45,7 @@ import com.company.pos.ui.diagnostics.DiagnosticsViewModel
 import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.TextToSpeechVoicePrompter
 import com.company.pos.ui.feedback.VoicePrompter
+import com.company.pos.ui.practice.PracticeViewModel
 import com.company.pos.ui.readiness.ReadinessProbes
 import com.company.pos.ui.readiness.ShiftReadinessViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -188,6 +189,16 @@ class AppContainer(
             enrollments = enrollmentRepository,
             clock = wallClock,
             consentVersion = ENROLLMENT_CONSENT_VERSION,
+        )
+
+    /**
+     * Builds the practice mode: the camera and the face guidance without a payment, the server
+     * asked to identify only; the screen exists in debug builds only.
+     */
+    fun newPractice(): PracticeViewModel =
+        PracticeViewModel(
+            processor = faceProcessor,
+            identifications = identificationRepository,
         )
 
     /** Builds the model behind the diagnostics screen; the screen exists in debug builds only. */

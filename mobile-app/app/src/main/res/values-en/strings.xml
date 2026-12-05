@@ -253,4 +253,32 @@
     <string name="ready_timed_out">Did not answer in time</string>
     <string name="ready_check_error">The check broke (see the log)</string>
     <string name="ready_voice_phrase">Sound check. The terminal is ready.</string>
+
+    <!-- Practice mode (debug builds) -->
+    <string name="practice_title">Recognition practice</string>
+    <string name="cd_close_practice">Close the practice</string>
+    <string name="practice_label_face">FACE</string>
+    <string name="practice_label_smile">SMILE</string>
+    <string name="practice_label_server">SERVER</string>
+    <string name="practice_face_none">not found</string>
+    <string name="practice_face_ok">found</string>
+    <string name="practice_face_several">several people</string>
+    <string name="practice_smile_no_face">no face</string>
+    <string name="practice_smile_calibrating">learning the neutral face…</string>
+    <string name="practice_smile_waiting">not detected · %1$d%% of the threshold</string>
+    <string name="practice_smile_confirmed">detected!</string>
+    <string name="practice_server_switch">Check on the server</string>
+    <string name="practice_server_off">off</string>
+    <string name="practice_server_waiting">waiting for a good frame</string>
+    <string name="practice_server_checking">checking…</string>
+    <string name="practice_server_matched">recognised · …%1$s</string>
+    <string name="practice_server_not_found">not found</string>
+    <string name="practice_server_ambiguous">ambiguous</string>
+    <string name="practice_server_liveness">liveness check failed</string>
+    <string name="practice_server_quality">poor frame quality</string>
+    <string name="practice_server_rate_limited">too often, pausing</string>
+    <string name="practice_server_replayed">repeated request refused</string>
+    <string name="practice_server_unavailable">server unavailable</string>
+    <string name="practice_fps">%1$.1f fps</string>
+    <string name="practice_fps_none">— fps</string>
 </resources>

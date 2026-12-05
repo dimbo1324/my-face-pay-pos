@@ -20,6 +20,7 @@ import com.company.pos.ui.enrollment.EnrollmentViewModel
 import com.company.pos.ui.feedback.FeedbackPlayer
 import com.company.pos.ui.feedback.SoundPoolFeedbackPlayer
 import com.company.pos.ui.payment.PaymentViewModel
+import com.company.pos.ui.practice.PracticeViewModel
 import com.company.pos.ui.readiness.ShiftReadinessViewModel
 import kotlinx.coroutines.launch
 
@@ -49,6 +50,7 @@ class TerminalHost(
         val payment = paymentViewModel()
         val diagnostics = if (build.demo) viewModel<DiagnosticsViewModel> { container.newDiagnostics() } else null
         val enrollment = if (build.demo) viewModel<EnrollmentViewModel> { container.newEnrollment() } else null
+        val practice = if (build.demo) viewModel<PracticeViewModel> { container.newPractice() } else null
         val readiness = viewModel<ShiftReadinessViewModel> { container.newShiftReadiness() }
 
         feedbackPlayer = player
@@ -60,6 +62,7 @@ class TerminalHost(
                 feedbackPlayer = player,
                 diagnostics = diagnostics,
                 enrollment = enrollment,
+                practice = practice,
                 readiness = readiness,
                 exchangeRates = container.exchangeRates.table,
             )

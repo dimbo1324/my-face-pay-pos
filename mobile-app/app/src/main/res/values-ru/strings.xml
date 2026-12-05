@@ -253,4 +253,32 @@
     <string name="ready_timed_out">Не ответила вовремя</string>
     <string name="ready_check_error">Проверка завершилась ошибкой (см. журнал)</string>
     <string name="ready_voice_phrase">Проверка звука. Терминал готов.</string>
+
+    <!-- Practice mode (debug builds) -->
+    <string name="practice_title">Тренировка распознавания</string>
+    <string name="cd_close_practice">Закрыть тренировку</string>
+    <string name="practice_label_face">ЛИЦО</string>
+    <string name="practice_label_smile">УЛЫБКА</string>
+    <string name="practice_label_server">СЕРВЕР</string>
+    <string name="practice_face_none">не найдено</string>
+    <string name="practice_face_ok">найдено</string>
+    <string name="practice_face_several">несколько человек</string>
+    <string name="practice_smile_no_face">нет лица</string>
+    <string name="practice_smile_calibrating">запоминаю лицо без улыбки…</string>
+    <string name="practice_smile_waiting">не определена · %1$d%% до порога</string>
+    <string name="practice_smile_confirmed">определена!</string>
+    <string name="practice_server_switch">Проверять на сервере</string>
+    <string name="practice_server_off">выключен</string>
+    <string name="practice_server_waiting">жду хороший кадр</string>
+    <string name="practice_server_checking">проверяю…</string>
+    <string name="practice_server_matched">узнан · …%1$s</string>
+    <string name="practice_server_not_found">не найден</string>
+    <string name="practice_server_ambiguous">неоднозначно</string>
+    <string name="practice_server_liveness">живость не пройдена</string>
+    <string name="practice_server_quality">плохое качество кадра</string>
+    <string name="practice_server_rate_limited">слишком часто, пауза</string>
+    <string name="practice_server_replayed">повтор запроса отклонён</string>
+    <string name="practice_server_unavailable">сервер недоступен</string>
+    <string name="practice_fps">%1$.1f к/с</string>
+    <string name="practice_fps_none">— к/с</string>
 </resources>

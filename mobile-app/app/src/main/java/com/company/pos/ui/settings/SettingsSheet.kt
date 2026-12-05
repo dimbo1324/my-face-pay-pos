@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.PersonAddAlt1
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -70,6 +71,7 @@ data class SettingsActions(
     val onPrintReceipt: (Boolean) -> Unit = {},
     val onDiagnostics: () -> Unit = {},
     val onEnrollment: () -> Unit = {},
+    val onPractice: () -> Unit = {},
     val onVoice: (Boolean) -> Unit = {},
     val onThemeMode: (ThemeMode) -> Unit = {},
     val onAccent: (AccentPalette) -> Unit = {},
@@ -86,6 +88,7 @@ fun SettingsSheet(
     actions: SettingsActions,
     enrollment: Boolean = false,
     readiness: Boolean = false,
+    practice: Boolean = false,
 ) {
     val colors = PosTheme.colors
 
@@ -98,7 +101,7 @@ fun SettingsSheet(
         // The sheet is a window of its own and gets the platform context again, so the chosen
         // language is applied once more inside it.
         LocalizedContent(settings.language) {
-            SettingsContent(settings, versionName, diagnostics, actions, enrollment, readiness)
+            SettingsContent(settings, versionName, diagnostics, actions, enrollment, readiness, practice)
         }
     }
 }
@@ -111,6 +114,7 @@ private fun SettingsContent(
     actions: SettingsActions,
     enrollment: Boolean,
     readiness: Boolean,
+    practice: Boolean,
 ) {
     val colors = PosTheme.colors
 
@@ -291,6 +295,15 @@ private fun SettingsContent(
                 icon = Icons.Rounded.PersonAddAlt1,
                 trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 modifier = Modifier.fillMaxWidth().testTag("open-enrollment"),
+            )
+        }
+        if (practice) {
+            SecondaryButton(
+                text = stringResource(R.string.practice_title),
+                onClick = actions.onPractice,
+                icon = Icons.Rounded.CenterFocusStrong,
+                trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                modifier = Modifier.fillMaxWidth().testTag("open-practice"),
             )
         }
         PrimaryButton(

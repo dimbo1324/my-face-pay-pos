@@ -256,4 +256,32 @@
     <string name="ready_timed_out">No respondió a tiempo</string>
     <string name="ready_check_error">La comprobación falló (ver el registro)</string>
     <string name="ready_voice_phrase">Prueba de sonido. El terminal está listo.</string>
+
+    <!-- Practice mode (debug builds) -->
+    <string name="practice_title">Práctica de reconocimiento</string>
+    <string name="cd_close_practice">Cerrar la práctica</string>
+    <string name="practice_label_face">ROSTRO</string>
+    <string name="practice_label_smile">SONRISA</string>
+    <string name="practice_label_server">SERVIDOR</string>
+    <string name="practice_face_none">no encontrado</string>
+    <string name="practice_face_ok">encontrado</string>
+    <string name="practice_face_several">varias personas</string>
+    <string name="practice_smile_no_face">sin rostro</string>
+    <string name="practice_smile_calibrating">aprendiendo el rostro neutro…</string>
+    <string name="practice_smile_waiting">no detectada · %1$d%% del umbral</string>
+    <string name="practice_smile_confirmed">¡detectada!</string>
+    <string name="practice_server_switch">Verificar en el servidor</string>
+    <string name="practice_server_off">apagado</string>
+    <string name="practice_server_waiting">esperando un buen cuadro</string>
+    <string name="practice_server_checking">verificando…</string>
+    <string name="practice_server_matched">reconocido · …%1$s</string>
+    <string name="practice_server_not_found">no encontrado</string>
+    <string name="practice_server_ambiguous">ambiguo</string>
+    <string name="practice_server_liveness">prueba de vida no superada</string>
+    <string name="practice_server_quality">calidad insuficiente</string>
+    <string name="practice_server_rate_limited">demasiado seguido, pausa</string>
+    <string name="practice_server_replayed">solicitud repetida rechazada</string>
+    <string name="practice_server_unavailable">servidor no disponible</string>
+    <string name="practice_fps">%1$.1f c/s</string>
+    <string name="practice_fps_none">— c/s</string>
 </resources>

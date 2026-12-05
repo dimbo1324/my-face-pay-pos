@@ -42,6 +42,8 @@ import com.company.pos.ui.payment.PaymentScreen
 import com.company.pos.ui.payment.PaymentTiming
 import com.company.pos.ui.payment.PaymentViewModel
 import com.company.pos.ui.payment.components.ResultActions
+import com.company.pos.ui.practice.PracticeScreen
+import com.company.pos.ui.practice.PracticeViewModel
 import com.company.pos.ui.readiness.ReadinessActions
 import com.company.pos.ui.readiness.ShiftReadinessScreen
 import com.company.pos.ui.readiness.ShiftReadinessViewModel
@@ -74,6 +76,7 @@ fun TerminalApp(
     diagnostics: DiagnosticsViewModel? = null,
     enrollment: EnrollmentViewModel? = null,
     readiness: ShiftReadinessViewModel? = null,
+    practice: PracticeViewModel? = null,
     exchangeRates: StateFlow<ExchangeRateTable?>? = null,
     camera: @Composable (CameraLens, (ImageProxy) -> Unit) -> Unit,
 ) {
@@ -82,6 +85,7 @@ fun TerminalApp(
     var settingsOpen by remember { mutableStateOf(false) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
     var enrollmentOpen by remember { mutableStateOf(false) }
+    var practiceOpen by remember { mutableStateOf(false) }
     var readinessOpen by remember { mutableStateOf(false) }
     val settings = state.settings
     val rates by (exchangeRates ?: NO_EXCHANGE_RATES).collectAsState()
@@ -261,12 +265,36 @@ fun TerminalApp(
                             }
                         }
 
+                        if (practiceOpen && practice != null) {
+                            val practiceState by practice.state.collectAsState()
+                            val closePractice = {
+                                practice.stop()
+                                practiceOpen = false
+                            }
+
+                            Dialog(
+                                onDismissRequest = closePractice,
+                                properties = DialogProperties(usePlatformDefaultWidth = false),
+                            ) {
+                                LocalizedContent(settings.language) {
+                                    PracticeScreen(
+                                        state = practiceState,
+                                        onServerCheck = practice::setServerCheck,
+                                        onClose = closePractice,
+                                        camera = { camera(settings.cameraLens, practice::onFrame) },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+
                         if (settingsOpen) {
                             SettingsSheet(
                                 settings = settings,
                                 versionName = build.versionName,
                                 diagnostics = build.demo,
                                 enrollment = build.demo && enrollment != null,
+                                practice = build.demo && practice != null,
                                 readiness = readiness != null,
                                 actions =
                                     SettingsActions(
@@ -290,6 +318,14 @@ fun TerminalApp(
                                         onEnrollment = {
                                             settingsOpen = false
                                             enrollmentOpen = true
+                                        },
+                                        onPractice = {
+                                            settingsOpen = false
+                                            practice?.start(
+                                                settings.cameraLens.mirrorsPreview,
+                                                settings.smileCheck(build.demo),
+                                            )
+                                            practiceOpen = true
                                         },
                                         onReadiness = {
                                             settingsOpen = false
