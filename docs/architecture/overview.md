@@ -150,9 +150,13 @@ host to host.
   (amount, "paid" with the receipt time and a demo marker on a demo build, a one-time void; or the
   reason with retry, "pay another way" through the `ClassicPaymentHook` placeholder and "new
   payment", which counts down 6 s unless the cashier must verify). A debug build can switch back to
-  the two-step flow (identify, then smile). Layout targets 360×640 dp (NEW9220); the face oval is
-  sized from the measured free area between the header and the status panel, and its ring fills
-  with the smile hold.
+  the two-step flow (identify, then smile). Layout targets 360×640 dp (NEW9220). While a face is
+  captured the amount is a 40 dp capsule, the hint a one-line panel and "pay another way" is hidden
+  (a small text link while nobody is in frame). The face oval lives in the measured free area
+  between them: it follows the head (`HeadOval`: the face box grown for ears, forehead and chin,
+  between 55 % of the full oval and the full oval, a 6 % dead band, a spring glide, kept while the
+  server works) and its ring fills with the smile hold. The preview fits the whole camera frame
+  without cropping, and face boxes map the same way.
 - Layers: `domain/`, `data/` (Retrofit, repositories, settings store), `ui/` (view models,
   screens, design system), `di/AppContainer` (manual DI from BuildConfig), `ai/` (on-device
   pipeline behind `FaceFrameProcessor`), `fx/` (exchange-rate hint).

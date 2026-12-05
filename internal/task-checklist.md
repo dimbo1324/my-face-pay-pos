@@ -15,23 +15,27 @@ the owner checks on the NEW9220. Merge into `main` and push only on the owner's 
 
 ## Preparation
 
-[ ] Orientation: git, ROADMAP M8, M8 document section 3, previous checklist (closed)
-[ ] Payment screen, oval geometry, preview scaling and face mapping studied
+[+] Orientation: git, ROADMAP M8, M8 document section 3, previous checklist (closed)
+[+] Payment screen, oval geometry, preview scaling and face mapping studied
 
 ## Implementation
 
-[ ] Preview shows the whole camera frame (fit, not crop); face box mapping follows it
-[ ] Amount capsule, status hint and the "pay another way" control made small; the control
+[+] Preview shows the whole camera frame (fit, not crop); face box mapping follows it
+[+] Amount capsule, status hint and the "pay another way" control made small; the control
 hidden while a face is in frame
-[ ] Full oval larger in the freed screen area
-[ ] Oval follows the head: head box from the face box, aspect kept, clamped to the free area,
+[+] Full oval larger in the freed screen area
+[+] Oval follows the head: head box from the face box, aspect kept, clamped to the free area,
 smoothed with a dead band, keeps its place while the server works, returns when the face leaves
 
 ## Verification and completion
 
-[ ] Unit tests for the head oval and the mapping; Compose tests for the screen updated
-[ ] Emulator at 720×1280: screenshots of the payment screen
+[+] Unit tests for the head oval and the mapping; Compose tests for the screen updated (200 payment
+UI tests green)
+[+] 720×1280: screenshots of the payment screen from `ScreenshotTest` (near, far, side head); the
+app runs on the 720×1280 emulator without a crash, but its camera (the laptop webcam at night) gave
+a black picture, so the oval on a live face is not seen yet — to check on the NEW9220
 [ ] Full `cargo xtask gate` green
-[ ] Debug APK built for the owner to install on the NEW9220
-[ ] M8 document and ROADMAP M8 status updated
+[+] Debug APK built for the owner to install on the NEW9220
+(`dist/stand/facepay-pos-localhost-20261205T063914Z.apk`)
+[+] M8 document, ROADMAP M8 status and the overview updated
 [ ] Report to the owner (Russian)
