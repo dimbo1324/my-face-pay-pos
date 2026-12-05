@@ -15,21 +15,26 @@ done.
 
 ## Preparation
 
-[ ] Orientation: git, ROADMAP, open questions, previous checklist (closed cleanly)
-[ ] Call transcription, scheme frames and the three SM PDFs studied
+[+] Orientation: git, ROADMAP, open questions, previous checklist (closed cleanly)
+[+] Call transcription, scheme frames and the three SM PDFs studied
 
 ## Implementation
 
-[ ] Open questions: section on the 2026-12-04 call with time codes; new owner decisions
+[+] Open questions: section on the 2026-12-04 call with time codes; new owner decisions
 (security work paused, business logic first; switchable payment bridge; web enrollment from the
 CBS cabinet; stand on 2 vCPU / 4 GB); project-only, no new personal names
-[ ] `bio-system-sm3000.md`: what the SM Bank, SM EPS and SM POS documents say that matters to us
-[ ] ROADMAP: M8 status and the work items from the call
-[ ] Rule module for the new priority (changelog entry, `cargo xtask sync-agents`)
-[ ] Handoff guide on the owner's desktop, matching the final state of the documents
+[+] `bio-system-sm3000.md`: what the SM Bank, SM EPS and SM POS documents say that matters to us
+[+] ROADMAP: M8 status and the work items from the call (M9–M11); the owner's list of demo-only
+parts to remove before a production build, in «После MVP»
+[+] Rule module for the new priority (changelog entry, `cargo xtask sync-agents`); to stay within
+the `AGENTS.md` size budget the module's other prose was condensed, no rule removed or loosened;
+the module has almost no headroom left
+[+] Handoff guide on the owner's desktop, matching the final state of the documents
 
 ## Verification and completion
 
-[ ] `cargo xtask fmt --check` and `cargo xtask sync-agents --check` green
-[ ] Committed on `main`, pushed to `origin/main` (pre-push quick gate)
-[ ] Report to the owner (Russian)
+[+] `cargo xtask fmt --check` and `cargo xtask sync-agents --check` green; the full gate was not
+run (documentation only, the owner asked for a quick push); GitHub CI on `main` is red since
+2026-12-04 for a reason outside this task: two MiniFASNet tests need a model file CI cannot get
+[+] Committed on `main`, pushed to `origin/main` (pre-push quick gate)
+[+] Report to the owner (Russian)
