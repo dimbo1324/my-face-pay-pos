@@ -87,6 +87,3 @@ class InputResizerTest(unittest.TestCase):
         for value in (0, 1, 127, 128, 300, 1 << 20):
             self.assertEqual((value, len(Wire.varint(value))), Wire.read_varint(Wire.varint(value), 0))
 
-
-if __name__ == "__main__":
-    unittest.main()
