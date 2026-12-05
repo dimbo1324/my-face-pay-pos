@@ -40,8 +40,11 @@ UI tests green)
 [+] 720×1280: screenshots of the payment screen from `ScreenshotTest` (near, far, side head); the
 app runs on the 720×1280 emulator without a crash, but its camera (the laptop webcam at night) gave
 a black picture, so the oval on a live face is not seen yet — to check on the NEW9220
-[ ] Full `cargo xtask gate` green
+[+] Full `cargo xtask gate` green (2026-12-05T17:20:25Z, all 13 steps; the first overnight run
+failed only on "survives git clean" because an IDE left a Gradle cache in
+`internal/vendor/newpos-android/.gradle/`; the owner chose to delete it once)
 [+] Debug APK built for the owner to install on the NEW9220
-(`dist/stand/facepay-pos-localhost-20261205T063914Z.apk`)
+(`dist/stand/facepay-pos-localhost-20261205T063914Z.apk`); built before the practice mode, so it
+does not have it
 [+] M8 document, ROADMAP M8 status and the overview updated
-[ ] Report to the owner (Russian)
+[+] Report to the owner (Russian)
