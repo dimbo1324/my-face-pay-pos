@@ -43,8 +43,8 @@ import com.company.pos.ui.theme.PosMotion
 import com.company.pos.ui.theme.PosShapes
 import com.company.pos.ui.theme.PosTheme
 
-/** Height of the folded amount capsule. */
-val CapsuleHeight = 56.dp
+/** Height of the folded amount capsule; slim, so the face oval gets the screen. */
+val CapsuleHeight = 40.dp
 
 /**
  * The amount on the checkout screen. As a large card it is the centre of attention while
@@ -120,7 +120,7 @@ private fun AmountCapsule(
                 .background(colors.surfaceStrong.copy(alpha = 0.92f))
                 .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.06f), 0.6f to Color.Transparent))
                 .border(1.dp, colors.outlineStrong, PosShapes.Pill)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .testTag("amount-capsule"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -129,11 +129,11 @@ private fun AmountCapsule(
             style = PosTheme.type.label,
             color = colors.textSecondary,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         AmountDisplay(
             money = amount,
             language = language,
-            size = 26.sp,
+            size = 20.sp,
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier.weight(1f),
         )
@@ -146,10 +146,10 @@ private fun AmountCapsule(
 private fun CapsuleStatus(phase: Phase) {
     val colors = PosTheme.colors
 
-    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
         when {
             phase.isWorking -> {
-                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
             }
 
             phase is Phase.Aligning && phase.hint == null -> {
@@ -157,7 +157,7 @@ private fun CapsuleStatus(phase: Phase) {
                     Icons.Rounded.CenterFocusStrong,
                     contentDescription = null,
                     tint = colors.success,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
 
@@ -166,7 +166,7 @@ private fun CapsuleStatus(phase: Phase) {
                     Icons.Rounded.Face,
                     contentDescription = null,
                     tint = colors.caution,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

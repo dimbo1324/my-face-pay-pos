@@ -184,6 +184,26 @@ class PaymentScreenTest {
     }
 
     @Test
+    fun `waiting offers a small link to pay another way under the regular hint`() {
+        show(state(Phase.WaitingForFace))
+
+        compose.onNodeWithTag("status-panel").assertExists()
+        compose.onNodeWithTag("checkout-pay-another-way").performClick()
+
+        assertEquals(1, otherWays)
+    }
+
+    @Test
+    fun `a captured face gets the screen, a one-line hint and no other-way link`() {
+        show(state(Phase.Aligning(FaceHint.MOVE_CLOSER)))
+
+        compose.onNodeWithTag("status-panel-compact").assertExists()
+        compose.onNodeWithTag("status-panel").assertDoesNotExist()
+        compose.onNodeWithTag("checkout-pay-another-way").assertDoesNotExist()
+        compose.onNodeWithTag("checkout-cancel").assertExists()
+    }
+
+    @Test
     fun `while capturing the amount is a capsule with a live status`() {
         show(state(Phase.Processing))
 

@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.company.pos.R
 import com.company.pos.ui.designsystem.FitText
@@ -97,18 +98,23 @@ data class ScanStatus(
     }
 }
 
-/** Bottom glass panel with an icon, a large instruction and a quieter explanation. */
+/**
+ * Bottom glass panel with an icon and the instruction. While a face is captured it is
+ * [compact]: one line in a slim panel, so the face oval gets the screen.
+ */
 @Composable
 fun StatusPanel(
     phase: Phase,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val status = ScanStatus.of(phase)
     val icon = phase.icon()
+    val size = if (compact) StatusSize.COMPACT else StatusSize.REGULAR
 
     GlassPanel(
-        modifier.fillMaxWidth().testTag("status-panel"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        modifier.fillMaxWidth().testTag(if (compact) "status-panel-compact" else "status-panel"),
+        contentPadding = PaddingValues(horizontal = size.horizontalPadding, vertical = size.verticalPadding),
     ) {
         AnimatedContent(
             targetState = status to icon,
@@ -132,23 +138,41 @@ fun StatusPanel(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 if (currentIcon == null) {
-                    CircularProgressIndicator(color = color, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(
+                        color = color,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(size.progress),
+                    )
                 } else {
-                    Icon(currentIcon, contentDescription = null, tint = color, modifier = Modifier.size(32.dp))
+                    Icon(currentIcon, contentDescription = null, tint = color, modifier = Modifier.size(size.icon))
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(size.gap))
                 FitText(
                     text = stringResource(current.title),
-                    style = PosTheme.type.headline,
+                    style = if (compact) PosTheme.type.title else PosTheme.type.headline,
                     color = PosTheme.colors.textPrimary,
-                    maxLines = 2,
-                    minScale = 0.7f,
+                    maxLines = size.maxLines,
+                    minScale = size.minScale,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
     }
+}
+
+/** The two sizes of the status panel: regular while waiting, compact while a face is captured. */
+private enum class StatusSize(
+    val horizontalPadding: Dp,
+    val verticalPadding: Dp,
+    val icon: Dp,
+    val progress: Dp,
+    val gap: Dp,
+    val maxLines: Int,
+    val minScale: Float,
+) {
+    REGULAR(20.dp, 16.dp, 32.dp, 28.dp, 14.dp, 2, 0.7f),
+    COMPACT(14.dp, 8.dp, 22.dp, 20.dp, 10.dp, 1, 0.6f),
 }
 
 private fun Phase.icon(): ImageVector? =
